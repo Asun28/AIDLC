@@ -48,7 +48,7 @@ non_goals:
   - "a queue read on the scaffold ship path or in the `merge-unconfirmed` reconciliation"
   - "a second merge after an eviction: the card stops, and a person decides with `card continue` or `card adopt-merge`"
   - "the stop reason and finality of `[SHIP-MERGE-FAIL]`, kept as before"
-hygiene: "Issue 1118, option A of the issue, which it recommends. The queue is read with `gh api graphql` because `gh pr view --json` has no queue field. After the merge, only an exact `true` admits the wait, so an unexplained OPEN still stops. While queued, a failed read keeps the wait, which the card deadline bounds. Prototype on 828b45cf: 117 changed lines outside the card file (src 33, the test file 83, the fragment 1). Budget 147 is 125% of 117, rounded up. RED, Windows, Node 22.23.1: `node --test tests/scenarios/merge-queue.test.ts` exits 1, 2 of 3 tests fail. Item 1: deepStrictEqual gets ['stop', 'STOP', {reason: 'tool', detail: 'unclassified ship outcome (exit 1): ... PR #42 state OPEN after merge'}], expected ['wait', 'WAIT', undefined, true]. Item 3: the narration does not match /left the merge queue of main without a merge/. Each mutant of item 4 failed its named tests. Lessons checked (docs/LESSONS.md, ten newest): T0-EVALS-EXIT-LOAD (mutants in copies with a node_modules junction); T1-RUNNER-SPLIT-ATTEMPT (card-ship.ts and card-ship-result.ts are card-runner files: run the tests `cards impact` lists, tests/surface/card-runner-family.test.ts included, before R3); T0-CARD-SIZE-PATHS (line numbers read with grep -n on the base); T1-TEXT-PILOT-EGRESS (tests check what the runner does with the queue read, not only the stored flag); T0-BASE-SYNC-CLEAN-MERGE (the new tests spawn no git process)."
+hygiene: "Issue 1118, option A of the issue, which it recommends. The queue is read with `gh api graphql` because `gh pr view --json` has no queue field. After the merge, only an exact `true` admits the wait, so an unexplained OPEN still stops. While queued, a failed read keeps the wait, which the card deadline bounds. Prototype on 828b45cf: 117 changed lines outside the card file (src 33, the test file 86, the fragment 1). Budget 147 is 125% of 117, rounded up. RED, Windows, Node 22.23.1: `node --test tests/scenarios/merge-queue.test.ts` exits 1, 2 of 3 tests fail. Item 1: deepStrictEqual gets ['stop', 'STOP', {reason: 'tool', detail: 'unclassified ship outcome (exit 1): ... PR #42 state OPEN after merge'}], expected ['wait', 'WAIT', undefined, true]. Item 3: the narration does not match /left the merge queue of main without a merge/. Each mutant of item 4 failed its named tests. Lessons checked (docs/LESSONS.md, ten newest): T0-EVALS-EXIT-LOAD (mutants in copies with a node_modules junction); T1-RUNNER-SPLIT-ATTEMPT (card-ship.ts and card-ship-result.ts are card-runner files: run the tests `cards impact` lists, tests/surface/card-runner-family.test.ts included, before R3); T0-CARD-SIZE-PATHS (line numbers read with grep -n on the base); T1-TEXT-PILOT-EGRESS (tests check what the runner does with the queue read, not only the stored flag); T0-BASE-SYNC-CLEAN-MERGE (the new tests spawn no git process)."
 doc_sync: "docs/OPERATIONS.md, Ship gates (GitHub ship path), after the paragraph on a merge GitHub refuses (line 924): state the queue read after the merge, the queued CI wait, the observe-only resume and the stop on eviction. docs/ARCHITECTURE.md, the `GitHubShipPath` entry (line 248) and the card runner outcome map (line 260): `merge-queued` -> WAIT with `ciWait.queued`. changelog.d/T0-SHIP-MERGE-QUEUE.md."
 ---
 
@@ -68,3 +68,84 @@ npm run typecheck && node --test tests/scenarios/merge-queue.test.ts tests/scena
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on 828b45cf items 1 and 3 fail as each states. Item 5 holds every existing test of the DoD files.
+
+## Attempt evidence
+
+Attempt 1, base origin/main efe80d79, Windows, Node 22. PRs 1148, 1161 and 1173 changed `src/loop/card-ship-result.ts` and `src/core/types.ts` after 828b45cf. Each cited line and statement of the diagnosis still holds: `gh pr merge` handling at src/delivery/github-ship.ts:680, the MERGED check at :707-708, the resume refusal at :545, `prView` at src/probes/gh.ts:131, `endsWait` at src/loop/card-ship-result.ts:211, `merge-failed` at :468. The prototype patch applied with one line of offset. RED commit 7c7ee435: `node --test tests/scenarios/merge-queue.test.ts` exits 1, 2 of 3 tests fail. Item 1 gets STOP/tool `unclassified ship outcome` on `[SHIP-MERGE-FAIL]`, `PR #42 state OPEN after merge`. Item 3 gets the same narration, which does not match `left the merge queue of main without a merge`. Item 2 passes on the base.
+
+Attempt 2 repairs R3 decision 1, finding F1 (missing-queue-read-assertion). Acceptance 1 checked the GraphQL calls only before the two resumes, so a resume that kept the wait without a read passed. The test now asserts that each resume makes one or more new reads, each the read of PR 42. A failed read makes up to three calls, because the PR read probe retries a failed gh call. Input forms of the repair hunk: a read of `true` (one call) and a failed read (three calls), both in acceptance 1. The other sites of the class: acceptance 2 rows each end on the first read; acceptance 3 row 1 asserts the eviction text, which needs the read. M4b fails acceptance 1 and 3; M1 to M14 give the results of the table again on the attempt 2 copy.
+
+Attempt 3 repairs R3 decision 2, finding F2 (missing-queued-ci-gate-assertion). The check-run read of the CI gate always answered green and was not counted, so a queued resume that ran the gate first passed. The fixture now counts check-run reads. Acceptance 1 and acceptance 3 assert one read in all: the one of the first ship. Input forms of the repair hunk: a queued resume that reads `true`, one whose read fails, and the eviction, moved head and deadline rows of acceptance 3. M16 moves the queued lines of `resumeCi` after `[CI-GATE-PASS]`: it passed under the attempt 2 test and fails acceptance 1 and 3 now. M1 to M14 give the results of the table again on the attempt 3 copy.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/scenarios/merge-queue.test.ts`, acceptance 1, which since attempt 2 also asserts that each resume makes a new queue read of PR 42 | pass; RED on base as stated above |
+| 2 | same file, acceptance 2 | pass on base and candidate; fails under M2, M3 and M13 |
+| 3 | same file, acceptance 3 | pass; RED on base as stated above |
+| 4 | guard sweep below, each mutant in a `git archive` copy of 62007470 with a node_modules junction | each mutant fails its named tests |
+| 5 | `git diff origin/main...HEAD -- tests/` adds one new file only; `tests/scenarios/ci-wait-resume.test.ts` and `tests/infra/github-ship-sentinels.test.ts` in the DoD | pass |
+| 6 | `changelog.d/T0-SHIP-MERGE-QUEUE.md`; `tests/surface/changelog-fragments.test.ts` | pass |
+| 7 | `npm run typecheck` (check:tree included) in the DoD | pass |
+
+Guard sweep (each loosened form, then the tests that failed):
+
+| Mutant | Loosened form | Failed tests |
+|---|---|---|
+| M1 | no queue read after the merge | acceptance 1, acceptance 3 |
+| M2 | a failed read after the merge counts as queued | acceptance 2 |
+| M3 | any truthy `isInMergeQueue` counts | acceptance 2 |
+| M4 | the resume skips the queue read and stops | acceptance 1 |
+| M4b | the resume keeps the wait without a queue read (R3 decision 1, F1) | acceptance 1, acceptance 3 |
+| M5 | a failed resume read counts as an eviction | acceptance 1 |
+| M6 | an evicted PR merged again | acceptance 3 |
+| M7 | the resume request without `queued` | acceptance 1, acceptance 3 |
+| M8 | the wait stored without `queued` | acceptance 1, acceptance 3 |
+| M9 | a queued resume ends the wait | acceptance 1 |
+| M10 | the sentinel unmapped | acceptance 1, acceptance 3 |
+| M11 | the schema without `queued` | acceptance 1, acceptance 3 |
+| M12 | a queued result not a wait | acceptance 1, acceptance 3 |
+| M13 | the queue read also on a MERGED view | acceptance 2 |
+| M14 | the queue read on every resume, queued or not | 6 tests of tests/infra/github-ship.test.ts and tests/infra/github-ship-resume-draft-ready.test.ts (the resume tests script no `gh api graphql`, so the failed read keeps a wait) |
+| M15 | the wait without the `run.candidate` and `run.ownerGeneration` check | equivalent: the ship path runs only with a bound candidate and owner generation, and the typecheck refuses the `ciWait` without them |
+| M16 | the queued handling of the resume moved after the CI gate (R3 decision 2, F2) | acceptance 1, acceptance 3; it passed under the attempt 2 test |
+
+Other checks on the candidate: the 22 test files of the card's sweep and of `cards impact` for the ship and CI wait paths (726 tests) pass. `src/loop/card-ship-result.ts` is 50477 bytes, under the 53000 bytes of rule A9; the card's sweep cited 49958 on 828b45cf, before PR 1161 added its lines. Changed lines outside the card file: 120 of budget 147 (src 33, the test file 86, the fragment 1).
+
+## PR summary
+
+### What
+A GitHub merge that GitHub holds in its merge queue is now a CI wait, not a final tool stop. Each `aidlc card next` then only observes the queue until the PR is merged.
+
+### Why / Intent
+On a base with a required merge queue, `gh pr merge` exits 0 and the PR stays open. The loop read the PR at once, saw OPEN and stopped the card for good (issue 1118). Option B of the issue, detecting a required queue before the merge, is not taken.
+
+### How / Behaviour
+After an OPEN view, `GitHubShipPath` reads GraphQL `isInMergeQueue` through `GhProbe.prInMergeQueue`. Only an exact `true` ends `[SHIP-MERGE-QUEUED]`, which the card runner stores as a CI wait marked `queued`. A resume of that wait reads the PR and the queue only. It pushes nothing, runs no CI gate and starts no merge. Read the files in this order: src/probes/gh.ts, src/delivery/github-ship.ts, src/delivery/ship.ts, src/loop/card-ship.ts, src/loop/card-ship-result.ts, src/core/types.ts.
+
+### System impact
+Callers of the scaffold path and of the `merge-unconfirmed` reconciliation see no change.
+CLI/API/state compatibility: `ciWait` gains an optional `queued: true`; an older record without it reads as before. The new outcome `merge-queued` and sentinel `[SHIP-MERGE-QUEUED]` are added.
+Performance and resource lifetime: one `gh api graphql` call after an OPEN view, and one on each resume of a queued wait. No file or process stays open.
+Concurrency and locking: the wait is written through the existing locked run update. A repeated `card next` makes the same read again.
+
+### Security
+Permissions and trust boundaries: the read uses the gh session the ship path already uses, and is read-only.
+Untrusted input: the GraphQL reply is parsed as JSON, and only the literal `true` admits the wait. The owner, name and number pass as gh fields, not in the query text.
+Secrets and personal data: no new data reaches logs or the pull request.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/merge-queue.test.ts` drives the card runner through `GitHubShipPath` with scripted git and gh.
+Failure cases: a queue read of false, null, the string `'true'` or a failed read after the merge stops the card. After a queued wait, an eviction, a moved head and a passed deadline each stop it with no second merge.
+Evidence and verification limits: the DoD passes on Windows, Node 22; CI runs the full suite. No real merge queue was used.
+
+### Risk
+Medium: the ship path's merge outcome changes.
+Failure and detection: a queue that never merges the PR keeps the wait until the card deadline, which stops the card with `admission deadline`.
+Rollback and state recovery: a revert restores the stop; a stored `queued` wait then resumes as a plain CI wait, so stop such a run first.
+
+### Ownership
+Card T0-SHIP-MERGE-QUEUE, issue 1118.
+
+### Docs
+docs/OPERATIONS.md (Ship gates) and docs/ARCHITECTURE.md (`GitHubShipPath` and the outcome map) at closure; changelog.d/T0-SHIP-MERGE-QUEUE.md.

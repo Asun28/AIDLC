@@ -160,6 +160,13 @@ export class GhProbe {
     return { mergeable: pick(MERGEABLE, v?.mergeable), mergeStateStatus: pick(MERGE_STATE_STATUS, v?.mergeStateStatus) };
   }
 
+  /** Whether GitHub's GraphQL `isInMergeQueue` of PR `number` is exactly true (card T0-SHIP-MERGE-QUEUE). Throws when gh fails or the JSON is malformed. */
+  prInMergeQueue(repo: string, number: number, cwd?: string): boolean {
+    const [owner = '', name = ''] = repo.split('/');
+    const query = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){isInMergeQueue}}}';
+    return this.json<{ data?: { repository?: { pullRequest?: { isInMergeQueue?: unknown } } } } | null>(['api', 'graphql', '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${number}`, '-f', `query=${query}`], cwd)?.data?.repository?.pullRequest?.isInMergeQueue === true;
+  }
+
   runView(repo: string, runId: string, cwd?: string): RunView {
     return this.json<RunView>(['run', 'view', runId, '--repo', repo, '--json', 'databaseId,attempt,status,conclusion,headSha,jobs,url'], cwd);
   }
