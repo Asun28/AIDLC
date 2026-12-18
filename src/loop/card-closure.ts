@@ -5,7 +5,7 @@
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { findingMarker, followupFindings, followupIssueBody } from '../core/review-policy.ts';
-import { reconcileRerun } from '../core/ci-policy.ts';
+import { hasUnreconciledRerun, reconcileRerun } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
 import { type CardRun, leaseLive, sameLeaseOwner, type Card, type Goal, type Lease } from '../core/types.ts';
 import { resourceKeys } from '../coordination/lease.ts';
@@ -28,15 +28,22 @@ export type ClosureDeps = Pick<CardHost, 'paths' | 'repo' | 'config' | 'store' |
 /** The label of the follow-up issues (card T1-REVIEW-FOLLOWUP-ISSUE-2). */
 const FOLLOWUP_LABEL = 'review-followup';
 
-/** Reconcile a persisted CI rerun by looking up its actual attempt (Q7). */
-export function ciReconcile(deps: ClosureDeps, goal: Goal, card: Card, caller: CardRun, runId: string, lookup?: () => { status: string; conclusion: string | null; attempt: number }): CardRun {
+/** Reconcile a persisted CI rerun by looking up its actual attempt (Q7); only a later attempt of its run on the candidate's head settles it, once (card T0-CI-RERUN-ATTEMPT). */
+export function ciReconcile(deps: ClosureDeps, goal: Goal, card: Card, caller: CardRun, runId: string, lookup?: () => { status: string; conclusion: string | null; attempt: number; databaseId?: number; headSha?: string }): CardRun {
   const now = deps.clock();
   // The stored run, as every writer of this runner: a caller's snapshot never writes its generation or a stop back.
   const run = deps.store.getCardRun(goal.id, card.id) ?? caller;
+  const rerun = run.ci.reruns.find((r) => r.runId === runId && hasUnreconciledRerun({ reruns: [r] }));
+  if (!rerun) return run;
   let outcome: 'queued' | 'in_progress' | 'success' | 'failure' | 'lost' = 'lost';
+  let attempt: number | undefined;
+  let fresh = true;
   try {
     const view = lookup ? lookup() : deps.config.repository ? deps.gh.runView(deps.config.repository, runId, deps.repo.mainRoot) : undefined;
+    // A rerun of an earlier candidate settles on any view, as before, so it never holds the current candidate's ship.
+    fresh = !view || rerun.candidate !== run.candidate?.digest || (view.attempt > rerun.attempt && (view.databaseId === undefined || String(view.databaseId) === runId) && (view.headSha === undefined || view.headSha === run.candidate.sha));
     if (view) {
+      attempt = view.attempt;
       if (view.status === 'completed') outcome = view.conclusion === 'success' ? 'success' : 'failure';
       else if (view.status === 'queued') outcome = 'queued';
       else outcome = 'in_progress';
@@ -44,8 +51,9 @@ export function ciReconcile(deps: ClosureDeps, goal: Goal, card: Card, caller: C
   } catch {
     outcome = 'lost';
   }
-  const ci = reconcileRerun(run.ci, runId, 1, outcome, now);
-  deps.journal(goal.id).append({ type: 'OPERATION_RECONCILED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { runId, outcome } });
+  if (!fresh) return run;
+  const ci = reconcileRerun(run.ci, runId, rerun.attempt, outcome, now);
+  deps.journal(goal.id).append({ type: 'OPERATION_RECONCILED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { runId, outcome, attempt, sourceAttempt: rerun.attempt } });
   return deps.save({ ...run, ci, state: outcome === 'success' ? 'SHIP' : outcome === 'failure' ? 'BUILD' : 'WAIT' });
 }
 
