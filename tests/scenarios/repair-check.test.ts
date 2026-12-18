@@ -11,10 +11,12 @@ import { REPRO_REQUEST } from '../../src/review/repro.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
 /** The directive text, as the card words it. */
-const REPAIR_CHECK = 'Before adding code, check whether removing the code the finding names fixes the defect at every site, and remove it if so. After the repair, read the repair hunks again for what they newly break: most later findings sit on or next to those lines. List in the attempt evidence each input form and failure path the repair hunks handle (for a parser, each kind of value it can be given; for I/O, each error it can raise), each with the test that covers it.';
+const REPAIR_CHECK = 'Before adding code, check whether removing the code the finding names fixes the defect at every site, and remove it if so. After the repair, read the repair hunks again for what they newly break: most later findings sit on or next to those lines.';
+/** Card T0-REPAIR-FORMS-RETIRE: the start of the sentence the directive and the doc no longer hold. */
+const RETIRED = 'List in the attempt evidence';
 
 /** Card T0-REPAIR-FORMS R3: the Repair check paragraph and the CHANGELOG entry, as exact text. */
-const OPS_PARAGRAPH = `Repair check (card T0-REPAIR-CHECK, extended by card T0-REPAIR-FORMS). The \`build\` directive of a formal repair carries one more instruction, after the repair text and before the defect class list: \`${REPAIR_CHECK}\` It is directive text, so it reaches whoever makes the repair, the main thread or an implementer. It changes no effort level, attempt count or persisted record, no gate reads it, and the pre-review (R2) repair directive does not carry it. The last sentence (card T0-REPAIR-FORMS) rests on a count from the card runs on 2026-11-10: of the findings R3 raised at decision 2 or later, 40 of 61 since 2026-10-23 and 11 of 20 since 2026-11-07 were a new defect class in a file an earlier decision had flagged and not marked \`outsideDelta\`, so inside the changes since that decision. After 15 repaired cards, count again and remove that sentence if the share did not fall.`;
+const OPS_PARAGRAPH = `Repair check (card T0-REPAIR-CHECK). The \`build\` directive of a formal repair carries one more instruction, after the repair text and before the defect class list: \`${REPAIR_CHECK}\` It is directive text, so it reaches whoever makes the repair, the main thread or an implementer. It changes no effort level, attempt count or persisted record, no gate reads it, and the pre-review (R2) repair directive does not carry it. Card T0-REPAIR-FORMS-RETIRE removed a third sentence, from card T0-REPAIR-FORMS, that asked for each input form and failure path of the repair hunks with its test; the recount and the decision are section 2 of \`docs/reliability/rule-retirement.md\`.`;
 const CHANGELOG_ENTRY = '- T0-REPAIR-FORMS: the repair check of a formal repair\'s `build` directive ends with one more sentence, asking the repairer to list in the attempt evidence each input form and failure path the repair hunks handle, each with the test that covers it; on the records of 2026-11-10, 40 of 61 findings R3 raised at decision 2 or later since 2026-10-23 were a new defect class inside the changes since the previous decision. No gate reads the text.';
 
 const CLASS_TEXT = " Defect classes of this block: journal-before-save (F1 at src/t0-rc.ts:3). Fix every site of each class inside the card's allow_paths, not only the cited lines; leave a site outside allow_paths unchanged and dispute a re-raise that cites one.";
@@ -50,6 +52,7 @@ test('T0-REPAIR-CHECK acceptance 1: after an R3 block the build directive starts
   try {
     assert.ok(directive.narration.startsWith('Review block to repair: '), directive.narration);
     assert.equal(directive.narration.split(REPAIR_CHECK).length, 2, directive.narration);
+    assert.ok(!directive.narration.includes(RETIRED), directive.narration);
   } finally {
     fx.cleanup();
   }
@@ -86,6 +89,7 @@ test('T0-REPAIR-FORMS acceptance 3: docs/OPERATIONS.md holds the Repair check pa
   const root = path.resolve(import.meta.dirname, '..', '..');
   const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(read('docs/OPERATIONS.md').split('\n').includes(OPS_PARAGRAPH), `docs/OPERATIONS.md holds: ${OPS_PARAGRAPH}`);
+  assert.ok(!read('docs/OPERATIONS.md').includes(RETIRED), 'docs/OPERATIONS.md drops the retired sentence');
   const changelog = read('CHANGELOG.md');
   const unreleased = changelogSince010(changelog);
   assert.ok(unreleased.includes(CHANGELOG_ENTRY), `CHANGELOG.md Unreleased states: ${CHANGELOG_ENTRY}`);
