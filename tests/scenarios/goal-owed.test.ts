@@ -220,7 +220,11 @@ test('T1-GOAL-OWED acceptance 1 and 2: each result of aidlc report survives the 
     fx.store.saveRelease(ReleaseAttempt.parse({ ...fx.store.getRelease(`rel-${g.id}-1`)!, ...fields }));
     return g;
   };
-  const arcFailed: Act = (fx, id) => report(fx, id, 'arc-failed', { repairCards: [CARD], detail: 'the flow fails' });
+  const arcFailed: Act = (fx, id) => report(fx, id, 'arc-failed', { repairCards: ['T1-FIX'], detail: 'the flow fails' });
+  const repairable = (fx: Fixture) => {
+    writeCard(fx, { id: 'T1-FIX', title: 'fix', allowPaths: ['src/fix.ts'] });
+    return at('VERIFY_ARC')(fx);
+  };
   checkRows([
     ['intent-accepted', planning, (fx, id) => report(fx, id, 'intent-accepted', { by: 'the owner' }), { 'record 1': 'again', 'append PLAN_ACCEPTED 1': 'next' }],
     ['plan-produced', planning, (fx, id) => report(fx, id, 'plan-produced', { planRef: 'plans/a.md' }), { 'record 1': 'again', 'append PLAN_INVOKED 1': 'next' }],
@@ -228,7 +232,7 @@ test('T1-GOAL-OWED acceptance 1 and 2: each result of aidlc report survives the 
     ['cards-projected', at('PLAN'), (fx, id) => report(fx, id, 'cards-projected', { cards: [CARD] }), { 'record 1': 'again', 'append CARDS_PROJECTED 1': 'next', 'record 2': 'next', 'append GOAL_STATE 1': 'next' }],
     ['card-result', withRun, (fx, id) => report(fx, id, 'card-result', { state: 'BUILD' }, { cardId: CARD }), { 'record 1': 'again', 'append CARD_RESULT 1': 'next', 'record 2': 'next' }],
     ['arc-verified', closed('VERIFY_ARC'), (fx, id) => report(fx, id, 'arc-verified', { evidence: 'the flow runs' }), { 'record 1': 'again', 'append GOAL_STATE 1': 'next', 'record 2': 'next', 'append GOAL_DONE 1': 'next' }],
-    ['arc-failed, a repair left', at('VERIFY_ARC'), arcFailed, { 'record 1': 'again', 'append GOAL_STATE 1': 'next', 'record 2': 'next', 'append GOAL_STATE 2': 'next' }],
+    ['arc-failed, a repair left', repairable, arcFailed, { 'record 1': 'again', 'append GOAL_STATE 1': 'next', 'record 2': 'next', 'append GOAL_STATE 2': 'next' }],
     ['arc-failed, no repair left', (fx) => fx.store.saveGoal({ ...running(fx), state: 'VERIFY_ARC', counters: { planningInvocations: 0, integrationRepairCycles: MAX_INTEGRATION_REPAIR_CYCLES } }), arcFailed, STOPPED],
     ['release-result, the goal goes on', deliveringAt({ state: 'STAGE' }), release, { 'record 1': 'again', 'append RELEASE_STATE 1': 'next' }],
     ['release-result, the release stopped', deliveringAt({ state: 'STOP' }), release, { ...STOPPED, 'append RELEASE_STATE 1': 'next' }],

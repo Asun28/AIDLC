@@ -1,0 +1,1 @@
+- T0-ARC-REPAIR-CARDS: `arc-failed` refuses a repair card list with a blank, repeated, already listed or unregistered id, names each, and spends no repair cycle.

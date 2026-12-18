@@ -838,9 +838,16 @@ export class GoalController {
           stop(makeStop('arc-verify', `integrated acceptance failed again: ${String(d['detail'] ?? '')}`, 'second failure of the bounded repair cycle; hand off with evidence', { at: now, global: false }));
           break;
         }
-        const repairCards = Array.isArray(d['repairCards']) ? (d['repairCards'] as unknown[]).map(String) : [];
+        const repairCards = Array.isArray(d['repairCards']) ? (d['repairCards'] as unknown[]) : [];
         if (!repairCards.length) throw new Error('arc-failed requires data.repairCards (coherent repair card ids, one per cause)');
-        goal = { ...goal, cards: [...goal.cards, ...repairCards.filter((c) => !goal.cards.includes(c))], counters: { ...goal.counters, integrationRepairCycles: goal.counters.integrationRepairCycles + 1 }, stages: { ...goal.stages, development: 'fail' } };
+        // The whole list is checked before the one repair cycle is spent (card T0-ARC-REPAIR-CARDS).
+        const registry = this.cardRegistry();
+        const problems = repairCards.flatMap((c, i) => {
+          const reason = typeof c !== 'string' || !c.trim() ? 'not a card id' : repairCards.indexOf(c) < i ? 'listed twice' : goal.cards.includes(c) ? 'already in the projection' : !registry.cards.some((r) => r.card.id === c) ? `not in ${this.config.cardsDir}` : undefined;
+          return reason ? [`${JSON.stringify(c)}: ${reason}`] : [];
+        });
+        if (problems.length) throw new Error(`arc-failed is refused, no repair cycle is spent: ${problems.join('; ')}`);
+        goal = { ...goal, cards: [...goal.cards, ...(repairCards as string[])], counters: { ...goal.counters, integrationRepairCycles: goal.counters.integrationRepairCycles + 1 }, stages: { ...goal.stages, development: 'fail' } };
         goal = transitionGoal(goal, 'CARDS', now, { repairCycleAvailable: true });
         owe('GOAL_STATE', { from: 'VERIFY_ARC', to: 'CARDS', repairCards, detail: d['detail'] });
         break;
