@@ -1,0 +1,1 @@
+- T0-EVAL-SUITE-QUOTA: `aidlc evals run` without `--trials` stops at the first quota hold, makes no further provider call, fails the gate, and its JSON result names the held case, the retry time and the cases not run in `quotaHold` (issue 1121).
