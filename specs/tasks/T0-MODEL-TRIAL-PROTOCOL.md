@@ -76,3 +76,49 @@ npm run typecheck && node --test tests/surface/model-trial-doc.test.ts tests/sur
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on main 594381da they fail as each states. Item 7 holds every existing test of the DoD files.
+
+## PR summary
+### What
+A new document proposes a trial of Sonnet 5.5 against Opus 5.5 as the first implementer model. Part B of the run-attribution draft links it.
+
+### Why / Intent
+Issue 1142 asks for a fixed trial protocol before any cheaper implementer model becomes a default. Outcome 7 of the draft needs it.
+
+### How / Behaviour
+The protocol names the orch lane path and lists its evidence with file and line. Two evidence rows are missing, so the status is `pending`.
+
+### System impact
+No code, model, configuration or policy changes. The protocol starts no run.
+
+### Security
+No secrets, credentials or real usage data. The walkthrough rows are synthetic.
+
+### Tests and review
+A new test checks the section order, the status line and every relative link. R3 reviews the doc text.
+
+### Risk
+Low. Documentation and one test only.
+
+### Ownership
+The owner decides whether the trial runs. The stop counts and the decision ratio are proposals for the owner.
+
+### Docs
+The protocol is new. The draft gains one link line. A changelog fragment records the change.
+
+## Attempt evidence
+Base af41ce2c (origin/main at worktree start); the cited lines hold there as on 594381da. RED on af41ce2c: `node --test tests/surface/model-trial-doc.test.ts` exit 1, tests 2, fail 2 (item 1 `null` against the five headings; item 2 `Part B links the protocol`).
+
+| Item | Proof | Result |
+| --- | --- | --- |
+| 1 | `T0-MODEL-TRIAL-PROTOCOL acceptance 1` | pass |
+| 2 | `T0-MODEL-TRIAL-PROTOCOL acceptance 2` | pass |
+| 3 | Lines re-read with sed: orch.ts:39, main.ts:101-104 and 286-289, roles.ts:27, router.ts:187, usage.ts:102 and 116, orch SKILL.md:31, 20-cost.sql:41-47 | held; reviewer-verified |
+| 4 | Doc text: 30 cards, alternation, stops 3 failed families and 2 regressions, ratio 70%, 10 points, 3 coverage misses | reviewer-verified |
+| 5 | Hand check: Sonnet priced 3.00, 5.00: p50 4.00, p90 3+0.9*2=4.80. Opus 7, 9, 12: p50 9.00, p90 9+0.8*3=11.40. Rule: 4.00 <= 0.7*9.00=6.30, pass share 2/3 each, failed families 0 vs 1, coverage misses 1 <= 3: Sonnet. Links of both files resolve (test item 2 and opened by hand) | pass |
+| 6 | Mutants each alone: P1-P3 fail item 1; P4-P7 fail item 2 | pass |
+| 7 | DoD: prose and changelog-fragments tests pass; no existing test line changed; no em dash | pass |
+| 8 | `git diff --numstat` outside the card file: 1+44+1+27 = 73 <= 79 | pass |
+| 9 | Fragment one line; changelog-fragments test passes | pass |
+| 10 | `npm run typecheck` exit 0 | pass |
+
+Guard sweep of the test: the heading list match (P1), the `| missing |` end-of-line check (P2, P3), the Part B slice (P5), the link resolution (P6, P7); each loosened form fails as listed.
