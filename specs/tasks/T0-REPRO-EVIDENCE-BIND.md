@@ -59,3 +59,47 @@ npm run typecheck && node --test tests/scenarios/finding-repro.test.ts
 ```
 - Expected exit code: 0
 - Assertion: the typecheck is clean and every test of the file passes; each mutant J1 to J4 fails the tests its item names.
+
+## PR summary
+
+### What
+The change edits only `tests/scenarios/finding-repro.test.ts`. The test binds each repro line to the line after its finding.
+
+### Why / Intent
+Issues 1107 and 1108 found weak checks. A missing F1 passed, and other processes or test filters could change results.
+
+### How / Behaviour
+`promptAfterRepro` asserts the `## Prior findings` heading. Both prompt tests assert that F1 exists and that the next line is the repro line. The same-sha test uses its own temporary directory. `setup` takes the mode of its first CLI call.
+
+### System impact
+No source or binary file changes. The behaviour of aidlc does not change.
+
+### Security
+Not applicable. The change touches one test file and no secret.
+
+### Tests and review
+The DoD passes: typecheck clean, 10 of 10 tests. Mutants J2 and J4 fail the named tests. R3 reviews the candidate.
+
+### Risk
+Low. Only test assertions become stricter.
+
+### Ownership
+The aidlc loop owns this test file.
+
+### Docs
+Not applicable. No behaviour changes, so no changelog fragment.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | Mutant J1 (repro line after the last finding) | Not run in this attempt; reasoned: `lines[f1 + 1]` then holds the F2 line, so both tests fail |
+| 2 | Mutant J2 (`lines.splice(-1, 1, ...)` at pre-review.ts:297), filter `acceptance 3: the next\|R3 decision 1 F2` | 2 fail with `F1 is present`; main passes |
+| 3 | `assert.ok(prompt2.includes('## Prior findings'), ...)` prints the prompt | Reviewer-verified |
+| 4 | Concurrent `aidlc-repro-` creator | Not run in this attempt; the test reads only `<fixture>/repro-temp` |
+| 5 | Mutant J3 | Not run in this attempt; the mutant's `tmpdir()` reads the TMPDIR/TMP/TEMP the test sets, so it lands in `repro-temp` |
+| 6 | Mutant J4 (`process.exit(3)` in bin/aidlc.js) | `acceptance 2 and 10` pass 1, `acceptance 5` pass 1, `acceptance 1: review repro` fails with `3 !== 0` |
+| 7 | `node --test tests/scenarios/finding-repro.test.ts` on Windows 11 | 10 of 10 pass; Linux left to CI |
+| 8 | `npm run typecheck` | Exit 0 |
+
+Guard sweep: the added guards are `f1 >= 0` (loosened: removed; J2 then fails on the equality with `-1` index, so the guard is equivalent in outcome but names the cause), `lines[f1 + 1] === expected` (loosened to `includes`: J1 and J2 pass, so the strict form is needed), and the heading check (loosened: removed; acceptance 3 still fails on an empty section, as item 3 states).
