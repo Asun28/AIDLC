@@ -1,18 +1,22 @@
 // `node scripts/install-smoke.ts` (card T1-INSTALL-GIT-DEP): packs this checkout, installs the tarball and a `git+file:`
 // URL of the checkout at HEAD into two temporary directories, and starts each installed `aidlc --version`. It prints one
-// line for each install and exits 1 when either does not print the version of package.json. The installs need the npm
-// registry, so `npm test` does not run this script; the `install-smoke` job of ci.yml runs it on pushes.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// line for each install and exits 1 when either does not print the version of package.json. Card T0-INSTALL-SMOKE-INIT:
+// each install directory then gets `git init -q`, `npx --no-install aidlc init` and `npx --no-install aidlc cards validate
+// --json`; the line is ok only when init writes a JSON aidlc.config.json and a non-empty TEMPLATE and validate prints ok true.
+// The installs need the npm registry, so `npm test` does not run this script; the `install-smoke` job of ci.yml runs it on pushes.
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runSync, type ExecReceipt, type SyncRunner } from '../src/probes/exec.ts';
 
-/** The time the six commands get together, from the first clock read. */
+/** The time all commands get together, from the first clock read. */
 const DEADLINE_MS = 420000;
 /** A full commit id: SHA-1 or SHA-256, lower-case hexadecimal. */
 const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SMOKE_PACKAGE = '{"name":"aidlc-smoke","private":true}';
+/** A file `aidlc init` copies from the templates of the package; a package without them writes none. */
+const TEMPLATE = '.claude/skills/aidlc-loop/SKILL.md';
 
 export interface SmokeDeps {
   checkout: string;
@@ -42,6 +46,15 @@ class Failed {
   }
 }
 
+/** The stat of `file`, else none when it is missing or a path component is not a directory (ENOTDIR on POSIX). */
+function statOf(file: string): Stats | undefined {
+  try {
+    return statSync(file, { throwIfNoEntry: false });
+  } catch (err) {
+    if ((err as { code?: unknown }).code !== 'ENOTDIR') throw err;
+  }
+}
+
 /** How a receipt failed, else none. */
 function failure(r: ExecReceipt): string | undefined {
   if (r.timedOut) return 'timeout';
@@ -63,7 +76,15 @@ export function smoke(deps: SmokeDeps): SmokeResult {
       if (how !== undefined) throw new Failed(step, how);
       return receipt;
     };
-    /** Installs `spec` into the directory `name` and starts its `aidlc --version`; the `ok` text, else the `FAILED` text. */
+    /** `text` parsed as JSON, else throws `Failed(step, 'not JSON')`. */
+    const json = (step: string, text: string): unknown => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        throw new Failed(step, 'not JSON');
+      }
+    };
+    /** Installs `spec` into `name`, starts its `aidlc --version`, then inits and validates a git project there; the `ok` text, else the `FAILED` text. */
     const install = (name: string, spec: () => string): { ok: boolean; text: string } => {
       const cwd = path.join(dir, name);
       try {
@@ -71,6 +92,16 @@ export function smoke(deps: SmokeDeps): SmokeResult {
         call('install', 'npm', ['install', '--no-audit', '--no-fund', target], cwd);
         const printed = call('start', 'npx', ['--no-install', 'aidlc', '--version'], cwd).stdout.trim();
         if (printed !== deps.version) throw new Failed('version', `printed ${JSON.stringify(printed.slice(0, 80))}`);
+        call('repo', 'git', ['init', '-q'], cwd);
+        call('init', 'npx', ['--no-install', 'aidlc', 'init'], cwd);
+        const config = path.join(cwd, 'aidlc.config.json');
+        if (!statOf(config)?.isFile()) throw new Failed('config', 'missing');
+        json('config', readFileSync(config, 'utf8'));
+        const template = statOf(path.join(cwd, TEMPLATE));
+        if (!template?.isFile() || template.size === 0) throw new Failed('template', `no ${TEMPLATE}`);
+        const validated = call('validate', 'npx', ['--no-install', 'aidlc', 'cards', 'validate', '--json'], cwd).stdout;
+        if (validated.trim() === '') throw new Failed('validate', 'no output');
+        if ((json('validate', validated) as { ok?: unknown } | null)?.ok !== true) throw new Failed('validate', 'ok is not true');
         return { ok: true, text: `ok ${deps.version}` };
       } catch (err) {
         if (err instanceof Failed) return { ok: false, text: `FAILED ${err.step} (${err.how})` };

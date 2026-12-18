@@ -101,8 +101,9 @@ jobs:
       - run: npm run bench -- --check
 
   # Packs this checkout, installs the tarball and a git URL of the checkout at HEAD into temporary directories, and starts
-  # each installed `aidlc --version` (scripts/install-smoke.ts). The installs need the npm registry, so the job runs on
-  # pushes only and is skipped on pull requests: a registry outage cannot stop a ship.
+  # each installed `aidlc --version` (scripts/install-smoke.ts). In each install directory it then runs `git init -q`,
+  # `npx --no-install aidlc init` and `npx --no-install aidlc cards validate --json`. The installs need the npm registry, so
+  # the job runs on pushes only and is skipped on pull requests: a registry outage cannot stop a ship.
   install-smoke:
     if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
