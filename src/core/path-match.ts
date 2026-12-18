@@ -7,15 +7,19 @@ const scopeEntry = (entry: string): string => entry.replace(/\\/g, '/').replace(
 
 /**
  * The first pair of overlapping entries, one from each `allow_paths` list. Each entry is read as the scope gate reads it,
- * then without letter case or a trailing slash. Two entries overlap when equal, when one lies below the other at a `/`,
- * or when either holds `*` or `?`.
+ * without letter case, as its starting text: a glob (`*`, `?` or `[`) gives its text before the first of them, any other
+ * entry gives itself without trailing slashes and one `/`. Two entries overlap when one starting text starts with the other.
  */
 export function overlappingEntries(a: string[], b: string[]): [string, string] | undefined {
-  const norm = (p: string) => scopeEntry(p).replace(/\/+$/, '').toLowerCase();
+  const start = (p: string) => {
+    const e = scopeEntry(p).toLowerCase();
+    const glob = e.search(/[*?[]/);
+    return glob < 0 ? e.replace(/\/+$/, '') + '/' : e.slice(0, glob);
+  };
   for (const x of a) {
     for (const y of b) {
-      const [nx, ny] = [norm(x), norm(y)];
-      if (nx === ny || nx.startsWith(ny + '/') || ny.startsWith(nx + '/') || /[*?]/.test(nx + ny)) return [x, y];
+      const [sx, sy] = [start(x), start(y)];
+      if (sx.startsWith(sy) || sy.startsWith(sx)) return [x, y];
     }
   }
   return undefined;

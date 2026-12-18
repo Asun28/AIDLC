@@ -1,0 +1,1 @@
+- T0-GLOB-PREFIX-OVERLAP (issue 1174): `aidlc orch`, `selectArc` and `[CARD-PARALLEL-OVERLAP]` read an `allow_paths` entry with `*`, `?` or `[` as its text before the first of them, so a card with `eval/x/probes/**` no longer overlaps a card with `src/a.ts`; a glob that starts with one of them still overlaps every entry.

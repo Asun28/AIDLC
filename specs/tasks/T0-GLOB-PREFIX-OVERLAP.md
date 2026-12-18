@@ -69,3 +69,76 @@ npm run typecheck && node --test tests/core/glob-prefix-overlap.test.ts tests/co
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on b9357179 they fail as each states. Item 5 holds every existing test of the DoD files.
+
+## PR summary
+
+### What
+`aidlc orch`, `selectArc` and the `[CARD-PARALLEL-OVERLAP]` check now read a glob entry by its text before the first `*`, `?` or `[`. Before, `eval/x/probes/**` overlapped every entry, so `aidlc orch` refused every other card. Now `eval/x/probes/**` overlaps `eval/x/` but not `src/a.ts`.
+
+### Why / Intent
+Issue 1174: one card with a glob entry blocked every orch claim and every declared parallel pair. We do not match the rest of the glob. Only the starting text is read, so the rule can serialise more cards, never fewer.
+
+### How / Behaviour
+`overlappingEntries` in `src/core/path-match.ts` reads each entry through `scopeEntry` and without letter case. A glob gives its text before the first glob character; any other entry gives itself without trailing slashes and one `/`. Two entries overlap when one starting text starts with the other. `validateRegistry` in `src/artifacts/card.ts` names `[` in its glob sentence.
+
+### System impact
+`resourcesDisjoint` gives `true` for more pairs that hold a glob entry. `aidlc orch` and `selectArc` can therefore run those cards in parallel. Pairs without a glob character keep their result. The scope gate `pathAllowed` does not change.
+CLI/API/state compatibility: No command, option, exit code or stored record changes. Only `[CARD-PARALLEL-OVERLAP]` message text changes for a pair with a glob entry.
+Performance and resource lifetime: Not applicable: the check is a string comparison with no new process or file.
+Concurrency and locking: Not applicable: the function is pure.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, command or permission.
+Untrusted input: `allow_paths` entries come from registered card files and pass through the same `scopeEntry` as before.
+Secrets and personal data: Not applicable: no secret or personal data is read or written.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+The new `tests/core/glob-prefix-overlap.test.ts` proves the rule on 16 pairs in both orders, the new message, and `selectOrch` and `admitClaim` beside a running glob card. Six lines of `tests/core/path-overlap-rule.test.ts` and `tests/core/arc.test.ts` change from the old rule to the new one.
+Failure cases: Disjoint glob pairs, globs with an empty starting text, `[`, letter case and backslash entries have tests.
+Evidence and verification limits: The DoD passed on Windows, Node 22, exit 0: typecheck with check:tree 470 of 470, DoD tests 82 of 82. CI runs the full suite.
+
+### Risk
+Low: a wrong result makes two cards run in parallel or wait, and does not change a candidate.
+Failure and detection: Two parallel cards that edit one path show as a merge conflict at ship.
+Rollback and state recovery: Revert the commit. The change leaves no stored state.
+
+### Ownership
+Card T0-GLOB-PREFIX-OVERLAP, goal g-20261218220850-bc72ee, issue 1174.
+
+### Docs
+The `src/core/` paragraph of `docs/ARCHITECTURE.md` states the new rule. `changelog.d/T0-GLOB-PREFIX-OVERLAP.md` records it.
+
+## Attempt evidence
+
+Base origin/main 1107e5b4. Windows, Node 22. RED on 1107e5b4: `node --test tests/core/glob-prefix-overlap.test.ts` exit 1, tests 3, fail 3; item 1 fails at `validation: "eval/x/probes/**" | "src/a.ts"`, expected 0, actual 1.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/core/glob-prefix-overlap.test.ts`, acceptance 1 | pass (RED on base: fail as stated) |
+| 2 | same file, acceptance 2 | pass (RED on base: fail) |
+| 3 | same file, acceptance 3 | pass (RED on base: fail) |
+| 4 | `git diff origin/main...HEAD -U0 -- tests/core/path-overlap-rule.test.ts tests/core/arc.test.ts`: 6 lines removed, 6 added, at lines 27, 28, 40, 43, 46 and arc.test.ts:70 | pass |
+| 5 | DoD: arc-scope-overlap, arc, orch-select, orch-groups, card, path-match-core tests unchanged | pass |
+| 6 | `node bin/aidlc.js cards validate --json` in the main checkout, base bin and candidate bin: exit 0 both, 295472 bytes, `cmp` equal, sha256 0ab4f41c96d041fa... | pass |
+| 7 | Mutant sweep, each mutant alone, test files glob-prefix-overlap, path-overlap-rule, arc-scope-overlap, arc | see table below |
+| 8 | ARCHITECTURE.md `src/core/` paragraph and the fragment; `tests/surface/changelog-fragments.test.ts` in the DoD | pass |
+| 9 | `npm run typecheck` (check:tree 470 of 470) | pass |
+
+Guard sweep (each guard the change adds, its loosened form, the tests that failed):
+
+| Mutant | Loosened form | Failed tests |
+|---|---|---|
+| M1 | every glob starting text empty | items 1, 3; T0-PATH-OVERLAP-RULE acc 1 |
+| M2 | no `/` after a non-glob entry | T0-PATH-OVERLAP-RULE acc 1 |
+| M3 | glob read at its last `/` | item 1 |
+| M4 | `/` after the glob text | items 1, 2; arc-scope-overlap acc 1, 3; arc.test.ts; T0-PATH-OVERLAP-RULE acc 2 |
+| M5 | `[` no glob character in the rule | items 1, 2 |
+| M6 | letter case kept | item 1; arc-scope-overlap acc 2; T0-PATH-OVERLAP-RULE acc 1, 2 |
+| M7 | no `scopeEntry` | item 1; arc-scope-overlap acc 1, 3; arc.test.ts; T0-PATH-OVERLAP-RULE acc 1 |
+| M8 | one direction of the prefix test | items 1 to 3; arc-scope-overlap acc 1 to 3; arc.test.ts; T0-PATH-OVERLAP-RULE acc 1, 2 |
+| M9 | `[` no glob character in the message | item 2 |
+| M10 | the main message | item 2; T0-PATH-OVERLAP-RULE acc 2 |
+| M11 | trailing slashes kept on a non-glob entry | items 1 to 3; arc-scope-overlap acc 1, 3; arc.test.ts; T0-PATH-OVERLAP-RULE acc 1 |
+
+Budget: 88 changed lines outside the card file (path-match.ts 14, card.ts 2, new test 57, path-overlap-rule.test.ts 10, arc.test.ts 2, ARCHITECTURE.md 2, fragment 1), budget 110.

@@ -67,7 +67,7 @@ describe('arc selection (Q9 / Q10)', () => {
 
   test('overlapping allow_paths (including wildcards) are not isolated', () => {
     assert.equal(resourcesDisjoint(card('T1-A', { allow_paths: ['src/api/'] }), card('T1-B', { allow_paths: ['src/api/users.ts'] })), false);
-    assert.equal(resourcesDisjoint(card('T1-A', { allow_paths: ['src/**'] }), card('T1-B', { allow_paths: ['docs/'] })), false);
+    assert.equal(resourcesDisjoint(card('T1-A', { allow_paths: ['**/*.ts'] }), card('T1-B', { allow_paths: ['docs/'] })), false);
     assert.equal(resourcesDisjoint(card('T1-A', { allow_paths: ['src\\a\\'] }), card('T1-B', { allow_paths: ['src/a/x.ts'] })), false);
   });
 
