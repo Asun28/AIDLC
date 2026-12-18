@@ -20,13 +20,13 @@ function cardText(spec: Spec): string {
   ].join('\n');
 }
 
-/** The property reads validateRegistry makes on a registry of `n` cards, two (or, with `all`, all others) of which declare a third parallel. */
+/** The property reads validateRegistry makes on a registry of `n` cards, two (with `all`, all others) of which declare a third parallel; with `all` each also replaces the last. */
 function reads(n: number, all = false): number {
   let count = 0;
   const counted = <T extends object>(target: T): T => new Proxy(target, { get: (t, key, receiver) => { count += 1; return Reflect.get(t, key, receiver); } });
   const cards: ParsedCard[] = [];
   for (let i = 0; i < n; i += 1) {
-    const parsed = parseCardText(cardText({ id: `T0-N${i}`, ...((all ? i !== 2 : i < 2) ? { parallel: ['T0-N2'] } : {}) }), `C:\\cards\\T0-N${i}.md`);
+    const parsed = parseCardText(cardText({ id: `T0-N${i}`, ...((all ? i !== 2 : i < 2) ? { parallel: ['T0-N2'] } : {}), ...(all ? { title: `(replaces T0-N${n - 1}) n` } : {}) }), `C:\\cards\\T0-N${i}.md`);
     assert.ok(!('error' in parsed));
     cards.push(counted({ ...parsed, card: counted(parsed.card) }));
   }
@@ -39,7 +39,7 @@ test('T0-REGISTRY-ID-INDEX acceptance 1: the reads grow with the registry, not w
   const large = reads(200);
   assert.ok(large <= 2 * small, `200 cards: ${large} reads, more than twice the ${small} of 100 cards`);
   assert.ok(large < 200 * 199, `200 cards: ${large} reads, not fewer than ${200 * 199}`);
-  // R2 for every card: a registry pass for each declaring card grows with the square when the declaring cards grow.
+  // R2 for every card: a registry pass for each declaring or replacing card grows with the square when those cards grow.
   const [allSmall, allLarge] = [reads(100, true), reads(200, true)];
   assert.ok(allLarge <= 2 * allSmall, `200 cards, all declaring: ${allLarge} reads, more than twice the ${allSmall} of 100 cards`);
 });

@@ -91,7 +91,7 @@ Secrets and personal data: Not applicable: no new output.
 Dependency changes: Not applicable: no package change.
 
 ### Tests and review
-`tests/surface/registry-id-index.test.ts` adds two tests. Acceptance 1 counts property reads through a Proxy at 100 and 200 cards, with two declaring cards and with all but one declaring. Acceptance 2 fixes the ordered findings for duplicate, archived, same-file, replaced and parallel cases.
+`tests/surface/registry-id-index.test.ts` adds two tests. Acceptance 1 counts property reads through a Proxy at 100 and 200 cards, with two declaring cards, and with all but one declaring and every card replacing the last. Acceptance 2 fixes the ordered findings for duplicate, archived, same-file, replaced and parallel cases.
 Failure cases: six mutants each fail a named test; the attempt evidence lists them.
 Evidence and verification limits: the DoD passed on Windows, Node 22.23.1. The full suite runs in CI only.
 
@@ -116,7 +116,7 @@ Base origin/main 8e1aaa28 (T0-PATH-OVERLAP-RULE merged as b6bf680a). `validateRe
 | 2 | Same file, acceptance 2 | Passes on the base code and on the candidate. |
 | 3 | DoD test files, no existing test line changed | 73 tests pass; `git diff origin/main...HEAD -- tests/` adds one new file only. |
 | 4 | `node bin/aidlc.js cards validate --json` on base and candidate; `count-includes.ts` from the lane scratch directory | Same bytes, 292,190, sha256 369f916c. Includes calls: base 812,702 (902 times 901), candidate 0. |
-| 5 | Mutant sweep in a copy with a node_modules junction | M1 to M5 fail acceptance 2. M6 (a filter over the registry for each card) fails acceptance 1: `200 cards: 207212 reads, more than twice the 53612 of 100 cards`. M6 guarded to declaring cards only fails acceptance 1 after the R3 repair: `200 cards, all declaring: 127797 reads, more than twice the 33897 of 100 cards`. |
+| 5 | Mutant sweep in a copy with a node_modules junction | M1 to M5 fail acceptance 2. M6 (a filter over the registry for each card) fails acceptance 1: `200 cards: 207212 reads, more than twice the 53612 of 100 cards`. M6 guarded to declaring cards only fails acceptance 1 after the R3 repair: `200 cards, all declaring: 129597 reads, more than twice the 34797 of 100 cards`. M7, the replaced card found by `registry.cards.find`, fails acceptance 1: `130000 reads, more than twice the 35000`. |
 | 6 | `tests/surface/changelog-fragments.test.ts` | Passes. |
 | 7 | `npm run typecheck` | Exit 0, in the DoD. |
 
@@ -128,4 +128,4 @@ Guard sweep, each guard loosened in a copy and restored:
 - `other === parsed` skip: removed (M5), acceptance 2 fails.
 - `?? []` for an undeclared id: `!`, acceptance 2 fails (T0-MISSING throws).
 - `?.` for a replaced id with no card: `!`, card-replaces-link.test.ts fails 2 tests.
-- A registry filter run only for each declaring card: R3 decision 2 found that two declaring cards keep it linear. Repair: acceptance 1 also runs a registry where every card but the target declares it, and that filter now fails there.
+- A registry filter run only for each declaring card: R3 decision 2 found that two declaring cards keep it linear. Repair: acceptance 1 also runs a registry where every card but the target declares it and every card's title replaces the last card. The guarded filter (M6) and a `find` for the replaced card (M7), the other per-card lookup of the same class, now fail there. The repair hunks handle three input forms: two declaring cards (first assertion pair), all but one declaring (third assertion), and every card replacing a late card (third assertion).
