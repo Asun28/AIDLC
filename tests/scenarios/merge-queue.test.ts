@@ -46,9 +46,12 @@ test('acceptance 1: PR 42 in the merge queue after the merge: a wait, twice, the
   const queued = r.next();
   assert.deepEqual([queued.directive.kind, r.run().state, r.run().stop, r.run().ciWait?.queued], ['wait', 'WAIT', undefined, true], queued.directive.narration);
   assert.deepEqual(r.state.asked, [['api', 'graphql', '-f', 'owner=o', '-f', 'name=r', '-F', 'number=42', '-f', 'query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){isInMergeQueue}}}']]);
+  const read = r.state.asked[0]!.join(' ');
   for (const queue of [true, 'unreadable']) {
     r.state.queued = queue;
-    assert.deepEqual([r.next().directive.kind, r.counts()], ['wait', [1, 1]], `queue read ${String(queue)}`);
+    const before = r.state.asked.length;
+    // Each resume reads the queue of PR 42 again (a failed read is retried); a wait kept without that read does not pass.
+    assert.deepEqual([r.next().directive.kind, r.counts(), [...new Set(r.state.asked.slice(before).map((a) => a.join(' ')))]], ['wait', [1, 1], [read]], `queue read ${String(queue)}`);
   }
   r.state.pr = 'MERGED';
   assert.deepEqual([r.next().directive.kind, r.run().mergeVerified, r.counts()], ['close', true, [1, 1]]);
