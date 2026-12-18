@@ -111,7 +111,7 @@ Guard sweep, each mutant alone in a `git archive` copy with a node_modules junct
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `evals.test.ts` T0-EVAL-PARTIAL-TRIAL acceptance 1, rows link 11, link 12 and none | pass |
-| 2 | DoD arm 2: every T1-EVAL-VARIANT test passes; `git diff origin/main...HEAD -U0 -- tests/` changes only lines 1 and 4 and adds the `node:module` import before the new test | pass, reviewer |
+| 2 | DoD arm 2: every T1-EVAL-VARIANT test passes; `git diff origin/main...HEAD -U0 -- tests/` changes only lines 1 and 4, adds the `node:module` import at line 6 and appends the new test | pass, reviewer |
 | 3 | Mutants M1, M2 and M3 above, each failing its named tests | pass |
 | 4 | `changelog.d/T0-EVAL-PARTIAL-TRIAL.md`; DoD arm 2 runs `changelog-fragments.test.ts` | pass |
 | 5 | DoD arm 1: `npm run typecheck`, `check:tree` included | pass |
