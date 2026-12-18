@@ -88,8 +88,8 @@ export function smoke(deps: SmokeDeps): SmokeResult {
         const config = path.join(cwd, 'aidlc.config.json');
         if (!existsSync(config)) throw new Failed('config', 'missing');
         json('config', readFileSync(config, 'utf8'));
-        const template = path.join(cwd, TEMPLATE);
-        if (!existsSync(template) || statSync(template).size === 0) throw new Failed('template', `no ${TEMPLATE}`);
+        const template = statSync(path.join(cwd, TEMPLATE), { throwIfNoEntry: false });
+        if (!template?.isFile() || template.size === 0) throw new Failed('template', `no ${TEMPLATE}`);
         const validated = call('validate', 'npx', ['--no-install', 'aidlc', 'cards', 'validate', '--json'], cwd).stdout;
         if (validated.trim() === '') throw new Failed('validate', 'no output');
         if ((json('validate', validated) as { ok?: unknown } | null)?.ok !== true) throw new Failed('validate', 'ok is not true');

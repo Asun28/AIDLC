@@ -140,6 +140,8 @@ test('T0-INSTALL-SMOKE-INIT acceptance 1 each failing check of the installed CLI
     ['an init that writes no config', { 'tarball init': { writes: { [SKILL]: 'x' } } }, ['tarball: FAILED config (missing)', okGit], without('tarball validate')],
     ['a config that is not JSON', { 'git init': { writes: { 'aidlc.config.json': '{', [SKILL]: 'x' } } }, [okTar, `git ${SHA}: FAILED config (not JSON)`], without('git validate')],
     ['an empty SKILL.md', { 'git init': { writes: { ...config, [SKILL]: '' } } }, [okTar, `git ${SHA}: FAILED template (no ${SKILL})`], without('git validate')],
+    // R3 decision 2: a SKILL.md directory, whose size is not 0 on Linux.
+    ['a SKILL.md that is a directory', { 'tarball init': { writes: { ...config, [`${SKILL}/part.md`]: 'x' } } }, [`tarball: FAILED template (no ${SKILL})`, okGit], without('tarball validate')],
     ['a validate that exits 1', { 'tarball validate': { exitCode: 1 } }, ['tarball: FAILED validate (exit 1)', okGit], ALL],
     ['a validate that prints a space and a line feed', { 'git validate': { stdout: ' \n' } }, [okTar, `git ${SHA}: FAILED validate (no output)`], ALL],
     ['a validate that prints text', { 'tarball validate': { stdout: 'check-cards: PASS (0 cards)\n' } }, ['tarball: FAILED validate (not JSON)', okGit], ALL],
