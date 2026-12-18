@@ -1616,12 +1616,15 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards;
       const [files, cards] = [new Map(registry.map((p) => [p.card.id, p.file])), new Map(registry.map((p) => [p.card.id, p.card]))];
       const bound = new Set(input.claims.flatMap((x) => Object.values(x.goals)));
-      const running = [...input.claims.filter((x) => x.item !== item).flatMap((x) => m.runningMembers(x, input.status)), ...input.goals.filter((x) => !bound.has(x.id)).flatMap((x) => x.cards)];
+      const unbound = input.goals.filter((x) => !bound.has(x.id));
+      const running = [...input.claims.filter((x) => x.item !== item).flatMap((x) => m.runningMembers(x, input.status)), ...unbound.flatMap((x) => x.cards)];
+      // An unbound open goal that lists no card is a running lane of unknown scope (issue 1139).
+      const empty = unbound.filter((x) => x.cards.length === 0).flatMap((x) => [`== running goal ${x.id} ==`, `Goal ${x.id} lists no card, so its scope is unknown.`]);
       // A running card with no card file is named with an unknown scope (issue 1013).
       const texts = (kind: string, ids: string[]) => ids.flatMap((id) => ((f) => (f !== undefined ? [`== ${kind} ${id} ==`, readFileSync(f, 'utf8')] : kind === 'running' ? [`== running ${id} ==`, `${id} has no card file in the card registry, so its scope is unknown.`] : []))(files.get(id)));
       const deps = claim.cards.flatMap((id) => (cards.get(id)?.depends_on ?? []).map((dep) => `${id} depends_on ${dep}: ${cards.get(dep)?.status ?? 'not in the card registry'}`)); // readiness was checked at claim admission (readyItems)
       const readiness = deps.length === 0 ? [] : ['Claim admission checked dependency readiness, so readiness is not part of this question; each depends_on card of a member follows with its current card registry status.', ...deps];
-      const prompt = ['Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.', ...readiness, ...texts('member', claim.cards), ...(running.length === 0 ? ['No other lane is running, so no running card follows.'] : texts('running', running)), '{"verdict":"agree"|"disagree","reason":TEXT}'];
+      const prompt = ['Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.', ...readiness, ...texts('member', claim.cards), ...(running.length + empty.length === 0 ? ['No other lane is running, so no running card follows.'] : [...texts('running', running), ...empty]), '{"verdict":"agree"|"disagree","reason":TEXT}'];
       const r = command === undefined ? undefined : await run(command, args, { cwd: c.root, input: prompt.join('\n'), timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section (spec R29, R33)
       if (r?.timedOut) fail('agreement timed out'); // spec R34
       if (r && r.exitCode !== 0) fail(`agreement command exited ${r.exitCode}`);
