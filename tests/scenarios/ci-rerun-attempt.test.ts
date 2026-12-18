@@ -4,6 +4,7 @@ import { test, type TestContext } from 'node:test';
 import { candidateShaFor, goalForCards, InjectedShipPath, makeFixture, writeCard } from './_harness.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
+import { Journal } from '../../src/state/journal.ts';
 
 const TRANSIENT = '[CI-GATE-LOG] actions/runs/123/job/456\n[CI-GATE-RED] [{"name":"build","conclusion":"failure"}]\n[CI-GATE-STEP] {"check":"build","job":"456","step":{"number":1,"name":"Set up job","conclusion":"failure"}}';
 const CODE_DEFECT = '[CI-GATE-RED] job failed: https://github.com/o/r/actions/runs/123 ... AssertionError: expected 2 to equal 3';
@@ -99,5 +100,18 @@ for (const n of [1, 2]) {
     const red = { databaseId: 123, headSha: r.run().candidate!.sha, attempt: n + 1, status: 'completed', conclusion: 'failure' };
     assert.throws(() => r.settle(() => (r.reconcile({ attempt: n + 1, conclusion: 'success' }), red)), /changed since it was read/);
     assert.deepEqual([r.reruns(), r.fx.events(r.goalId).filter((e) => e.type === 'OPERATION_RECONCILED').map((e) => e.data['outcome'])], [[['123', n, 'success']], ['success']]);
+  });
+
+  test(`R3 decision 2 F3: an event append that fails after the settling save stays owed, and a later reconcile appends it once [R4] [R5]`, (t) => {
+    const r = rig(t, n);
+    const original = Journal.prototype.append;
+    const append = t.mock.method(Journal.prototype, 'append', function (this: Journal, e: Parameters<Journal['append']>[0]) {
+      if (e.type === 'OPERATION_RECONCILED') throw new Error('EIO: injected');
+      return original.call(this, e);
+    });
+    assert.throws(() => r.reconcile({ attempt: n + 1, conclusion: 'success' }), /EIO: injected/);
+    append.mock.restore();
+    assert.deepEqual([r.reconcile({ attempt: n + 1, conclusion: 'success' }), r.reconcile({ attempt: n + 1, conclusion: 'success' }), r.reruns()], ['SHIP', 'SHIP', [['123', n, 'success']]]);
+    assert.deepEqual(r.fx.events(r.goalId).filter((e) => e.type === 'OPERATION_RECONCILED').map((e) => [e.data['outcome'], e.data['attempt'], e.data['sourceAttempt']]), [['success', n + 1, n]]);
   });
 }
