@@ -71,7 +71,6 @@ Issue 1139: an open goal with no card, such as a T1 goal before PLAN, counts as 
 
 ### How / Behaviour
 In `src/cli/main.ts`, the agree action keeps the unbound open goals as a list. It reads their card ids for the running cards as before. It names each goal of that list with no card after the running cards. The no-lane line checks both lists.
-CLI/API/state compatibility: Not applicable: only the prompt text changes; commands, options, exit codes and records stay the same.
 
 ### System impact
 Only the agreement prompt text changes. The ledger, the verdict record, replay and scheduling do not change.
