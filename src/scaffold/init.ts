@@ -162,7 +162,7 @@ export function initProject(options: InitOptions): InitReport {
   const target = path.resolve(options.target);
   const cardsDir = options.cardsDir ?? DEFAULT_CARDS_DIR;
   // Read before the first write, since init itself creates entries.
-  const noPackage = holdsContent(target) && !existsSync(path.join(target, 'package.json'));
+  const nodeSkip = !holdsContent(target) ? undefined : existsSync(path.join(target, 'package.json')) ? nodeWorkflowGap(target) : 'no package.json';
   const write = (rel: string, content: string | Buffer, mode: 'create' | 'force' = 'create') => {
     const dest = path.join(target, rel);
     if (existsSync(dest) && !(options.force || mode === 'force')) {
@@ -182,7 +182,7 @@ export function initProject(options: InitOptions): InitReport {
       const src = path.join(from, name);
       const rel = path.join(toRel, name).replace(/\\/g, '/');
       if (statSync(src).isDirectory()) copyTree(path.join(fromRel, name), path.join(toRel, name));
-      else if (noPackage && NODE_WORKFLOWS.has(rel)) report.skipped.push(`${rel} (no package.json)`);
+      else if (nodeSkip && NODE_WORKFLOWS.has(rel)) report.skipped.push(`${rel} (${nodeSkip})`);
       else if (rel !== '.claude/settings.json') write(rel, readFileSync(src));
     }
   };
@@ -358,6 +358,14 @@ function readPackage(target: string): { name?: string; dependencies?: unknown; d
   } catch {
     return {};
   }
+}
+
+/** Why CI cannot run the Node workflows in a target with a `package.json`, or undefined when it can (card T0-INIT-CI-DEPENDENCY): both run `npm ci` and `npx --no-install aidlc`. */
+function nodeWorkflowGap(target: string): string | undefined {
+  const pkg = readPackage(target);
+  if (pkg.name !== 'aidlc' && !holdsAidlc(pkg.dependencies) && !holdsAidlc(pkg.devDependencies)) return 'aidlc is not a dependency in package.json: run npm i -D github:Asun28/AIDLC, commit package.json and package-lock.json, then run aidlc init again';
+  if (!['package-lock.json', 'npm-shrinkwrap.json'].some((name) => existsSync(path.join(target, name)))) return 'no package-lock.json: run npm install, commit package-lock.json, then run aidlc init again';
+  return undefined;
 }
 
 /** Whether a dependency map holds the key `aidlc`, whatever its version; a value that is not an object lists nothing. */
