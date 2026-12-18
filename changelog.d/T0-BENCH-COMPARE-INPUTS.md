@@ -1,0 +1,1 @@
+- T0-BENCH-COMPARE-INPUTS (issue 1134): `aidlc review bench compare` gives `inconclusive` when a saved report selected no case, and when both reports give usable case file hashes it appends to the reason the count and the first three ids of the cases whose hashes differ, keeping the verdict.
