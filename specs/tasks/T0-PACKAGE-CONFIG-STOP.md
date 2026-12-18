@@ -122,7 +122,7 @@ Base: origin/main 75c046c0. The cited lines hold on this base: PREPARE at src/lo
 | 7 | `tests/surface/changelog-fragments.test.ts` | pass |
 | 8 | `npm run typecheck` (`check:tree` included) | exit 0 |
 
-DoD on the candidate, Windows, Node 22: exit 0; typecheck clean; the four DoD test files 35 of 35 pass. The 14 other files `aidlc cards impact` lists for release-runner.ts, with run-driver.test.ts, readme.test.ts and prose.test.ts: 240 tests, 237 pass, 3 skipped, 0 fail.
+DoD on the candidate, Windows, Node 22: exit 0; typecheck clean; the four DoD test files 35 of 35 pass. The 12 other files `aidlc cards impact` lists for release-runner.ts, with run-driver.test.ts, readme.test.ts and prose.test.ts: 240 tests, 237 pass, 3 skipped, 0 fail.
 
 Guard sweep (the guard the change adds is the moved stop condition; each mutant alone):
 
