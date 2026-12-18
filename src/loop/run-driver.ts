@@ -17,6 +17,8 @@ export interface RunDriverDeps {
 }
 
 const human = new Set(['ask', 'checkpoint', 'release', 'done', 'stop']);
+/** The goal state without the fields every goal write changes (card T0-PLAN-BOOKKEEPING-STALL). */
+const substance = (goal: object, runs: unknown) => JSON.stringify({ goal: { ...goal, writes: undefined, updatedAt: undefined, journalOwed: undefined }, runs });
 
 /** The controller and existing CLI commands own every transition. This function owns no state. */
 export async function runGoal(goalId: string, maxSteps: number, deps: RunDriverDeps): Promise<Directive> {
@@ -24,6 +26,7 @@ export async function runGoal(goalId: string, maxSteps: number, deps: RunDriverD
   const now = deps.now ?? (() => new Date().toISOString());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const generation = deps.controller.mustGoal(goalId).generation;
+  let bookkeepingPlan = false;
   for (let step = 0; ; step += 1) {
     const directive = deps.controller.next(goalId);
     if (directive.generation !== generation || human.has(directive.kind) || step >= maxSteps) return directive;
@@ -100,10 +103,17 @@ export async function runGoal(goalId: string, maxSteps: number, deps: RunDriverD
     }
     if (deps.controller.mustGoal(goalId).generation !== generation) return deps.controller.next(goalId);
     const afterGoal = deps.controller.mustGoal(goalId);
-    const after = JSON.stringify({ goal: afterGoal, runs: deps.store.listCardRuns(goalId).filter((run) => afterGoal.cards.includes(run.cardId)) });
+    const afterRuns = deps.store.listCardRuns(goalId).filter((run) => afterGoal.cards.includes(run.cardId));
+    const after = JSON.stringify({ goal: afterGoal, runs: afterRuns });
     if (after === before) {
       deps.onFailure?.('provider returned with no state transition');
       return directive;
     }
+    const bookkeeping = directive.kind === 'plan' && substance(afterGoal, afterRuns) === substance(goal, observed);
+    if (bookkeeping && bookkeepingPlan) {
+      deps.onFailure?.('provider changed only goal bookkeeping (writes, updatedAt, journalOwed) on two plan dispatches in a row');
+      return directive;
+    }
+    bookkeepingPlan = bookkeeping;
   }
 }
