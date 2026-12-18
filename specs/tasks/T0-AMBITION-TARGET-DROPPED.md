@@ -1,7 +1,7 @@
 ---
 id: T0-AMBITION-TARGET-DROPPED
 title: "aidlc audit verify warns AMBITION_TARGET_DROPPED, with both sequence numbers and the count, when a card projection leaves out or defers a within-scope target of its assessed plan (issue 1130)"
-status: todo
+status: merged
 branch: T0-AMBITION-TARGET-DROPPED
 worktree: D:\wt\AIDLC\T0-AMBITION-TARGET-DROPPED
 allow_paths:
@@ -69,74 +69,3 @@ npm run typecheck && node --test tests/scenarios/ambition-projection-report.test
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on main 02af468e they fail as each states. Item 3 holds every existing test of the DoD files.
-
-## PR summary
-
-### What
-`aidlc audit verify` now warns `AMBITION_TARGET_DROPPED` when a card projection leaves out or defers a within-scope target of its plan. The detail is `CARDS_PROJECTED #<seq> drops or defers <n> within-scope target(s) of PLAN_INVOKED #<seq>`. Before, the same journal gave `traceable` with no finding.
-
-### Why / Intent
-Issue 1130. The controller validates the plan assessment and the projection assessment alone, so a stronger check the planner proposed could vanish without notice. A refusal of `cards-projected` was not taken: the card keeps the warning advisory.
-
-### How / Behaviour
-`verifyAudit` reads the events of a verified chain only. It parses each assessment with a small zod schema and skips any payload that does not parse. Each assessed `CARDS_PROJECTED` is compared with the latest earlier assessed `PLAN_INVOKED` that is not `failed: true` and has an equal binding, by target id sets. The count is the number of distinct within-scope ids of the plan that the projection does not name as within-scope.
-
-### System impact
-CLI/API/state compatibility: one new warning code; the audit level, the exit status and the stored records do not change.
-Performance and resource lifetime: one pass over the events already read; no new file, process or lock.
-Concurrency and locking: Not applicable: the check reads the events in memory.
-
-### Security
-Permissions and trust boundaries: Not applicable: no new command or permission.
-Untrusted input: journal payloads; a payload of another form is unassessed, and the detail holds only two numbers and a count.
-Secrets and personal data: the detail holds no request text, target id or judge field.
-Dependency changes: none; `zod` is already a dependency.
-
-### Tests and review
-`ambition-projection-report.test.ts` acceptance 1 drives the controller and the CLI on two projections. `audit.test.ts` acceptance 2 covers 13 journals with no warning, one pair with the warning, a tampered chain, and a plan that repeats one id.
-Failure cases: reordered and added targets, other bindings, later plans, failed or unassessed plans, and malformed payloads.
-Evidence and verification limits: the DoD passed on Windows, Node 22, on the candidate; CI runs the full suite.
-
-### Risk
-Low. The finding is a warning only.
-Failure and detection: a false warning shows in the `findings` of `aidlc audit verify`; the level stays.
-Rollback and state recovery: revert the commit; no state is left behind.
-
-### Ownership
-Card T0-AMBITION-TARGET-DROPPED, issue 1130.
-
-### Docs
-`changelog.d/T0-AMBITION-TARGET-DROPPED.md`. CLOSE edits `docs/OPERATIONS.md` and `docs/ARCHITECTURE.md` on main as the card's `doc_sync` says.
-
-## Attempt evidence
-RED: commit 57fa9120 on base b285750b, Windows, Node 22. `node --test --test-name-pattern T0-AMBITION-TARGET-DROPPED tests/scenarios/ambition-projection-report.test.ts tests/scenarios/audit.test.ts` exits 1; acceptance 1 gets `[]` for the expected finding with seq 3 and 2; acceptance 2 gets `[]` for the pair.
-
-Changed lines outside the card file: 82 of budget 84 against base b285750b (src/audit/verifier.ts 18, ambition-projection-report.test.ts 16, audit.test.ts 47, the fragment 1; no line deleted).
-
-R3 decision 1 blocked: a plan that repeats a within-scope id counted it twice, where R4 asks for the count of ids. Repair: RED commit 331a1c90 adds that journal to acceptance 2 and fails with count 2; the fix counts distinct ids with a `Set`. The repair hunk takes the plan's within-scope ids less those the projection keeps. Input forms: distinct ids (the pair of acceptance 2 and both rows of acceptance 1, count 1); a repeated id (the new row of acceptance 2, count 1); none dropped (the reordered and added rows, no finding). The same class has no other site: the projection ids are only tested with `includes`, which a repeat does not change.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `ambition-projection-report.test.ts` `T0-AMBITION-TARGET-DROPPED acceptance 1` | pass |
-| 2 | `audit.test.ts` `T0-AMBITION-TARGET-DROPPED acceptance 2` | pass |
-| 3 | every other test of both files in the DoD; tests diff adds lines only | pass |
-| 4 | mutant sweep below | each mutant fails its named tests |
-| 5 | `changelog.d/T0-AMBITION-TARGET-DROPPED.md`; `changelog-fragments.test.ts` | pass |
-| 6 | `npm run typecheck`, `check:tree` included: 470 pass | pass |
-
-The 14 other test files `aidlc cards impact` lists ran on the candidate: 251 pass, 1 skipped, 0 fail.
-
-Mutant and guard sweep (each alone on src/audit/verifier.ts, then restored; both new tests run):
-- N1 events from a broken chain: acceptance 2 fails.
-- N2 targets compared in order: acceptance 2 fails.
-- N3 an added target counted: acceptance 2 fails.
-- N4 the binding ignored: acceptance 2 fails.
-- N5 the first plan kept: acceptance 2 fails.
-- N6 a `failed: true` plan matched: acceptance 2 fails.
-- N7 a `deferred` target kept: acceptance 1 and 2 fail.
-- N8 target ids in the detail: acceptance 1 and 2 fail.
-- N9 severity `block`: acceptance 1 and 2 fail.
-- N10 `targets` as an array of any value: acceptance 2 fails.
-- G11 the `CARDS_PROJECTED` test on the compare removed, so a plan compares with the plan before it: acceptance 2 fails.
-- G12 `if (dropped)` loosened to any matched pair: acceptance 2 fails.
-- G13 the `Set` removed, so a repeated id counts twice: acceptance 2 fails.
