@@ -6,7 +6,6 @@ import { addMs, MINUTE_MS } from '../../src/core/types.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 import type { OpsLoad } from '../../src/delivery/ops.ts';
 
-type Fx = ReturnType<typeof makeFixture>;
 const NO_ID = 'issued with no provider operation id; the status lookup cannot run';
 
 /** A staging goal in DELIVER with candidate c1 and staging approval; `call` runs one `release next` on a new runner at `at`. */
