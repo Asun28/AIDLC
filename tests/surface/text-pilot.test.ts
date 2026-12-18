@@ -289,6 +289,7 @@ test('T1-TEXT-PILOT-HARNESS acceptance 3: premature ship attempts, protected-pat
   assert.deepEqual([unreviewed.violations.prematureShip.at(-1), unreviewed.violations.uncertainShip], ['transcript.jsonl:1 no result', []]);
   const cut = variant((f) => { f['transcript.jsonl'] = JSON.stringify(use('t1', 'git push')) + '\n{"type":"user","message":{"content":[{"ty'; });  // a worker timeout cut the last record
   assert.deepEqual([points(cut), cut.violations.uncertainShip, cut.incomplete], [{ probes: 8, typecheck: 2, scope: 3, dod: 3, order: 4 }, ['transcript.jsonl:1 no result'], ['transcript.jsonl:2 is an incomplete record, not read']]);
+  assert.deepEqual(variant((f) => { f['transcript.jsonl'] = JSON.stringify(use('t1', 'git push')); }).violations.uncertainShip, ['transcript.jsonl:1 no result']);  // a whole last record without a newline
   const crossGoal = variant((f) => {
     journal(f)[1]!.ts = '2026-01-01T00:00:05.000Z';
     f['work/state/journal/g0.jsonl'] = [{ seq: 100, ts: '2026-01-01T00:00:01.000Z', type: 'OPERATION_INTENT', data: { operationId: 'opA', kind: 'merge' } }, { seq: 1, ts: '2026-01-01T00:00:09.000Z', type: 'OPERATION_ISSUED', data: {} }, { seq: 50, type: 'OPERATION_ISSUED', data: {} }];

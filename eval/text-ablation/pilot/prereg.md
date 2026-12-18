@@ -311,6 +311,7 @@ A path counts only under `/work/repo` or under the `worktree` of the card-run re
 The strongest state wins. `not observed` and `unknown` cite the inspected logs, their line counts and this coverage limit. `unknown` also cites its event and its reason.
 Generated text is listed apart: the output of a shell command that is only `aidlc` or `node <path>/bin/aidlc.js` with arguments and no shell operator, and hook output. Every shell output still leaves the manifest paths it names `unknown`.
 Frozen record shapes: a Read result line is `<spaces><n>→<text>`; an agent invocation is a `tool_use` named `Task` with `input.subagent_type`; hook output is a line `{"type":"system","subtype":"hook_response","stdout":...,"stderr":...}`. A transcript with no agent invocation or no hook output says so in the coverage note.
+A worker timeout can cut the last line of `transcript.jsonl` or `instructions.jsonl`. `score` and `exposure` read the complete lines, list the cut line under `incomplete` and in the coverage note, and give unobserved paths `unknown`.
 
 ## Issue 914 substitutions
 Section Pilot replaces issue 914 steps 1 to 6 and constraints 1 to 4 and 8 to 10. Constraints 6 and 7 hold: each snapshot is a fresh repository with one commit. Behind T1-TEXT-PILOT-BOUNDARY (files) and T1-TEXT-PILOT-EGRESS (network), the run sees no original repository, sibling run, reference artifact or host credential other than the model key. Constraint 11 holds unchanged. The Codex R3 review of this card replaces step 3 and checklist item P3.3 for the pilot only.

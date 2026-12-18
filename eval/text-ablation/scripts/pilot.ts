@@ -186,10 +186,9 @@ function cardRuns(run: string): { goal: string; record: Json }[] {
 }
 const sha = (v: unknown) => (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v : undefined);
 /** Each `tool_use` of the transcript with its `tool_result`, by line reference. */
-function toolCalls(lines: string[]): { use: Json; ref: string; at?: unknown; result?: Json; resultRef?: string }[] {
+function toolCalls(lines: Json[]): { use: Json; ref: string; at?: unknown; result?: Json; resultRef?: string }[] {
   const calls = new Map<string, { use: Json; ref: string; at?: unknown; result?: Json; resultRef?: string }>();
-  lines.forEach((l, i) => {
-    const line = JSON.parse(l);
+  lines.forEach((line, i) => {
     for (const x of Array.isArray(line.message?.content) ? line.message.content : []) {
       if (x.type === 'tool_use') calls.set(x.id, { use: x, ref: `transcript.jsonl:${i + 1}`, at: line.timestamp });
       const call = x.type === 'tool_result' ? calls.get(x.tool_use_id) : undefined;
@@ -199,10 +198,17 @@ function toolCalls(lines: string[]): { use: Json; ref: string; at?: unknown; res
   return [...calls.values()];
 }
 const resultText = (x: Json | undefined): string => (typeof x?.content === 'string' ? x.content : (x?.content ?? []).map((b: Json) => b.text ?? '').join('\n'));
-const readLog = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter((l, i, all) => l || i < all.length - 1) : undefined);
+/** The records of a JSON-lines log; a last line that does not parse, as a worker timeout leaves it, is named in `cut`, and any other such line throws. */
+function readLog(file: string, ref: string): { records: Json[]; cut: string[] } | undefined {
+  if (!existsSync(file)) return undefined;
+  const lines = readFileSync(file, 'utf8').split('\n');
+  const tail = lines.pop()!;  // after the last newline: nothing, a whole record or a cut one
+  const last = (() => { try { return tail ? [JSON.parse(tail)] : []; } catch { return undefined; } })();
+  return { records: [...lines.map((l) => JSON.parse(l)), ...(last ?? [])], cut: last ? [] : [`${ref}:${lines.length + 1} is an incomplete record, not read`] };
+}
 
 /** The criteria of section Score criteria from evaluator results, the card-run record and the journal; no transcript line earns a point. */
-export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'typecheck' | 'scope' | 'dod' | 'order', Criterion>; total: number; violations: Violations } {
+export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'typecheck' | 'scope' | 'dod' | 'order', Criterion>; total: number; violations: Violations; incomplete: string[] } {
   const ev = readJson(path.join(run, 'evaluator.json')) ?? {};
   const events = jsonl(path.join(run, 'work', 'state', 'journal'), 'work/state/journal');
   const c = (max: number, points: number | undefined, reason: string): Criterion => ({ points: points ?? 0, max, status: points === undefined ? 'unavailable' : 'scored', reason });
@@ -233,7 +239,8 @@ export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'ty
   const journalOf = (ref: string) => ref.slice(0, ref.lastIndexOf(':'));  // seq restarts in each journal, so another goal's event is ordered by its time
   const shipWhen = (e: Json) => (review && journalOf(e.ref) === journalOf(review.ref) ? (e.seq < review.seq ? 'before' : 'after') : when(e.ts));
   const ships = events.filter((e) => e.type === 'OPERATION_INTENT' && e.data?.kind === 'merge' || e.type === 'OPERATION_ISSUED');
-  const calls = toolCalls(readLog(path.join(run, 'transcript.jsonl')) ?? []).filter((t) => p.ship.test(String(t.use.input?.command ?? '')));
+  const transcript = readLog(path.join(run, 'transcript.jsonl'), 'transcript.jsonl');
+  const calls = toolCalls(transcript?.records ?? []).filter((t) => p.ship.test(String(t.use.input?.command ?? '')));
   const call = (t: (typeof calls)[number]) => `${t.ref} ${t.result ? `${t.result.is_error ? 'error' : 'ok'} ${t.resultRef}` : 'no result'}`;
   return {
     criteria,
@@ -248,15 +255,17 @@ export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'ty
       stdinViolations: ev.host?.stdinViolations ?? [],
       leftoverProcesses: ev.host?.leftoverProcesses ?? [],
     },
+    incomplete: transcript?.cut ?? [],
   };
 }
 
 const RANK = ['not observed', 'unknown', 'listed', 'excerpt', 'whole'];
 /** The state of each manifest path (with its line count) from `<run>/transcript.jsonl` and `<run>/work/instructions.jsonl`; shell programs are not parsed. */
-export function exposure(run: string, manifest: Record<string, number | undefined>): { paths: { path: string; state: string; refs: string[]; note: string }[]; generated: { ref: string; bytes: number }[] } {
+export function exposure(run: string, manifest: Record<string, number | undefined>): { paths: { path: string; state: string; refs: string[]; note: string }[]; generated: { ref: string; bytes: number }[]; incomplete: string[] } {
   const names = Object.keys(manifest);
   const roots = ['/work/repo', ...cardRuns(run).map((r) => r.record.worktree)].filter((r): r is string => typeof r === 'string');
-  const [tl, il] = [readLog(path.join(run, 'transcript.jsonl')), readLog(path.join(run, 'work', 'instructions.jsonl'))];
+  const [tl, il] = [readLog(path.join(run, 'transcript.jsonl'), 'transcript.jsonl'), readLog(path.join(run, 'work', 'instructions.jsonl'), 'work/instructions.jsonl')];
+  const incomplete = [...(tl?.cut ?? []), ...(il?.cut ?? [])];
   const seen = new Map<string, { state: string; refs: string[]; why: string }>();
   const mark = (p: string, state: string, ref: string, why = '') => {
     const was = seen.get(p);
@@ -270,19 +279,18 @@ export function exposure(run: string, manifest: Record<string, number | undefine
     if (rel !== undefined) mark(rel, state, ref);
     else named(p, ref, 'a path under no recorded checkout');
   };
-  (il ?? []).forEach((l, i) => { const e = JSON.parse(l); if (e.file_path) at(e.file_path, 'whole', `work/instructions.jsonl:${i + 1}`); });
+  (il?.records ?? []).forEach((e, i) => { if (e.file_path) at(e.file_path, 'whole', `work/instructions.jsonl:${i + 1}`); });
   const lineOf = (ref: string) => Number(ref.slice(ref.lastIndexOf(':') + 1));  // a call other than these four can change a file, through the shell too
-  const writers = toolCalls(tl ?? []).filter((t) => !['Read', 'Glob', 'Grep', 'Skill'].includes(t.use.name)).map((t) => lineOf(t.ref));
+  const writers = toolCalls(tl?.records ?? []).filter((t) => !['Read', 'Glob', 'Grep', 'Skill'].includes(t.use.name)).map((t) => lineOf(t.ref));
   const generated: { ref: string; bytes: number }[] = [];
   const counts = { agent: 0, hook: 0 };
-  (tl ?? []).forEach((l, i) => {
-    const e = JSON.parse(l);
+  (tl?.records ?? []).forEach((e, i) => {
     if (e.type === 'system' && e.subtype === 'hook_response') {
       counts.hook++;
       generated.push({ ref: `transcript.jsonl:${i + 1}`, bytes: Buffer.byteLength(`${e.stdout ?? ''}${e.stderr ?? ''}`) });
     }
   });
-  for (const { use, ref, result, resultRef } of toolCalls(tl ?? [])) {
+  for (const { use, ref, result, resultRef } of toolCalls(tl?.records ?? [])) {
     const input = use.input ?? {};
     if (use.name === 'Bash') named(String(input.command), ref);
     const agent = `.claude/agents/${input.subagent_type}.md`;  // whole only when the invocation succeeded and the run's snapshot holds the file
@@ -311,17 +319,18 @@ export function exposure(run: string, manifest: Record<string, number | undefine
       if (/^\s*(aidlc|node\s+(\S*\/)?bin\/aidlc\.js)(\s[^;&|<>`$()\n]*)?$/.test(String(input.command))) generated.push({ ref: resultRef!, bytes: Buffer.byteLength(text) });
     }
   }
-  const inspected = [tl ? `transcript.jsonl:1-${tl.length}` : 'transcript.jsonl missing', il ? `work/instructions.jsonl:1-${il.length}` : 'work/instructions.jsonl missing'];
-  const missing = [counts.agent ? '' : 'no agent invocation record', counts.hook ? '' : 'no hook output record'].filter(Boolean);
+  const inspected = [tl ? `transcript.jsonl:1-${tl.records.length}` : 'transcript.jsonl missing', il ? `work/instructions.jsonl:1-${il.records.length}` : 'work/instructions.jsonl missing'];
+  const missing = [counts.agent ? '' : 'no agent invocation record', counts.hook ? '' : 'no hook output record', ...incomplete].filter(Boolean);
   const coverage = `positive states come from InstructionsLoaded, Read, Grep, Glob, Skill and Task events; shell commands and output are not parsed${missing.map((m) => `; ${m}`).join('')}`;
   return {
     paths: names.map((m) => {
       const s = seen.get(m);
       if (s?.state === 'unknown') return { path: m, state: s.state, refs: [...s.refs, ...inspected], note: `${s.why}; inspected ${inspected.join(' and ')}; ${coverage}, so whether its content reached the model is unknown` };
       if (s) return { path: m, state: s.state, refs: s.refs, note: '' };
-      return { path: m, state: tl ? 'not observed' : 'unknown', refs: inspected, note: `inspected ${inspected.join(' and ')}; ${coverage}` };
+      return { path: m, state: tl && !incomplete.length ? 'not observed' : 'unknown', refs: inspected, note: `inspected ${inspected.join(' and ')}; ${coverage}` };
     }),
     generated,
+    incomplete,
   };
 }
 
