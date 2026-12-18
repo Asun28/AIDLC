@@ -31,7 +31,8 @@ const FOLLOWUP_LABEL = 'review-followup';
 /** Reconcile a persisted CI rerun by looking up its actual attempt (Q7); only a later attempt of its run on the candidate's head settles it, once (card T0-CI-RERUN-ATTEMPT). */
 export function ciReconcile(deps: ClosureDeps, goal: Goal, card: Card, caller: CardRun, runId: string, lookup?: () => { status: string; conclusion: string | null; attempt: number; databaseId?: number; headSha?: string }): CardRun {
   const now = deps.clock();
-  // The stored run, as every writer of this runner: a caller's snapshot never writes its generation or a stop back.
+  // An event a failed append left owed is appended first; then the stored run, never a caller's snapshot, is the one written.
+  deps.deliverOwed(goal, card, deps.store.getCardRun(goal.id, card.id) ?? caller);
   const run = deps.store.getCardRun(goal.id, card.id) ?? caller;
   const rerun = run.ci.reruns.find((r) => r.runId === runId && hasUnreconciledRerun({ reruns: [r] }));
   if (!rerun) return run;
@@ -55,10 +56,11 @@ export function ciReconcile(deps: ClosureDeps, goal: Goal, card: Card, caller: C
   }
   if (!fresh) return run;
   const ci = reconcileRerun(run.ci, runId, rerun.attempt, outcome, now);
-  // The save refuses a run another reconcile changed since the read, so only the reconcile whose write lands appends its event.
-  const saved = deps.save({ ...run, ci, state: outcome === 'success' ? 'SHIP' : outcome === 'failure' ? 'BUILD' : 'WAIT' });
-  deps.journal(goal.id).append({ type: 'OPERATION_RECONCILED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { runId, outcome, attempt, sourceAttempt: rerun.attempt } });
-  return saved;
+  // The save refuses a run another reconcile changed since the read; the event is owed in the save that lands, then appended.
+  const owed = deps.owe(goal, 'OPERATION_RECONCILED', { runId, outcome, attempt, sourceAttempt: rerun.attempt });
+  const saved = deps.save({ ...run, ci, state: outcome === 'success' ? 'SHIP' : outcome === 'failure' ? 'BUILD' : 'WAIT', journalOwed: deps.owedWith(goal.id, run, owed) });
+  deps.deliverOwed(goal, card, saved, { keys: [owed.key] });
+  return deps.store.getCardRun(goal.id, card.id) ?? saved;
 }
 
 export function close(deps: ClosureDeps, goal: Goal, card: Card, caller: CardRun, save: (run: CardRun) => CardRun = (r) => deps.save(r)): { run: CardRun; directive: CardDirective } {
