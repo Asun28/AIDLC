@@ -75,6 +75,8 @@ Attempt 1, base origin/main efe80d79, Windows, Node 22. PRs 1148, 1161 and 1173 
 
 Attempt 2 repairs R3 decision 1, finding F1 (missing-queue-read-assertion). Acceptance 1 checked the GraphQL calls only before the two resumes, so a resume that kept the wait without a read passed. The test now asserts that each resume makes one or more new reads, each the read of PR 42. A failed read makes up to three calls, because the PR read probe retries a failed gh call. Input forms of the repair hunk: a read of `true` (one call) and a failed read (three calls), both in acceptance 1. The other sites of the class: acceptance 2 rows each end on the first read; acceptance 3 row 1 asserts the eviction text, which needs the read. M4b fails acceptance 1 and 3; M1 to M14 give the results of the table again on the attempt 2 copy.
 
+Attempt 3 repairs R3 decision 2, finding F2 (missing-queued-ci-gate-assertion). The check-run read of the CI gate always answered green and was not counted, so a queued resume that ran the gate first passed. The fixture now counts check-run reads. Acceptance 1 and acceptance 3 assert one read in all: the one of the first ship. Input forms of the repair hunk: a queued resume that reads `true`, one whose read fails, and the eviction, moved head and deadline rows of acceptance 3. M16 moves the queued lines of `resumeCi` after `[CI-GATE-PASS]`: it passed under the attempt 2 test and fails acceptance 1 and 3 now. M1 to M14 give the results of the table again on the attempt 3 copy.
+
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `tests/scenarios/merge-queue.test.ts`, acceptance 1, which since attempt 2 also asserts that each resume makes a new queue read of PR 42 | pass; RED on base as stated above |
@@ -105,6 +107,7 @@ Guard sweep (each loosened form, then the tests that failed):
 | M13 | the queue read also on a MERGED view | acceptance 2 |
 | M14 | the queue read on every resume, queued or not | 6 tests of tests/infra/github-ship.test.ts and tests/infra/github-ship-resume-draft-ready.test.ts (the resume tests script no `gh api graphql`, so the failed read keeps a wait) |
 | M15 | the wait without the `run.candidate` and `run.ownerGeneration` check | equivalent: the ship path runs only with a bound candidate and owner generation, and the typecheck refuses the `ciWait` without them |
+| M16 | the queued handling of the resume moved after the CI gate (R3 decision 2, F2) | acceptance 1, acceptance 3; it passed under the attempt 2 test |
 
 Other checks on the candidate: the 22 test files of the card's sweep and of `cards impact` for the ship and CI wait paths (726 tests) pass. `src/loop/card-ship-result.ts` is 50477 bytes, under the 53000 bytes of rule A9; the card's sweep cited 49958 on 828b45cf, before PR 1161 added its lines. Changed lines outside the card file: 120 of budget 147 (src 33, the test file 86, the fragment 1).
 

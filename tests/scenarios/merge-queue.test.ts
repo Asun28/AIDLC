@@ -21,14 +21,14 @@ function rig(t: TestContext) {
   const r = fx.runner().next(g(), card, fx.controller.ensureCardRun(g(), 'T1-QUEUE'));
   fx.runner().recordAttempt(g(), card, fx.runner().next(g(), card, r.run).run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: HEAD });
   mkdirSync(path.join(fx.config.worktreeRoot, 'T1-QUEUE', '.review'), { recursive: true });
-  const state = { pr: 'OPEN', head: HEAD, queued: true as unknown, merges: 0, pushes: 0, asked: [] as string[][] };
+  const state = { pr: 'OPEN', head: HEAD, queued: true as unknown, merges: 0, pushes: 0, checks: 0, asked: [] as string[][] };
   const script = scriptedRunner({
     'gh api user -q .login': { stdout: 'alice\n' },
     'git add -A': {}, 'git diff --cached --quiet': {}, 'git rev-parse --verify HEAD': { stdout: `${HEAD}\n` },
     'git fetch': {}, 'git rev-parse --verify --quiet refs/remotes/origin/main^{commit}': { stdout: `${'d'.repeat(40)}\n` },
     'git merge-tree --write-tree HEAD': { stdout: `${'f'.repeat(40)}\n` }, 'git push': () => ((state.pushes += 1), {}),
     'gh pr list': { stdout: '[]' }, 'gh pr create': { stdout: 'https://github.com/o/r/pull/42\n' },
-    'gh api repos/o/r/commits': { stdout: JSON.stringify({ check_runs: [{ name: 'check', status: 'completed', conclusion: 'success' }] }) },
+    'gh api repos/o/r/commits': () => ((state.checks += 1), { stdout: JSON.stringify({ check_runs: [{ name: 'check', status: 'completed', conclusion: 'success' }] }) }),
     'gh pr merge': () => ((state.merges += 1), {}), 'gh api graphql': (args) => (state.asked.push(args), state.queued === 'unreadable' ? { exitCode: 1 } : { stdout: JSON.stringify({ data: { repository: { pullRequest: { isInMergeQueue: state.queued } } } }) }),
     'gh pr view 42 --repo o/r --json': () => ({ stdout: JSON.stringify({ number: 42, state: state.pr, headRefOid: state.head, baseRefName: 'main', mergeCommit: state.pr === 'MERGED' ? { oid: MERGE } : null, isDraft: false }) }),
     [`git rev-parse ${MERGE}^{tree}`]: { stdout: `${TREE}\n` },
@@ -38,7 +38,7 @@ function rig(t: TestContext) {
   const runner = () => new CardRunner({ ...fx.deps, config: { ...fx.config, shipPath: 'github', repository: 'o/r', github }, shipPath: new GitHubShipPath({ mainRoot: fx.tmp, worktreeRoot: fx.config.worktreeRoot, repository: 'o/r', runner: script, ...github, sleep: () => {} }), runner: script });
   const run = () => fx.store.getCardRun(goalId, 'T1-QUEUE')!;
   const next = () => runner().next(g(), card, run());
-  return { fx, state, run, next, counts: () => [state.merges, state.pushes] };
+  return { fx, state, run, next, counts: () => [state.merges, state.pushes, state.checks] };
 }
 
 test('acceptance 1: PR 42 in the merge queue after the merge: a wait, twice, then MERGED closes, with one push and one merge [R1] [R2] [R3]', (t) => {
@@ -51,10 +51,10 @@ test('acceptance 1: PR 42 in the merge queue after the merge: a wait, twice, the
     r.state.queued = queue;
     const before = r.state.asked.length;
     // Each resume reads the queue of PR 42 again (a failed read is retried); a wait kept without that read does not pass.
-    assert.deepEqual([r.next().directive.kind, r.counts(), [...new Set(r.state.asked.slice(before).map((a) => a.join(' ')))]], ['wait', [1, 1], [read]], `queue read ${String(queue)}`);
+    assert.deepEqual([r.next().directive.kind, r.counts(), [...new Set(r.state.asked.slice(before).map((a) => a.join(' ')))]], ['wait', [1, 1, 1], [read]], `queue read ${String(queue)}`);
   }
   r.state.pr = 'MERGED';
-  assert.deepEqual([r.next().directive.kind, r.run().mergeVerified, r.counts()], ['close', true, [1, 1]]);
+  assert.deepEqual([r.next().directive.kind, r.run().mergeVerified, r.counts()], ['close', true, [1, 1, 1]]);
 });
 
 test('acceptance 2: MERGED at once closes; PR 42 open and not confirmed in the queue is STOP, never merged [R1] [R4]', (t) => {
@@ -80,7 +80,7 @@ test('acceptance 3: PR 42 leaves the queue unmerged, moves to another head, or t
     r.next();
     change(r);
     const out = r.next();
-    assert.deepEqual([out.directive.kind, r.run().mergeVerified, r.counts()], ['stop', false, [1, 1]], out.directive.narration);
+    assert.deepEqual([out.directive.kind, r.run().mergeVerified, r.counts()], ['stop', false, [1, 1, 1]], out.directive.narration);
     assert.match(out.directive.narration, why);
   }
 });
