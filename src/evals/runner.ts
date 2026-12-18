@@ -102,6 +102,7 @@ export function protectedDirsFor(dir: string): string[] {
 export function loadEvals(dir: string, options: { protectedDirs?: readonly string[] } = {}): EvalCase[] {
   if (!existsSync(dir)) return [];
   const protectedDirs = options.protectedDirs ?? protectedDirsFor(dir);
+  const fileOf = new Map<string, string>();
   return readdirSync(dir)
     .filter((n) => n.endsWith('.json'))
     .sort()
@@ -117,6 +118,9 @@ export function loadEvals(dir: string, options: { protectedDirs?: readonly strin
         const rule = value === undefined ? undefined : casePathRule(value);
         if (rule) throw new Error(`eval case ${c.id}: the \`${field}\` ${JSON.stringify(value)} ${rule}`);
       }
+      const first = fileOf.get(c.id);
+      if (first !== undefined) throw new Error(`eval case files ${JSON.stringify(first)} and ${JSON.stringify(file)} both have the id ${JSON.stringify(c.id)}`);
+      fileOf.set(c.id, file);
       return c;
     });
 }

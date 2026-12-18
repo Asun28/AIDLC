@@ -1,0 +1,1 @@
+- T0-EVAL-DUPLICATE-ID: `aidlc evals run` and `loadEvals` refuse a case file whose id an earlier file of the directory has, naming both files and the id, before any case runs (issue 1126).
