@@ -1,7 +1,7 @@
 ---
 id: T0-AMBITION-TARGET-DROPPED
 title: "aidlc audit verify warns AMBITION_TARGET_DROPPED, with both sequence numbers and the count, when a card projection leaves out or defers a within-scope target of its assessed plan (issue 1130)"
-status: todo
+status: merged
 branch: T0-AMBITION-TARGET-DROPPED
 worktree: D:\wt\AIDLC\T0-AMBITION-TARGET-DROPPED
 allow_paths:

@@ -1,0 +1,1 @@
+- T0-PLAN-BOOKKEEPING-STALL (issue 1127): `aidlc run` reports a failure and returns the `plan` directive with no further provider call when two `plan` dispatches in a row change only the goal's `writes`, `updatedAt` and `journalOwed`; one such dispatch, such as an `intent-accepted` report, is still allowed.

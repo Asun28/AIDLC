@@ -1,7 +1,7 @@
 ---
 id: T0-PLAN-BOOKKEEPING-STALL
 title: "aidlc run reports a failure and makes no further provider call when two plan dispatches in a row change only the goal's writes, updatedAt and journalOwed (issue 1127)"
-status: todo
+status: merged
 branch: T0-PLAN-BOOKKEEPING-STALL
 worktree: D:\wt\AIDLC\T0-PLAN-BOOKKEEPING-STALL
 allow_paths:

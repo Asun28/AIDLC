@@ -367,6 +367,66 @@ test('provider text without a reported transition is an unsuccessful run', async
   } finally { fx.cleanup(); }
 });
 
+type PlannerReport = ['intent-accepted' | 'plan-produced' | 'plan-failed', Record<string, unknown>];
+const ack: PlannerReport = ['intent-accepted', {}];
+const planned: PlannerReport = ['plan-produced', { planRef: 'plans/feature.md' }];
+
+/** A planner stub: on call i it makes report i of the script (the last one after the end), then returns `ok`. */
+function reportingPlanner(fx: ReturnType<typeof makeFixture>, goalId: string, script: PlannerReport[]) {
+  const provider = new MockProvider();
+  const complete = provider.complete.bind(provider);
+  provider.complete = async (request) => {
+    const [result, data] = script[Math.min(provider.calls.length, script.length - 1)]!;
+    fx.controller.report({ goalId, generation: 0, result, data });
+    return complete(request);
+  };
+  return provider;
+}
+
+function bookkeepingRun(fx: ReturnType<typeof makeFixture>, goalId: string, script: PlannerReport[], maxSteps: number, failures: string[]) {
+  const provider = reportingPlanner(fx, goalId, script);
+  return runGoal(goalId, maxSteps, { controller: fx.controller, store: fx.store, queue: fx.queue, provider, cwd: fx.tmp, now: fx.now, onFailure: (reason) => failures.push(reason) }).then((directive) => [provider.calls.length, failures.length, directive.kind] as const);
+}
+
+test('T0-PLAN-BOOKKEEPING-STALL acceptance 1: a planner that changes only goal bookkeeping twice is reported once and the goal stays resumable', async () => {
+  const fx = makeFixture();
+  try {
+    const goal = fx.controller.createGoal({ text: 'Create a useful feature', source: 'natural-language', explicitSize: 'T1', affectedSurfaces: [] });
+    const failures: string[] = [];
+    const provider = reportingPlanner(fx, goal.id, [ack]);
+    const directive = await runGoal(goal.id, 4, { controller: fx.controller, store: fx.store, queue: fx.queue, provider, cwd: fx.tmp, now: fx.now, onFailure: (reason) => failures.push(reason) });
+    assert.equal(provider.calls.length, 2);
+    assert.equal(failures.length, 1);
+    assert.match(failures[0]!, /only goal bookkeeping/);
+    assert.equal(directive.kind, 'plan');
+    const after = fx.goal(goal.id);
+    assert.deepEqual([after.state, after.terminal, after.stop, after.counters.planningInvocations], ['PLAN', false, undefined, 0]);
+    assert.deepEqual(await bookkeepingRun(fx, goal.id, [planned], 1, failures), [1, 1, 'project-cards']);
+  } finally { fx.cleanup(); }
+});
+
+test('T0-PLAN-BOOKKEEPING-STALL acceptance 2: one acknowledgement before a plan, and a plan attempt between acknowledgements, are progress', async () => {
+  for (const [script, maxSteps, expected] of [
+    [[ack, planned], 2, [2, 0, 'project-cards']],
+    [[ack, ['plan-failed', { detail: 'retry' }], ack, ack], 6, [4, 1, 'plan']],
+  ] as const) {
+    const fx = makeFixture();
+    try {
+      const goal = fx.controller.createGoal({ text: 'Create a useful feature', source: 'natural-language', explicitSize: 'T1', affectedSurfaces: [] });
+      assert.deepEqual(await bookkeepingRun(fx, goal.id, script as unknown as PlannerReport[], maxSteps, []), expected);
+    } finally { fx.cleanup(); }
+  }
+});
+
+test('T0-PLAN-BOOKKEEPING-STALL acceptance 3: a directive other than plan continues on a bookkeeping-only change', async () => {
+  const fx = makeFixture();
+  try {
+    const goal = fx.controller.createGoal({ text: 'Create a useful feature', source: 'natural-language', explicitSize: 'T1', affectedSurfaces: [] });
+    fx.controller.report({ goalId: goal.id, generation: 0, result: 'plan-produced', data: { planRef: 'plans/feature.md' } });
+    assert.deepEqual(await bookkeepingRun(fx, goal.id, [ack], 3, []), [3, 0, 'project-cards']);
+  } finally { fx.cleanup(); }
+});
+
 test('an ordinary wait polls at most max-steps without a provider call', async () => {
   const fx = makeFixture();
   try {

@@ -1,7 +1,7 @@
 ---
 id: T0-QUOTA-HEADER-DELAY
 title: "A claude-api quota hold takes its delay from retry-after-ms, else retry-after, and a streamed error event the word rule holds keeps that header delay (issue 1104)"
-status: todo
+status: merged
 branch: T0-QUOTA-HEADER-DELAY
 worktree: D:\wt\AIDLC\T0-QUOTA-HEADER-DELAY
 allow_paths:

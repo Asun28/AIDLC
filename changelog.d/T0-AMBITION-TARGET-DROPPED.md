@@ -1,0 +1,1 @@
+- T0-AMBITION-TARGET-DROPPED (issue 1130): `aidlc audit verify` warns `AMBITION_TARGET_DROPPED`, with both sequence numbers and the count, when an assessed `CARDS_PROJECTED` leaves out or defers a within-scope target of the latest assessed, not failed `PLAN_INVOKED` before it with the same binding; the audit level and the exit status do not change.
