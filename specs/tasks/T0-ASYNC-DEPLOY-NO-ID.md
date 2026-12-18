@@ -1,0 +1,64 @@
+---
+id: T0-ASYNC-DEPLOY-NO-ID
+title: "An asynchronous release step whose output names no provider operation id is UNKNOWN, and from the attempt deadline a release operation still running waits with the reconcile commands until the grace ends, then stops the attempt for time (issue 1114)"
+status: todo
+branch: T0-ASYNC-DEPLOY-NO-ID
+worktree: D:\wt\AIDLC\T0-ASYNC-DEPLOY-NO-ID
+allow_paths:
+  - src/loop/release-runner.ts
+  - tests/scenarios/release-async-no-id.test.ts
+  - changelog.d/T0-ASYNC-DEPLOY-NO-ID.md
+  - specs/tasks/T0-ASYNC-DEPLOY-NO-ID.md
+dod_command: npm run typecheck && node --test tests/scenarios/release-async-no-id.test.ts tests/scenarios/release.test.ts tests/scenarios/release-reissue.test.ts tests/surface/changelog-fragments.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R1. IF the command of a deploy or recover step reports `issued` and names no provider operation id, THEN the release runner shall record the operation as UNKNOWN with the error `issued with no provider operation id; the status lookup cannot run`.
+  - R2. WHEN the operation of a step that `release next` has just issued is not `running`, `release next` shall continue in the same call as after a recorded outcome, so an UNKNOWN operation gets the `unknown:<ids>` wait that names `aidlc ops reconcile` for each operation.
+  - R3. WHILE an operation of the attempt is `issued` or `running` and the time is at or after the attempt deadline, `release next` shall wait on `unknown:<ids>` with `until` the end of the grace and the reconcile commands, as for an UNKNOWN operation.
+  - R4. At or after the attempt deadline plus the goal's `deadlines.graceMs`, `release next` shall stop the attempt with STOP/time and the open operations in `unresolvedOperations`, and the ledger record shall stay open.
+  - R5. Before the attempt deadline, an `issued` or `running` operation shall keep the `operations:<ids>` wait. The runner shall never issue the step's command again.
+  - R6. `changelog.d/T0-ASYNC-DEPLOY-NO-ID.md` shall hold one line, in the form of `changelog.d/README.md`, that states the deliverable.
+acceptance:
+  - 1. `tests/scenarios/release-async-no-id.test.ts`, new, T0-ASYNC-DEPLOY-NO-ID acceptance 1. A staging goal in DELIVER with candidate c1 and staging approval binds the asynchronous deploy of `opsConfigured`. The deploy exits 0 with stdout `accepted`. The ledger record is UNKNOWN with no provider id and the R1 error. The issuing call and the next call each wait on `unknown:<op>` and name `aidlc ops reconcile <op> --status`. A call 1 ms after the grace ends gives `stop`, STOP/time with `unresolvedOperations` [op] and the record still UNKNOWN. One deploy command ran and no status lookup. RED on 0190a1ef: the record is `running` with no error. [R1] [R2] [R4] [R5] [dod arm 2]
+  - 2. Same file, new, T0-ASYNC-DEPLOY-NO-ID acceptance 2. The deploy prints `ok id=dep1`, and every status lookup prints `running`. At 1 ms before the attempt deadline the call waits on `operations:<op>` with no `until`. At the deadline and at 1 ms before the grace ends it waits on `unknown:<op>` until the grace end and names `aidlc ops reconcile`. A call 1 ms after the grace ends gives STOP/time with [op]; the record stays `running` with `dep1`. One deploy command ran. RED on 0190a1ef: the call at the deadline waits on `operations:<op>` with no `until`. [R3] [R4] [R5] [dod arm 2]
+  - 3. Same file, new, T0-ASYNC-DEPLOY-NO-ID acceptance 3, three rows. No `statusLookup` bound, with `id=dep1`: the lookup records UNKNOWN, and a call after the grace gives STOP/time with the record UNKNOWN `dep1`. A lookup that prints `succeeded` before the deadline gives `stage`. No provider id, then `ops.reconcile` records `running` with `dep1`: the next call, by a new runner, looks it up and gives `stage`, with one deploy and the record `succeeded`. Each call builds a new runner, as each `aidlc release next` does. Passes on the base. [R2] [R5] [dod arm 2]
+  - 4. Mutant sweep in the attempt evidence. Each mutant runs alone in a copy, and its named tests fail. M1 `issued` maps to `running` without an id: item 1. M2 no deadline check on running operations: item 2. M3 only `succeeded` and `failed` continue after the issue: item 1. M4 the check only after the grace ends: item 2. M5 `>` in place of `>=` at the deadline: item 2. M6 the record keeps the error of the command: item 1. [R1] [R2] [R3] [R4]
+  - 5. Existing tests. No existing line of a test file changes. Every test of `tests/scenarios/release.test.ts` and `tests/scenarios/release-reissue.test.ts` passes. [R5] [dod arm 2]
+  - 6. The changelog fragment meets R6, and `tests/surface/changelog-fragments.test.ts` passes. [R6] [dod arm 2]
+  - 7. The typecheck is clean, `check:tree` included. [dod arm 1]
+depends_on: []
+budget: 137
+tdd: true
+diagnosis:
+  root_cause: "`executeOperation` returns `issued` for an asynchronous binding whether or not `operationIdPattern` matched (src/delivery/ops.ts:162, :166). `issue` maps `issued` to `running` without an id (src/loop/release-runner.ts:539) and returns a wait (:546-547). `step` skips the lookup of an operation without a provider id (:288). It then waits on every `issued` or `running` operation (:302-303) before any deadline check, so the grace check of `unknownOutcome` (:456-460) is never reached. The same wait holds a valid id whose lookup answers `running` forever."
+  same_class: "Every path that waits on an open release operation. `settleStep` (src/loop/release-runner.ts:472) sends any open record under the step's key, `running` included, to `unknownOutcome` (:478), which already enforces the grace. An `intended` or UNKNOWN operation goes there too (:305-306). The goal-level reconcile (src/loop/controller.ts:301-305) waits on unresolved operations until the goal deadline plus grace and then stops the goal; it is unchanged. `aidlc goal reconcile` (src/cli/main.ts:601-607) lists an operation without a provider id as `manual: aidlc ops reconcile`, which matches R1. Card-level operations (src/loop/card-assess.ts:185-186) are merges, not release steps."
+sweep: "Base: main 0190a1ef; main 0b15ce5c changes only specs/tasks/T1-TEXT-PILOT-HARNESS.md. Lines read with `grep -n` on the base. The prototype ran the 20 test files that name OBSERVE, ReleaseRunner, `opsConfigured`, `executeOperation` or `lookupOperation`, tests/infra/ops, tests/scenarios/release, release-lease, release-reissue, release-report-step and health-op among them: 275 pass, 3 skipped, 0 fail. The DoD passed in the prototype, exit 0. `aidlc cards impact` also lists tests/surface/grace-once, ledger-open-sets and removed-surface for release-runner.ts: 28 pass. It lists one open card on these paths: T0-HEALTH-SAMPLE-WINDOW also changes src/loop/release-runner.ts (OBSERVE only), so the two run in separate lanes. The four running lanes (T0-AUDIT-TEST-GAPS, T0-REPRO-EVIDENCE-BIND, T0-SHIP-REQUEST-STAGE, T0-SHIP-CI-NARRATIVE) share no path with this card."
+forbid:
+  - network
+  - "a change to an existing line of a test file"
+  - "a new file under src/"
+non_goals:
+  - "option B of the issue: no lookup by the idempotency key"
+  - "`executeOperation` (src/delivery/ops.ts): it still returns `issued` with no id; the release runner decides the status"
+  - "the goal-level reconcile of `aidlc next`, which keeps the goal deadline plus grace"
+hygiene: "Issue 1114, option A. Prototype on 0190a1ef: 109 changed lines outside the card file (src/loop/release-runner.ts 10, the test file 98, the fragment 1). Budget 137 is 125% of 109, rounded up. RED, Windows, Node 22.23.1: `node --test tests/scenarios/release-async-no-id.test.ts` exits 1, 2 of 3 tests fail. Item 1: deepStrictEqual gets ['running', undefined, undefined], expected ['UNKNOWN', undefined, 'issued with no provider operation id; the status lookup cannot run']. Item 2: the second wait gets ['operations:<op>', undefined, false], expected ['unknown:<op>', '2026-09-11T03:05:00.000Z', true]. Item 3 passes on the base. Each mutant of item 4 failed its named test in the prototype. Lessons checked (docs/LESSONS.md, ten newest): T0-EVALS-EXIT-LOAD (run the mutants in copies with a node_modules junction); T1-RUNNER-SPLIT-ATTEMPT (run every test `cards impact` lists for release-runner.ts before R3); T0-CARD-SIZE-PATHS (line numbers read with grep -n on the base); T0-BASE-SYNC-CLEAN-MERGE (the new tests spawn no git process). Older: T0-BOARD-OWNER-WAIT (each same_class reader is changed or shown to agree)."
+doc_sync: "docs/OPERATIONS.md, the release rules after `async: true means exit zero is only issued and the outcome comes from statusLookup`: state that an asynchronous step whose output names no provider id is UNKNOWN, and that from the attempt deadline a running operation waits on `unknown:<ids>` with the reconcile commands until the grace ends, then stops the attempt with STOP/time. changelog.d/T0-ASYNC-DEPLOY-NO-ID.md."
+---
+
+# T0-ASYNC-DEPLOY-NO-ID
+
+Issue: 1114
+
+## Deliverable
+A release whose asynchronous deploy lost its provider id, or whose provider reports `running` forever, ends in a bounded handoff. It waits with the `aidlc ops reconcile` commands, stops with STOP/time when the grace ends and keeps the open ledger record. The deploy command runs once.
+
+## Context
+An asynchronous deploy whose output does not match `operationIdPattern` is recorded `running` with no id. `release next` cannot look it up and waits on it with no deadline. A known id whose lookup always answers `running` waits the same way. The issue's option A records an unqueryable submission as UNKNOWN and reuses the reconcile instructions of `unknownOutcome`. It also applies the attempt deadline plus grace to the operations still open.
+
+## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
+```powershell
+npm run typecheck && node --test tests/scenarios/release-async-no-id.test.ts tests/scenarios/release.test.ts tests/scenarios/release-reissue.test.ts tests/surface/changelog-fragments.test.ts
+```
+- Expected exit code: 0
+- Assertion: items 1 and 2 pass; on main 0190a1ef they fail as each states. Item 3 and every test of the other DoD files pass.
