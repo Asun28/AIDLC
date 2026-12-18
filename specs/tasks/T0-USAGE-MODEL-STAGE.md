@@ -1,7 +1,7 @@
 ---
 id: T0-USAGE-MODEL-STAGE
 title: "`bench/outcome` adds the view `summary_usage_by_model_stage`: rows, tokens by kind, one-hour cache writes, list-price cost and unpriced rows per source, model and stage, unattributed rows included (issue 1137)"
-status: todo
+status: merged
 branch: T0-USAGE-MODEL-STAGE
 worktree: D:\wt\AIDLC\T0-USAGE-MODEL-STAGE
 allow_paths:
