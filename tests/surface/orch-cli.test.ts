@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -511,6 +511,36 @@ test('repository config', () => {
   const agree = (...file: string[]) => ProjectConfig.parse(JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', ...file), 'utf8'))).orch.agree;
   const codex = ['codex', 'exec', '-m', 'gpt-6-astra', '-c', 'model_reasoning_effort=medium', '--sandbox', 'read-only', '-'];
   assert.deepEqual([agree('aidlc.config.json'), agree('templates', 'aidlc.config.json').command], [{ command: codex, timeoutMs: 1_200_000 }, []]);
+});
+
+// T0-ORCH-AGREE-METRICS (issue 1145): `aidlc orch agree ITEM --metrics` writes one JSON line of counts to standard error before it runs orch.agree.command.
+const NON_ASCII = 'Non-ASCII: café, 字, 🙂';
+/** `agree --metrics` by S1 beside the claims `others` and the open goals `goals` (g-c terminal), with NON_ASCII added to T1-A; the run, the captured prompt and its UTF-8 bytes. */
+async function metered(others: object[], goals: [id: string, cards: string[]][] = [], own: object = {}, mode = 'agree') {
+  const root = agreeRoot(mode, { claims: [...others, mine(own)] });
+  appendFileSync(path.join(root, 'specs', 'tasks', 'T1-A.md'), `${NON_ASCII}\n`);
+  addGoal(root, 'g-c', ['T1-C'], true);
+  for (const [id, cards] of goals) addGoal(root, id, cards);
+  const r = await lane(root, 'S1', 'agree', (own as { item?: string }).item ?? 'T1-A', '--metrics');
+  const prompt = existsSync(path.join(root, 'prompt.txt')) ? readFileSync(path.join(root, 'prompt.txt'), 'utf8') : '';
+  return { r, prompt, bytes: Buffer.byteLength(prompt) };
+}
+const METRICS = (otherLanes: number, memberCards: number, promptBytes: number) => `${JSON.stringify({ otherLanes, memberCards, promptBytes })}\n`;
+test('agree --metrics: solo, grouped, bound and empty-goal attempts each write one line of counts, the size in UTF-8 bytes of the prompt sent', async () => {
+  const rows: [others: object[], goals: [string, string[]][], own: object, otherLanes: number, memberCards: number][] = [[[], [], {}, 0, 1],
+    [[claim('group:T1-B+T1-E', { at: NOW, cards: ['T1-B', 'T1-E'] })], [], { item: 'group:T1-A+T1-D', cards: ['T1-A', 'T1-D'] }, 1, 2], [[runningB()], [['g-b', ['T1-B']]], {}, 1, 1],
+    [[], [['g-planning', []]], {}, 1, 1], [[runningB(), claim('T9-NONE', { at: NOW })], [['g-b', ['T1-B']], ['g-x', ['T9-GONE']], ['g-planning', []]], {}, 4, 1]];
+  for (const [others, goals, own, otherLanes, memberCards] of rows) {
+    const { r, prompt, bytes } = await metered(others, goals, own);
+    assert.deepEqual([r.status, r.stderr, prompt.includes(NON_ASCII), bytes > prompt.length], [0, METRICS(otherLanes, memberCards, bytes), true, true]);
+  }
+});
+test('agree --metrics: a stored replay, a manual verdict and a refused claim write no line; a command that fails after dispatch writes one', async () => {
+  const replay = await lane(agreeRoot('agree', { claims: [mine()], verdicts: [VERDICT_A] }), 'S2', 'agree', 'T1-A', '--metrics');
+  const manual = await lane(agreeRoot('agree', { claims: [mine()] }, []), 'S1', 'agree', 'T1-A', '--verdict', 'agree', '--reason', 'x', '--metrics');
+  const refused = await lane(agreeRoot('agree', { claims: [mine()] }), 'S2', 'agree', 'T1-A', '--metrics');
+  const failed = await metered([], [], {}, 'exit3');
+  assert.deepEqual([replay, manual, refused, failed.r].map((r) => [r.status, r.stderr]), [[0, ''], [0, ''], [1, 'aidlc: claim\n'], [1, `${METRICS(0, 1, failed.bytes)}aidlc: agreement command exited 3\n`]]);
 });
 
 // T0-DONE-GOAL-TERMINAL (acceptance 1, R1): a goal in DONE is terminal for orch, claim and bind, whatever its `terminal` field holds.

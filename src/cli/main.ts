@@ -1604,7 +1604,8 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .action((card: string, o: { reason: string }) => orchLane((m, file, _input, session) => (/\S/.test(o.reason) ? m.unholdCard(file, { card, reason: o.reason, session, at: nowIso() }, () => undefined) : { ok: false, failed: 'reason' })));
   orch.command('agree <item>').description('run orch.agree.command on the prompt of an item this session claims, or take --verdict when it is empty, and record the verdict; a stored verdict replays; exits 0 for agree, 2 for disagree')
     .option('--verdict <v>', 'agree|disagree, when orch.agree.command is empty').option('--reason <text>', 'why, with --verdict')
-    .action(async (item: string, o: { verdict?: string; reason?: string }) => {
+    .option('--metrics', 'before orch.agree.command runs, write otherLanes, memberCards and promptBytes as one JSON line to stderr')
+    .action(async (item: string, o: { verdict?: string; reason?: string; metrics?: true }) => {
       const c = ctx(g());
       const [command, ...args] = c.config.orch.agree.command;
       if (command !== undefined && o.verdict !== undefined) fail('orch.agree.command is set and --verdict is given');
@@ -1630,7 +1631,10 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const deps = claim.cards.flatMap((id) => (cards.get(id)?.depends_on ?? []).map((dep) => `${id} depends_on ${dep}: ${cards.get(dep)?.status ?? 'not in the card registry'}`)); // readiness was checked at claim admission (readyItems)
       const readiness = deps.length === 0 ? [] : ['Claim admission checked dependency readiness, so readiness is not part of this question; each depends_on card of a member follows with its current card registry status.', ...deps];
       const prompt = ['Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.', ...readiness, ...texts('member', claim.cards), ...(running.length + empty.length === 0 ? ['No other lane is running, so no running card follows.'] : [...texts('running', running), ...empty]), '{"verdict":"agree"|"disagree","reason":TEXT}'];
-      const r = command === undefined ? undefined : await run(command, args, { cwd: c.root, input: prompt.join('\n'), timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section (spec R29, R33)
+      const text = prompt.join('\n');
+      // Counts only (issue 1145): the other lanes as selectOrch counts them, without this claim, and the UTF-8 bytes of the text the runner gets.
+      if (o.metrics && command !== undefined) process.stderr.write(`${JSON.stringify({ otherLanes: input.claims.filter((x) => x.item !== item).length + unbound.length, memberCards: claim.cards.length, promptBytes: Buffer.byteLength(text) })}\n`);
+      const r = command === undefined ? undefined : await run(command, args, { cwd: c.root, input: text, timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section (spec R29, R33)
       if (r?.timedOut) fail('agreement timed out'); // spec R34
       if (r && r.exitCode !== 0) fail(`agreement command exited ${r.exitCode}`);
       const reply = ((line) => { try { return OrchVerdict.pick({ verdict: true, reason: true }).safeParse(JSON.parse(line ?? '')); } catch { return undefined; } })(r ? r.stdout.split('\n').findLast((l) => /\S/.test(l)) : JSON.stringify({ verdict: o.verdict, reason: o.reason }));

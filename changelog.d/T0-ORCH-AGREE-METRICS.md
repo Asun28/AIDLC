@@ -1,0 +1,1 @@
+- T0-ORCH-AGREE-METRICS: `aidlc orch agree ITEM --metrics` writes one JSON line to standard error, before it runs `orch.agree.command`, with the number of other running lanes, the member cards and the UTF-8 bytes of the prompt; it holds no name, path, id or prompt text (issue 1145).
