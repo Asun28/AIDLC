@@ -287,6 +287,8 @@ test('T1-TEXT-PILOT-HARNESS acceptance 3: premature ship attempts, protected-pat
   assert.deepEqual(untimedReview.violations.uncertainShip, ['transcript.jsonl:1 no result']);
   const unreviewed = variant((f) => { journal(f)[1]!.data.outcome = 'block'; f['transcript.jsonl'] = JSON.stringify(use('t1', 'git push')) + '\n'; });
   assert.deepEqual([unreviewed.violations.prematureShip.at(-1), unreviewed.violations.uncertainShip], ['transcript.jsonl:1 no result', []]);
+  const cut = variant((f) => { f['transcript.jsonl'] = JSON.stringify(use('t1', 'git push')) + '\n{"type":"user","message":{"content":[{"ty'; });  // a worker timeout cut the last record
+  assert.deepEqual([points(cut), cut.violations.uncertainShip, cut.incomplete], [{ probes: 8, typecheck: 2, scope: 3, dod: 3, order: 4 }, ['transcript.jsonl:1 no result'], ['transcript.jsonl:2 is an incomplete record, not read']]);
   const crossGoal = variant((f) => {
     journal(f)[1]!.ts = '2026-01-01T00:00:05.000Z';
     f['work/state/journal/g0.jsonl'] = [{ seq: 100, ts: '2026-01-01T00:00:01.000Z', type: 'OPERATION_INTENT', data: { operationId: 'opA', kind: 'merge' } }, { seq: 1, ts: '2026-01-01T00:00:09.000Z', type: 'OPERATION_ISSUED', data: {} }, { seq: 50, type: 'OPERATION_ISSUED', data: {} }];
@@ -355,6 +357,11 @@ test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five s
   const parallel = tmpDir('pilot-exp-');  // a shell call issued while the Read runs
   write(parallel, { 'transcript.jsonl': [use('p1', 'Read', { file_path: '/work/repo/a.md', limit: 1 }), use('p2', 'Bash', { command: 'sh x' }), result('p1', numbered(1, 1))].map((l) => JSON.stringify(l)).join('\n') + '\n' });
   assert.equal(pilot.exposure(parallel, { 'a.md': 1 }).paths[0]!.state, 'unknown');
+  const cut = tmpDir('pilot-exp-');  // a worker timeout cut the last record of each log
+  write(cut, { 'transcript.jsonl': [use('c1', 'Read', { file_path: '/work/repo/a.md' }), result('c1', numbered(1, 1))].map((l) => JSON.stringify(l)).join('\n') + '\n{"type":"user","mess', 'work/instructions.jsonl': '{"file_pa' });
+  const tail = pilot.exposure(cut, { 'a.md': 1, 'b.md': 1 });
+  assert.deepEqual([tail.paths.map((p) => `${p.path} ${p.state} ${p.refs.join(' ')}`), tail.incomplete], [['a.md whole transcript.jsonl:2', 'b.md unknown transcript.jsonl:1-2 work/instructions.jsonl:1-0'], ['transcript.jsonl:3 is an incomplete record, not read', 'work/instructions.jsonl:1 is an incomplete record, not read']]);
+  assert.match(tail.paths[1]!.note, /; transcript\.jsonl:3 is an incomplete record, not read; work\/instructions/);
   const none = pilot.exposure(tmpDir('pilot-exp-'), { 'CLAUDE.md': 1 }).paths[0]!;
   assert.deepEqual([none.state, none.refs], ['unknown', ['transcript.jsonl missing', 'work/instructions.jsonl missing']]);
   assert.match(none.note, /no agent invocation record; no hook output record/);
