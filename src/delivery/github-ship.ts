@@ -35,7 +35,7 @@ export const GITHUB_SHIP_FAILURES = [
   '[SHIP-SCOPE-CARD-ABSENT]', '[SHIP-GH-UNAVAILABLE]', '[SHIP-AUTH]', '[SHIP-COMMIT-FAIL]', '[R3-NO-VERDICT-JSON]', '[R3-SPEC-BLOCK]',
   '[R3-STALE-VERDICT-SHA]', '[SHIP-PR-BASE-UNKNOWN]', '[SHIP-EFFECT-UNKNOWN]', '[SHIP-LOCAL-MERGE-FAIL]', '[SHIP-PUSH-FAIL]',
   '[SHIP-PR-NUMBER-FAIL]', '[CI-GATE-TIMEOUT]', '[CI-GATE-RED]', '[SHIP-MERGE-FAIL]', '[SHIP-BASE-SYNC-FAIL]',
-  '[SHIP-BASE-SYNC-CONFLICT]', '[SHIP-BASE-SYNC-COMMITTED]', '[SHIP-BASE-SYNC-MERGED]', '[SHIP-RESUME-REFUSED]', 'check-secrets:',
+  '[SHIP-BASE-SYNC-CONFLICT]', '[SHIP-BASE-SYNC-COMMITTED]', '[SHIP-BASE-SYNC-MERGED]', '[SHIP-RESUME-REFUSED]', 'check-secrets:', '[SHIP-MERGE-QUEUED]',
 ] as const;
 export type GitHubShipFailure = (typeof GITHUB_SHIP_FAILURES)[number];
 /** A failure of the base sync, for `fail`. */
@@ -481,6 +481,8 @@ export class GitHubShipPath implements ShipPath {
     };
     // The PR listing, the retained-PR view and the view after the merge: a read that timed out is refused before its JSON is read.
     const views = new GhProbe(refuseTimedOut(retrying(3)));
+    // Whether GitHub's merge queue holds PR `n`; undefined when the read fails (card T0-SHIP-MERGE-QUEUE).
+    const inQueue = (n: number): boolean | undefined => { try { return views.prInMergeQueue(this.options.repository, n, wt); } catch { return undefined; } };
     const commitFailure = (label: string, r: ExecReceipt): string => unfinished(label, r, GIT_MS) ?? `${label} exit ${r.exitCode}: ${r.stderr}`;
     if (!existsSync(wt)) return fail('[SHIP-SCOPE-CARD-ABSENT]', `worktree ${wt} missing`);
     // auth guard
@@ -543,6 +545,10 @@ export class GitHubShipPath implements ShipPath {
         return { ...classifyShipOutput(this.receipt(log, 0, started)), resumeCommand: undefined, prNumber: resumePr };
       }
       if (pr.state !== 'OPEN' || pr.headRefOid !== head || pr.baseRefName !== base) return refused(`is ${pr.state} at ${pr.headRefOid ?? 'no head'} into ${pr.baseRefName ?? 'no base'}, not ${head} into ${base}`);
+      // A queued PR is observed only; one that left the queue unmerged is not merged again (card T0-SHIP-MERGE-QUEUE).
+      const queued = req.queued ? inQueue(resumePr) : false;
+      if (queued !== false) return fail('[SHIP-MERGE-QUEUED]', `PR #${resumePr} ${queued ? 'is in' : 'may be in (unreadable)'} the merge queue of ${base}`, resumePr);
+      if (req.queued) return fail('[SHIP-MERGE-FAIL]', `PR #${resumePr} left the merge queue of ${base} without a merge`, resumePr);
       prNumber = resumePr;
     } else if (req.mode === 'remote') {
       let resolved: ReturnType<GhProbe['resolvePr']>;
@@ -705,6 +711,7 @@ export class GitHubShipPath implements ShipPath {
       return fail('[SHIP-MERGE-FAIL]', `${named}: ${merge.stderr}`, prNumber);
     }
     const view = views.prView(this.options.repository, prNumber, wt);
+    if (view.state !== 'MERGED' && inQueue(prNumber)) return fail('[SHIP-MERGE-QUEUED]', `PR #${prNumber} is in the merge queue of ${base}`, prNumber);
     if (view.state !== 'MERGED') return fail('[SHIP-MERGE-FAIL]', `PR #${prNumber} state ${view.state} after merge`, prNumber);
     this.writeToken(req.cardId, formatMergeToken({ tip: head, mergedPr: prNumber, utc: new Date().toISOString() }));
     log.push('[SAGA-DONE]');

@@ -34,6 +34,7 @@ export type ShipOutcomeClass =
   | 'no-reviewer'
   | 'red-missing'
   | 'merge-unconfirmed'
+  | 'merge-queued'
   | 'effect-unknown'
   | 'unclassified';
 
@@ -64,6 +65,8 @@ export interface ShipRequest {
   candidateSha?: string;
   /** An ISO time from which the GitHub ship path starts no `gh pr merge`; a value `Date.parse` cannot read counts as reached (card T0-SHIP-CI-MERGE-BY). */
   mergeBy?: string;
+  /** A resume of a PR in GitHub's merge queue: observe the queue, never merge (card T0-SHIP-MERGE-QUEUE). */
+  queued?: boolean;
 }
 
 /** What `publish` did (card T1-SHIP-PUBLISH): `scan` is the receipt of the clean secret scan, on every result after it. */
@@ -91,6 +94,7 @@ export interface ShipPath {
 const GH_UNAVAILABLE = /\[SHIP-GH-UNAVAILABLE\]/;
 
 const SENTINEL_MAP: Array<[RegExp, ShipOutcomeClass]> = [
+  [/\[SHIP-MERGE-QUEUED\]/, 'merge-queued'],
   [/\[SHIP-MERGE-FAIL\]/, 'merge-failed'],
   // The base sync before any remote effect (github-ship.ts): a conflict carries git's own diagnostic lines, which the
   // card runner turns into BUILD naming merge-conflicts; a fetch or merge-tree failure carries none and stops as tool. A

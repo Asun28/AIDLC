@@ -1,0 +1,1 @@
+- T0-SHIP-MERGE-QUEUE (issue 1118): a GitHub merge that leaves the PR open is a wait when GitHub reports the PR in its merge queue, and `aidlc card next` then only observes the queue until the PR is MERGED, leaves the queue or the card deadline passes; an open PR that is not confirmed in the queue still stops as before.

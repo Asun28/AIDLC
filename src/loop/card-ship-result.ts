@@ -208,7 +208,7 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
         return { ...latest, evidence, journalOwed: owedHistory(latest) };
       }
       // A resume result other than these three ends the CI wait (card T0-SHIP-CI-WAIT-RESULTS R1).
-      const endsWait = resume !== undefined && !['ci-timeout', 'review-blocked', 'review-no-verdict'].includes(result.outcome);
+      const endsWait = resume !== undefined && !['ci-timeout', 'review-blocked', 'review-no-verdict', 'merge-queued'].includes(result.outcome);
       const patch = patchOf(latest);
       if (failed) owing = [...refuteOwed, failed, ...(patch.journalOwed ?? [])];
       return { ...latest, ...patch, ...(failed ? { journalOwed: deps.owedWith(goal.id, latest, ...owing) } : {}), ...(endsWait ? { ciWait: undefined } : {}), evidence };
@@ -307,6 +307,13 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
 
   failed = deps.owe(goal, 'OPERATION_RESULT', { operationId, status: 'failed', outcome: result.outcome });
   const stopWith = (stop: StopRecord, extra: Partial<CardRun> = {}) => finish(() => ({ ...extra, state: 'STOP', stop }), (next) => ({ run: next, directive: { kind: 'stop', cardId: card.id, stop, narration: stop.detail } }));
+  // A merge GitHub holds in its merge queue is a CI wait marked queued, which a resume observes and never merges (card T0-SHIP-MERGE-QUEUE).
+  const queuedPr = result.outcome === 'merge-queued' ? result.prNumber : undefined;
+  if (queuedPr !== undefined && run.candidate && run.ownerGeneration !== undefined) {
+    const on = `merge queue wait on PR ${queuedPr}`;
+    const ciWait = { pr: queuedPr, candidateSha: run.candidate.sha, candidateDigest: run.candidate.digest, base: deps.config.base, ownerGeneration: run.ownerGeneration, queued: true as const };
+    return finish(() => (deps.storedReason(on), { state: 'WAIT', ciWait }), (next) => ({ run: next, directive: { kind: 'wait', cardId: card.id, on, pollSeconds: 60, narration: `GitHub holds PR ${queuedPr} in the merge queue of ${deps.config.base}; nothing is pushed, reviewed or merged again. Run \`aidlc card next ${card.id}\` to observe the queue.` } }));
+  }
   // A verdict that changed under the standing pass of a resume stops the card for a person (card T0-SHIP-CI-WAIT-RESUME R5).
   if (resume !== undefined && (result.outcome === 'review-blocked' || result.outcome === 'review-no-verdict')) return stopWith(makeStop('review', `resumeCi on PR ${resume} returned ${result.outcome} under the standing review pass of candidate ${candidateDigest.slice(0, 12)}`, `read the verdict of the candidate and decide the review; the CI wait on PR ${resume} is kept`, { at: now, global: false }));
   const buildDirective = (next: CardRun, narration: string, effort?: EffortLevel, skills?: string[], attempt?: number): CardDirective => {
