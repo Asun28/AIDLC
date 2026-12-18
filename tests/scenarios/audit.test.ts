@@ -258,3 +258,49 @@ test('T1-AUDIT-FACTS acceptance 4: aidlc audit verify --claim-full is BLOCKED na
     fx.cleanup();
   }
 });
+
+/** Event data whose assessment is bound to goal g, generation `g` and revision `r`, with one target per [id, disposition] pair. */
+const assessed = (g: number, r: number, ...targets: string[][]) => ({ assessment: { binding: { goalId: 'g', generation: g, revision: r, requestHash: 'h' }, targets: targets.map(([id, disposition]) => ({ id, disposition })) } });
+/** The AMBITION_TARGET_DROPPED details of a journal of `events`, in order; `tamper` edits the first line after the writes. */
+function droppedDetails(events: Array<[string, Record<string, unknown>]>, tamper = false): string[] {
+  const fx = makeFixture();
+  try {
+    const journal = fx.journal('g');
+    for (const [type, data] of events) journal.append({ type: type as 'NOTE', goalId: 'g', generation: 0, data });
+    if (tamper) {
+      const lines = readFileSync(journal.file, 'utf8').split('\n');
+      lines[0] = lines[0]!.replace('"b"', '"c"');
+      writeFileSync(journal.file, lines.join('\n'), 'utf8');
+    }
+    const report = verifyAudit({ goalId: 'g', journal, now: fx.now() });
+    assert.deepEqual(report.findings.filter((f) => f.severity === 'block').map((f) => f.code), tamper ? ['JOURNAL_CHAIN'] : []);
+    return report.findings.filter((f) => f.code === 'AMBITION_TARGET_DROPPED').map((f) => f.detail);
+  } finally {
+    fx.cleanup();
+  }
+}
+
+test('T0-AMBITION-TARGET-DROPPED acceptance 2: only a projection that drops or defers a within-scope target of its latest plan of the same binding warns, and only on a verified chain', () => {
+  const a = ['a', 'within-scope'], b = ['b', 'within-scope'];
+  const plan = (data: Record<string, unknown>): [string, Record<string, unknown>] => ['PLAN_INVOKED', data];
+  const cards = (data: Record<string, unknown>): [string, Record<string, unknown>] => ['CARDS_PROJECTED', data];
+  const silent: Array<Array<[string, Record<string, unknown>]>> = [
+    [plan(assessed(0, 0, a, b)), cards(assessed(0, 0, b, a))],
+    [plan(assessed(0, 0, a)), cards(assessed(0, 0, a, b))],
+    [cards(assessed(0, 0))],
+    [plan(assessed(0, 0, a)), cards(assessed(0, 1)), cards(assessed(1, 0))],
+    [plan(assessed(0, 0, a)), plan(assessed(0, 0, b)), cards(assessed(0, 0, b))],
+    [plan({ planRef: 'p' }), cards(assessed(0, 0))],
+    [plan({ failed: true, ...assessed(0, 0, a) }), cards(assessed(0, 0))],
+    [plan(assessed(0, 0, a)), cards({ cards: ['T1-A'] })],
+    [plan({ assessment: 'x' }), cards(assessed(0, 0))],
+    [plan({ assessment: { binding: null, targets: [] } }), cards(assessed(0, 0))],
+    [plan({ assessment: { ...assessed(0, 0).assessment, targets: [{ id: 7, disposition: 'within-scope' }] } }), cards(assessed(0, 0))],
+    [plan({ assessment: { ...assessed(0, 0).assessment, targets: [null] } }), cards(assessed(0, 0))],
+    [plan(assessed(0, 0, a)), cards({ assessment: { ...assessed(0, 0).assessment, targets: 'x' } })],
+  ];
+  for (const events of silent) assert.deepEqual(droppedDetails(events), [], JSON.stringify(events));
+  const pair = [plan(assessed(0, 0, a, b)), cards(assessed(0, 0, a, ['b', 'deferred']))];
+  assert.deepEqual(droppedDetails(pair), ['CARDS_PROJECTED #1 drops or defers 1 within-scope target(s) of PLAN_INVOKED #0']);
+  assert.deepEqual(droppedDetails(pair, true), []);
+});
