@@ -1,7 +1,7 @@
 ---
 id: T0-PLAN-BOOKKEEPING-STALL
 title: "aidlc run reports a failure and makes no further provider call when two plan dispatches in a row change only the goal's writes, updatedAt and journalOwed (issue 1127)"
-status: todo
+status: merged
 branch: T0-PLAN-BOOKKEEPING-STALL
 worktree: D:\wt\AIDLC\T0-PLAN-BOOKKEEPING-STALL
 allow_paths:
@@ -66,71 +66,3 @@ npm run typecheck && node --test tests/scenarios/run-driver.test.ts tests/surfac
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on main 02af468e they fail as each states. Items 3 and 4 and every other test of the DoD files pass.
-
-## PR summary
-
-### What
-`aidlc run` now stops a planner that only acknowledges the intent. After two `plan` dispatches in a row that change only the goal's `writes`, `updatedAt` and `journalOwed`, it reports a failure and makes no further provider call. Before, the same planner got the same `plan` directive until `--max-steps`, 40 by default.
-
-### Why / Intent
-Issue 1127: an `intent-accepted` report rewrites the goal, so the run driver counted it as progress and paid for up to 40 dispatches. One such dispatch stays allowed for an initial acknowledgement. A rule on every directive kind was not taken, because the issue limits it to `plan`.
-
-### How / Behaviour
-`runGoal` in `src/loop/run-driver.ts` compares the goal and its card runs before and after each dispatch without the three bookkeeping fields. A `plan` dispatch with no other change sets a local flag. A second one in a row calls `onFailure` and returns the `plan` directive; any other dispatch clears the flag.
-- A dispatch that changes nothing still fails at once with `provider returned with no state transition`.
-
-### System impact
-Only `aidlc run` changes; the controller, the stored records and every other directive keep their behaviour.
-CLI/API/state compatibility: `aidlc run` exits nonzero on this stall, as for every other provider failure. No option, configuration key or stored record changes.
-Performance and resource lifetime: two extra JSON serializations for each dispatch. No process, file or timer is added.
-Concurrency and locking: Not applicable: the flag is a local variable of one `runGoal` call, and no lock changes.
-
-### Security
-Permissions and trust boundaries: Not applicable: the change starts nothing and reads only the goal and card runs the driver read before.
-Untrusted input: Not applicable: no new input.
-Secrets and personal data: The failure text is a fixed string with no goal data.
-Dependency changes: Not applicable: no package changes.
-
-### Tests and review
-Three new tests in `tests/scenarios/run-driver.test.ts`, with `MockProvider` and no paid model call. Acceptance 1 shows two calls, one failure and a resumable goal in PLAN. Acceptance 2 shows that one acknowledgement before a plan, and a plan attempt between acknowledgements, are progress. Acceptance 3 shows that `project-cards` keeps the old rule.
-Failure cases: the second bookkeeping-only `plan` dispatch, and the existing no-transition test, which is unchanged.
-Evidence and verification limits: the DoD and seven mutants ran on Windows, Node 22; the Attempt evidence of the card holds the results. CI runs the full suite and the build.
-
-### Risk
-Low: one local flag and one comparison in the run driver, limited to the `plan` directive.
-Failure and detection: a planner that writes a plan in its second call after two acknowledgements is stopped early. `aidlc run` prints the pending directive and the failure text on stderr, and a new `aidlc run` continues the goal.
-Rollback and state recovery: revert the commit. The change writes no state, so nothing needs to be restored.
-
-### Ownership
-Card T0-PLAN-BOOKKEEPING-STALL, issue 1127.
-
-### Docs
-`changelog.d/T0-PLAN-BOOKKEEPING-STALL.md`. `docs/OPERATIONS.md` and `docs/ARCHITECTURE.md` change at CLOSE on main, as the card's `doc_sync` says.
-
-## Attempt evidence
-
-Base: origin/main b285750b. RED commit 1fb488c9 (tests only): `node --test --test-name-pattern T0-PLAN-BOOKKEEPING-STALL tests/scenarios/run-driver.test.ts` exits 1. Acceptance 1 fails with `4 !== 2`. Acceptance 2 row b gives `[6, 0, 'plan']`. Acceptance 3 passes. Windows, Node 22.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-PLAN-BOOKKEEPING-STALL acceptance 1` | RED on b285750b (`4 !== 2`); passes on the candidate |
-| 2 | `T0-PLAN-BOOKKEEPING-STALL acceptance 2` | RED on b285750b (row b `[6, 0, 'plan']`); passes on the candidate |
-| 3 | `T0-PLAN-BOOKKEEPING-STALL acceptance 3` | passes on b285750b and on the candidate |
-| 4 | the other tests of `tests/scenarios/run-driver.test.ts`; `git diff origin/main...HEAD -U0 -- tests/` shows added lines only | pass; no existing test line changes |
-| 5 | mutant sweep below, each mutant alone in a `git archive` copy | each mutant fails its named tests |
-| 6 | `tests/surface/changelog-fragments.test.ts` | pass |
-| 7 | `npm run typecheck` (`check:tree` included) | exit 0 |
-
-DoD on the candidate, Windows, Node 22: exit 0; typecheck clean; `check:tree` 470 of 470 pass; run-driver.test.ts and changelog-fragments.test.ts 45 of 45 pass. The seven files `aidlc cards impact` lists beside them: 79 of 79 pass.
-
-Guard sweep (each guard the change adds, its loosened form, the test that failed; run-driver.test.ts 41 tests per mutant):
-
-| Mutant | Loosened form | Failed tests |
-|---|---|---|
-| M1 | `if (bookkeeping)`: no allowed dispatch | acceptance 1, acceptance 2 |
-| M2 | the R2 `onFailure` call removed | acceptance 1, acceptance 2 |
-| M3 | `bookkeepingPlan ||= bookkeeping`: the sequence never ends | acceptance 2 |
-| M4 | `counters` left out of the comparison | acceptance 2 |
-| M5 | `directive.kind === 'plan'` removed | acceptance 3 |
-| M6 | the `after === before` check removed | `provider text without a reported transition is an unsuccessful run` |
-| M7 | `journalOwed` kept in the comparison | acceptance 1, acceptance 2 |
