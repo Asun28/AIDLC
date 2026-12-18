@@ -14,6 +14,7 @@
  */
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { z } from 'zod';
 import type { Journal } from '../state/journal.ts';
 import { CANDIDATE_BOUND_KINDS, EARLIER_CANDIDATE_KIND, fileSha256, type EvidenceStore, type Manifest } from './manifest.ts';
 import type { OperationLedger } from '../coordination/reconcile.ts';
@@ -80,6 +81,9 @@ export function staleCandidateRefusal(entry: { id: string; kind: string; candida
   return `evidence ${entry.id} of the candidate-bound kind ${entry.kind} names candidate ${entry.candidateDigest}, and ${entry.cardId} merged ${merged.join(', ')}: aidlc audit verify blocks such an entry (EVIDENCE_STALE_CANDIDATE). Evidence of a merged candidate takes its digest as --candidate; a file of an earlier candidate takes --kind ${EARLIER_CANDIDATE_KIND}`;
 }
 
+/** The fields of a journaled ambition assessment that AMBITION_TARGET_DROPPED reads; a payload without them is unassessed (card T0-AMBITION-TARGET-DROPPED). */
+const Assessed = z.object({ binding: z.object({ goalId: z.string(), generation: z.number(), revision: z.number(), requestHash: z.string() }), targets: z.array(z.object({ id: z.string(), disposition: z.string() })) });
+
 export function verifyAudit(input: VerifierInput): AuditReport {
   const findings: AuditFinding[] = [];
   const chain = input.journal.verify();
@@ -101,6 +105,20 @@ export function verifyAudit(input: VerifierInput): AuditReport {
     if (e.type === 'CARD_DISPATCHED' && !e.data['invocationId'] && !e.data['childRef']) {
       findings.push({ severity: 'block', code: 'TRACE_MISSING', detail: `event #${e.seq} (${e.type}) lacks invocationId/childRef` });
     }
+  }
+
+  // Ambition targets (card T0-AMBITION-TARGET-DROPPED): a projection that leaves out or defers a within-scope target of the latest
+  // assessed, not failed plan before it with the same binding gives one advisory warning.
+  const plans = new Map<string, { seq: number; within: string[] }>();
+  for (const e of events) {
+    const assessed = e.type === 'CARDS_PROJECTED' || (e.type === 'PLAN_INVOKED' && e.data['failed'] !== true) ? Assessed.safeParse(e.data['assessment']).data : undefined;
+    if (!assessed) continue;
+    // The parse keeps the four binding fields in schema order, so equal bindings give equal keys.
+    const key = JSON.stringify(assessed.binding), plan = plans.get(key);
+    const within = assessed.targets.filter((t) => t.disposition === 'within-scope').map((t) => t.id);
+    if (e.type === 'PLAN_INVOKED') plans.set(key, { seq: e.seq, within });
+    const dropped = e.type === 'CARDS_PROJECTED' && plan ? new Set(plan.within.filter((id) => !within.includes(id))).size : 0;
+    if (dropped) findings.push({ severity: 'warn', code: 'AMBITION_TARGET_DROPPED', detail: `CARDS_PROJECTED #${e.seq} drops or defers ${dropped} within-scope target(s) of PLAN_INVOKED #${plan!.seq}` });
   }
 
   // Terminal accounting: work counts against the latest disposition journaled before it. A user-authorised re-admission ends

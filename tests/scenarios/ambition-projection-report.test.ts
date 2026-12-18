@@ -5,6 +5,7 @@ import { makeFixture, writeCard, driveCardToDone, T0, type Fixture } from './_ha
 import type { Goal } from '../../src/core/types.ts';
 import type { ReportInput } from '../../src/loop/directive.ts';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
+import { verifyAudit } from '../../src/audit/verifier.ts';
 
 const REFUSAL = 'cards-projected needs a valid ambition assessment (--assessment <file>; form in docs/OPERATIONS.md, Ambition assessment): ';
 const window = { from: '2026-09-10T00:00:00.000Z', until: '2026-09-12T00:00:00.000Z' };
@@ -137,3 +138,18 @@ test('T0-REPORT-ASSESSMENT-HELP acceptance 1: aidlc report --help says that --as
     const line = r.stdout.replace(/\s+/g, ' ').split(' --assessment <file> ')[1]?.split(' -h, --help ')[0];
     assert.equal(line, 'ambition assessment JSON for plan-produced and cards-projected (docs/OPERATIONS.md, Ambition assessment)');
   }));
+test('T0-AMBITION-TARGET-DROPPED acceptance 1: a projection that leaves out or defers the within-scope target of its plan gives one warning, and the level and exit status stay', async () => {
+  for (const projection of [(goal: Goal) => valid(goal, { noneReason: 'covered' }), (goal: Goal) => withTargets(goal, target('freshness', 'deferred', []))]) {
+    await withFixture(async (fx) => {
+      const goal = fx.controller.createGoal({ text: T1_TEXT, source: 'natural-language', affectedSurfaces: [], explicitSize: 'T1' }, { cards: [] });
+      fx.controller.report({ goalId: goal.id, generation: 0, result: 'plan-produced', data: { planRef: 'plans/s.md', assessment: withTargets(goal, target('freshness', 'within-scope', [])) } });
+      assert.equal(report(fx, goal, { cards: ['T1-A'], assessment: projection(goal) }).goal.state, 'CARDS');
+      const seqOf = (type: string) => fx.events(goal.id).find((e) => e.type === type)!.seq;
+      const audit = verifyAudit({ goalId: goal.id, journal: fx.journal(goal.id), now: T0 });
+      assert.deepEqual(audit.findings, [{ severity: 'warn', code: 'AMBITION_TARGET_DROPPED', detail: `CARDS_PROJECTED #${seqOf('CARDS_PROJECTED')} drops or defers 1 within-scope target(s) of PLAN_INVOKED #${seqOf('PLAN_INVOKED')}` }]);
+      assert.equal(audit.level, 'traceable');
+      const cli = await runCliInProcess(['audit', 'verify', '--goal', goal.id], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root } });
+      assert.deepEqual([cli.status, (JSON.parse(cli.stdout) as Array<{ level: string; findings: unknown }>).map((r) => [r.level, r.findings])], [0, [['traceable', audit.findings]]]);
+    });
+  }
+});
