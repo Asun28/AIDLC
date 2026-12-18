@@ -101,7 +101,7 @@ Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 A new test file covers four acceptance items: a held attach and its release by `/node_modules`, seven ignore and tracking cases, an untracked file outside `node_modules`, and the `dry-run` path.
-Failure cases: a failing git status, a quoted name, a bare `node_modules` entry, `node_modules.txt`, and four entries named as three and `...`.
+Failure cases: a failing git status, a failing common-directory read in the check, a quoted name, a bare `node_modules` entry, `node_modules.txt`, and four entries named as three and `...`.
 Evidence and verification limits: the DoD passed on Windows with Node 22. The new test ran on Windows only; the CI ubuntu job runs it on POSIX.
 
 ### Risk
@@ -141,3 +141,8 @@ Guard sweep:
 - `!entries.length` early return: M4 form, item 3 fails.
 - `slice(0, 3)` dropped, `> 3` as `>= 3`, and `...` dropped: each fails item 2 (three and four entries).
 - the catch: M3, item 1 fails.
+
+Repair after R3 decision 1 (F1, F2):
+- F2: item 1 now also reads the common directory through a probe that fails on the check's read, after the two reads of the worktree decision. It asserts PREPARE, no worktree path, the git error and `aidlc card next T1-HELLO`; the later calls of item 1 show the recovery. The common-directory read moved out of the `try` (G6) fails item 1, and M3 still fails item 1.
+- F1 disputed: a common-directory read that fails inside `decideWorktree`, before the check, is the final tool stop that T0-PREPARE-WORKTREE acceptance 3 (`tests/scenarios/prepare-worktree.test.ts`, a DoD file that item 5 keeps unchanged) and T0-PROBE-STOP-TEXT (issue 111, `tests/scenarios/t0-flow.test.ts`) assert. R4 covers the reads of the new check; `src/delivery/worktree.ts` is outside allow_paths.
+- Failure paths the repair hunks handle: git status throws (item 1, `failing`); the check's common-directory read throws (item 1, `commonFails(2)`); the decision's read throws (tool stop, T0-PREPARE-WORKTREE acceptance 3).

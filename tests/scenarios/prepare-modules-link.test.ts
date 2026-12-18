@@ -13,6 +13,9 @@ import { git } from '../infra/helpers.ts';
 const CARD = 'T1-HELLO';
 const ERROR = 'git status failed (exit 128): fatal: unable to read index';
 const failing = (): GitProbe => Object.assign(new GitProbe(), { status: (): never => { throw new Error(ERROR); } });
+const COMMON_ERROR = 'git rev-parse --git-common-dir failed (exit 128): fatal: unable to read the common git directory';
+/** A probe whose common-directory read fails after `reads` reads; the worktree decision reads it twice before the check does (an earlier failure is the tool stop of T0-PREPARE-WORKTREE acceptance 3). */
+const commonFails = (reads: number): GitProbe => { const probe = new GitProbe(); const read = probe.commonDir.bind(probe); return Object.assign(probe, { commonDir: (cwd: string) => { if (reads-- <= 0) throw new Error(COMMON_ERROR); return read(cwd); } }); };
 type Setup = { ignore?: string; tracked?: boolean; link?: boolean; extra?: string; dryRun?: boolean };
 
 /**
@@ -56,9 +59,10 @@ function attach(r: ReturnType<ReturnType<typeof make>['next']>, state: 'PREPARE'
   for (const part of parts) assert.ok(r.directive.narration.includes(part), `the narration names ${part}: ${r.directive.narration}`);
 }
 
-test('T0-PREPARE-MODULES-LINK acceptance 1: with no ignore rule a failed git status, then the link, keep the run in PREPARE; with /node_modules in info/exclude it attaches [R1] [R3] [R4]', (t) => {
+test('T0-PREPARE-MODULES-LINK acceptance 1: with no ignore rule a failed git status or common-directory read, then the link, keep the run in PREPARE; with /node_modules in info/exclude it attaches [R1] [R3] [R4]', (t) => {
   const { exclude, next } = make(t, {});
   attach(next(failing()), 'PREPARE', ERROR, `aidlc card next ${CARD}`);
+  attach(next(commonFails(2)), 'PREPARE', COMMON_ERROR, `aidlc card next ${CARD}`);
   attach(next(), 'PREPARE', '`/node_modules`', exclude, process.platform === 'win32' ? 'node_modules/pkg/index.js' : 'node_modules', `aidlc card next ${CARD}`);
   attach(next(), 'PREPARE', '`/node_modules`');
   appendFileSync(exclude, '/node_modules\n');
