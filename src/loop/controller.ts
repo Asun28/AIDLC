@@ -530,11 +530,15 @@ export class GoalController {
       return this.nextInClose(this.saveOwing(next), now);
     }
     if (!attempt) {
-      // A terminal attempt that `aidlc release next` saved and did not report is reported before another is allocated: only a
-      // report journals a keyed RELEASE_STATE (card T0-RELEASE-TERMINAL-REPLAY).
+      // A terminal attempt that `aidlc release next` saved and did not report is applied as its `release-result` before another is
+      // allocated: only a report journals a keyed RELEASE_STATE, and a goal written since this read is refused (card T0-RELEASE-TERMINAL-REPLAY).
       const events = this.journal(goal.id).readAll();
       const unapplied = this.store.listReleases(goal.id).find((a) => a.generation === goal.generation && !events.some((e) => e.type === 'RELEASE_STATE' && eventKeyOf(e.data) !== undefined && e.data['attemptId'] === a.id && e.data['state'] === a.state));
-      if (unapplied) return this.report({ goalId: goal.id, generation: goal.generation, result: 'release-result', attemptId: unapplied.id, data: {} }).directive;
+      if (unapplied) {
+        const decided = this.decideReport(goal, { goalId: goal.id, generation: goal.generation, result: 'release-result', attemptId: unapplied.id, data: {} }, now);
+        this.writeStopBoard(this.store.saveGoal(decided.goal, (write) => [...decided.steps, write, () => this.appendOwed(decided.goal)].forEach((step) => step())));
+        return this.nextInScope(goal.id);
+      }
       attempt = ReleaseAttempt.parse({ id: `rel-${goal.id}-${this.store.listReleases(goal.id).length + 1}`, goalId: goal.id, generation: goal.generation, target: goal.target, state: 'PREPARE', startedAt: now, deadline: effectiveGoalDeadline(goal.deadlines), updatedAt: now });
       this.store.saveRelease(attempt);
       this.journal(goal.id).append({ type: 'RELEASE_STATE', goalId: goal.id, generation: goal.generation, data: { attemptId: attempt.id, state: 'PREPARE', target: goal.target } });
