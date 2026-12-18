@@ -1561,13 +1561,16 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .command('orch')
     .description('one JSON directive of the orchestrator: the CPU sample, the lanes, the items to start and the holds; writes no file')
     .option('--brief', 'print holdCount, the number of holds, in place of the holds')
-    .action(async (o: { brief?: true }) => {
+    .option('--lane-cap <n>', 'lower the lane target of this call to n, an integer from 1 to 16; never raises it')
+    .action(async (o: { brief?: true; laneCap?: string }) => {
+      if (o.laneCap !== undefined && !/^([1-9]|1[0-6])$/.test(o.laneCap)) fail(`--lane-cap must be an integer from 1 to 16, not ${JSON.stringify(o.laneCap)}`);
       const c = ctx(g());
       // Loaded here, not at start: cli.start has one module of headroom (card T1-ORCH-CLI).
       const [{ laneTarget, liveClaims, selectOrch }, { sampleCpuBusy }, { orchLedgerFile, readOrchLedger }] = await Promise.all([import('../core/orch.ts'), import('../probes/cpu.ts'), import('../state/orch-ledger.ts')]);
       const cpuBusy = await sampleCpuBusy();
       const ledger = readOrchLedger(orchLedgerFile(c.paths.root));
-      const { lanes, items, reasons } = selectOrch(orchInput(c, liveClaims, ledger, laneTarget(cpuBusy, c.config.orch.minLanes, c.config.orch.maxLanes)));
+      const target = Math.min(laneTarget(cpuBusy, c.config.orch.minLanes, c.config.orch.maxLanes), Number(o.laneCap ?? Infinity)); // a cap lowers the target, never raises it (issue 1141)
+      const { lanes, items, reasons } = selectOrch(orchInput(c, liveClaims, ledger, target));
       const kind = lanes.free === 0 ? 'wait' : items.length === 0 ? 'idle' : 'dispatch';
       const d = OrchDirective.parse({ kind, cpuBusy, lanes, items, holds: ledger.holds, reasons });
       out({ json: true }, o.brief ? (({ holds, ...rest }) => ({ ...rest, holdCount: holds.length }))(d) : d);

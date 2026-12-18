@@ -1,0 +1,1 @@
+- T0-ORCH-LANE-CAP (issue 1141): `aidlc orch --lane-cap N` sets the lane target of that one call to the smaller of the CPU target and N, an integer from 1 to 16; it never raises the target and writes nothing.

@@ -20,7 +20,7 @@ const AT = '2026-12-05T06:00:00.000Z';
 const NOW = new Date().toISOString();
 const claim = (item: string, extra: object = {}) => ({ item, cards: [item], session: 'S2', at: AT, generation: 1, ...extra });
 
-interface Setup { cards: { id: string; dependsOn?: string[]; merged?: true; paths?: string[] }[]; goals?: { id: string; terminal?: boolean; cards?: string[] }[]; ledger?: object }
+interface Setup { cards: { id: string; dependsOn?: string[]; merged?: true; paths?: string[]; diagnosis?: true }[]; goals?: { id: string; terminal?: boolean; cards?: string[] }[]; ledger?: object }
 
 /** A canonical root with no git and no config: cards, goal records and the ledger under `.aidlc/`. */
 function fixture(s: Setup): string {
@@ -28,7 +28,7 @@ function fixture(s: Setup): string {
   for (const c of s.cards) {
     const dir = path.join(root, 'specs', c.merged ? 'archive/tasks' : 'tasks');
     mkdirSync(dir, { recursive: true });
-    const text = renderCard({ id: c.id, title: c.id, allowPaths: c.paths ?? [`src/${c.id.toLowerCase()}.ts`], dodCommand: 'npm test', acceptance: ['1. holds. [dod arm 1]'], dependsOn: c.dependsOn, deliverable: c.id });
+    const text = renderCard({ id: c.id, title: c.id, allowPaths: c.paths ?? [`src/${c.id.toLowerCase()}.ts`], dodCommand: 'npm test', acceptance: ['1. holds. [dod arm 1]'], dependsOn: c.dependsOn, diagnosis: c.diagnosis && { root_cause: 'r' }, deliverable: c.id });
     writeFileSync(path.join(dir, `${c.id}.md`), c.merged ? text.replace('status: todo', 'status: merged') : text);
   }
   const state = path.join(root, '.aidlc');
@@ -66,7 +66,7 @@ async function orchOut(root: string, busy: number, ...argv: string[]): Promise<s
   assert.equal(existsSync(path.join(root, '.aidlc', 'session-default')), false);
   return r.stdout;
 }
-const orch = async (root: string, busy: number): Promise<OrchDirective> => OrchDirective.parse(JSON.parse(await orchOut(root, busy)));
+const orch = async (root: string, busy: number, ...argv: string[]): Promise<OrchDirective> => OrchDirective.parse(JSON.parse(await orchOut(root, busy, ...argv)));
 
 test('dispatch: the ready cards are items, a held card and an unmet dependency are not, and the holds are copied', async () => {
   const hold = { card: 'T1-H', item: 'T1-H', reason: 'owner hold', by: 'S1', at: AT };
@@ -138,6 +138,40 @@ test('brief: a ledger the schema refuses fails as the full directive does', asyn
   const brief = await run('--brief');
   assert.ok(full.status !== 0 && /ledger\.json/.test(full.stderr), full.stderr);
   assert.deepEqual({ status: brief.status, stdout: brief.stdout, stderr: brief.stderr }, { status: full.status, stdout: '', stderr: full.stderr });
+});
+
+// T0-ORCH-LANE-CAP (issue 1141): `aidlc orch --lane-cap N` sets the lane target of this call to the smaller of the CPU target and N, and writes nothing.
+test('lane cap: cap 1 dispatches one of two ready items at a CPU target of 5, and waits beside two running lanes', async () => {
+  const one = await orch(fixture({ cards: [{ id: 'T1-A' }, { id: 'T1-B' }] }), 0, '--lane-cap', '1');
+  assert.deepEqual({ kind: one.kind, lanes: one.lanes, item: one.items.map((i) => i.id) }, { kind: 'dispatch', lanes: { target: 1, running: 0, free: 1 }, item: ['T1-A'] });
+  const busy = await orch(fixture({ cards: [{ id: 'T1-Q' }], ledger: { claims: ['T1-1', 'T1-2'].map((id) => claim(id, { at: NOW })) } }), 0, '--lane-cap', '1');
+  assert.deepEqual({ kind: busy.kind, lanes: busy.lanes, items: busy.items }, { kind: 'wait', lanes: { target: 1, running: 2, free: 0 }, items: [] });
+});
+
+test('lane cap: a cap at or above the CPU target changes no byte, a lower cap equals lane bounds of the cap, and the brief view shows the capped target', async () => {
+  const hold = { card: 'T1-H', item: 'T1-H', reason: 'owner hold', by: 'S1', at: AT };
+  const root = fixture({
+    cards: [{ id: 'T1-A' }, { id: 'T1-B' }, { id: 'T1-E', paths: ['src/t1-b.ts'] }, { id: 'T1-G1', paths: ['src/grp/a.ts'], diagnosis: true }, { id: 'T1-G2', paths: ['src/grp/b.ts'], diagnosis: true }, { id: 'T1-H' }],
+    ledger: { claims: [claim('T1-B', { at: NOW })], holds: [hold] },
+  });
+  const loaded = await orchOut(root, 80); // CPU target 3: orch.minLanes
+  for (const cap of ['3', '4', '16']) assert.equal(await orchOut(root, 80, '--lane-cap', cap), loaded, cap);
+  const capped = await orchOut(root, 0, '--lane-cap', '3');
+  const brief = JSON.parse(await orchOut(root, 0, '--brief', '--lane-cap', '1'));
+  writeFileSync(path.join(root, 'aidlc.config.json'), JSON.stringify({ orch: { minLanes: 3, maxLanes: 3 } }));
+  assert.equal(capped, await orchOut(root, 0));
+  const d = OrchDirective.parse(JSON.parse(capped));
+  assert.deepEqual([d.lanes, d.items.map((i) => i.id), d.reasons, d.holds], [{ target: 3, running: 1, free: 2 }, ['T1-A', 'group:T1-G1+T1-G2'], ['T1-E: not resourcesDisjoint with T1-B'], [hold]]);
+  assert.deepEqual([brief.kind, brief.lanes, brief.items, brief.holdCount], ['wait', { target: 1, running: 1, free: 0 }, [], 1]);
+});
+
+test('lane cap: a missing, fractional, zero, negative, out-of-range or non-decimal value exits 1, prints nothing on standard output and writes nothing', async () => {
+  const root = fixture({ cards: [{ id: 'T1-A' }] });
+  const before = snapshot(root);
+  const run = async (...argv: string[]) => ((r) => [r.status, r.stdout, r.stderr])(await lane(root, 'S1', ...argv));
+  for (const v of ['1.5', '0', '-1', '17', '', ' 2', '+2', '02', '1e1', '0x2']) assert.deepEqual(await run('--lane-cap', v), [1, '', `aidlc: --lane-cap must be an integer from 1 to 16, not ${JSON.stringify(v)}\n`], v);
+  assert.deepEqual(await run('--lane-cap'), [1, '', "error: option '--lane-cap <n>' argument missing\n"]);
+  assert.deepEqual(snapshot(root), before);
 });
 
 // T1-ORCH-CLAIM-CLI: `orch claim`, `bind` and `release` change the ledger in one section after their checks, or exit 1 with the failed check.
