@@ -1,0 +1,1 @@
+- T0-ORCH-BRIEF: `aidlc orch --brief` prints the directive of `aidlc orch` with `holdCount`, the number of holds, in place of the hold records, after the same validation; the `orch` skill runs it for each repeat poll (issue 1136).

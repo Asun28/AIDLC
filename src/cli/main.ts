@@ -1560,7 +1560,8 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
   const orch = program
     .command('orch')
     .description('one JSON directive of the orchestrator: the CPU sample, the lanes, the items to start and the holds; writes no file')
-    .action(async () => {
+    .option('--brief', 'print holdCount, the number of holds, in place of the holds')
+    .action(async (o: { brief?: true }) => {
       const c = ctx(g());
       // Loaded here, not at start: cli.start has one module of headroom (card T1-ORCH-CLI).
       const [{ laneTarget, liveClaims, selectOrch }, { sampleCpuBusy }, { orchLedgerFile, readOrchLedger }] = await Promise.all([import('../core/orch.ts'), import('../probes/cpu.ts'), import('../state/orch-ledger.ts')]);
@@ -1568,7 +1569,8 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const ledger = readOrchLedger(orchLedgerFile(c.paths.root));
       const { lanes, items, reasons } = selectOrch(orchInput(c, liveClaims, ledger, laneTarget(cpuBusy, c.config.orch.minLanes, c.config.orch.maxLanes)));
       const kind = lanes.free === 0 ? 'wait' : items.length === 0 ? 'idle' : 'dispatch';
-      out({ json: true }, OrchDirective.parse({ kind, cpuBusy, lanes, items, holds: ledger.holds, reasons }));
+      const d = OrchDirective.parse({ kind, cpuBusy, lanes, items, holds: ledger.holds, reasons });
+      out({ json: true }, o.brief ? (({ holds, ...rest }) => ({ ...rest, holdCount: holds.length }))(d) : d);
     });
   /** One ledger section of `change` by the session of the -C directory, its check given the input of the ledger it reads; prints the value, or the failed name after the section (spec R17, R21). */
   const orchLane = async (change: (m: OrchModules, file: string, input: (ledger: OrchLedger) => OrchInput, session: string, c: Ctx) => LedgerResult<unknown>) => {
