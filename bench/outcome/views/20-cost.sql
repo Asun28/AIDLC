@@ -6,7 +6,7 @@ CREATE OR REPLACE VIEW usage_rows AS SELECT *, coalesce(totalTokens, coalesce(in
 FROM read_json('usage.jsonl', format = 'newline_delimited', columns = {source: 'VARCHAR', sessionId: 'VARCHAR', ts: 'VARCHAR', model: 'VARCHAR', cwd: 'VARCHAR', sidechain: 'BOOLEAN', inputTokens: 'BIGINT', outputTokens: 'BIGINT', cacheReadTokens: 'BIGINT', cacheWriteTokens: 'BIGINT', cacheWrite1hTokens: 'BIGINT', totalTokens: 'BIGINT', durationMs: 'BIGINT', invocation: 'VARCHAR', agentId: 'VARCHAR', agentType: 'VARCHAR', agentCard: 'VARCHAR', goalId: 'VARCHAR', cardId: 'VARCHAR', stage: 'VARCHAR', costUsd: 'DOUBLE'});
 -- same_as_codex: a reviewer-log row with a Codex row of the same card whose inputTokens + outputTokens equals its totalTokens
 -- (the log counts the input that was not cached, and the output). That log and that session are one request, so the sums
--- of the four views below leave the log out; summary_unattributed counts it.
+-- of the five views below other than summary_unattributed leave the log out; summary_unattributed counts it.
 CREATE OR REPLACE VIEW usage AS SELECT u.*, u.source = 'review-log' AND EXISTS (SELECT 1 FROM usage_rows c WHERE c.source = 'codex' AND c.cardId = u.cardId AND c.inputTokens + c.outputTokens = u.totalTokens) AS same_as_codex FROM usage_rows u;
 CREATE OR REPLACE VIEW usage_errors AS SELECT * FROM read_json('usage_errors.jsonl', format = 'newline_delimited', columns = {source: 'VARCHAR', path: 'VARCHAR', problem: 'VARCHAR'});
 
@@ -57,3 +57,12 @@ SELECT * FROM (
   UNION ALL SELECT 'unpriced', model, count(*), sum(tokens)::BIGINT, NULL, NULL FROM usage WHERE costUsd IS NULL GROUP BY model
   UNION ALL SELECT 'review_log_same_as_codex', NULL, count(*), coalesce(sum(tokens), 0)::BIGINT, NULL, NULL FROM usage WHERE same_as_codex
 ) ORDER BY measure, key;
+
+-- Rows, tokens by kind and list-price cost per source, model and stage, the unattributed rows included. `tokens` holds each
+-- cacheWrite1hTokens token once, as a part of cacheWriteTokens. A sum is null when no row of the group carries the count.
+CREATE OR REPLACE VIEW summary_usage_by_model_stage AS
+SELECT source, model, stage, count(*) AS rows, sum(tokens)::BIGINT AS tokens, sum(inputTokens)::BIGINT AS inputTokens, sum(outputTokens)::BIGINT AS outputTokens,
+  sum(cacheReadTokens)::BIGINT AS cacheReadTokens, sum(cacheWriteTokens)::BIGINT AS cacheWriteTokens, sum(cacheWrite1hTokens)::BIGINT AS cacheWrite1hTokens,
+  sum(costUsd) AS cost_usd, count(*) FILTER (WHERE costUsd IS NULL) AS unpriced_rows
+FROM usage WHERE NOT same_as_codex
+GROUP BY source, model, stage ORDER BY source, model, stage;

@@ -68,3 +68,48 @@ npm run typecheck && node --test tests/surface/outcome-usage.test.ts tests/surfa
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass with DuckDB present; on 0b76e9d3 they fail as each states. Item 3 holds every existing test of the DoD files.
+
+## PR summary
+
+### What
+`bench/outcome` adds the view `summary_usage_by_model_stage`. It gives rows, tokens by kind, one-hour cache writes, list-price cost and unpriced rows per source, model and stage.
+
+### Why / Intent
+The owner needs spend per model and stage to choose where to test a cheaper model. No existing cost view gives it (issue 1137).
+
+### How / Behaviour
+The view reads `usage` once and leaves out the rows with `same_as_codex`. It groups by source, model and stage, unattributed rows included. A sum is null when no row of the group carries the count.
+
+### System impact
+`run.ts` prints one more `summary_*` view. A run with `--no-usage` prints no new view. The existing views stay as on main.
+
+### Security
+The view outputs no session id, card id or path. The tests read only fixtures.
+
+### Tests and review
+`outcome-usage.test.ts` checks the six rows of the fixture. `outcome-github.test.ts` adds the view to its cost view list. Twelve SQL mutants each fail the new assertions.
+
+### Risk
+Low. The change adds one view and touches no source under `src/`.
+
+### Ownership
+Benchmark outcome tooling, `bench/outcome/`.
+
+### Docs
+The Cost views section of `bench/outcome/README.md` states the view, its null rule, the one-hour write rule and the Codex row meaning. `changelog.d/T0-USAGE-MODEL-STAGE.md` records the change.
+
+## Attempt evidence
+
+RED on 917f89fd (Windows, Node 22, DuckDB on PATH): `node --test --test-name-pattern "T1-OUTCOME-USAGE acceptance 8" tests/surface/outcome-usage.test.ts` fail 1, skipped 0, actual `undefined`. `node --test --test-name-pattern "T1-OUTCOME-GITHUB-2 acceptance 12" tests/surface/outcome-github.test.ts` fail 1, message `the views of the four files`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | DoD, test `T1-OUTCOME-USAGE acceptance 8, 10 and 11` with DuckDB | pass, skipped 0 |
+| 2 | DoD, test `T1-OUTCOME-GITHUB-2 acceptance 12` with DuckDB | pass, skipped 0 |
+| 3 | `git diff origin/main...HEAD -U0 -- tests/`: one changed line (`COST_VIEWS`), four added lines | reviewer row |
+| 4 | DoD TAP below; `node --test tests/surface/outcome-*.test.ts` | DoD exit 0, tests 30, pass 30, fail 0, skipped 0; outcome-*.test.ts exit 0, tests 150, pass 150, fail 0, skipped 0 |
+| 5 | Mutants in `git archive` copies, each alone, item 1 test only | M1 to M6 and O1 to O6 each exit 1, fail 1, skipped 0; each diff names the mutated column or key; `stage` in the ORDER BY is a reviewer row |
+| 6 | README diff: statements (a) to (e) in the new bullet, "The five views below other than `summary_unattributed`"; `changelog-fragments.test.ts` in the DoD | pass |
+| 7 | `npm run typecheck` in the DoD | clean, DoD exit 0 |
+
+Guard sweep: `WHERE NOT same_as_codex` (M1), no `coalesce` on each sum (M2, M5, M6), `tokens` not adding `cacheWrite1hTokens` (M3), `unattributed` kept (M4), ORDER BY keys (O1 to O6). The README sentence and the SQL comment now count five views that leave `same_as_codex` rows out.
