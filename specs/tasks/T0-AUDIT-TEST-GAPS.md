@@ -71,3 +71,53 @@ npm run typecheck && node --test tests/infra/github-ship.test.ts tests/infra/git
 ```
 - Expected exit code: 0
 - Assertion: the typecheck is clean and every test of the six files passes; each mutant K1 to K11 fails the test its item names.
+
+## Attempt evidence
+
+Attempt 1, Windows 11, base 0190a1ef. Each mutant was applied alone in the card worktree, run against its test file, and restored with `git checkout -- <file>`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | K1 (:589), K2 (:492), K3 (:498) on `node --test tests/infra/github-ship.test.ts` | Each fails `acceptance 1 and 3: remote mode`; the message names `git push -u origin T1-A`, `git add -A` and the `git commit` line |
+| 2 | K4 (:418), K5 (:367) on `node --test tests/infra/github-ship-publish.test.ts` | Each fails acceptance 1; the message names the push and the `rev-parse` base resolve |
+| 3 | K6 (deadlines.ts:75) on `tests/scenarios/extend-reason.test.ts` | Acceptance 2 fails with `Missing expected exception.` |
+| 4 | K7 (:44) on `tests/core/deadlines.test.ts` | Q25 fails: expected `2026-09-11T04:00:00.001Z`, actual `2026-09-11T04:00:00.000Z` |
+| 5 | K8 (:69) on `tests/core/deadlines.test.ts` | Q8 fails: expected -1, actual 0 |
+| 6 | K9, K10 (effort.ts:79) on `tests/core/effort.test.ts` | The new test fails with `reason: 'same-cause-stop'` under each |
+| 7 | K11 (:97) on `tests/core/effort.test.ts` | Q25 fourth-attempt test fails |
+| 8 | WSL Ubuntu, Node 24.3.0, darwin preload, empty PATH, TAP reporter | Base file: `ok`, receipt exit -2, pass 1, skipped 0. Change: `# SKIP process listing executable unavailable on this host`, pass 0, skipped 1 |
+| 9 | DoD | tests 211, pass 210, fail 0, skipped 1 (POSIX-only test on Windows); no assertion removed |
+| 10 | DoD arm 1 | typecheck and check:tree clean |
+
+Guard sweep:
+- The `git ` filter of the R1 and R2 loops. Loosened to match no call, the loops assert nothing, and K1 to K5 survive. With the filter, K1 to K5 fail as listed.
+- The skip condition of the real-listing test is the existing condition; only its `return` became `t.skip`. Item 8 shows the difference.
+
+## PR summary
+
+### What
+Six test files gain assertions. They now fail on eleven one-line source mutants that main's tests pass.
+
+### Why / Intent
+Issues 1103, 1105, 1106 and 1110 found tests that guarded a neighbour of the fact. The real-listing test also reported an unavailable listing as a pass.
+
+### How / Behaviour
+Ship and publish tests assert the worktree of every git call. Deadline and effort tests add equal-extension, second-extension, grace remainder, progress and harder-problem checks. The listing test now skips with a reason.
+
+### System impact
+No source file changes. Only tests and the card file change.
+
+### Security
+No secrets, network or permissions change.
+
+### Tests and review
+Each mutant K1 to K11 fails its named test. The DoD passes: 211 tests, 210 pass, 1 platform skip. R3 reviews the candidate.
+
+### Risk
+Low. The new assertions pin what main does today.
+
+### Ownership
+The aidlc loop owns this card.
+
+### Docs
+No behaviour changes, so no document or changelog change.
