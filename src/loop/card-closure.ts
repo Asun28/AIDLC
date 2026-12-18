@@ -41,7 +41,9 @@ export function ciReconcile(deps: ClosureDeps, goal: Goal, card: Card, caller: C
   try {
     const view = lookup ? lookup() : deps.config.repository ? deps.gh.runView(deps.config.repository, runId, deps.repo.mainRoot) : undefined;
     // A rerun of an earlier candidate settles on any view, as before, so it never holds the current candidate's ship.
-    fresh = !view || rerun.candidate !== run.candidate?.digest || (view.attempt > rerun.attempt && (view.databaseId === undefined || String(view.databaseId) === runId) && (view.headSha === undefined || view.headSha === run.candidate.sha));
+    // A gh view must show the run id and head; only an injected lookup may leave them out.
+    const shows = (value: unknown, want: string) => (lookup !== undefined && value === undefined) || String(value) === want;
+    fresh = !view || rerun.candidate !== run.candidate?.digest || (view.attempt > rerun.attempt && shows(view.databaseId, runId) && shows(view.headSha, run.candidate.sha));
     if (view) {
       attempt = view.attempt;
       if (view.status === 'completed') outcome = view.conclusion === 'success' ? 'success' : 'failure';
@@ -53,8 +55,10 @@ export function ciReconcile(deps: ClosureDeps, goal: Goal, card: Card, caller: C
   }
   if (!fresh) return run;
   const ci = reconcileRerun(run.ci, runId, rerun.attempt, outcome, now);
+  // The save refuses a run another reconcile changed since the read, so only the reconcile whose write lands appends its event.
+  const saved = deps.save({ ...run, ci, state: outcome === 'success' ? 'SHIP' : outcome === 'failure' ? 'BUILD' : 'WAIT' });
   deps.journal(goal.id).append({ type: 'OPERATION_RECONCILED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { runId, outcome, attempt, sourceAttempt: rerun.attempt } });
-  return deps.save({ ...run, ci, state: outcome === 'success' ? 'SHIP' : outcome === 'failure' ? 'BUILD' : 'WAIT' });
+  return saved;
 }
 
 export function close(deps: ClosureDeps, goal: Goal, card: Card, caller: CardRun, save: (run: CardRun) => CardRun = (r) => deps.save(r)): { run: CardRun; directive: CardDirective } {
