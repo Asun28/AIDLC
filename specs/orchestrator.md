@@ -105,6 +105,8 @@ Main flow of the orchestrator:
 `OrchDirective` (zod, `src/core/types.ts`):
 `{ kind: 'dispatch'|'wait'|'idle', cpuBusy: number, lanes: { target, running, free },
 items: OrchItem[], holds: OrchHold[], reasons: string[] }`.
+The brief view of `aidlc orch --brief`, printed after the `OrchDirective` parse:
+`{ kind, cpuBusy, lanes, items, reasons, holdCount: number }`, where `holdCount` is the number of holds.
 `OrchItem`: `{ id, kind: 'card'|'group', cards: CardId[], model, effort }`.
 `OrchLedger`: `{ claims: OrchClaim[], holds: OrchHold[], verdicts: OrchVerdict[],
 unholds: OrchUnhold[] }`, with `OrchClaim` `{ item, cards, session, at, generation,
