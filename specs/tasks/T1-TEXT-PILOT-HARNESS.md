@@ -166,6 +166,7 @@ Card T1-TEXT-PILOT-HARNESS, plan `plans/agent-text-audit.md` section Pilot, owne
 `eval/text-ablation/STATE.md` gains section Pilot. The plan asks for no changelog fragment.
 
 ## Attempt evidence
+Revision 1 rerun (goal `g-20261218045537-b02a83`, owner ruling 2026-12-18): the candidate of goal `g-20261215061807-83c8a7`, stopped for time, continues unchanged. Merge `f50a2da1` brought main `0297ff8a` (allow_paths `probes/` and `fixtures/` as directories) into the branch. The DoD passed again: typecheck exit 0, 35 of 35 tests. Changed lines outside this card file: 1132 of the 1200 budget.
 Revision 1 run (goal `g-20261215061807-83c8a7`). The run of revision 0 is in the cancelled goal `g-20261215001801-0f00a5`: RED `ec4cf5ff`, candidate `f8b7339e`, R3 decision 1 block with 12 findings, R11 STOP `b4ed7649`.
 Base sync: merge `5463962b` brought main `34684061` (boundary, egress, card revision 1) into the branch. No rebase.
 RED: commit `b734cb2c`, the revision 1 tests against the merged `pilot.ts` and `prereg.md`: 9 of 11 tests failed on the missing behaviour (no `node_modules` copy, other runner calls, no refusal, no rejection, scores, `manifest.filter`, no repeat check); the refusal and import tests passed.
