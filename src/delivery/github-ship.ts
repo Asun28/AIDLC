@@ -452,8 +452,10 @@ export class GitHubShipPath implements ShipPath {
     // lines are the one verbatim detail (their JSON already carries encoded names and is decoded by the runner). The
     // resume command and the PR identity come from this path's own state, never from the output text.
     const fail = (sentinel: GitHubShipFailure, detail: string, prNumber?: number, opts: { verbatim?: boolean; lines?: string[]; after?: string[] } = {}): ShipResult => {
-      log.push(`${sentinel} ${opts.verbatim ? detail : encodeUntrusted(flat(detail))}`, ...(opts.lines ?? []), '[SAGA-FAIL]', `[SAGA-RESUME] ${resume}`, ...(opts.after ?? []));
-      return { ...classifyShipOutput(this.receipt(log, 1, started)), resumeCommand: resume, prNumber };
+      const gate = [`${sentinel} ${opts.verbatim ? detail : encodeUntrusted(flat(detail))}`, ...(opts.lines ?? [])];
+      log.push(...gate, '[SAGA-FAIL]', `[SAGA-RESUME] ${resume}`, ...(opts.after ?? []));
+      const ci = sentinel === '[CI-GATE-RED]' || sentinel === '[CI-GATE-TIMEOUT]';
+      return { ...classifyShipOutput(this.receipt(log, 1, started)), resumeCommand: resume, prNumber, ...(ci ? { ciEvidence: [...gate, ...(opts.after ?? [])].join('\n') } : {}) };
     };
     // Each direct call runs under its bound and a tree kill, capped by a request `timeoutMs` that is a whole number from 1 to
     // 2147483647; the request value is never a deadline of the whole ship, which would cut the CI wait (card T0-SHIP-TIMEOUT).
