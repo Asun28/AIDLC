@@ -1,7 +1,7 @@
 ---
 id: T0-ORCH-BRIEF
 title: "`aidlc orch --brief` prints the directive with `holdCount` in place of the hold records, after the same validation, and the `orch` skill uses it for each repeat poll (issue 1136)"
-status: todo
+status: merged
 branch: T0-ORCH-BRIEF
 worktree: D:\wt\AIDLC\T0-ORCH-BRIEF
 allow_paths:
@@ -65,76 +65,3 @@ npm run typecheck && node --test tests/surface/orch-cli.test.ts tests/surface/te
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass; on main 828b45cf they fail as each states. Item 5 holds every other test of the DoD files.
-
-## PR summary
-
-### What
-`aidlc orch --brief` prints the orchestrator directive with `holdCount` in place of the hold records. Before: an idle directive with 20 long holds printed about 7.7 kB. After: the brief view prints `{"kind":"idle",...,"reasons":[],"holdCount":20}`.
-
-### Why / Intent
-The orch skill polls `aidlc orch` when a lane ends and every 10 minutes, and each poll printed every hold reason (issue 1136). The loop reads only `kind` and `items` on a repeat poll. A new default output was not taken, because the full directive stays the contract of `aidlc orch`.
-
-### How / Behaviour
-The `orch` command gets the option `--brief`. It parses the directive with `OrchDirective` as before, then replaces `holds` with its length. The orch skill runs `aidlc orch` at step 1 and `aidlc orch --brief` at steps 8 and 9.
-Read in this order: `src/cli/main.ts`, `tests/surface/orch-cli.test.ts`, the two `SKILL.md` copies, `tests/surface/templates.test.ts`.
-
-### System impact
-The default output of `aidlc orch` does not change.
-CLI/API/state compatibility: one new option, `--brief`; no exit code, configuration key or stored record changes.
-Performance and resource lifetime: the command reads the same files and writes none, as before.
-Concurrency and locking: Not applicable: the command takes no lock and writes no file.
-
-### Security
-The new path reads the same orch ledger and prints less of it.
-Permissions and trust boundaries: Not applicable: no new reader, writer or process.
-Untrusted input: the ledger is parsed by its schema before either output, as before.
-Secrets and personal data: Not applicable: the brief view prints a subset of the full directive.
-Dependency changes: Not applicable: no package changes.
-
-### Tests and review
-Three new tests in `tests/surface/orch-cli.test.ts` compare the brief and full outputs on dispatch, wait and idle. They also check a long hold reason and a ledger the schema refuses.
-Failure cases: a schema-refused ledger gives the same status and standard error for both forms, and no standard output for `--brief`. Each refused run leaves the fixture byte-equal and makes no `session-default`.
-Evidence and verification limits: the DoD passed on Windows with Node 22; CI runs the full suite and the build.
-
-### Risk
-Low: one option on a read-only command, and a wording change in two skill steps.
-Failure and detection: a wrong brief view shows in the next `aidlc orch --brief` output, and the skill test of `tests/surface/templates.test.ts` fails on copies that differ.
-Rollback and state recovery: revert the commit; the change leaves no state.
-
-### Ownership
-Card T0-ORCH-BRIEF, goal g-20261218072155-ebad7d, issue 1136.
-
-### Docs
-`changelog.d/T0-ORCH-BRIEF.md` in this pull request. The doc_sync step updates `docs/OPERATIONS.md`, `docs/ARCHITECTURE.md` and `specs/orchestrator.md` after merge.
-
-## Attempt evidence
-
-Base: main ce24c47a (the card's base 828b45cf plus T0-ORCH-AGREE-EMPTY-GOAL, PR 1154). The premises held: the `orch` action, its print line and the skill steps 1, 8 and 9 were unchanged; their line numbers moved (action at src/cli/main.ts:1561-1572, `LOOP` at tests/surface/templates.test.ts:1330).
-RED on ce24c47a with the tests only: `node --test --test-name-pattern "^brief:" tests/surface/orch-cli.test.ts` exits 1, tests 3, fail 3, each on `error: unknown option '--brief'`; `node --test --test-name-pattern "acceptance 2: O1 to O9" tests/surface/templates.test.ts` exits 1 with `once:` and the new step 8 text for the template copy.
-Changed lines outside the card file: 69 of budget 69 (src/cli/main.ts 6, tests/surface/orch-cli.test.ts 52, tests/surface/templates.test.ts 2, each skill copy 4, the fragment 1).
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `brief: dispatch, wait and idle give the scheduling fields of the full directive and the count of the holds` | pass |
-| 2 | `brief: a hold reason 1000 characters longer keeps the brief size, and the full directive keeps the reason` | pass |
-| 3 | `brief: a ledger the schema refuses fails as the full directive does` | pass |
-| 4 | `the orch skill (T1-ORCH-SKILL)` of tests/surface/templates.test.ts, `LOOP` steps 8 and 9 | pass |
-| 5 | the other tests of the four DoD files; `git diff origin/main...HEAD -U0 -- tests/` | pass |
-| 6 | mutant sweep below | each mutant failed its named tests |
-| 7 | tests/surface/changelog-fragments.test.ts | pass |
-| 8 | `npm run typecheck` with `check:tree` | pass |
-
-Guard sweep, each mutant alone in the worktree, its test file run, then restored:
-
-| Mutant | Change | Failed tests |
-|---|---|---|
-| B1 | `--brief` prints the full directive | items 1 and 2 |
-| B2 | `holdCount` is 0 | items 1 and 2 |
-| B3 | the default prints the brief view | the 5 directive rows, items 1 and 2, and the DONE-goal claim test |
-| B4 | `--brief` keeps `holds` | items 1 and 2 |
-| B5 | the default output also gets `holdCount` | items 1 and 2 |
-| S1 | the template copy polls without `--brief` | `the orch skill (T1-ORCH-SKILL)` |
-| R1 | `--brief` writes `session-default` before the ledger read | items 1, 2 and 3 |
-| B6 | brief view projected before the parse | equivalent: `readOrchLedger` has parsed the holds, and the computed `kind`, `lanes` and `items` always meet the `OrchDirective` refinements |
-
-Repair of R3 decision 2, finding F1 (the refusal test checked no state). Item 3 now snapshots the fixture after it seeds the refused ledger. After each of `aidlc orch` and `aidlc orch --brief` it asserts byte-equal files and no `session-default`. The repair hunk handles one failure path, the schema refusal of the ledger, for both forms. Mutant R1 above shows the new check fails item 3.
