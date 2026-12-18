@@ -250,6 +250,8 @@ aidlc release next <attemptId>              # prepare: needs, or NOT CONFIGURED 
 aidlc release report <attemptId> --step package-run-proof --status succeeded --evidence "installed and ran smoke"
 ```
 
+A package attempt follows the release-config rule of the other targets once it has a candidate digest (card T0-PACKAGE-CONFIG-STOP). Then `release next` stops it with STOP/release-config when `build` or `package` is NOT CONFIGURED or `aidlc.ops.json` is unreadable. Before the candidate digest is set, `release next` lists the needs, the candidate need first. A stored failed `package-run-proof` comes first and stops the attempt with STOP/release-health.
+
 Staging: `--target staging`; `release next` issues the bound `deploy` operation for the staging environment, waits on provider status, then asks for `stage-verify` (`aidlc release report <id> --step stage-verify --status succeeded`). The attempt finishes after staging verification; CHECKPOINT/APPLY are never entered.
 
 `aidlc release report` records a manual step only when the attempt's state asks for it (card T0-RELEASE-REPORT-STEP):

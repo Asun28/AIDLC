@@ -321,17 +321,15 @@ export class ReleaseRunner {
           return this.saveStop(attempt, makeStop('release-health', 'package install/run proof failed', 'diagnose; a repair card re-enters candidate preparation', { at: now, global: false }), 'failed');
         }
         const needs = this.prepareNeeds(attempt);
+        // Once a candidate digest is set, a missing binding or an unreadable configuration stops every target (card T0-PACKAGE-CONFIG-STOP).
+        if (attempt.candidateDigest && needs.some((n) => n.includes('NOT CONFIGURED') || n.includes('unreadable'))) {
+          return this.saveStop(attempt, makeStop('release-config', needs.join('; '), 'bind the required operations in aidlc.ops.json (see docs/DELIVERY-OPS.md); an inactive optional target does not require them', { at: now, global: false }), 'failed');
+        }
         if (attempt.target === 'package') {
           if (needs.length) return { attempt, directive: { kind: 'prepare', attemptId: attempt.id, needs, narration: 'Package target: build/package operations and an identified package are required; report with aidlc release report.' } };
           return { attempt, directive: { kind: 'prepare', attemptId: attempt.id, needs: ['install/run proof'], narration: `Run the package install/run proof and report it (aidlc release report ${attempt.id} --step package-run-proof --status succeeded).` } };
         }
-        if (needs.length) {
-          const cfgMissing = needs.some((n) => n.includes('NOT CONFIGURED') || n.includes('unreadable'));
-          if (cfgMissing && attempt.candidateDigest) {
-            return this.saveStop(attempt, makeStop('release-config', needs.join('; '), 'bind the required operations in aidlc.ops.json (see docs/DELIVERY-OPS.md); an inactive optional target does not require them', { at: now, global: false }), 'failed');
-          }
-          return { attempt, directive: { kind: 'prepare', attemptId: attempt.id, needs, narration: 'Resolve scope/owner/providers and select an immutable candidate; verify required source/package evidence and release checklist items.' } };
-        }
+        if (needs.length) return { attempt, directive: { kind: 'prepare', attemptId: attempt.id, needs, narration: 'Resolve scope/owner/providers and select an immutable candidate; verify required source/package evidence and release checklist items.' } };
         const env = attempt.environment ?? this.defaultEnvironment('staging');
         const stagedAttempt = transitionRelease({ ...attempt, environment: env }, 'STAGE', now, this.guards(goal, { ...attempt, environment: env }));
         const saved = this.save(stagedAttempt);
