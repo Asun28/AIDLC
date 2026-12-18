@@ -4,7 +4,7 @@
 // each install directory then gets `git init -q`, `npx --no-install aidlc init` and `npx --no-install aidlc cards validate
 // --json`; the line is ok only when init writes a JSON aidlc.config.json and a non-empty TEMPLATE and validate prints ok true.
 // The installs need the npm registry, so `npm test` does not run this script; the `install-smoke` job of ci.yml runs it on pushes.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -43,6 +43,15 @@ class Failed {
   constructor(step: string, how: string) {
     this.step = step;
     this.how = how;
+  }
+}
+
+/** The stat of `file`, else none when it is missing or a path component is not a directory (ENOTDIR on POSIX). */
+function statOf(file: string): Stats | undefined {
+  try {
+    return statSync(file, { throwIfNoEntry: false });
+  } catch (err) {
+    if ((err as { code?: unknown }).code !== 'ENOTDIR') throw err;
   }
 }
 
@@ -86,9 +95,9 @@ export function smoke(deps: SmokeDeps): SmokeResult {
         call('repo', 'git', ['init', '-q'], cwd);
         call('init', 'npx', ['--no-install', 'aidlc', 'init'], cwd);
         const config = path.join(cwd, 'aidlc.config.json');
-        if (!statSync(config, { throwIfNoEntry: false })?.isFile()) throw new Failed('config', 'missing');
+        if (!statOf(config)?.isFile()) throw new Failed('config', 'missing');
         json('config', readFileSync(config, 'utf8'));
-        const template = statSync(path.join(cwd, TEMPLATE), { throwIfNoEntry: false });
+        const template = statOf(path.join(cwd, TEMPLATE));
         if (!template?.isFile() || template.size === 0) throw new Failed('template', `no ${TEMPLATE}`);
         const validated = call('validate', 'npx', ['--no-install', 'aidlc', 'cards', 'validate', '--json'], cwd).stdout;
         if (validated.trim() === '') throw new Failed('validate', 'no output');

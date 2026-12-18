@@ -101,7 +101,7 @@ Dependency changes: Not applicable: no package change.
 
 ### Tests and review
 `tests/surface/install-smoke.test.ts` adds acceptance 1 of the card: twelve failing checks, and a SKILL.md directory and a config directory from R3 decision 2, each with its line and the exact started steps. The fixture of T1-INSTALL-GIT-DEP adds the three new calls; its call list and three start rows change as the card states.
-Failure cases: a package with no templates, each command failure, a missing, broken or directory config, an empty SKILL.md, a SKILL.md directory and four bad validate outputs have a test. Thirteen of fourteen loosened guards fail a named test on Windows; the `isFile` guard fails only on Linux, where a directory has a size.
+Failure cases: a package with no templates, each command failure, a missing, broken or directory config, an empty SKILL.md, a SKILL.md directory, a skill folder that is a file and four bad validate outputs have a test. Fourteen of sixteen loosened guards fail a named test on Windows; swallowing every stat error (not only ENOTDIR) fails none; the `isFile` guard fails only on Linux, where a directory has a size.
 Evidence and verification limits: the DoD passed on Windows, Node 22.23.1. An offline replay with real `aidlc init` and `validate` passed for the candidate and failed for a copy without skills. The real CI job with the npm registry was not run: it runs on the push to main.
 
 ### Risk
@@ -117,11 +117,11 @@ No document under docs/ describes the install smoke. The script header, the ci.y
 
 ## Attempt evidence
 
-Base origin/main bb7a404a. The card cites 1074f338; origin/main changes no path of this card since then. Windows, Node 22.23.1. Changed lines outside the card file: 120 (script 32, test 82, ci.yml 5, fragment 1), budget 145.
+Base origin/main bb7a404a. The card cites 1074f338; origin/main changes no path of this card since then. Windows, Node 22.23.1. Changed lines outside the card file: 145 (script 41, test 98, ci.yml 5, fragment 1), budget 145.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `node --test tests/surface/install-smoke.test.ts`, T0-INSTALL-SMOKE-INIT acceptance 1 | RED on bb7a404a code with the new test: exit 1, row 1 gives `tarball: ok 0.2.0` against `tarball: FAILED template (no .claude/skills/aidlc-loop/SKILL.md)`. Passes on the candidate. Two rows from R3 decision 2. Init writes SKILL.md as a directory: passes on the repair; not RED on Windows, where a directory has size 0. Init writes aidlc.config.json as a directory: RED on 57919b46 (EISDIR thrown, no line), passes on the repair. |
+| 1 | `node --test tests/surface/install-smoke.test.ts`, T0-INSTALL-SMOKE-INIT acceptance 1 | RED on bb7a404a code with the new test: exit 1, row 1 gives `tarball: ok 0.2.0` against `tarball: FAILED template (no .claude/skills/aidlc-loop/SKILL.md)`. Passes on the candidate. Two rows from R3 decision 2. Init writes SKILL.md as a directory: passes on the repair; not RED on Windows, where a directory has size 0. Init writes aidlc.config.json as a directory: RED on 57919b46 (EISDIR thrown, no line), passes on the repair. R3 decision 4 (F1): a new test, init writes `.claude/skills/aidlc-loop` as a file. Windows stats a path through a file as missing, so the test replaces `fs.statSync` (with `syncBuiltinESMExports`) by a stat that throws ENOTDIR when the parent is a file, as Linux does. RED on 9dfd5dc5: ENOTDIR thrown at scripts/install-smoke.ts:91, no line. Passes on the repair. |
 | 2 | Same file, T1-INSTALL-GIT-DEP acceptance 2 and 3 | RED on bb7a404a code: both fail (call list; row 1 keys). Pass on the candidate. `git diff origin/main...HEAD -U0 -- tests/` changes the fixture (with its `mkdirSync` import and the shared `ALL` and `without`), the title of acceptance 2, its call list, the three start rows and the deadline row only. |
 | 3 | Same file, acceptance 1, 4, 5, 6, 7; ci-shard.test.ts; ci-macos.test.ts | Pass unchanged, in the DoD. |
 | 4 | Guard sweep (below), each mutant run alone against the test file | Each of G1 to G12 fails a named test. |
@@ -145,5 +145,7 @@ Guard sweep, each guard loosened in turn and restored:
 - G11 no trim before the blank check: card acceptance 1 fails.
 - G12 validate without `--json`: acceptance 2 fails.
 - G13 (R3 decision 2 repair) no `isFile` check: equivalent on Windows, where `statSync` gives a directory size 0, so the kept size check fails it. On Linux a directory has size 4096 (WSL `stat -c %s`), so the SKILL.md directory row fails there. Not run on Linux: WSL has no Node, and installing one needs the network. CI runs the file on ubuntu-latest.
-- Repair input forms. SKILL.md stat: no entry (`undefined`, G5 row), empty file (G6 row), directory (G13 row), non-empty file (acceptance 2). Config stat: no entry (G3 row), directory (G14 row), file that is not JSON (G4 row), JSON file (acceptance 2). A stat error other than ENOENT (EACCES, or ENOTDIR on POSIX) still throws and ends the run; no test covers it.
+- G15 (R3 decision 4 repair) ENOTDIR rethrown (`throw err` for every code): the skill-folder-file test fails.
+- G16 (R3 decision 4 repair) every stat error swallowed, not only ENOTDIR: no test fails. An EACCES or EIO stat would tell them apart; no test supplies one, and the budget leaves no line for it.
+- Repair input forms. SKILL.md stat: no entry (`undefined`, G5 row), empty file (G6 row), directory (G13 row), non-empty file (acceptance 2). Config stat: no entry (G3 row), directory (G14 row), file that is not JSON (G4 row), JSON file (acceptance 2). ENOTDIR (a path component that is a file) is reported like a missing file. The config sits directly in the install directory, so only the template path can meet it; both checks use the same `statOf`. A stat error other than ENOENT or ENOTDIR (EACCES, EIO) still throws and ends the run; no test covers it.
 - Repros: `aidlc review repro` records F1 with the test file.

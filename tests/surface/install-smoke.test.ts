@@ -1,7 +1,8 @@
 // Card T1-INSTALL-GIT-DEP: the install smoke script, the prepare script of package.json and the install-smoke job of ci.yml.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import YAML from 'yaml';
@@ -155,6 +156,21 @@ test('T0-INSTALL-SMOKE-INIT acceptance 1 each failing check of the installed CLI
     const f = fixture(script);
     assert.deepEqual(f.run(), { ok: false, lines }, rule);
     assert.deepEqual(f.keys, keys, rule);
+  }
+});
+
+test('T0-INSTALL-SMOKE-INIT acceptance 1 a skill folder that is a file (ENOTDIR from stat, as on Linux) gives FAILED template and the other install still runs', () => {
+  const realStat = fs.statSync;
+  const setStat = (stat: unknown) => ((fs as unknown as Record<string, unknown>)['statSync'] = stat, syncBuiltinESMExports());
+  setStat((p: string, ...rest: unknown[]) => {
+    if (existsSync(path.dirname(p)) && realStat(path.dirname(p)).isFile()) throw Object.assign(new Error(`ENOTDIR: stat '${p}'`), { code: 'ENOTDIR' });
+    return (realStat as unknown as (...a: unknown[]) => unknown)(p, ...rest);
+  });
+  try {
+    const f = fixture({ 'tarball init': { writes: { 'aidlc.config.json': '{}', '.claude/skills/aidlc-loop': 'x' } } });
+    assert.deepEqual({ ...f.run(), keys: f.keys }, { ok: false, lines: [`tarball: FAILED template (no ${SKILL})`, `git ${SHA}: ok ${VERSION}`], keys: without('tarball validate') });
+  } finally {
+    setStat(realStat);
   }
 });
 
