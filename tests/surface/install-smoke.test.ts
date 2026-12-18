@@ -138,6 +138,8 @@ test('T0-INSTALL-SMOKE-INIT acceptance 1 each failing check of the installed CLI
     ['a git init that exits 128', { 'tarball repo': { exitCode: 128 } }, ['tarball: FAILED repo (exit 128)', okGit], without('tarball init')],
     ['an aidlc init that exits 1', { 'git init': { exitCode: 1, writes: {} } }, [okTar, `git ${SHA}: FAILED init (exit 1)`], without('git validate')],
     ['an init that writes no config', { 'tarball init': { writes: { [SKILL]: 'x' } } }, ['tarball: FAILED config (missing)', okGit], without('tarball validate')],
+    // R3 decision 2, same class: a config that is a directory.
+    ['a config that is a directory', { 'tarball init': { writes: { 'aidlc.config.json/part.json': '{}', [SKILL]: 'x' } } }, ['tarball: FAILED config (missing)', okGit], without('tarball validate')],
     ['a config that is not JSON', { 'git init': { writes: { 'aidlc.config.json': '{', [SKILL]: 'x' } } }, [okTar, `git ${SHA}: FAILED config (not JSON)`], without('git validate')],
     ['an empty SKILL.md', { 'git init': { writes: { ...config, [SKILL]: '' } } }, [okTar, `git ${SHA}: FAILED template (no ${SKILL})`], without('git validate')],
     // R3 decision 2: a SKILL.md directory, whose size is not 0 on Linux.

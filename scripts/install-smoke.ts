@@ -4,7 +4,7 @@
 // each install directory then gets `git init -q`, `npx --no-install aidlc init` and `npx --no-install aidlc cards validate
 // --json`; the line is ok only when init writes a JSON aidlc.config.json and a non-empty TEMPLATE and validate prints ok true.
 // The installs need the npm registry, so `npm test` does not run this script; the `install-smoke` job of ci.yml runs it on pushes.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -86,7 +86,7 @@ export function smoke(deps: SmokeDeps): SmokeResult {
         call('repo', 'git', ['init', '-q'], cwd);
         call('init', 'npx', ['--no-install', 'aidlc', 'init'], cwd);
         const config = path.join(cwd, 'aidlc.config.json');
-        if (!existsSync(config)) throw new Failed('config', 'missing');
+        if (!statSync(config, { throwIfNoEntry: false })?.isFile()) throw new Failed('config', 'missing');
         json('config', readFileSync(config, 'utf8'));
         const template = statSync(path.join(cwd, TEMPLATE), { throwIfNoEntry: false });
         if (!template?.isFile() || template.size === 0) throw new Failed('template', `no ${TEMPLATE}`);
