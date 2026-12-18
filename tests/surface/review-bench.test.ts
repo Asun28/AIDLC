@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import path from 'node:path';
 import { ReviewBenchCase } from '../../src/core/types.ts';
 import { formatBenchReport, loadBenchCases, runReviewBench, type ReviewBenchOptions } from '../../src/review/bench.ts';
+import { compareBenchReports } from '../../src/review/bench.ts';
 import { loadEvals } from '../../src/evals/runner.ts';
 import { renderCard } from '../../src/artifacts/card.ts';
 import { matchedLessons } from '../../src/artifacts/lessons.ts';
@@ -1304,5 +1305,70 @@ test('T0-PRE-REVIEW-SCHEMA-ARG acceptance 5: with --stage pre an R2 argument tha
     }
   } finally {
     fx.cleanup();
+  }
+});
+
+/** A saved report of three equal trials: `bug` maps a bug case id to a hit (true) or a miss, `clean` a clean case id to a false block (true) or a pass; `hashes` gives `inputs.cases`, and null leaves `inputs` out. */
+function writeSaved(dir: string, name: string, bug: Record<string, boolean>, clean: Record<string, boolean> = {}, hashes: Array<{ id: string; sha256: string }> | null = null): string {
+  const file = (id: string) => `src/${id.replace(/\W/g, '')}.ts`;
+  const reason = (id: string) => `[spec] 1 defect @ ${file(id)}:1: x -> y`;
+  const cases = [
+    ...Object.entries(bug).map(([id, hit]) => ({ id, kind: 'bug', confirmed: true, outcome: hit ? 'hit' : 'miss', runStatus: 'success', cited: [reason(id)], ...(hit ? { matched: { reason: reason(id), file: file(id), line: 1 } } : {}), durationMs: 0 })),
+    ...Object.entries(clean).map(([id, blocked]) => ({ id, kind: 'clean', confirmed: true, outcome: blocked ? 'false-block' : 'pass', runStatus: 'success', cited: blocked ? [reason(id)] : [], durationMs: 0 })),
+  ];
+  const [b, c] = [Object.values(bug), Object.values(clean)];
+  const count = (xs: boolean[], v: boolean) => xs.filter((x) => x === v).length;
+  const rate = (num: number, den: number) => (den ? num / den : null);
+  const totals = { bugCases: b.length, hits: count(b, true), misses: count(b, false), recall: rate(count(b, true), b.length), cleanCases: c.length, cleanPasses: count(c, false), falseBlocks: count(c, true), falseBlockRate: rate(count(c, true), c.length), noVerdict: 0, errors: 0, skippedUnconfirmed: 0 };
+  const range = (v: number | null) => (v === null ? null : { median: v, min: v, max: v });
+  const inputs = hashes ? { inputs: { checkoutCommit: null, checkoutClean: null, cases: hashes, reviews: [] } } : {};
+  const summary = { trials: 3, recall: range(totals.recall), falseBlockRate: range(totals.falseBlockRate), noVerdict: 0, errors: 0 };
+  writeFileSync(path.join(dir, name), JSON.stringify({ stage: 'formal', reviewer: 'r', rules: 'newest', policyHash: 'p', ...inputs, leftCheckouts: [], cases, totals, trialResults: [1, 2, 3].map(() => ({ cases, totals })), summary }));
+  return path.join(dir, name);
+}
+const H = (c: string) => c.repeat(64);
+const RECALL_BETTER = 'recall 1.00 to 1.00 after, 0.50 to 0.50 before: the ranges do not overlap';
+
+test('T0-BENCH-COMPARE-INPUTS acceptance 1: a report that selected no case makes the comparison inconclusive, and a populated bug-only or clean-only pair keeps its metric [R1] [R2]', () => {
+  const dir = tmpDir('aidlc-rbench-empty-');
+  try {
+    const empty = writeSaved(dir, 'empty.json', {}, {}, []);
+    const half = writeSaved(dir, 'half.json', { a: true, b: false });
+    const full = writeSaved(dir, 'full.json', { a: true, b: true });
+    assert.deepEqual(compareBenchReports(empty, empty), { verdict: 'inconclusive', reason: 'before selected no case; after selected no case' });
+    assert.deepEqual(compareBenchReports(empty, full), { verdict: 'inconclusive', reason: 'before selected no case' });
+    assert.deepEqual(compareBenchReports(half, empty), { verdict: 'inconclusive', reason: 'after selected no case' });
+    assert.deepEqual(compareBenchReports(half, full), { verdict: 'better', reason: RECALL_BETTER }, 'bug only: recall decides');
+    const blocked = writeSaved(dir, 'blocked.json', {}, { c: true });
+    const passed = writeSaved(dir, 'passed.json', {}, { c: false });
+    assert.deepEqual(compareBenchReports(blocked, passed), { verdict: 'better', reason: 'false-block rate 0.00 to 0.00 after, 1.00 to 1.00 before: the ranges do not overlap' }, 'clean only: the false-block rate decides');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('T0-BENCH-COMPARE-INPUTS acceptance 2: changed case file hashes are appended to the reason and keep the verdict; equal hashes in another order and reports without usable hashes keep the reason [R3] [R4] [R5] [R6]', () => {
+  const dir = tmpDir('aidlc-rbench-hashes-');
+  try {
+    const ab = [{ id: 'a', sha256: H('1') }, { id: 'b', sha256: H('2') }];
+    const before = writeSaved(dir, 'before.json', { a: true, b: false }, {}, ab);
+    const changed = writeSaved(dir, 'changed.json', { a: true, b: true }, {}, [{ id: 'a', sha256: H('1') }, { id: 'b', sha256: H('3') }]);
+    assert.deepEqual(compareBenchReports(before, changed), { verdict: 'better', reason: `${RECALL_BETTER}; the case file hashes differ for 1 case: "b"` });
+    const reordered = writeSaved(dir, 'reordered.json', { a: true, b: true }, {}, [...ab].reverse());
+    assert.deepEqual(compareBenchReports(before, reordered), { verdict: 'better', reason: RECALL_BETTER }, 'equal hashes in another order');
+    const onlyA = writeSaved(dir, 'only-a.json', { a: true, b: true }, {}, [{ id: 'a', sha256: H('1') }]);
+    assert.deepEqual(compareBenchReports(before, onlyA), { verdict: 'better', reason: RECALL_BETTER }, 'an id only one side hashes');
+    const legacy = writeSaved(dir, 'legacy.json', { a: true, b: false });
+    assert.deepEqual(compareBenchReports(legacy, changed), { verdict: 'better', reason: RECALL_BETTER }, 'a report without inputs before');
+    assert.deepEqual(compareBenchReports(changed, legacy), { verdict: 'worse', reason: 'recall 0.50 to 0.50 after, 1.00 to 1.00 before: the ranges do not overlap' }, 'a report without inputs after');
+    for (const [name, hashes] of [['short', [ab[0]!, { id: 'b', sha256: 'abc' }]], ['upper', [ab[0]!, { id: 'b', sha256: H('A') }]], ['twice', [...ab, { id: 'b', sha256: H('3') }]]] as const) {
+      assert.deepEqual(compareBenchReports(before, writeSaved(dir, `${name}.json`, { a: true, b: true }, {}, [...hashes])), { verdict: 'better', reason: RECALL_BETTER }, `unusable hashes: ${name}`);
+    }
+    const ids = ['e', 'd', 'c', 'b"q', 'a'];
+    const five = (c: string) => ids.map((id) => ({ id, sha256: H(c) }));
+    const all = Object.fromEntries(ids.map((id) => [id, true]));
+    assert.deepEqual(compareBenchReports(writeSaved(dir, 'five-1.json', all, {}, five('1')), writeSaved(dir, 'five-2.json', all, {}, five('2'))), { verdict: 'no-measurable-difference', reason: 'the recall ranges and the false-block rate ranges each overlap or are not scored on both sides; the case file hashes differ for 5 cases: "a", "b\\"q", "c" and 2 more' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
