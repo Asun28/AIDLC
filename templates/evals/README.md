@@ -43,6 +43,9 @@ checks that exit 0/1. No model-graded opinions.
   `benchmark`, `experiment` or `score` as a whole word in any letter case,
   naming the case id and the word. The id, file name and `origin` are not
   checked.
+- Case ids: `aidlc evals run` refuses a case file whose id an earlier
+  file of the directory has, naming both files and the id. Use `--trials`
+  to repeat a case.
 - Case paths: a `command` check's `cwd` or a `contains` / `not-contains`
   check's `file` that is absolute, has a `..` segment or starts with
   `.aidlc` is refused when the cases load, naming the case id and the
