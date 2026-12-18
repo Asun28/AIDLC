@@ -302,7 +302,7 @@ test('T1-GOAL-UPDATE acceptance 4: a writer that does not get the goal lock is r
     reported('rejected', { detail: 'no' }, at('CARDS')),
     reported('card-result', { state: 'BUILD' }, withRun, { cardId: CARD }),
     reported('arc-verified', { evidence: ['dod:ok'] }, verified),
-    reported('arc-failed', { repairCards: [CARD] }, at('VERIFY_ARC')),
+    reported('arc-failed', { repairCards: ['T1-FIX'] }, (fx) => (writeCard(fx, { id: 'T1-FIX', title: 'fix', allowPaths: ['src/fix.ts'] }), at('VERIFY_ARC')(fx))),
     reported('release-result', {}, released, { attemptId: 'rel-1' }),
     reported('revision', { text: 'print hello twice' }),
     reported('cancel', {}),

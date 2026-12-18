@@ -68,3 +68,71 @@ npm run typecheck && node --test tests/scenarios/arc-repair-cards.test.ts tests/
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on main 0190a1ef they fail as each states. Items 3 and 4 and every other test of the DoD files pass.
+
+## PR summary
+
+### What
+`arc-failed` now checks the whole repair card list before it spends the one integration repair cycle. Before: `aidlc goal repair <goal> --cards T1-B,T1-A` exited 0 and spent the cycle. After: it exits 1 with `arc-failed is refused, no repair cycle is spent: "T1-A": already in the projection`.
+
+### Why / Intent
+A goal gets one repair cycle after a failed integrated acceptance (issue 1125). A mistyped, repeated or already listed id spent that cycle and gave no repair. Trimming or deduplicating the ids silently was not chosen, because the operator must see the mistake.
+
+### How / Behaviour
+`decideReport` in `src/loop/controller.ts` checks each entry after the stop for a second failure. An entry fails when it is not a nonblank string, repeats an earlier entry, is already a goal card, or is not in the registry. One refusal names every failing entry as JSON with its reason.
+CLI/API/state compatibility: a list that passed before and holds only new registered ids behaves as before. A bad list now exits 1 where it exited 0. No stored record changes form.
+Performance and resource lifetime: the check reads the registry of the report call, so one report still loads the registry once.
+Concurrency and locking: the check runs in both `decideReport` passes, outside and inside the goal lock, before any write.
+
+### System impact
+Operators get a refusal in place of a spent cycle. Callers of `aidlc report --data` must pass exact ids; an id with spaces is refused.
+CLI/API/state compatibility: see How / Behaviour.
+Performance and resource lifetime: no new process, file or lock.
+Concurrency and locking: unchanged; a refusal writes no goal record and no journal event.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, command or permission.
+Untrusted input: each `repairCards` entry is checked for type, blank text, repetition and registry membership. The refusal quotes each entry with `JSON.stringify`.
+Secrets and personal data: Not applicable: the refusal holds only the given ids.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/arc-repair-cards.test.ts` covers seven refused lists, the accepted retry with one registry load, and the second failure stop. It also runs both CLI commands. The `arc-failed` rows of `goal-owed.test.ts` and `goal-update.test.ts` now name a new registered card.
+Failure cases: a projection card, a repeated id, an unregistered id, a blank id, an id with spaces and a number are each refused.
+Evidence and verification limits: the DoD passed on Windows, Node 22. The full suite runs in CI only.
+
+### Risk
+Low. The change only refuses lists that wasted the cycle before.
+Failure and detection: a wrong refusal exits 1 and names the entry and its reason.
+Rollback and state recovery: revert the commit. The change leaves no new state.
+
+### Ownership
+Card T0-ARC-REPAIR-CARDS, issue 1125.
+
+### Docs
+`docs/OPERATIONS.md` (T1 multi-card), `docs/ARCHITECTURE.md` (report table), and `changelog.d/T0-ARC-REPAIR-CARDS.md`.
+
+## Attempt evidence
+
+Base main 7e991519. RED commit 242d8ba4 on Windows, Node 22: `node --test tests/scenarios/arc-repair-cards.test.ts` exit 1; test 1 `Missing expected exception: a card of the projection: names each problem, and only those`, test 2 `goal repair ... --cards T1-B,T1-A` actual 0. The card cites controller.ts:831-844; on this base the branch is at :834-847 (T0-ARC-VERIFIED-EVIDENCE moved it); the statement holds. Changed lines outside the card file: 111 of budget 138.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `arc-repair-cards.test.ts` test `T0-ARC-REPAIR-CARDS acceptance 1 and 2` | pass |
+| 2 | same file, test `T0-ARC-REPAIR-CARDS acceptance 3` | pass |
+| 3 | `t1-arc.test.ts` Q10 and `amendment.test.ts` R2, unchanged | pass |
+| 4 | `goal-owed.test.ts` and `goal-update.test.ts` with the T1-FIX rows; with the old rows both fail with `"T1-A": already in the projection` | pass; old rows fail |
+| 5 | mutant sweep below, each in its own copy | each mutant fails item 1 |
+| 6 | `changelog-fragments.test.ts` | pass |
+| 7 | `npm run typecheck` | pass |
+
+Guard sweep (each mutant alone in a copy, `arc-repair-cards.test.ts` and `t1-arc.test.ts`):
+- M1 no refusal: items 1 and 2 fail.
+- M2 no duplicate check: item 1 fails (`a card listed twice`).
+- M3 no projection check: items 1 and 2 fail.
+- M4 no registry check: item 1 fails (`an unregistered card`).
+- M5 no blank check (`typeof` only): item 1 fails (`" ": not in specs/tasks`).
+- M6 entries coerced with `String`: item 1 fails (`"7": not in specs/tasks`).
+- M7 list checked before the `arc-verify` stop: item 1 and t1-arc Q10 fail.
+- M8 registry from `registryLoader`: item 1 fails (3 loads, not 1).
+- M9 duplicates appended: the append has no dedupe of its own, so this mutant equals M2 here; item 1 fails.
+- `typeof` check dropped (reasoned, not run): the typecheck refuses `trim` on `unknown`, and at run time `7.trim` throws a TypeError, so the `a number` row fails on its message.
