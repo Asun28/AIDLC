@@ -11,6 +11,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { Card, CARD_ID_REGEX, ProjectTier } from '../core/types.ts';
+import { overlappingEntries } from '../core/path-match.ts';
 import { blockList, flowItems, hasKey, referenceCuts, scalar, scalarRange, splitFrontMatter, stripComment } from './frontmatter.ts';
 
 export interface CardFinding {
@@ -324,8 +325,9 @@ export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: st
       for (const other of registry.cards) {
         if (other === parsed) continue;
         if (parsed.card.parallelizable_with.includes(other.card.id)) {
-          const overlap = parsed.card.allow_paths.some((a) => other.card.allow_paths.some((b) => a === b || a.startsWith(b) || b.startsWith(a)));
-          if (overlap) findings.push({ sentinel: '[CARD-PARALLEL-OVERLAP]', severity: 'block', message: `parallelizable_with ${other.card.id} but allow_paths overlap` });
+          const overlap = overlappingEntries(parsed.card.allow_paths, other.card.allow_paths);
+          const glob = overlap?.some((e) => /[*?]/.test(e)) ? '; an entry with * or ? overlaps every entry, as the scheduler reads it' : '';
+          if (overlap) findings.push({ sentinel: '[CARD-PARALLEL-OVERLAP]', severity: 'block', message: `parallelizable_with ${other.card.id} but allow_paths overlap: ${JSON.stringify(overlap[0])} and ${JSON.stringify(overlap[1])}${glob}` });
         }
       }
     }
