@@ -1,0 +1,1 @@
+- T0-RELEASE-TERMINAL-REPLAY (issue 1113): when `aidlc release next` saves a failed or recovered attempt and ends before it reports it, the next `aidlc next` of the goal in DELIVER reports that attempt and stops the goal with its cause, instead of opening a second attempt in the generation.

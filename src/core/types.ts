@@ -1225,6 +1225,11 @@ export function succeededResult(event: Pick<JournalEvent, 'type' | 'data'>): boo
 }
 
 // Owed-event and lease-event payload keys (card T0-JOURNAL-PAYLOAD-GOAL); the goal owed writer and the intent writer keep their keys.
+/** The `eventKey` of an event's data as stored, or undefined when the key is absent (card T0-RELEASE-TERMINAL-REPLAY). */
+export function eventKeyOf(data: Record<string, unknown>): unknown {
+  return data['eventKey'];
+}
+
 /** A card-run owed event; any type but `OPERATION_RESULT` carries its key as `eventKey`, after the keys of `data`. */
 export function cardOwedEvent(key: string, type: OwedEvent['type'], generation: number, data: Record<string, unknown>): OwedEvent {
   return { key, type, generation, data: type === 'OPERATION_RESULT' ? data : { ...data, eventKey: key } };
