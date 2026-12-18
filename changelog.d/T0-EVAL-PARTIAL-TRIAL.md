@@ -1,0 +1,1 @@
+- T0-EVAL-PARTIAL-TRIAL (issue 1122): `aidlc evals run --variant <ref>` gives the verdict `inconclusive` when a temporary checkout cannot be created, so a run stopped in its last trial no longer gets `better` or `worse`; the report keeps the counts of the runs made and the checkout error, and the exit code stays 1.

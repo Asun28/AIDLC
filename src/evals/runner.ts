@@ -479,7 +479,7 @@ function figures(runsByCase: TrialRun[][]): { perCase: TrialFigures[]; total: Tr
  * Runs each case `trials` times (card T1-EVAL-VARIANT), each run through `runEval` in a temporary checkout of HEAD,
  * under `skipModel` too. With `variant`, each run of a case on HEAD is followed by one on a temporary checkout of the
  * variant commit, and the report carries the `compareTrials` verdict for HEAD against the ref on the pass rate. A quota
- * hold or a checkout that cannot be created stops the run. Refused before any model call: a trial count outside 1 to 20, `variant` with `skipModel`, and a variant that
+ * hold or a checkout that cannot be created stops the run; a checkout stop makes the verdict inconclusive. Refused before any model call: a trial count outside 1 to 20, `variant` with `skipModel`, and a variant that
  * names no commit.
  */
 export async function runTrials(cases: EvalCase[], provider: ModelProvider, options: { cwd: string; trials: number; variant?: string; skipModel?: boolean; runner?: SyncRunner; dir?: string }): Promise<EvalTrialsReport> {
@@ -538,6 +538,8 @@ export async function runTrials(cases: EvalCase[], provider: ModelProvider, opti
   if (other) {
     const side = (f: TrialFigures) => ({ summary: { trials: f.trials, recall: f.passRate, falseBlockRate: null, noVerdict: f.quotaHolds, errors: f.modelErrors }, caseIds: cases.map((c) => c.id) });
     Object.assign(report, compareTrials(side(other.total), side(head!.total), variantNames(named!.ref)));
+    // A stop at a checkout leaves the last trial incomplete, so no verdict stands (card T0-EVAL-PARTIAL-TRIAL).
+    if (checkoutError !== undefined) Object.assign(report, { verdict: 'inconclusive', reason: 'a temporary checkout could not be created, so the run stopped before its trials were complete' });
   }
   if (checkoutError !== undefined) report.checkoutError = checkoutError;
   if (left.length) report.left = left;
