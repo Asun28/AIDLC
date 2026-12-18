@@ -32,13 +32,13 @@ Eligible cards enroll in the order of goal creation, ties by card id, up to 30. 
 Per arm: family cost p50 and p90 in list-price USD over priced families ([20-cost.sql](../../bench/outcome/views/20-cost.sql), line 47), first R3 pass share, failed loop-run DoDs, failed families, families with no or unpriced usage (missing coverage) and regressions observed after merge. Fixed before enrollment: Sonnet becomes the proposed default for eligible cards when its p50 is at most 70% of Opus's, its first R3 pass share is at most 10 points lower, it has no more failed families or observed regressions, and each arm misses coverage on at most 3 families. Otherwise Opus stays. Quota use is reported apart, only where the account shows it. Outcome 6, the review effort, is still measured first on paired defect and clean cases of the review bench ([plan](../../plans/review-recall.md)).
 
 ## Dry walkthrough
-| Card | Arm | Ran on | Attempts | DoD failures | First R3 | Family USD | Merged |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| C1 | Sonnet | Sonnet | 1 | 0 | pass | 3.00 | yes |
-| C2 | Opus | Opus | 1 | 0 | pass | 7.00 | yes |
-| C3 | Sonnet | Sonnet | 2 (retry) | 1 | block | 5.00 | yes |
-| C4 | Opus | Opus | 3 | 2 | block | 12.00 | no: failed family |
-| C5 | Sonnet | Opus (crossover) | 1 | 0 | pass | no usage row | yes |
-| C6 | Opus | Opus | 1 | 0 | pass | 9.00 | yes |
+| Card | Arm | Ran on | Attempts | DoD failures | First R3 | Family USD | Merged | Regression after merge |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| C1 | Sonnet | Sonnet | 1 | 0 | pass | 3.00 | yes | no |
+| C2 | Opus | Opus | 1 | 0 | pass | 7.00 | yes | no |
+| C3 | Sonnet | Sonnet | 2 (retry) | 1 | block | 5.00 | yes | no |
+| C4 | Opus | Opus | 3 | 2 | block | 12.00 | no: failed family | none: not merged |
+| C5 | Sonnet | Opus (crossover) | 1 | 0 | pass | no usage row | yes | no |
+| C6 | Opus | Opus | 1 | 0 | pass | 9.00 | yes | yes |
 
-Sonnet: 3 cards, priced families 2, p50 4.00, p90 4.80, first R3 pass 2 of 3, DoD failures 1, failed families 0, missing coverage 1, crossovers 1. Opus: 3 cards, priced families 3, p50 9.00, p90 11.40, first R3 pass 2 of 3, DoD failures 2, failed families 1, missing coverage 0. The rows are synthetic, and the rule gives Sonnet on them; six rows check the arithmetic and decide nothing.
+Sonnet: 3 cards, priced families 2, p50 4.00, p90 4.80, first R3 pass 2 of 3, DoD failures 1, failed families 0, missing coverage 1, observed regressions 0, crossovers 1. Opus: 3 cards, priced families 3, p50 9.00, p90 11.40, first R3 pass 2 of 3, DoD failures 2, failed families 1, missing coverage 0, observed regressions 1. The rows are synthetic, and the rule gives Sonnet on them; six rows check the arithmetic and decide nothing.

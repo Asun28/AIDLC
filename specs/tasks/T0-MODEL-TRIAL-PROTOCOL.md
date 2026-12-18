@@ -114,7 +114,7 @@ Base af41ce2c (origin/main at worktree start); the cited lines hold there as on 
 | 2 | `T0-MODEL-TRIAL-PROTOCOL acceptance 2` | pass |
 | 3 | Lines re-read with sed: orch.ts:39, main.ts:101-104 and 286-289, roles.ts:27, router.ts:187, usage.ts:102 and 116, orch SKILL.md:31, 20-cost.sql:41-47 | held; reviewer-verified |
 | 4 | Doc text: 30 cards, alternation, stops 3 failed families and 2 regressions, ratio 70%, 10 points, 3 coverage misses | reviewer-verified |
-| 5 | Hand check: Sonnet priced 3.00, 5.00: p50 4.00, p90 3+0.9*2=4.80. Opus 7, 9, 12: p50 9.00, p90 9+0.8*3=11.40. Rule: 4.00 <= 0.7*9.00=6.30, pass share 2/3 each, failed families 0 vs 1, coverage misses 1 <= 3: Sonnet. Links of both files resolve (test item 2 and opened by hand) | pass |
+| 5 | Hand check: Sonnet priced 3.00, 5.00: p50 4.00, p90 3+0.9*2=4.80. Opus 7, 9, 12: p50 9.00, p90 9+0.8*3=11.40. Rule: 4.00 <= 0.7*9.00=6.30, pass share 2/3 each, failed families 0 vs 1, observed regressions 0 vs 1 (C6), coverage misses 1 <= 3: Sonnet. R3 decision 1 (F1) asked for the regression column; it was added Links of both files resolve (test item 2 and opened by hand) | pass |
 | 6 | Mutants each alone: P1-P3 fail item 1; P4-P7 fail item 2 | pass |
 | 7 | DoD: prose and changelog-fragments tests pass; no existing test line changed; no em dash | pass |
 | 8 | `git diff --numstat` outside the card file: 1+44+1+27 = 73 <= 79 | pass |
