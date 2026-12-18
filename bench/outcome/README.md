@@ -220,12 +220,15 @@ The file defines the five tables as views over their JSONL files and reads the v
 `summary_cohort_guards` gives the four guard measures of the keep rule in `plans/ambition-step.md`, one row per cohort in name order. A cohort holds the goals with `from <= createdAt < until`, compared as timestamps, and the cards that have a run of one of those goals. Columns, in order:
 
 - `cohort`, `from`, `until`: the `--cohort` value. `goals` and `cards`: the goals and the cards of the cohort.
+- `cards_with_usage`: the cohort's cards with at least one usage row that `same_as_codex` does not leave out, counted per card before families collapse. `cards_with_priced_usage`: those of them with at least one such row whose `costUsd` is not null, a cost of 0 included. `cards - cards_with_usage` gives the cards with no usage row, and `cards_with_usage - cards_with_priced_usage` the cards with only unpriced rows.
 - `decided_cards`: the cards with at least one formal pass or block among the review entries of the cohort's goals. `first_decision_pass_share`: the share of them whose first decision passes, a decision and its order as in `summary_review_convergence` but over those entries only; a card with no decision (only second-pass or base-sync entries) counts as not passing.
 - `cost_usd`, `superseded_cost_usd` and `unpriced_requests`: the list-price cost, the cost of cards with `superseded_by` and the rows without `costUsd`, over the usage rows of the cohort's cards that `same_as_codex` does not leave out, as in `summary_superseded_spend`. `superseded_share`: `superseded_cost_usd / cost_usd`.
 - `families`, `priced_families`, `family_p50_usd` and `family_p90_usd`: as `summary_cost_per_card` defines them, over the same usage rows.
 - `budget_cards` and `median_budget`: the cohort's cards that carry a `budget`, and their median.
 
 A share is null when its denominator is 0 or null; a cost is null when the cohort has no priced usage row. Cost is attributed by card, not by goal, so a card with runs in two cohorts counts its whole cost in both. `budget` is read from the card file when the measurement command runs: it is a read-time budget snapshot and does not reconstruct the budget at registration.
+
+A cohort selects its goals by `createdAt` and takes the usage rows of its cards by `cardId`. A priced row does not show that a card's usage is complete. Usage rows with no card stay unallocated and count in no cohort. The frozen `current` row of `docs/reliability/rule-retirement.md` predates the two coverage columns and stays as recorded.
 
 ## Review panel (`panel.ts`)
 

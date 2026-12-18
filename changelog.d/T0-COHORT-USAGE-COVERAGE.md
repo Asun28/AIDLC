@@ -1,0 +1,1 @@
+- T0-COHORT-USAGE-COVERAGE: `summary_cohort_guards` adds `cards_with_usage` and `cards_with_priced_usage` after `cards`, so the cohort cards with no usage row or only unpriced rows are visible next to the cohort cost.

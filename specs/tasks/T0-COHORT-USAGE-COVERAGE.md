@@ -64,3 +64,102 @@ npm run typecheck && node --test tests/surface/outcome-cohort.test.ts tests/surf
 ```
 - Expected exit code: 0
 - Assertion: item 1 passes with DuckDB present; on 0b76e9d3 it fails as stated. Item 2 holds every existing test of the DoD files.
+
+## PR summary
+
+### What
+`summary_cohort_guards` gets two columns directly after `cards`: `cards_with_usage` and `cards_with_priced_usage`. Before: the `before` cohort of the fixture showed 7 cards and a cost of $0, with no sign that six cards had no usage. After: it shows `cards 7, cards_with_usage 1, cards_with_priced_usage 1`.
+
+### Why / Intent
+The cohort view gave cost per family and unpriced rows only, so a cohort card with no usage row was not visible (issue 1138). The experiment rule says unknown usage is not zero cost. A share column or an allocation of unattributed usage was not taken; the README says how to read the gap from the three counts.
+
+### How / Behaviour
+A new `coverage` CTE joins `cohort_cards` to `usage`, leaves out `same_as_codex` rows as the cost CTEs do, and counts distinct card ids per cohort. The priced count keeps only rows whose `costUsd` is not null, so a cost of 0 counts. A cohort with no such row gets 0.
+Read in this order: `bench/outcome/views/50-cohort.sql`, `tests/surface/outcome-cohort.test.ts`, `bench/outcome/README.md`.
+
+### System impact
+Readers that select columns by name see no change; `run.ts` prints and writes two more columns.
+CLI/API/state compatibility: no command, option or exit code changes. The frozen `current` row of `docs/reliability/rule-retirement.md` and `bench/outcome/summary.json` are not regenerated.
+Performance and resource lifetime: one more aggregate over the cohort cards and their usage rows, in the same DuckDB run.
+Concurrency and locking: Not applicable: the view writes nothing and takes no lock.
+
+### Security
+The view reads the same local tables as before.
+Permissions and trust boundaries: Not applicable: no new reader, writer or process.
+Untrusted input: Not applicable: no new input; the tables are read by the existing schemas.
+Secrets and personal data: Not applicable: the new columns are counts of card ids.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+One new test checks `(cohort, cards, cards_with_usage, cards_with_priced_usage)` on the existing fixture: `before 7 1 1`, `during 5 4 3`, `empty 0 0 0`.
+Failure cases: the fixture holds a $0 row, a `same_as_codex` log, a card with only an unpriced row, a superseded family member and usage of a card outside every cohort. Five mutants of the new SQL each fail the test.
+Evidence and verification limits: the DoD passed on Windows with Node 22 and DuckDB 1.5.6; CI runs the full suite and the build.
+
+### Risk
+Low: two added columns of a measurement view, and no change under `src/`.
+Failure and detection: a wrong count shows in the new test and in the `--cohort` output of `bench/outcome/run.ts`.
+Rollback and state recovery: revert the commit; the change leaves no state.
+
+### Ownership
+Card T0-COHORT-USAGE-COVERAGE, goal g-20261218080443-bfa980, issue 1138.
+
+### Docs
+`bench/outcome/README.md`, Cohort view section, and `changelog.d/T0-COHORT-USAGE-COVERAGE.md`, both in this pull request.
+
+## Attempt evidence
+
+Base: origin/main 834d400f. The paths of this card are unchanged from 2e71186d; the view, the fixture and the README section match the card's diagnosis.
+RED on 416f2caa (the test only, view of the base): `node --test --test-name-pattern T0-COHORT-USAGE-COVERAGE tests/surface/outcome-cohort.test.ts` exits 1, tests 1, fail 1, skipped 0; deepStrictEqual gets `cards_with_usage: undefined` and `cards_with_priced_usage: undefined` in each row.
+Changed lines outside the card file: 14 of budget 23 (50-cohort.sql 5, outcome-cohort.test.ts 5, README 3, fragment 1).
+Environment: Windows, Node 22, DuckDB 1.5.6 on PATH.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-COHORT-USAGE-COVERAGE acceptance 1` in tests/surface/outcome-cohort.test.ts | pass, skipped 0 |
+| 2 | the other 17 tests of tests/surface/outcome-cohort.test.ts; `git diff origin/main...HEAD -U0 -- tests/` shows added lines only | pass |
+| 3 | DoD TAP below; `node --test tests/surface/outcome-*.test.ts` (16 files) | DoD exit 0: check:tree tests 470, pass 470; card tests 22, pass 22, fail 0, skipped 0; exit 0, tests 150, pass 150, fail 0, skipped 0 |
+| 4 | mutant sweep below | M1 to M5 each fail item 1 |
+| 5 | README Cohort view: new bullet (a, b) and new paragraph (c, d, e, f); fragment one line; tests/surface/changelog-fragments.test.ts | pass |
+| 6 | `npm run typecheck` with `check:tree` | pass |
+
+Guard sweep, each mutant alone in the worktree, `node --test --test-name-pattern T0-COHORT-USAGE-COVERAGE tests/surface/outcome-cohort.test.ts`, then restored:
+
+| Mutant | Change | Result |
+|---|---|---|
+| M1 | `count(*)` in place of `count(DISTINCT c.cardId)` in both counts | exit 1, fail 1 |
+| M2 | priced count without `FILTER (WHERE u.costUsd IS NOT NULL)` | exit 1, fail 1 |
+| M3 | priced count with `u.costUsd > 0` | exit 1, fail 1 |
+| M4 | the two columns from `s.families` and `s.priced` of the `cost` CTE | exit 1, fail 1 |
+| M5 | no `coalesce` to 0 | exit 1, fail 1 |
+| R | `NOT u.same_as_codex` dropped from `coverage` | equivalent: exit 0, pass 1. A `same_as_codex` row always has a Codex row of the same card (20-cost.sql:10), so the card is counted anyway, and a `review-log` row has no `costUsd`. The filter stays for the rule of the cost aggregation. |
+
+DoD TAP on 908f4384 (Windows, Node 22, DuckDB 1.5.6), exit 0. check:tree: `# tests 470`, `# pass 470`, `# fail 0`, `# skipped 0`. Card tests:
+
+```text
+ok 1 - T1-CHANGELOG-FRAGMENTS acceptance 1 - every file in changelog.d is the README or a well-formed fragment of a registered card
+ok 2 - T1-CHANGELOG-FRAGMENTS acceptance 2 - fragmentProblems refuses each malformed name and text and passes the two entry forms
+ok 3 - T1-CHANGELOG-FRAGMENTS acceptance 2 - fragmentProblems refuses a nested or empty qualifier and blank text, and reports a text problem after the registry problem
+ok 4 - T1-CHANGELOG-FRAGMENTS acceptance 3 - the fragment of this card holds its entry
+ok 5 - T1-AMBITION-LIVE-MEASURES acceptance 1: a goal at the meeting time is in `during` only, one 1 ms earlier in `before` only, rows in name order [R5]
+ok 6 - T1-AMBITION-LIVE-MEASURES acceptance 2: decided_cards and first_decision_pass_share from the review entries of each cohort's goals [R6]
+ok 7 - T1-AMBITION-LIVE-MEASURES acceptance 3: cost_usd, superseded spend and unpriced requests over the usage rows of each cohort's cards [R7]
+ok 8 - T1-AMBITION-LIVE-MEASURES acceptance 4: card families with their p50 and p90 cost, and the median budget, per cohort [R8] [R9]
+ok 9 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, no range: exit 1 before a table is written, naming the value [R1] [R2]
+ok 10 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, no until: exit 1 before a table is written, naming the value [R1] [R2]
+ok 11 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, upper-case name: exit 1 before a table is written, naming the value [R1] [R2]
+ok 12 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, equal from and until: exit 1 before a table is written, naming the value [R1] [R2]
+ok 13 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, from without a time: exit 1 before a table is written, naming the value [R1] [R2]
+ok 14 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, from 1 ms after until, text order the other way: exit 1 before a table is written, naming the value [R1] [R2]
+ok 15 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, capital before the name: exit 1 before a table is written, naming the value [R1] [R2]
+ok 16 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, until without a time: exit 1 before a table is written, naming the value [R1] [R2]
+ok 17 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, line feed after until: exit 1 before a table is written, naming the value [R1] [R2]
+ok 18 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, one name twice: exit 1 before a table is written, naming the value [R1] [R2]
+ok 19 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, with --no-usage: exit 1 before a table is written, naming the value [R1] [R2]
+ok 20 - T1-AMBITION-LIVE-MEASURES acceptance 6: a run with --cohort writes both tables and prints the view; a run without writes neither [R3] [R4]
+ok 21 - T0-OUTCOME-COHORT-CREATED-AT acceptance 1: a goal createdAt that Date reads on another day is written as that instant and counted; one Date cannot read is written as given [R1] [R2]
+ok 22 - T0-COHORT-USAGE-COVERAGE acceptance 1: cards_with_usage and cards_with_priced_usage count the cohort cards with a usage row and with a priced one, before families collapse [R1] [R2]
+# tests 22
+# pass 22
+# fail 0
+# skipped 0
+```

@@ -118,3 +118,8 @@ test('T0-OUTCOME-COHORT-CREATED-AT acceptance 1: a goal createdAt that Date read
   const unread = runOutcome(all, '2026-02-32T00:00:00Z');
   assert.deepEqual([unread.status, written(unread), unread.stderr.includes('2026-02-32T00:00:00Z')], [1, '2026-02-32T00:00:00Z', true], unread.stderr);
 });
+
+test('T0-COHORT-USAGE-COVERAGE acceptance 1: cards_with_usage and cards_with_priced_usage count the cohort cards with a usage row and with a priced one, before families collapse [R1] [R2]', { skip }, () => {
+  const names = ['cohort', 'cards', 'cards_with_usage', 'cards_with_priced_usage'];
+  assert.deepEqual(guards(names), rows(names, ['before', 7, 1, 1], ['during', 5, 4, 3], ['empty', 0, 0, 0]));
+});
