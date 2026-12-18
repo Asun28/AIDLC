@@ -1,7 +1,7 @@
 // Card T1-INSTALL-GIT-DEP: the install smoke script, the prepare script of package.json and the install-smoke job of ci.yml.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import YAML from 'yaml';
@@ -21,16 +21,25 @@ const DEADLINE_MS = 420000;
 const STEP_MS = 1000;
 const AT = '2026-11-17T00:00:00.000Z';
 
-type Key = 'sha' | 'pack' | 'tarball install' | 'tarball start' | 'git install' | 'git start';
+const STEPS = ['install', 'start', 'repo', 'init', 'validate'] as const;
+type Key = 'sha' | 'pack' | `${'tarball' | 'git'} ${(typeof STEPS)[number]}`;
 type Call = [string, string[], ExecOptions];
-/** One scripted answer: a receipt override, the `.tgz` names a pack writes beside its log, and a clock that jumps to the deadline after the call. */
-type Answer = Partial<ExecReceipt> & { tgz?: string[]; thenDeadline?: boolean };
+/** One scripted answer: a receipt override, the `.tgz` names a pack writes beside its log, the files an `aidlc init` writes, and a clock that jumps to the deadline after the call. */
+type Answer = Partial<ExecReceipt> & { tgz?: string[]; thenDeadline?: boolean; writes?: Record<string, string> };
+const SKILL = '.claude/skills/aidlc-loop/SKILL.md';
+const INIT_WRITES = { 'aidlc.config.json': '{\n  "cardsDir": "specs/tasks"\n}\n', [SKILL]: '---\nname: aidlc-loop\n---\n' };
+/** What the real `aidlc cards validate --json` prints in a fresh init (card T0-INSTALL-SMOKE-INIT). */
+const VALID = `${JSON.stringify({ ok: true, cards: 0, blocking: [], errors: [], findings: {} }, null, 2)}\n`;
+const ALL: Key[] = ['sha', 'pack', ...STEPS.map((s): Key => `tarball ${s}`), ...STEPS.map((s): Key => `git ${s}`)];
+/** Every key but each of `skip` and the later steps of its install. */
+const without = (...skip: Key[]): Key[] => ALL.filter((k) => !skip.some((s) => s === k || (s.split(' ')[0] === k.split(' ')[0] && ALL.indexOf(k) > ALL.indexOf(s))));
 
-/** The step a call belongs to, read from its first argument and the name of its working directory. */
+/** The step a call belongs to, read from its arguments and the name of its working directory. */
 function keyOf(args: string[], cwd: string): Key {
   if (args[0] === 'rev-parse') return 'sha';
   if (args[0] === 'pack') return 'pack';
-  return `${path.basename(cwd) as 'tarball' | 'git'} ${args[0] === 'install' ? 'install' : 'start'}`;
+  const step = args[0] === 'install' ? 'install' : args[0] === 'init' ? 'repo' : args[2] === 'init' ? 'init' : args[2] === 'cards' ? 'validate' : 'start';
+  return `${path.basename(cwd) as 'tarball' | 'git'} ${step}`;
 }
 
 /** A recording runner and a clock that moves STEP_MS for each call; each step answers its default unless `script` says otherwise. */
@@ -45,10 +54,14 @@ function fixture(script: Partial<Record<Key, Answer>> = {}, sha = SHA) {
     const key = keyOf(args, cwd);
     keys.push(key);
     if (key === 'tarball install' || key === 'git install') files[key] = readFileSync(path.join(cwd, 'package.json'), 'utf8');
-    const { tgz, thenDeadline, ...receipt } = script[key] ?? {};
+    const { tgz, thenDeadline, writes, ...receipt } = script[key] ?? {};
     if (key === 'pack') for (const name of [...(tgz ?? [`aidlc-${VERSION}.tgz`]), 'pack.log']) writeFileSync(path.join(args[2]!, name), 'tarball');
+    for (const [rel, text] of Object.entries(key.endsWith(' init') ? (writes ?? INIT_WRITES) : {})) {
+      mkdirSync(path.dirname(path.join(cwd, rel)), { recursive: true });
+      writeFileSync(path.join(cwd, rel), text);
+    }
     t = thenDeadline ? T0 + DEADLINE_MS : t + STEP_MS;
-    const stdout = key === 'sha' ? `${sha}\n` : key.endsWith('start') ? `${VERSION}\n` : '';
+    const stdout = key === 'sha' ? `${sha}\n` : key.endsWith('start') ? `${VERSION}\n` : key.endsWith('validate') ? VALID : '';
     return { command, args, cwd, exitCode: 0, signal: null, timedOut: false, stdout, stderr: '', startedAt: AT, finishedAt: AT, durationMs: 0, outputSha256: '', ...receipt };
   };
   const tmpRoot = tmpDir('aidlc-smoke-test-');
@@ -61,7 +74,7 @@ test('T1-INSTALL-GIT-DEP acceptance 1 gitInstallSpec gives a git+file URL with t
   assert.equal(m.gitInstallSpec('/home/runner/work/AIDLC/AIDLC', SHA, false), `git+file:///home/runner/work/AIDLC/AIDLC#${SHA}`);
 });
 
-test('T1-INSTALL-GIT-DEP acceptance 2 smoke runs the six commands in order with killTree and the time left and reports both installs ok', () => {
+test('T1-INSTALL-GIT-DEP acceptance 2 smoke runs the commands in order with killTree and the time left and reports both installs ok', () => {
   for (const sha of [SHA, SHA256]) {
     const f = fixture({}, sha);
     const result = f.run();
@@ -70,13 +83,21 @@ test('T1-INSTALL-GIT-DEP acceptance 2 smoke runs the six commands in order with 
     assert.equal(path.dirname(dir), f.tmpRoot, 'the directory is made under tmpRoot');
     const opts = (cwd: string, i: number): ExecOptions => ({ cwd, timeoutMs: DEADLINE_MS - i * STEP_MS, killTree: true });
     const spec = `git+${pathToFileURL(CHECKOUT).href}#${sha}`;
+    // Card T0-INSTALL-SMOKE-INIT: after the version, each install directory becomes a git project that the installed CLI initialises and validates.
+    const checks = (name: string, i: number): Call[] => [
+      ['git', ['init', '-q'], opts(path.join(dir, name), i)],
+      ['npx', ['--no-install', 'aidlc', 'init'], opts(path.join(dir, name), i + 1)],
+      ['npx', ['--no-install', 'aidlc', 'cards', 'validate', '--json'], opts(path.join(dir, name), i + 2)],
+    ];
     assert.deepEqual(f.calls, [
       ['git', ['rev-parse', 'HEAD'], opts(CHECKOUT, 0)],
       ['npm', ['pack', '--pack-destination', path.join(dir, 'pack')], opts(CHECKOUT, 1)],
       ['npm', ['install', '--no-audit', '--no-fund', path.join(dir, 'pack', `aidlc-${VERSION}.tgz`)], opts(path.join(dir, 'tarball'), 2)],
       ['npx', ['--no-install', 'aidlc', '--version'], opts(path.join(dir, 'tarball'), 3)],
-      ['npm', ['install', '--no-audit', '--no-fund', spec], opts(path.join(dir, 'git'), 4)],
-      ['npx', ['--no-install', 'aidlc', '--version'], opts(path.join(dir, 'git'), 5)],
+      ...checks('tarball', 4),
+      ['npm', ['install', '--no-audit', '--no-fund', spec], opts(path.join(dir, 'git'), 7)],
+      ['npx', ['--no-install', 'aidlc', '--version'], opts(path.join(dir, 'git'), 8)],
+      ...checks('git', 9),
     ]);
     assert.deepEqual(f.files, { 'tarball install': '{"name":"aidlc-smoke","private":true}', 'git install': '{"name":"aidlc-smoke","private":true}' });
     assert.deepEqual(result, { ok: true, lines: [`tarball: ok ${VERSION}`, `git ${sha}: ok ${VERSION}`] });
@@ -84,8 +105,6 @@ test('T1-INSTALL-GIT-DEP acceptance 2 smoke runs the six commands in order with 
 });
 
 test('T1-INSTALL-GIT-DEP acceptance 3 each failing step gives one FAILED line, skips the rest of that install, leaves the other install running and makes ok false', () => {
-  const all: Key[] = ['sha', 'pack', 'tarball install', 'tarball start', 'git install', 'git start'];
-  const without = (...skip: Key[]): Key[] => all.filter((k) => !skip.includes(k));
   const okTar = `tarball: ok ${VERSION}`;
   const okGit = `git ${SHA}: ok ${VERSION}`;
   const rows: Array<[rule: string, script: Partial<Record<Key, Answer>>, lines: string[], keys: Key[]]> = [
@@ -98,10 +117,35 @@ test('T1-INSTALL-GIT-DEP acceptance 3 each failing step gives one FAILED line, s
     ['a pack that leaves two .tgz files', { pack: { tgz: ['a.tgz', 'b.tgz'] } }, ['tarball: FAILED pack (2 .tgz files)', okGit], without('tarball install', 'tarball start')],
     ['an install with no exit code', { 'tarball install': { exitCode: null, signal: 'SIGTERM' } }, ['tarball: FAILED install (no exit code)', okGit], without('tarball start')],
     ['an install that exits non-zero', { 'git install': { exitCode: 1 } }, [okTar, `git ${SHA}: FAILED install (exit 1)`], without('git start')],
-    ['a start that exits non-zero', { 'tarball start': { exitCode: 1, stdout: '' } }, ['tarball: FAILED start (exit 1)', okGit], all],
-    ['a start that prints another version', { 'git start': { stdout: '0.1.9\n' } }, [okTar, `git ${SHA}: FAILED version (printed "0.1.9")`], all],
-    ['a start that prints a long text', { 'git start': { stdout: `${'x'.repeat(100)}\n` } }, [okTar, `git ${SHA}: FAILED version (printed "${'x'.repeat(80)}")`], all],
-    ['a call whose turn comes at the deadline', { 'tarball start': { thenDeadline: true } }, [okTar, `git ${SHA}: FAILED install (deadline)`], without('git install', 'git start')],
+    ['a start that exits non-zero', { 'tarball start': { exitCode: 1, stdout: '' } }, ['tarball: FAILED start (exit 1)', okGit], without('tarball repo')],
+    ['a start that prints another version', { 'git start': { stdout: '0.1.9\n' } }, [okTar, `git ${SHA}: FAILED version (printed "0.1.9")`], without('git repo')],
+    ['a start that prints a long text', { 'git start': { stdout: `${'x'.repeat(100)}\n` } }, [okTar, `git ${SHA}: FAILED version (printed "${'x'.repeat(80)}")`], without('git repo')],
+    ['a call whose turn comes at the deadline', { 'tarball validate': { thenDeadline: true } }, [okTar, `git ${SHA}: FAILED install (deadline)`], without('git install', 'git start')],
+  ];
+  for (const [rule, script, lines, keys] of rows) {
+    const f = fixture(script);
+    assert.deepEqual(f.run(), { ok: false, lines }, rule);
+    assert.deepEqual(f.keys, keys, rule);
+  }
+});
+
+test('T0-INSTALL-SMOKE-INIT acceptance 1 each failing check of the installed CLI gives one FAILED line, starts nothing more of that install and leaves the other install running', () => {
+  const okTar = `tarball: ok ${VERSION}`;
+  const okGit = `git ${SHA}: ok ${VERSION}`;
+  const config = { 'aidlc.config.json': '{}' };
+  const rows: Array<[rule: string, script: Partial<Record<Key, Answer>>, lines: string[], keys: Key[]]> = [
+    ['a package with no templates: init writes the config and no SKILL.md', { 'tarball init': { writes: config } }, [`tarball: FAILED template (no ${SKILL})`, okGit], without('tarball validate')],
+    ['a git init that exits 128', { 'tarball repo': { exitCode: 128 } }, ['tarball: FAILED repo (exit 128)', okGit], without('tarball init')],
+    ['an aidlc init that exits 1', { 'git init': { exitCode: 1, writes: {} } }, [okTar, `git ${SHA}: FAILED init (exit 1)`], without('git validate')],
+    ['an init that writes no config', { 'tarball init': { writes: { [SKILL]: 'x' } } }, ['tarball: FAILED config (missing)', okGit], without('tarball validate')],
+    ['a config that is not JSON', { 'git init': { writes: { 'aidlc.config.json': '{', [SKILL]: 'x' } } }, [okTar, `git ${SHA}: FAILED config (not JSON)`], without('git validate')],
+    ['an empty SKILL.md', { 'git init': { writes: { ...config, [SKILL]: '' } } }, [okTar, `git ${SHA}: FAILED template (no ${SKILL})`], without('git validate')],
+    ['a validate that exits 1', { 'tarball validate': { exitCode: 1 } }, ['tarball: FAILED validate (exit 1)', okGit], ALL],
+    ['a validate that prints a space and a line feed', { 'git validate': { stdout: ' \n' } }, [okTar, `git ${SHA}: FAILED validate (no output)`], ALL],
+    ['a validate that prints text', { 'tarball validate': { stdout: 'check-cards: PASS (0 cards)\n' } }, ['tarball: FAILED validate (not JSON)', okGit], ALL],
+    ['a validate whose ok is false', { 'git validate': { stdout: '{"ok":false}' } }, [okTar, `git ${SHA}: FAILED validate (ok is not true)`], ALL],
+    ['a validate that prints null', { 'tarball validate': { stdout: 'null' } }, ['tarball: FAILED validate (ok is not true)', okGit], ALL],
+    ['a validate whose ok is the string true', { 'git validate': { stdout: '{"ok":"true"}' } }, [okTar, `git ${SHA}: FAILED validate (ok is not true)`], ALL],
   ];
   for (const [rule, script, lines, keys] of rows) {
     const f = fixture(script);
