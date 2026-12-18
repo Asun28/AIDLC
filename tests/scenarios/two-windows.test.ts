@@ -1709,7 +1709,7 @@ test('T0-GOAL-CLOSE-LEASE acceptance 1: a goal whose lease expired under the int
   try {
     const { goalId, goalKey } = closableGoal(fx);
     setActorForTests(actorB);
-    const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} });
+    const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(directive.kind, 'done', directive.narration);
     assert.equal(fx.goal(goalId).state, 'DONE');
     assert.match(fs.readFileSync(path.join(fx.paths.board, `${goalId}.md`), 'utf8'), /\*\*State\*\*: DONE/);
@@ -1734,7 +1734,7 @@ test('T0-GOAL-CLOSE-LEASE acceptance 2: the intake session closing its own goal 
   const fx = makeFixture({ actor: actorA });
   try {
     const { goalId, goalKey } = closableGoal(fx);
-    const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} });
+    const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(directive.kind, 'done', directive.narration);
     const lease = fx.leases.read(goalKey);
     assert.equal(lease?.owner.session, 'win-A');
@@ -1753,7 +1753,7 @@ test('T0-GOAL-CLOSE-LEASE acceptance 3: a goal lease released before close is le
     fx.leases.release(goalKey, 0, actorA);
     const before = fx.leases.read(goalKey);
     setActorForTests(actorB);
-    const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} });
+    const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(directive.kind, 'done', directive.narration);
     assert.deepEqual(fx.leases.read(goalKey), before);
     assert.ok(!fx.events(goalId).some((e) => e.type === 'GOAL_TAKEOVER'));
@@ -1776,7 +1776,7 @@ test('T0-GOAL-CLOSE-LEASE acceptance 4: a refused takeover of the expired goal l
       return update(...args);
     };
     setActorForTests(actorB);
-    assert.throws(() => fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} }), /takeover refused/);
+    assert.throws(() => fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } }), /takeover refused/);
     assert.equal(fx.goal(goalId).state, 'CLOSE');
     assert.ok(!fx.events(goalId).some((e) => e.type === 'GOAL_DONE' || e.type === 'GOAL_TAKEOVER' || e.data['kind'] === 'goal-close-takeover-intent'));
     assert.deepEqual(fx.leases.read(goalKey), before);
@@ -1812,7 +1812,7 @@ test('T0-GOAL-CLOSE-LEASE acceptance 7: a close interrupted at the intent append
         };
       }
       setActorForTests(actorB);
-      assert.throws(() => fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} }), /injected/, failAt);
+      assert.throws(() => fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } }), /injected/, failAt);
       Journal.prototype.append = append;
       fx.leases.update = update;
       assert.equal(fx.goal(goalId).state, 'CLOSE', failAt);
@@ -1851,10 +1851,10 @@ test('T0-GOAL-CLOSE-LEASE acceptance 8: a goal lease another session takes betwe
       };
       setActorForTests(actorB);
       if (released) {
-        const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} });
+        const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
         assert.equal(directive.kind, 'done', directive.narration);
       } else {
-        assert.throws(() => fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} }), /still held by win-C/);
+        assert.throws(() => fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } }), /still held by win-C/);
         assert.equal(fx.goal(goalId).state, 'CLOSE');
       }
       const lease = fx.leases.read(goalKey);
@@ -1883,7 +1883,7 @@ test('T0-GOAL-CLOSE-LEASE-2 acceptance 9: a close takeover left without its GOAL
       return append.call(this, input);
     };
     setActorForTests(actorB);
-    assert.throws(() => fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} }), /injected/);
+    assert.throws(() => fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } }), /injected/);
     Journal.prototype.append = append;
     assert.equal(fx.leases.read(goalKey)?.owner.session, 'win-B', 'win-B took generation 1 and never calls again');
 

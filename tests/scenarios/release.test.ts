@@ -18,7 +18,7 @@ function toDeliver(fx: Fx, target: 'staging' | 'production'): { goalId: string; 
   assert.equal(goal.stages.staging, 'pending');
   driveCardToDone(fx, goal.id, 'T1-HELLO');
   assert.equal(fx.controller.next(goal.id).kind, 'verify-arc');
-  const rep = fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: {} });
+  const rep = fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
   assert.equal(fx.goal(goal.id).state, 'DELIVER');
   assert.equal(rep.directive.kind, 'release');
   const attemptId = rep.directive.kind === 'release' ? rep.directive.attemptId : '';
@@ -422,7 +422,7 @@ test('a package attempt asks for its run proof by the command that records it', 
     const goal = goalForCards(fx, ['T1-HELLO'], { target: 'package' });
     driveCardToDone(fx, goal.id, 'T1-HELLO');
     assert.equal(fx.controller.next(goal.id).kind, 'verify-arc');
-    const rep = fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: {} });
+    const rep = fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     const attemptId = rep.directive.kind === 'release' ? rep.directive.attemptId : '';
     assert.ok(attemptId, JSON.stringify(rep.directive));
     const packageOps: OpsLoad = { status: 'configured', file: 'memory', config: DeliveryOpsConfig.parse({ schemaVersion: 1, environments: {}, operations: [{ role: 'build', command: ['build-cmd'] }, { role: 'package', command: ['package-cmd'] }] }) };

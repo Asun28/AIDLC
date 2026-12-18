@@ -168,7 +168,7 @@ test('R2: a resumed goal never reuses the delivered release of an earlier genera
     const goal = goalForCards(fx, ['T1-A'], { target: 'staging' });
     driveCardToDone(fx, goal.id, 'T1-A');
     assert.equal(fx.controller.next(goal.id).kind, 'verify-arc');
-    const rep = fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: {} });
+    const rep = fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(rep.directive.kind, 'release');
     const first = rep.directive.kind === 'release' ? rep.directive.attemptId : '';
     const delivered = fx.store.getRelease(first)!;
@@ -179,7 +179,7 @@ test('R2: a resumed goal never reuses the delivered release of an earlier genera
     assert.equal(resumed.directive.kind, 'run-card', resumed.directive.narration);
     driveCardToDone(fx, goal.id, 'T1-A2');
     assert.equal(fx.controller.next(goal.id).kind, 'verify-arc');
-    const again = fx.controller.report({ goalId: goal.id, generation: 1, result: 'arc-verified', data: {} });
+    const again = fx.controller.report({ goalId: goal.id, generation: 1, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(again.directive.kind, 'release', `a fresh release, never the delivered one of generation 0: ${again.directive.narration}`);
     if (again.directive.kind === 'release') {
       assert.notEqual(again.directive.attemptId, first);

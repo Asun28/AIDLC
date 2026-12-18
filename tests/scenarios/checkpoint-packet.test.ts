@@ -19,7 +19,7 @@ function toDeliver(fx: Fx, target: Target): { goalId: string; attemptId: string 
   const goal = goalForCards(fx, ['T1-HELLO'], { target });
   driveCardToDone(fx, goal.id, 'T1-HELLO');
   assert.equal(fx.controller.next(goal.id).kind, 'verify-arc');
-  const rep = fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: {} });
+  const rep = fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
   assert.equal(rep.directive.kind, 'release');
   return { goalId: goal.id, attemptId: rep.directive.kind === 'release' ? rep.directive.attemptId : '' };
 }

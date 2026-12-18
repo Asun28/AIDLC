@@ -301,7 +301,7 @@ test('T1-GOAL-UPDATE acceptance 4: a writer that does not get the goal lock is r
     reported('approved', { kind: 'development' }),
     reported('rejected', { detail: 'no' }, at('CARDS')),
     reported('card-result', { state: 'BUILD' }, withRun, { cardId: CARD }),
-    reported('arc-verified', {}, verified),
+    reported('arc-verified', { evidence: ['dod:ok'] }, verified),
     reported('arc-failed', { repairCards: [CARD] }, at('VERIFY_ARC')),
     reported('release-result', {}, released, { attemptId: 'rel-1' }),
     reported('revision', { text: 'print hello twice' }),
@@ -389,7 +389,7 @@ test('T1-GOAL-UPDATE acceptance 5: no registry loader runs while the goal lock i
   const rows: Array<[result: ReportInput['result'], data: Record<string, unknown>, setup: (fx: Fixture) => Goal | Promise<Goal>]> = [
     ['cards-projected', { cards: [CARD] }, running],
     ['revision', { text: 'print hello twice' }, running],
-    ['arc-verified', {}, verified],
+    ['arc-verified', { evidence: ['dod:ok'] }, verified],
     ['resume', { reason: 'again', text: 'print hello twice', cards: [CARD] }, stoppedForReview],
     ['plan-produced', { planRef: 'plans/a.md' }, (fx) => fx.store.saveGoal({ ...running(fx), state: 'PLAN' })],
     ['rejected', { detail: 'no' }, (fx) => fx.store.saveGoal({ ...running(fx), state: 'CARDS' })],
