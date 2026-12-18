@@ -165,3 +165,10 @@ test('T0-COHORT-GOAL-ERRORS acceptance 3: without --cohort no goal file is read,
   const errors = readFileSync(path.join(r.out, 'ingest_errors.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Row).filter((e) => e['source'] === 'cohort-goal');
   assert.deepEqual([r.status, r.stdout.includes('summary_cohort_input'), r.stdout.includes('summary_cohort_guards'), errors], [0, false, false, []], r.stderr);
 });
+
+import { symlinkSync } from 'node:fs';
+test('T0-COHORT-GOAL-ERRORS acceptance 2: a goals path that exists and cannot be read, a link to itself, is one READ_FAILED row, not a missing directory [R4]', { skip }, () => {
+  const state = stateWith(undefined);
+  symlinkSync(path.join(state, 'goals'), path.join(state, 'goals'), 'junction');
+  assert.deepEqual(inputOf(state), [0, [{ goal_rows: 0, read_errors: 1, warning: WARNING }], [0, 0], [['goals', null, 'READ_FAILED']]]);
+});
