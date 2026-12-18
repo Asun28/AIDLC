@@ -553,7 +553,7 @@ test('T1-OUTCOME-GITHUB-2 acceptance 12: with --no-usage alone run.ts writes the
   assert.equal(all.status, 0, all.stderr);
   const HISTORY_FILES = ['rulings', 'ruling_set', 'repeat_blocks', 'finding_fixes', 'history_errors'].map((name) => `${name}.jsonl`);
   assert.deepEqual([...GITHUB_FILES, ...USAGE_FILES, ...HISTORY_FILES].filter((name) => existsSync(path.join(all.out, name))), [...GITHUB_FILES, ...USAGE_FILES, ...HISTORY_FILES]);
-  assert.deepEqual([...views(all.stdout).keys()], [...CARD_VIEWS, ...GITHUB_VIEWS, ...COST_VIEWS, 'summary_repeat_blocks', 'summary_rulings', 'summary_true_defects'].sort(), 'the views of the four files');
+  assert.deepEqual([...views(all.stdout).keys()], [...CARD_VIEWS, ...GITHUB_VIEWS, ...COST_VIEWS, 'summary_repeat_blocks', 'summary_rulings', 'summary_second_pass_followup', 'summary_true_defects'].sort(), 'the views of the four files');
   assert.deepEqual(all.ghCalls.length, alone.ghCalls.length);
 });
 

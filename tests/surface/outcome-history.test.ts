@@ -2,11 +2,11 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findingFixes, historyTables, repeatBlocks, rulingSet, rulings } from '../../bench/outcome/history.ts';
-import { ingestState, type Row, type Tables } from '../../bench/outcome/ingest.ts';
+import { COLUMNS, HISTORY_COLUMNS, ingestState, writeTables, type Row, type Tables } from '../../bench/outcome/ingest.ts';
 import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { cleanup, tmpDir } from '../infra/helpers.ts';
 
@@ -423,5 +423,45 @@ test('T1-OUTCOME-HISTORY acceptance 6: run.ts prints the repeat blocks per preda
   assert.equal(off.status, 0, off.stderr);
   assert.deepEqual(HISTORY_FILES.filter((name) => existsSync(path.join(off.out, name))), []);
   assert.equal(existsSync(path.join(off.out, 'cards.jsonl')), true);
-  assert.deepEqual([...off.views.keys()].filter((name) => /repeat_blocks|true_defects|rulings/.test(name)), []);
+  assert.deepEqual([...off.views.keys()].filter((name) => /repeat_blocks|true_defects|rulings|second_pass_followup/.test(name)), []);
+});
+
+test('T0-SECOND-PASS-FOLLOWUP acceptance 1: summary_second_pass_followup counts the decided second passes and puts each second-pass block in one of changed, unchanged and unknown by the finding_fixes rows of its findings [R1] [R2] [R3]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
+  const out = tempDir();
+  const [findings, fixes]: [Row[], Row[]] = [[], []];
+  /** A formal finding with a finding_fixes row of its candidate lowered, as history.ts writes it, unless `changedAfter` is null. */
+  const f = (goalId: string, cardId: string, id: string, round: number, candidateSha: string, changedAfter: string | null, more: { advisory?: boolean; stage?: string } = {}): void => {
+    findings.push({ goalId, cardId, id, stage: more.stage ?? 'formal', round, candidateSha, advisory: more.advisory ?? null });
+    if (changedAfter !== null) fixes.push({ goalId, cardId, id, file: 'a.ts', candidateSha: candidateSha.toLowerCase(), changedAfter });
+  };
+  const entry = (goalId: string, cardId: string, decision: number, outcome: string, candidateSha: string, secondPass: boolean | null = true, stage = 'formal'): Row => ({ goalId, cardId, stage, outcome, decision, candidateSha, secondPass });
+  const [A, B, D, E, G, H] = ['a'.repeat(40), 'B'.repeat(40), 'd'.repeat(40), 'e'.repeat(40), '7'.repeat(40), '8'.repeat(40)]; // B in upper case, as a record may hold it
+  f('g-1', 'T1-A', 'F1', 1, A, 'true'); // the ordinary first-pass block: not counted
+  f('g-1', 'T1-A', 'F2', 2, B, 'false');
+  f('g-1', 'T1-A', 'F3', 2, B, 'true'); // changed: one of two findings
+  f('g-1', 'T1-B', 'F1', 2, B, 'false');
+  f('g-1', 'T1-B', 'F2', 2, B, 'false'); // unchanged
+  f('g-1', 'T1-B', 'F3', 2, B, 'true', { advisory: true }); // advisory: left out
+  f('g-1', 'T1-B', 'F4', 2, D, 'true'); // another candidate: not of the block
+  f('g-1', 'T1-B', 'F5', 1, B, 'true'); // another round: not of the block
+  f('g-1', 'T1-B', 'F6', 2, B, 'true', { stage: 'pre' }); // a pre-review finding: not of the block
+  fixes.push({ goalId: 'g-1', cardId: 'T1-B', id: 'F1', file: 'a.ts', candidateSha: D, changedAfter: 'true' }); // a row of another candidate
+  f('g-1', 'T1-C', 'F1', 2, E, 'false');
+  f('g-1', 'T1-C', 'F2', 2, E, null); // unknown: a finding without a row
+  f('g-1', 'T1-D', 'F1', 2, G, 'false');
+  f('g-1', 'T1-D', 'F2', 2, G, 'unknown'); // unknown: a row that is unknown
+  f('g-1', 'T1-E', 'F1', 2, H, 'true');
+  f('g-1', 'T1-E', 'F2', 2, H, null); // changed: the change is established
+  const decisions = [
+    entry('g-1', 'T1-A', 1, 'block', A, null), entry('g-1', 'T1-A', 2, 'block', B), entry('g-1', 'T1-A', 3, 'pass', 'c'.repeat(40)), entry('g-1', 'T1-A', 4, 'no-verdict', 'c'.repeat(40)),
+    entry('g-2', 'T1-A', 2, 'block', B), // unknown: the findings of g-1 are not of another goal's block
+    entry('g-1', 'T1-A', 2, 'block', B, true, 'pre'), // a pre-review entry: not counted
+    entry('g-1', 'T1-B', 2, 'block', B), entry('g-1', 'T1-C', 2, 'block', E), entry('g-1', 'T1-D', 2, 'block', G), entry('g-1', 'T1-E', 2, 'block', H),
+  ];
+  const empty = Object.fromEntries(Object.keys({ ...COLUMNS, ...HISTORY_COLUMNS }).map((name) => [name, []])) as unknown as Tables;
+  writeTables({ ...empty, review_decisions: decisions, findings, finding_fixes: fixes }, out);
+  const sql = ['10-cards.sql', '40-history.sql'].map((name) => readFileSync(path.join(root, 'bench', 'outcome', 'views', name), 'utf8')).join('\n');
+  const r = spawnSync(duckdb!, ['-json', '-bail'], { cwd: out, input: `${sql}\nSELECT * FROM summary_second_pass_followup;\n`, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), [{ second_passes: 7, second_pass_blocks: 6, cited_file_changed: 2, cited_files_unchanged: 1, unknown: 3 }]);
 });

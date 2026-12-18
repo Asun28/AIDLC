@@ -35,3 +35,30 @@ SELECT * FROM (
   UNION ALL SELECT 'card_attempts_per_ruling', NULL, (SELECT count(*) FROM card_attempts) / nullif((SELECT count(*) FROM rulings), 0)
   UNION ALL SELECT 'superseded_predecessor_share', NULL, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM rulings r WHERE r.predecessor = c.id)) / nullif(count(*), 0) FROM cards c WHERE c.superseded_by IS NOT NULL
 ) ORDER BY metric, key NULLS LAST;
+
+-- Card T0-SECOND-PASS-FOLLOWUP: one row. second_passes: the formal entries with secondPass true and outcome pass or block;
+-- second_pass_blocks: those with outcome block, each classified once by its findings. A finding of a block is a formal
+-- finding that is not advisory, with the block's goalId, cardId and candidateSha and its decision as round, joined to the
+-- finding_fixes row of its goalId, cardId, id and candidateSha (letter case aside: history.ts lowers a sha).
+-- cited_file_changed: a finding has changedAfter 'true'. cited_files_unchanged: the block has a finding and each has
+-- changedAfter 'false'. unknown: any other block (no finding, a finding with no row or with 'unknown'). A changed file
+-- is a lead for adjudication, not proof of a defect or a repair.
+CREATE OR REPLACE VIEW summary_second_pass_followup AS
+WITH passes AS (
+  SELECT row_number() OVER () AS n, * FROM review_decisions
+  WHERE stage = 'formal' AND secondPass IS TRUE AND outcome IN ('pass', 'block')
+),
+blocks AS (
+  SELECT p.n, count(f.id) AS findings, count(*) FILTER (WHERE x.changedAfter = 'true') AS changed,
+    count(*) FILTER (WHERE x.changedAfter = 'false') AS unchanged
+  FROM passes p
+  LEFT JOIN findings f ON f.goalId = p.goalId AND f.cardId = p.cardId AND f.stage = 'formal' AND f.advisory IS NOT TRUE
+    AND f.round = p.decision AND f.candidateSha = p.candidateSha
+  LEFT JOIN finding_fixes x ON x.goalId = f.goalId AND x.cardId = f.cardId AND x.id = f.id AND lower(x.candidateSha) = lower(f.candidateSha)
+  WHERE p.outcome = 'block' GROUP BY p.n
+)
+SELECT (SELECT count(*) FROM passes) AS second_passes, count(*) AS second_pass_blocks,
+  count(*) FILTER (WHERE changed > 0) AS cited_file_changed,
+  count(*) FILTER (WHERE changed = 0 AND findings > 0 AND unchanged = findings) AS cited_files_unchanged,
+  count(*) FILTER (WHERE changed = 0 AND (findings = 0 OR unchanged < findings)) AS unknown
+FROM blocks;
