@@ -1,0 +1,1 @@
+- T0-PATH-OVERLAP-RULE: `aidlc cards validate` decides `[CARD-PARALLEL-OVERLAP]` by the path overlap rule of the scheduler, through `overlappingEntries`, and the finding names the two entries (issue 1129).

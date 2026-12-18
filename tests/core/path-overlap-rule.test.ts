@@ -28,7 +28,7 @@ test('T0-PATH-OVERLAP-RULE acceptance 1: validation refuses a declared pair exac
     ['src/?.ts', 'docs/x.md', true],
   ];
   for (const [p, q, overlaps] of rows) {
-    for (const [x, y] of [[p, q], [q, p]]) {
+    for (const [x, y] of [[p, q], [q, p]] as const) {
       const [a, b] = pair(x, y);
       assert.equal(overlapFindings([a, b]).length, overlaps ? 1 : 0, `validation: ${JSON.stringify(x)} | ${JSON.stringify(y)}`);
       assert.deepEqual([resourcesDisjoint(a, b), resourcesDisjoint(b, a)], [!overlaps, !overlaps], `scheduler: ${JSON.stringify(x)} | ${JSON.stringify(y)}`);

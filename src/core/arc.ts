@@ -7,7 +7,7 @@
  * disjointness alone does not isolate shared ports, databases or builds. A child STOP blocks
  * its dependents; an empty ready set with required gaps is WAIT or STOP, never DONE.
  */
-import { scopeEntry } from './path-match.ts';
+import { overlappingEntries } from './path-match.ts';
 import { MAX_INTEGRATION_REPAIR_CYCLES, MAX_WORKERS_DEFAULT, type Card, type CardId } from './types.ts';
 
 export type CardOutcome = 'closed' | 'running' | 'stopped' | 'waiting' | 'todo';
@@ -82,21 +82,9 @@ export function topologicalOrder(cards: Card[]): { order: CardId[]; cycle?: Card
   return cycle ? { order, cycle } : { order };
 }
 
-function pathsOverlap(a: string[], b: string[]): boolean {
-  // Each entry is read as the scope gate reads it, then without letter case or a trailing slash.
-  const norm = (p: string) => scopeEntry(p).replace(/\/+$/, '').toLowerCase();
-  for (const x of a.map(norm)) {
-    for (const y of b.map(norm)) {
-      if (x === y || x.startsWith(y + '/') || y.startsWith(x + '/')) return true;
-      if (/[*?]/.test(x) || /[*?]/.test(y)) return true; // glob: treat as overlap (conservative)
-    }
-  }
-  return false;
-}
-
 /** Two cards are isolated only when paths AND declared shared resources are disjoint. */
 export function resourcesDisjoint(a: Card, b: Card): boolean {
-  if (pathsOverlap(a.allow_paths, b.allow_paths)) return false;
+  if (overlappingEntries(a.allow_paths, b.allow_paths)) return false;
   const ra = new Set(a.resources.map((r) => r.toLowerCase()));
   for (const r of b.resources) if (ra.has(r.toLowerCase())) return false;
   if (a.parallelizable_with.length && !a.parallelizable_with.includes(b.id) && b.parallelizable_with.length && !b.parallelizable_with.includes(a.id)) return false;
