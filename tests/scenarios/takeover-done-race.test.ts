@@ -126,7 +126,7 @@ for (const lease of ['own', 'foreign', 'released', 'absent'] as const) {
         if (goal.id === goalId && goal.state === 'DONE') locked.push(existsSync(lockFile));
         return realSave.call(this, goal);
       };
-      const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} });
+      const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
       assert.equal(directive.kind, 'done', directive.narration);
       assert.deepEqual(locked, [true], 'the DONE record is saved once, under the goal lease lock');
     } finally {
@@ -152,7 +152,7 @@ test('T0-TAKEOVER-DONE-RACE R3 decision 1 F2: a goal takeover run right after th
       }
       return result;
     };
-    const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} });
+    const { directive } = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.ok(takeover, 'the takeover ran at the release boundary');
     assert.equal(takeover.status, 0, String(takeover.stderr));
     assert.deepEqual(JSON.parse(String(takeover.stdout)), { goalId, state: 'DONE', takenOver: false, detail: doneGoalTakeover({ id: goalId, state: 'DONE' }) });

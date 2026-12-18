@@ -176,7 +176,7 @@ describe('T0-OP-TIMESTAMP-NOW-2 acceptance 1: every changed ledger write records
     const goalId = goalForCards(fx, ['T1-HELLO'], { target: 'staging' }).id;
     driveCardToDone(fx, goalId, 'T1-HELLO');
     assert.equal(fx.controller.next(goalId).kind, 'verify-arc');
-    const rep = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} });
+    const rep = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(rep.directive.kind, 'release');
     const runner = new ReleaseRunner({ paths: fx.paths, repo: fx.repo, store: fx.store, ops: fx.ops, leases: fx.leases, runner: opsRunner, opsLoad: opsConfigured(), now: fx.now });
     const attempt = runner.setCandidate(fx.goal(goalId), fx.store.getRelease(rep.directive.kind === 'release' ? rep.directive.attemptId : '')!, { candidateDigest: 'c1', sourceSha: candidateShaFor('T1-HELLO') });

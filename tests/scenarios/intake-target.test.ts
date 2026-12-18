@@ -248,7 +248,7 @@ test('T0-INTAKE-TARGET-2 acceptance 9: the goal of issue 162 holds no staging au
     fx.controller.report({ goalId: goal.id, generation: 0, result: 'cards-projected', data: { cards: [REF] } });
     driveCardToDone(fx, goal.id, REF);
     assert.equal(fx.controller.next(goal.id).kind, 'verify-arc');
-    fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: {} });
+    fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(fx.goal(goal.id).state, 'DONE');
     assert.deepEqual(fx.store.listReleases(goal.id), []);
   } finally {

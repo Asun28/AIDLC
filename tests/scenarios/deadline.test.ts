@@ -262,7 +262,7 @@ test('T0-DEAD-BRANCHES: a goal stopped for time and resumed without a revision i
     const goal = goalForCards(fx, ['T1-HELLO'], { target: 'staging' });
     driveCardToDone(fx, goal.id, 'T1-HELLO');
     assert.equal(fx.controller.next(goal.id).kind, 'verify-arc');
-    fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: {} });
+    fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     const delivering = fx.goal(goal.id);
     assert.equal(delivering.state, 'DELIVER');
     fx.store.saveGoal({ ...delivering, terminal: true, stop: makeStop('time', 'goal deadline passed', 'extend the deadline', { at: fx.now() }) });

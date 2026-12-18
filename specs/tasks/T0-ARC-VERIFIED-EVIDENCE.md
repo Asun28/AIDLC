@@ -80,3 +80,71 @@ npm run typecheck && node --test tests/scenarios/arc-verified-evidence.test.ts t
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on main 0190a1ef item 1 fails as it states. Every test of the fixture files of item 3 passes.
+
+## PR summary
+
+### What
+`aidlc report --result arc-verified` now needs `data.evidence`. The value is a nonblank string or a nonempty list of nonblank strings. Before, `--data '{}'` marked development passed and moved the goal on.
+
+### Why / Intent
+Issue 1124: a goal could reach DONE with no record of the integrated checks in its journal. The option not taken is a new CLI flag; `--data` already carries the evidence.
+
+### How / Behaviour
+`decideReport` in `src/loop/controller.ts` checks `data.evidence` after the stale, wrong-state and unmerged-card refusals. A failed check throws before any write. The error names `data.evidence`, both forms and an example report for the goal. The `GOAL_STATE` event keeps the value as given.
+
+### System impact
+The change affects callers of `arc-verified` only.
+CLI/API/state compatibility: an `arc-verified` report without valid evidence now fails with exit 1. Stored records and earlier `GOAL_STATE` events do not change.
+Performance and resource lifetime: Not applicable: the check reads one value in memory.
+Concurrency and locking: Not applicable: the check runs inside the existing report path and adds no lock.
+
+### Security
+No trust boundary changes.
+Permissions and trust boundaries: Not applicable: no new path, command or permission.
+Untrusted input: `data.evidence` from the report; the check reads its type and content and keeps it unchanged.
+Secrets and personal data: Not applicable: the error holds the goal id and a fixed example only.
+Dependency changes: Not applicable: no package change.
+
+### Tests and review
+`tests/scenarios/arc-verified-evidence.test.ts` covers the refusal order, eight invalid payloads and four valid rows. The 30 fixture lines that reported empty data now give `{ evidence: ['dod:ok'] }`.
+Failure cases: missing, null, empty, blank, number, empty list, blank entry and number entry each get the refusal with no write.
+Evidence and verification limits: the DoD passed on Windows, Node 22.23.1. CI runs the full suite and the build.
+
+### Risk
+Low: one added check on one report branch.
+Failure and detection: a report without evidence exits 1 and names `data.evidence` and an example.
+Rollback and state recovery: revert the commit. The change leaves no new state.
+
+### Ownership
+Card T0-ARC-VERIFIED-EVIDENCE, goal g-20261218050439-e4e33d, issue 1124.
+
+### Docs
+`docs/OPERATIONS.md` (T0 example and VERIFY_ARC paragraph), `docs/ARCHITECTURE.md` (report table row) and `changelog.d/T0-ARC-VERIFIED-EVIDENCE.md`.
+
+## Attempt evidence
+
+Base origin/main 909a0a84. RED commit f2932f37: `node --test tests/scenarios/arc-verified-evidence.test.ts` exit 1, item 1 `Missing expected exception: missing`, item 2 passes. Changed lines outside this card file: 140 of budget 150 (src 3, new test 70, fixtures 60, docs 6, changelog 1).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-ARC-VERIFIED-EVIDENCE acceptance 1 and 3` | pass; RED on base as stated |
+| 2 | `T0-ARC-VERIFIED-EVIDENCE acceptance 2` | pass |
+| 3 | 30 lines changed, `git diff origin/main...HEAD -U0 -- tests/` shows 30 fixture lines plus the new file; DoD files pass | pass |
+| 4 | Mutant sweep below, each in a `git archive` copy with a node_modules junction | each named test fails |
+| 5 | `tests/surface/changelog-fragments.test.ts` | pass |
+| 6 | `npm run typecheck` | exit 0 |
+
+Wide check (lesson T1-RUNNER-SPLIT-ATTEMPT): all of tests/scenarios and tests/surface plus tests/infra/lock-order and card-family: 5574 tests, 5531 pass, 43 skipped, 0 fail, exit 0.
+
+Mutant and guard sweep (each guard loosened alone; named test fails):
+- M1 no evidence check: item 1 fails, `missing`.
+- M2 `v.trim() !== ''` loosened to `v !== ''`: item 1 fails, row `blank`.
+- M3 `evidence.length > 0` dropped: item 1 fails, row `empty list`.
+- M4 `every` loosened to `some`: item 1 fails, row `blank entry`.
+- M5 lists refused: item 2 fails.
+- M6 strings refused: items 1 and 2 fail.
+- M7 value trimmed in the event: item 2 fails.
+- M8 check before the wrong-state check: item 1 fails at the RUN refusal.
+- M9 check between the wrong-state and unmerged-card checks: item 1 fails at the unmerged refusal.
+- M10 no example in the error: item 1 fails, `missing`.
+- `typeof v === 'string'` guard (reasoned, not run): removing it makes rows `number` and `number entry` throw a TypeError without `data.evidence`, so item 1 fails.

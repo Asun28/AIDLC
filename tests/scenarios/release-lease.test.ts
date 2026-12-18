@@ -47,7 +47,7 @@ function delivering(fx: Fx, target: 'staging' | 'production', release: ReleaseRu
   const goalId = goalForCards(fx, ['T1-HELLO'], { target }).id;
   driveCardToDone(fx, goalId, 'T1-HELLO');
   assert.equal(fx.controller.next(goalId).kind, 'verify-arc');
-  const rep = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: {} });
+  const rep = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
   const attemptId = rep.directive.kind === 'release' ? rep.directive.attemptId : '';
   assert.ok(attemptId, rep.directive.narration);
   release.setCandidate(fx.goal(goalId), fx.store.getRelease(attemptId)!, { candidateDigest: 'c1', sourceSha: candidateShaFor('T1-HELLO') });

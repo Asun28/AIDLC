@@ -22,7 +22,7 @@ function stagingRelease(fx: Fx): { goalId: string; runner: ReleaseRunner; attemp
   const goal = goalForCards(fx, ['T1-HELLO'], { target: 'staging' });
   driveCardToDone(fx, goal.id, 'T1-HELLO');
   assert.equal(fx.controller.next(goal.id).kind, 'verify-arc');
-  const rep = fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: {} });
+  const rep = fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
   assert.equal(rep.directive.kind, 'release', rep.directive.narration);
   const attemptId = rep.directive.kind === 'release' ? rep.directive.attemptId : '';
   const runner = new ReleaseRunner({ paths: fx.paths, repo: fx.repo, store: fx.store, ops: fx.ops, leases: fx.leases, runner: opsRunner, opsLoad: publishingOps(), now: fx.now });

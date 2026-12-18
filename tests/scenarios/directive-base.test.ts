@@ -41,7 +41,7 @@ test('acceptance 4: the JSON of each directive of the closure paths and of verif
     const arc = `{${base(a, 'VERIFY_ARC')},"narration":"All required cards closed. Verify the whole goal on the final integrated artifact, then report arc-verified (with evidence) or arc-failed (with the coherent repair cards).","skills":["tdd"],"kind":"verify-arc","cards":["T1-A"],"integratedChecks":["requested outcome verified on the integrated candidate"],"repairCyclesLeft":1}`;
     assert.equal(json(a), arc);
     assert.equal(json(a), arc);
-    fx.controller.report({ goalId: a, generation: 0, result: 'arc-verified', data: {} });
+    fx.controller.report({ goalId: a, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(json(a), `{${base(a, 'DONE')},"narration":"Goal is DONE. Return the existing result; perform no further task work.","skills":["tdd"],"kind":"done","evidence":{"stages":{"development":"pass","package":"not_requested","staging":"not_requested","production":"not_requested","migration":"not_requested","operations":"not_requested"},"cards":["T1-A"]}}`);
     const op = fx.ops.recordIntent({ kind: 'merge', goalId: b, target: 'main', ownerGeneration: 0, timeoutMs: 60_000 }, T0).id;
     assert.equal(json(b), `{${base(b, 'RUN')},"narration":"No new mutation is admitted while 1 operation(s) of this goal are unresolved. Operation ${op} (merge, intended) has no recorded outcome; check the issuing command and provider before recording its current outcome with \`aidlc ops reconcile ${op} --status <succeeded|failed|running|cancelled|UNKNOWN>\`.","skills":["tdd"],"kind":"wait","on":"reconcile:${op}","until":"2026-09-11T03:05:00.000Z","pollSeconds":60}`);

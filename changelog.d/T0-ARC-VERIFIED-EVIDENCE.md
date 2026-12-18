@@ -1,0 +1,1 @@
+- T0-ARC-VERIFIED-EVIDENCE: `arc-verified` marks development passed only when `data.evidence` is a nonblank string or a nonempty list of nonblank strings; otherwise it is refused with nothing written, and the `GOAL_STATE` event keeps the evidence as given (issue 1124).

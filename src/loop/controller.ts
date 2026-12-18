@@ -823,6 +823,9 @@ export class GoalController {
         if (goal.state !== 'VERIFY_ARC') throw new GoalTransitionError(goal.state, 'CLOSE', 'arc-verified is only accepted in VERIFY_ARC');
         const unmerged = this.unmergedCards(goal);
         if (unmerged.length) throw new Error(`arc-verified is refused: ${unmerged.join(', ')} not merged (no registry status merged and no merge-verified run of this goal); run each card to DONE, or remove it by a revision (aidlc goal amend ${goal.id} --text "<request>" --cards <ids>)`);
+        const evidence = d['evidence'];
+        const nonblank = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+        if (!(nonblank(evidence) || (Array.isArray(evidence) && evidence.length > 0 && evidence.every(nonblank)))) throw new Error(`arc-verified requires data.evidence: a string with a non-whitespace character, or a nonempty list of such strings; for example aidlc report --goal ${goal.id} --result arc-verified --data '{"evidence":"..."}'`);
         goal = { ...goal, stages: { ...goal.stages, development: 'pass' } };
         goal = goal.target === 'development' ? transitionGoal(goal, 'CLOSE', now, { integratedAcceptancePassed: true }) : transitionGoal(goal, 'DELIVER', now, { integratedAcceptancePassed: true });
         owe('GOAL_STATE', { from: 'VERIFY_ARC', to: goal.state, evidence: d['evidence'] });

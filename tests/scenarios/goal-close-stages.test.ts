@@ -12,7 +12,7 @@ test('T1-SWEEP2-DUPLICATES acceptance 3: a goal in CLOSE with closed cards lists
     const goal = goalForCards(fx, ['T1-HELLO'], { target: 'staging' });
     driveCardToDone(fx, goal.id, 'T1-HELLO');
     assert.equal(fx.controller.next(goal.id).kind, 'verify-arc');
-    fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: {} });
+    fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     // The goal enters CLOSE with its staging stage still pending (the release scenarios place an attempt in OBSERVE the same way).
     const delivering = fx.goal(goal.id);
     assert.equal(delivering.state, 'DELIVER');

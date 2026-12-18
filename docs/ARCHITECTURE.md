@@ -196,7 +196,7 @@ Report results by goal state (card T0-CARDS-PROJECTED-REENTRY). A listed card is
 | Result | PLAN | CARDS | RUN, WAIT | VERIFY_ARC | DELIVER | CLOSE |
 |---|---|---|---|---|---|---|
 | `cards-projected` | accepted, to CARDS | accepted | accepted | refused | refused | refused |
-| `arc-verified` | refused | refused | refused | accepted only when every listed card is merged | refused | refused |
+| `arc-verified` | refused | refused | refused | accepted only when every listed card is merged and `data.evidence` is a nonblank string or a nonempty list of nonblank strings | refused | refused |
 | `arc-failed` | refused | refused | refused | accepted, one cycle | refused | refused |
 | `revision`, every listed card merged | accepted, stays | accepted, stays | accepted, to PLAN | accepted, stays | accepted, stays | accepted, stays |
 | `revision`, a listed card not merged | accepted, stays | accepted, stays | accepted, to PLAN | accepted, to PLAN | refused | refused |

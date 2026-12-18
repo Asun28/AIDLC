@@ -27,7 +27,7 @@ function finishedGoal(fx: ReturnType<typeof makeFixture>) {
   const goal = goalForCards(fx, ['T1-HELLO']);
   driveCardToDone(fx, goal.id, 'T1-HELLO');
   fx.controller.next(goal.id);
-  fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: {} });
+  fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
   assert.equal(fx.goal(goal.id).state, 'DONE');
   return goal.id;
 }
@@ -127,7 +127,7 @@ test('T0-AUDIT-READMIT acceptance 4: a goal stopped, resumed with a replacement 
     assert.equal(fx.goal(goal.id).generation, 1);
     driveCardToDone(fx, goal.id, 'T1-HELLO-2');
     fx.controller.next(goal.id);
-    fx.controller.report({ goalId: goal.id, generation: 1, result: 'arc-verified', data: {} });
+    fx.controller.report({ goalId: goal.id, generation: 1, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(fx.goal(goal.id).state, 'DONE');
     const takeover = fx.events(goal.id).find((e) => e.type === 'GOAL_TAKEOVER');
     assert.equal(takeover?.generation, 1, 'the resume journals its takeover in the new generation');
@@ -164,7 +164,7 @@ test('T0-AUDIT-READMIT acceptance 2 end to end: a goal stopped for time, re-admi
     const run2 = runner.markClosure(fx.goal(goal.id), card, r.run, { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, lessons: true, followups: true }, { skipped: 'fixture: no rule learned' });
     assert.equal(runner.next(fx.goal(goal.id), card, run2).directive.kind, 'done');
     fx.controller.next(goal.id);
-    fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: {} });
+    fx.controller.report({ goalId: goal.id, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(fx.goal(goal.id).state, 'DONE');
     const events = fx.events(goal.id);
     const stop = events.findIndex((e) => e.type === 'GOAL_STOPPED');
