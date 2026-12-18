@@ -1,7 +1,7 @@
 ---
 id: T0-COHORT-GOAL-ERRORS
 title: "`bench/outcome/run.ts --cohort` writes an `ingest_errors` row of source `cohort-goal` for each goal file it cannot read, parse or validate and for an absent or unlistable goals directory, and prints `summary_cohort_input` with the goal rows, the read errors and a warning (issue 1131)"
-status: todo
+status: merged
 branch: T0-COHORT-GOAL-ERRORS
 worktree: D:\wt\AIDLC\T0-COHORT-GOAL-ERRORS
 allow_paths:
@@ -78,76 +78,3 @@ npm run typecheck && node --test tests/surface/outcome-cohort.test.ts tests/surf
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass with DuckDB present; on 0a248a92 items 1 and 2 fail as they state. Item 4 holds every existing test of the DoD files.
-
-## PR summary
-
-### What
-`bench/outcome/run.ts --cohort` now records each goal file it cannot read, parse or validate. It writes one `ingest_errors` row of source `cohort-goal` for each such file, and one for an absent or unlistable goals directory. A new view `summary_cohort_input` prints the goal rows, the read errors and a warning. Before: a malformed `g-b.json` beside a valid goal gave exit 0 and one goal, and nothing named it. After: the same run prints `{"view":"summary_cohort_input","rows":[{"goal_rows":1,"read_errors":1,"warning":"cohort membership is unknown for goal records that could not be read"}]}`.
-
-### Why / Intent
-Issue 1131. The keep rule of `docs/reliability/rule-retirement.md` needs an unknown observation reported as unknown. An unread goal has no `createdAt`, so the owner could not tell a small cohort from an unread one. The view gives counts and a fixed warning only. The paths stay in `ingest_errors.jsonl`.
-
-### How / Behaviour
-The reader now uses the goal store's own `listJsonFiles` and `readJson`. So it reads only `.json` files and gets a store error code for each failure. The row `problem` is `READ_FAILED`, `MALFORMED_JSON`, `SCHEMA_VIOLATION` or `missing directory`. Read in this order: `bench/outcome/run.ts`, `bench/outcome/views/50-cohort.sql`, `tests/surface/outcome-cohort.test.ts`, `bench/outcome/README.md`.
-
-### System impact
-Only `--cohort` runs change. Runs without `--cohort` read no goal file and print no cohort view.
-CLI/API/state compatibility: A goals path that is a regular file now gives a `READ_FAILED` row and exit 0. Before, the run exited 1 with `ENOTDIR`. No stored record changes.
-Performance and resource lifetime: The run reads the same goal files as before, minus lock and temporary files. It starts no new process.
-Concurrency and locking: The reader takes no lock, as before. A goal file removed between the listing and the read is not seen and gives no row.
-
-### Security
-Permissions and trust boundaries: Not applicable: the script reads the state directory it read before and writes only its output directory.
-Untrusted input: Goal file text is parsed with `JSON.parse` and checked with the `Goal` schema. The view outputs no path, goal id or error text.
-Secrets and personal data: Not applicable: no secret is read; the error rows hold file paths only.
-Dependency changes: Not applicable: no package changes.
-
-### Tests and review
-Three new tests in `tests/surface/outcome-cohort.test.ts` run `run.ts` on state directories built in temporary directories. They cover malformed, invalid and unreadable goal files, absent, empty and unlistable goals directories, lock and temporary files, and a run without `--cohort`. A fourth test makes `goals` a link to itself, so stat fails with a code other than ENOENT; it gives `READ_FAILED`, not `missing directory`.
-Failure cases: Each of ten mutants fails its named test, as the Attempt evidence lists.
-Evidence and verification limits: The DoD ran on Windows with Node 22 and DuckDB present, `skipped 0`. The full suite and the build run in CI only.
-
-### Risk
-Low. The change is in a bench script and one view, and the existing view tests pass unchanged.
-Failure and detection: A wrong row would show as a wrong `read_errors` count in `summary_cohort_input`.
-Rollback and state recovery: Revert the commit. The script writes only its output directory, which the next run replaces.
-
-### Ownership
-Card T0-COHORT-GOAL-ERRORS, goal g-20261218200330-c230fb, issue 1131.
-
-### Docs
-`bench/outcome/README.md`: the `--cohort` bullet, the `ingest_errors` table row and the Cohort view section. `changelog.d/T0-COHORT-GOAL-ERRORS.md`.
-
-## Attempt evidence
-
-Base efe80d79 (origin/main). RED commit 515c4c6b: items 1 and 2 fail on `undefined` for the view and `[]` for the rows; item 3 passes; exit 1, tests 3, fail 2, skipped 0.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-COHORT-GOAL-ERRORS acceptance 1` in the DoD | pass |
-| 2 | `T0-COHORT-GOAL-ERRORS acceptance 2` and the second item 2 test (a goals link to itself) in the DoD | pass |
-| 3 | `T0-COHORT-GOAL-ERRORS acceptance 3` in the DoD | pass |
-| 4 | the existing tests of the DoD files; `git diff origin/main...HEAD -U0 -- tests/` adds lines only | pass |
-| 5 | DoD TAP, skipped 0; `node --test tests/surface/outcome-*.test.ts tests/surface/changelog-fragments.test.ts` with DuckDB | exit 0, tests 158, pass 158, fail 0, skipped 0 (on the repair) |
-| 6 | mutant sweep below | each named item fails |
-| 7 | README statements (a) to (c) and the fragment; `changelog-fragments.test.ts` in the DoD | pass |
-| 8 | `npm run typecheck` in the DoD | pass |
-
-R3 decision 2 (second pass on 4aaaa6d9) blocked: `existsSync` also returns false when stat fails for another reason, so such a goals path was `missing directory`, not `READ_FAILED` (R4). Repair: `statSync` with `throwIfNoEntry: false` gives `missing directory` only when there is no entry, and any other stat or listing failure gives `READ_FAILED`. Regression RED at 3b5bfa93: the new item 2 test got `missing directory`.
-
-Mutant sweep on the repair (each alone, `node --test --test-name-pattern T0-COHORT-GOAL-ERRORS tests/surface/outcome-cohort.test.ts`, source restored after each):
-
-| Mutant | Loosened form | Failed items |
-|---|---|---|
-| M1 | `readdirSync(goalsDir)` in place of `listJsonFiles` | 2 |
-| M2 | `err.message` in place of `err.code` | 1 (the directory rows no longer read a `StoreError` code, so item 2 no longer applies) |
-| M3 | `[]` for an absent directory | 2 |
-| M4 | `[]` for a directory that cannot be listed | 2, 2 (link) |
-| M10 | `missing directory` for a stat or listing failure, the form R3 decision 2 found | 2, 2 (link) |
-| M5 | `goalFiles()` without the `--cohort` condition | 3 |
-| M6 | view over every `ingest_errors` row | 1, 2, 2 (link) |
-| M7 | warning when `count(*) >= 0` | 2 |
-| M8 | `goal_rows` from `cohort_goals` | 2 |
-| M9 | `Goal.partial()` | 1 |
-
-Other guard: `goal ? row : []` after `readJson`, which returns undefined for a file removed after the listing. No test input reaches it without a race between the listing and the read (R10 (c), non-goal).
