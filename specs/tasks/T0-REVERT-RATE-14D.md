@@ -80,3 +80,38 @@ npm run typecheck && node --test tests/surface/outcome-github.test.ts tests/surf
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 5 pass with DuckDB present; on efd4ddd5 they fail as each states. Item 6 holds every existing test of the DoD files.
+
+## Attempt evidence
+- Base: origin/main f3c36058, which holds T0-SECOND-PASS-FOLLOWUP (PR 1180). Rechecked there: `GITHUB_VIEWS` is still tests/surface/outcome-github.test.ts:532, and the acceptance 12 message `the views of 10-cards.sql and 30-github.sql, none of 20-cost.sql` is :541.
+- RED on f3c36058 with the new tests and the `GITHUB_VIEWS` line only: `node --test --test-name-pattern "T0-REVERT-RATE-14D|T1-OUTCOME-GITHUB-2 acceptance 12" tests/surface/outcome-github.test.ts` exits 1, tests 5, fail 5, skipped 0. Items 1 to 3 fail on ENOENT for `bench/outcome/views/35-reverts.sql`, item 4 on ENOENT for `revert_window.jsonl`, item 5 on the acceptance 12 message with `summary_reverts_14d` missing.
+- DoD, Windows, Node 22, DuckDB on PATH: `npm run typecheck && node --test tests/surface/outcome-github.test.ts tests/surface/changelog-fragments.test.ts` exits 0. check:tree tests 470, pass 470, skipped 0. DoD tests 24, pass 24, fail 0, skipped 0.
+- Every `tests/surface/outcome-*.test.ts` with DuckDB present: tests 159, pass 159, fail 0, skipped 0.
+- Diff outside the card file: 111 changed lines (35-reverts.sql 22, run.ts 9, README 12, outcome-github.test.ts 66, the fragment 1), budget 130.
+
+Guard sweep (acceptance 8). Each mutant ran alone against its named items, and the file was restored after it.
+
+| Mutant | Loosened form | Item that failed |
+|---|---|---|
+| M1 | no DISTINCT | 1, 3 |
+| M2 | upper bound 337 h | 2 |
+| M3 | no lower bound | 2 |
+| M4 | mature by `<` the cutoff | 2 |
+| M5 | no base filter | 2 |
+| M6 | unknown in the denominator | 2 |
+| M7 | reverted counted when pending | 2 |
+| M8 | unknown counted when pending | 2 |
+| M9 | week in the session zone | 1, 3 |
+| M10 | `reads_complete` always true | 3 |
+| M11 to M13 | the `/pulls?`, bare `gh api` or `git rev-parse` match dropped | 3 |
+| M14 | any `git log` | 3 |
+| M15 | any `gh api` | 3 |
+| M16 | rate not withheld | 3 |
+| M17 | window written with `--no-github` | 4 |
+| M18 | `35-reverts.sql` run with `--no-github` | 5 |
+| M19 | window by `daysAfter` | 2 |
+| M20 | cutoff read after `ranAt` | 4 |
+| M21 | window counted on the stderr line; window counted in the summary `tables` (two mutants) | 4, 4 |
+| O1 | no ORDER BY | 1, 3; 2 in 5 of 6 runs |
+| O2 | `week DESC` | 1, 2, 3 |
+
+O1 note: without ORDER BY, DuckDB returns the groups in an order that changes between runs. Items 1 and 3 failed in the sweep run. Item 2 passed once in the sweep and failed in 5 of 6 repeat runs. No test can require a failure in every run, since the order without ORDER BY is not fixed.

@@ -529,7 +529,7 @@ test('T1-OUTCOME-GITHUB-2 acceptance 14: on a merge commit a required check canc
 
 const USAGE_FILES = ['usage.jsonl', 'usage_errors.jsonl'];
 const CARD_VIEWS = ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate'];
-const GITHUB_VIEWS = ['summary_ci', 'summary_escaped', 'summary_lead_time_pr', 'summary_pr_success', 'summary_reconcile'];
+const GITHUB_VIEWS = ['summary_ci', 'summary_escaped', 'summary_lead_time_pr', 'summary_pr_success', 'summary_reconcile', 'summary_reverts_14d'];
 const COST_VIEWS = ['summary_cache_share', 'summary_cost_by_stage', 'summary_cost_per_card', 'summary_superseded_spend', 'summary_unattributed', 'summary_usage_by_model_stage'];
 
 test('T1-OUTCOME-GITHUB-2 acceptance 12: with --no-usage alone run.ts writes the six GitHub files and no usage table, and with --no-usage --no-github it writes neither set, and with neither flag over fixture session directories it writes both sets, each exit 0 [R6]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
@@ -625,4 +625,68 @@ test('T1-OUTCOME-ESCAPED R8 - a bugfix card merged at the same time as the card 
   const r = spawnSync(duckdb!, ['-json', '-bail'], { cwd: out, input: `${sql}\nSELECT * FROM summary_escaped;\n`, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), [{ week: '2026-01-05', merged_cards: 2, bugfix_cards: 1, reverts: 0, mentions_a_merged_card: 0 }]);
+});
+
+// Card T0-REVERT-RATE-14D: summary_reverts_14d over tables written here and the cutoff and base of revert_window.jsonl,
+// in a session zone east of UTC, as in T1-OUTCOME-ESCAPED acceptance 2: the week is the Monday of the UTC date.
+const sha40 = (ch: string): string => ch.repeat(40);
+const mergedPr = (number: number, mergedAt: string, mergeCommitSha: string | null, baseRef = 'main'): Row => prRow(number, `T1-P${number}`, sha40('e'), mergedAt, mergeCommitSha, { baseRef });
+const runOf = (cardId: string, prNumber: number): Row => ({ goalId: 'g', cardId, startedAt: '2026-01-01T00:00:00Z', state: 'DONE', mergeVerified: true, prNumber });
+const revertOf = (ch: string, revertedSha: string, date: string): Row => ({ sha: sha40(ch), date, revertedSha, daysAfter: null });
+
+function reverts14d(tables: Record<string, Row[]>, cutoff = '2026-01-20T00:00:00.000Z'): Row[] {
+  const out = tempDir();
+  const empty = Object.fromEntries(Object.keys({ ...COLUMNS, ...USAGE_COLUMNS, ...GITHUB_COLUMNS }).map((name) => [name, []])) as unknown as Tables;
+  writeTables({ ...empty, ...tables }, out);
+  put(path.join(out, 'revert_window.jsonl'), `${JSON.stringify({ cutoff, base: 'main' })}\n`);
+  const sql = ['10-cards.sql', '30-github.sql', '35-reverts.sql'].map((name) => readFileSync(path.join(root, 'bench', 'outcome', 'views', name), 'utf8')).join('\n');
+  const r = spawnSync(duckdb!, ['-json', '-bail'], { cwd: out, input: `SET TimeZone = 'Asia/Tokyo';\n${sql}\nSELECT * FROM summary_reverts_14d;\n`, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout) as Row[];
+}
+
+/** Pull requests 1 and 2 merged on January 4 UTC (2 a Monday in Tokyo), 1 named by two cards and reverted twice; 3 merged on January 18. */
+const JANUARY = {
+  card_runs: [runOf('T1-A', 1), runOf('T1-B', 1), runOf('T1-C', 2), runOf('T1-D', 3)],
+  prs: [mergedPr(1, '2026-01-04T10:00:00Z', sha40('1')), mergedPr(2, '2026-01-04T23:00:00Z', sha40('2')), mergedPr(3, '2026-01-18T00:00:00Z', sha40('3'))],
+  reverts: [revertOf('a', sha40('1'), '2026-01-07T00:00:00.000Z'), revertOf('b', sha40('1'), '2026-01-08T00:00:00.000Z')],
+};
+const JANUARY_ROWS = [{ week: '2025-12-29', mature_prs: 2, pending_prs: 0, unknown_prs: 0, reverted_prs: 1, reads_complete: true, revert_rate: 0.5 },
+  { week: '2026-01-12', mature_prs: 0, pending_prs: 1, unknown_prs: 0, reverted_prs: 0, reads_complete: true, revert_rate: null }];
+
+test('T0-REVERT-RATE-14D acceptance 1: per UTC merge week, each base pull request of card_merge once, 1 of 2 mature ones reverted, and a null rate for a week with no mature one [R4] [R5] [R6] [R8]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
+  const rows = reverts14d(JANUARY);
+  assert.deepEqual(rows, JANUARY_ROWS);
+  assert.deepEqual(Object.keys(rows[0]!), ['week', 'mature_prs', 'pending_prs', 'unknown_prs', 'reverted_prs', 'reads_complete', 'revert_rate']);
+});
+
+test('T0-REVERT-RATE-14D acceptance 2: maturity at exactly 336 h before the cutoff, a revert 0 to 336 h after the merge, no merge sha unknown when mature, another base left out [R4] [R5] [R8]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
+  const prs = [mergedPr(15, '2026-01-01T00:00:00Z', null), mergedPr(10, '2026-01-05T00:00:00Z', sha40('a')), mergedPr(11, '2026-01-05T00:00:00Z', sha40('b')), mergedPr(12, '2026-01-05T00:00:00Z', null),
+    mergedPr(13, '2026-01-05T00:00:00Z', sha40('c'), 'release'), mergedPr(14, '2026-01-05T00:00:00Z', sha40('d')), mergedPr(16, '2026-01-18T00:00:00Z', sha40('6')), mergedPr(17, '2026-01-18T00:00:01Z', sha40('7')), mergedPr(18, '2026-01-19T00:00:00Z', null)];
+  const reverts = [revertOf('1', sha40('a'), '2026-01-19T00:00:00.000Z'), revertOf('2', sha40('b'), '2026-01-19T00:00:01.000Z'), revertOf('3', sha40('c'), '2026-01-06T00:00:00.000Z'), revertOf('4', sha40('d'), '2026-01-04T23:59:59.000Z'), revertOf('5', sha40('7'), '2026-01-20T00:00:00.000Z')];
+  const card_runs = prs.map((p) => runOf(`T1-P${String(p['number'])}`, p['number'] as number));
+  assert.deepEqual(reverts14d({ prs, reverts, card_runs }, '2026-02-01T00:00:00.000Z'), [
+    { week: '2025-12-29', mature_prs: 1, pending_prs: 0, unknown_prs: 1, reverted_prs: 0, reads_complete: true, revert_rate: null },
+    { week: '2026-01-05', mature_prs: 4, pending_prs: 0, unknown_prs: 1, reverted_prs: 1, reads_complete: true, revert_rate: 1 / 3 },
+    { week: '2026-01-12', mature_prs: 1, pending_prs: 1, unknown_prs: 0, reverted_prs: 0, reads_complete: true, revert_rate: 0 },
+    { week: '2026-01-19', mature_prs: 0, pending_prs: 1, unknown_prs: 0, reverted_prs: 0, reads_complete: true, revert_rate: null },
+  ]);
+});
+
+test('T0-REVERT-RATE-14D acceptance 3: a failed pull request read or revert log read gives reads_complete false and a null rate, and a failed check, ancestry, date or branch-commit read does not [R7] [R8]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
+  const failed = (command: string): Row[] => reverts14d({ ...JANUARY, github_errors: [{ command, exit: 1, stderr: '', problem: 'did not exit 0' }] });
+  const withheld = JANUARY_ROWS.map((row) => ({ ...row, reads_complete: false, revert_rate: null }));
+  for (const command of [gh(PULLS), 'gh api', 'git rev-parse --verify --end-of-options main^{commit}', `${LOG} --first-parent --end-of-options ${sha40('9')} --`]) assert.deepEqual(failed(command), withheld, command);
+  for (const command of [gh(checksOf(sha40('1'))), `git rev-list --max-count=1 --end-of-options ${sha40('1')} ^${sha40('9')}`, `git show -s --format=%cI --end-of-options ${sha40('1')}`, `${LOG} --end-of-options ${sha40('e')} ^${sha40('1')}^1 --`, 'git log']) assert.deepEqual(failed(command), JANUARY_ROWS, command);
+});
+
+test('T0-REVERT-RATE-14D acceptance 4: run.ts writes revert_window.jsonl with the ranAt of its --summary file and the configured base, counts it as no table, and with --no-github writes none [R1] [R2]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
+  const summary = path.join(tempDir(), 'summary.json');
+  const r = outcome(['--duckdb', duckdb!, '--summary', summary]);
+  assert.equal(r.status, 0, r.stderr);
+  const doc = JSON.parse(readFileSync(summary, 'utf8')) as { ranAt: string; tables: Record<string, number> };
+  assert.deepEqual(lines(r.out, 'revert_window.jsonl'), [JSON.stringify({ cutoff: doc.ranAt, base: 'main' })]);
+  assert.deepEqual(['revert_window' in doc.tables, r.stderr.includes('revert_window')], [false, false]);
+  const off = outcome(['--duckdb', missingBin(), '--no-github']);
+  assert.deepEqual([off.status, existsSync(path.join(off.out, 'revert_window.jsonl'))], [2, false], off.stderr);
 });
