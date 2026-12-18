@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"s-fixture"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"specs/tasks/T0-EXAMPLE.md"}},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"node bin/aidlc.js card next T0-EXAMPLE"}}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s-fixture"}
