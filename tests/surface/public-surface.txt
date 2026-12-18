@@ -280,6 +280,7 @@ evaluateBands
 evaluateHealth
 evaluatePlanReadiness
 evaluateSignal
+eventKeyOf
 executeOperation
 extendDeadline
 extractJson
