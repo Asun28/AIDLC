@@ -1,7 +1,7 @@
 ---
 id: T0-SECOND-PASS-FOLLOWUP
 title: "`bench/outcome/run.ts` prints `summary_second_pass_followup` unless `--no-history` is given: the decided formal second passes, their blocks, and each block once as cited file changed, all cited files unchanged, or unknown, from the `findings` and `finding_fixes` tables (issue 1143)"
-status: todo
+status: merged
 branch: T0-SECOND-PASS-FOLLOWUP
 worktree: D:\wt\AIDLC\T0-SECOND-PASS-FOLLOWUP
 allow_paths:
