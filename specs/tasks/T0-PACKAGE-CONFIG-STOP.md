@@ -67,3 +67,71 @@ npm run typecheck && node --test tests/scenarios/release-package-config.test.ts 
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on 1074f338 items 1 and 2 fail as each states. Item 4 holds every existing test of the DoD files.
+
+## PR summary
+
+### What
+`aidlc release next` now stops a package attempt with STOP/release-config once it has a candidate digest and `build` or `package` is NOT CONFIGURED, or `aidlc.ops.json` is unreadable. Before, the attempt got the same `prepare` directive on every call, and no command could meet it.
+
+### Why / Intent
+Issue 1123: the docs state one release-config rule for every delivery target, but the package branch of PREPARE returned `prepare` before the stop. The code was wrong, not the docs. Option B of the issue, a typed preparation result in place of the text match, was not taken; the issue recommends option A.
+
+### How / Behaviour
+`ReleaseRunner.step` in `src/loop/release-runner.ts` now checks the configuration stop before the package branch of PREPARE. The stored failed `package-run-proof` check still comes first. Without a candidate digest, `release next` still lists the needs.
+
+### System impact
+Only a package attempt in PREPARE with a candidate digest and a configuration need changes. Other targets keep their behaviour.
+CLI/API/state compatibility: `aidlc release next` exits 0 and prints a `stop` directive, as for staging. The goal stops with `release-config`. No option, configuration key or record schema changes.
+Performance and resource lifetime: Not applicable: no process, file or timer is added.
+Concurrency and locking: Not applicable: no lock changes; the stop is saved as the staging stop is.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path; the stop starts no command.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: The stop detail holds the role names and the ops load error, as the staging stop does.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+New file `tests/scenarios/release-package-config.test.ts`. Acceptance 1 stops for four ops loads through `ReleaseRunner`. Acceptance 2 stops through the CLI with no ops file. Acceptance 3 keeps `prepare` with no digest, an empty digest, an empty sha and every need met.
+Failure cases: each missing role, an unreadable configuration, and an empty digest; seven mutants each fail their named tests.
+Evidence and verification limits: the DoD and the mutants ran on Windows, Node 22; the Attempt evidence holds the results. CI runs the full suite and the build.
+
+### Risk
+Low: one condition moves above the package branch, with the same text and stop.
+Failure and detection: a package release with an unbound role now stops with `release-config` and its detail names the role.
+Rollback and state recovery: revert the commit. A stopped attempt stays STOP; a new release attempt starts after the binding is fixed.
+
+### Ownership
+Card T0-PACKAGE-CONFIG-STOP, issue 1123.
+
+### Docs
+`docs/OPERATIONS.md`, Standalone release: a paragraph after the package commands. `changelog.d/T0-PACKAGE-CONFIG-STOP.md`.
+
+## Attempt evidence
+
+Base: origin/main 75c046c0. The cited lines hold on this base: PREPARE at src/loop/release-runner.ts:319-340, prepareNeeds at :553. RED commit 5f037f87 (test only): `node --test tests/scenarios/release-package-config.test.ts` exits 1. Item 1 fails with `no ops file: Package target: ...` and `'prepare' !== 'stop'`. Item 2 fails with actual `['prepare', 'PREPARE', undefined, undefined]`. Item 3 passes. Windows, Node 22.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-PACKAGE-CONFIG-STOP acceptance 1` | RED on 75c046c0; passes on the candidate |
+| 2 | `T0-PACKAGE-CONFIG-STOP acceptance 2` | RED on 75c046c0; passes on the candidate |
+| 3 | `T0-PACKAGE-CONFIG-STOP acceptance 3` | passes on 75c046c0 and on the candidate; fails under M2 and M3 |
+| 4 | release.test.ts and release-report-step.test.ts in the DoD; `git diff origin/main...HEAD -U0 -- tests/` adds one new file only | pass; no existing test line changes |
+| 5 | mutant sweep below, each mutant alone in a `git archive` copy with a node_modules junction | each mutant fails its named tests |
+| 6 | docs/OPERATIONS.md paragraph after the package commands block | states R7 |
+| 7 | `tests/surface/changelog-fragments.test.ts` | pass |
+| 8 | `npm run typecheck` (`check:tree` included) | exit 0 |
+
+DoD on the candidate, Windows, Node 22: exit 0; typecheck clean; the four DoD test files 35 of 35 pass. The 14 other files `aidlc cards impact` lists for release-runner.ts, with run-driver.test.ts, readme.test.ts and prose.test.ts: 240 tests, 237 pass, 3 skipped, 0 fail.
+
+Guard sweep (the guard the change adds is the moved stop condition; each mutant alone):
+
+| Mutant | Loosened or changed form | Failed tests |
+|---|---|---|
+| M1 | the base file: the stop after the package branch | items 1 and 2 |
+| M2 | `candidateDigest !== undefined` | item 3, row `empty digest, unreadable` |
+| M3 | a stop on any need once the digest is set | item 3, row `empty source sha, both bound` |
+| M4 | the stop before the failed run proof check | release-report-step `a failed verification stops the attempt as a failed operation of its state does` |
+| M5 | `unreadable` not matched | item 1, row `unreadable` |
+| M6 | the STOP returned and not saved | items 1 and 2 |
+| M7 | the stop for the package target only | release.test.ts Q16 `a staging goal reaches DELIVER and stops with release-config` |
