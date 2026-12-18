@@ -49,6 +49,8 @@ export interface ShipResult {
    * to 500 code points and encoded (card T0-SHIP-FAILURE-TEXT). Set only for an outcome a sentinel rule decided.
    */
   failureText?: string;
+  /** The CI lines of a GitHub `[CI-GATE-RED]` or `[CI-GATE-TIMEOUT]` end: the gate, failed-job and step lines, no other (card T0-SHIP-CI-NARRATIVE). */
+  ciEvidence?: string;
 }
 
 export interface ShipRequest {

@@ -62,3 +62,60 @@ npm run typecheck && node --test tests/scenarios/ci-narrative.test.ts tests/scen
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on main 34684061 items 1 and 2 fail as each states. Item 5 holds every existing test of the DoD files.
+
+## PR summary
+
+### What
+On the GitHub ship path, pending checks at the CI timeout stay a CI wait for any card ID, account or base. A red check is classified, and its run id read, from its own CI lines.
+
+### Why / Intent
+Issue 1116. The runner classified the whole ship output, so `ruff` in a card ID, account or base made a code defect. A base `runs/7` gave run id 7. The option not taken is a structured receipt type: text beside the receipt is smaller.
+
+### How / Behaviour
+The `fail` helper of `GitHubShipPath` sets `ciEvidence` for `[CI-GATE-RED]` and `[CI-GATE-TIMEOUT]`. It holds the gate line, the failed-job lines and the `[CI-GATE-STEP]` lines, in output order. `applyShipResult` reads `ciEvidence` when it is set, else the receipt as before.
+Read in order: `src/delivery/ship.ts`, `src/delivery/github-ship.ts`, `src/loop/card-ship-result.ts`.
+
+### System impact
+A ship result gains one optional field. The scaffold path sets none, so its receipt is read whole as before.
+CLI/API/state compatibility: No command, option, exit code, configuration key or stored record changes. The field is not persisted.
+Performance and resource lifetime: One string join per CI failure. No process, file or lock is added.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, permission or command.
+Untrusted input: The CI lines are the same encoded gate lines the receipt held. Fewer untrusted lines now reach the classifier.
+Secrets and personal data: Not applicable: no new output reaches logs, records or the pull request.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/ci-narrative.test.ts` ships through `GitHubShipPath` with scripted git and gh in five rows of card ID, account and base. Pending checks give a CI wait, then a close. A `Set up job` failure gives one rerun of run 123. A ruff diagnostic gives BUILD.
+Failure cases: Six mutants of the guards each fail the tests the card names.
+Evidence and verification limits: The DoD ran on Windows, Node 22. CI runs the full suite and the build.
+
+### Risk
+Low: three source lines change, and a result without the field takes the old path.
+Failure and detection: A missed CI line would make a red check `unknown`, which stops STOP/ci and names the evidence.
+Rollback and state recovery: Revert the commit. No state is left behind.
+
+### Ownership
+Card T0-SHIP-CI-NARRATIVE, goal g-20261218041559-88cf55, issue 1116.
+
+### Docs
+`changelog.d/T0-SHIP-CI-NARRATIVE.md`. `docs/OPERATIONS.md` and `docs/ARCHITECTURE.md` follow at the card's doc_sync.
+
+## Attempt evidence
+
+Attempt 1, base 0190a1ef, Windows, Node 22.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/scenarios/ci-narrative.test.ts`, acceptance 1, five rows | pass; RED at 9d25fa6d (base code): the three RUFF rows got `build`, `code-defect`, BUILD |
+| 2 | same file, acceptance 2, five rows | pass; RED at 9d25fa6d: the three RUFF rows got `build`, `code-defect`; the `runs/7` row got run id `7` |
+| 3 | same file, acceptance 3 | pass, also on the base; fails under M1 |
+| 4 | mutants M1 to M6, each alone in a copy with a node_modules junction | M1: acceptance 2 all rows and 3; M2: acceptance 2 all rows; M3: acceptance 2 all rows; M4: T1-RUFF-LINT rows of 1 and 2; M5: acceptance 2 rows 2 to 5; M6: the RED rows of 1 and 2. Each as the card names |
+| 5 | `tests/scenarios/ci-wait-resume.test.ts` in the DoD; no existing test line changed | pass |
+| 6 | `changelog.d/T0-SHIP-CI-NARRATIVE.md`; `tests/surface/changelog-fragments.test.ts` | pass |
+| 7 | `npm run typecheck` (with `check:tree`) | exit 0 |
+
+Guard sweep: each guard the change adds is covered by a mutant above. The sentinel test (M5), each part of `ciEvidence` (M1, M2, M3, M4) and the `ciEvidence` read (M6).
+Sweep tests (card `sweep` list plus `tests/surface/card-runner-family.test.ts`): 493 pass, 0 fail.

@@ -379,7 +379,8 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
     }
     case 'ci-red':
     case 'ci-timeout': {
-      const text = `${result.receipt.stdout}\n${result.receipt.stderr}`;
+      // A GitHub ship's own lines (account, base, card ID) stay out of the class and the run id (card T0-SHIP-CI-NARRATIVE).
+      const text = result.ciEvidence ?? `${result.receipt.stdout}\n${result.receipt.stderr}`;
       // The classifier reads the structured gate lines for names and keeps wait lines and payloads out of the log patterns.
       const cls = classifyCiFailure([{ name: 'ship-ci-gate', aggregate: true, conclusion: result.outcome === 'ci-timeout' ? 'timed_out' : 'failure', logExcerpt: text }], undefined, { transientSteps: deps.config.ci.transientSteps, scanSetupSteps: deps.config.ci.scanSetupSteps });
       deps.journal(goal.id).append({ type: 'CI_CLASSIFIED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { class: cls.class, evidence: cls.evidence.slice(0, 5) } });
