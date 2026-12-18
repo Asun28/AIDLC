@@ -1,0 +1,1 @@
+- T0-HEALTH-SAMPLE-WINDOW (issue 1112): OBSERVE evaluates a health signal whose last sample time is before the observation window start or after the health command returned as INSUFFICIENT_DATA, so such a sample neither closes nor recovers a release attempt.

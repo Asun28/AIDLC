@@ -62,3 +62,60 @@ npm run typecheck && node --test tests/scenarios/health-op.test.ts tests/core/he
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on main 0190a1ef they fail as each states. Item 3 holds every other existing test of the DoD files.
+
+## PR summary
+
+### What
+OBSERVE counts a health signal only when its last sample time lies from the window start to the return of the health command. A sample before the window start or after the return is INSUFFICIENT_DATA, so it neither closes nor recovers the attempt.
+
+### Why / Intent
+Issue 1112, option A. A cached sample from before the rollout passed while it was within the staleness bound. A sample time a day ahead gave a negative age and also passed. Either one could deliver a release attempt on health that was not measured in its window.
+
+### How / Behaviour
+Read `src/core/health.ts` first. `evaluateSignal` takes optional `bounds` (`from`, `latest`) and returns INSUFFICIENT_DATA for a last sample outside them, before the staleness and threshold checks. `evaluateHealth` takes a fifth parameter `latest`, by default its `now`, and passes `window.from` and `latest` as the bounds. `ReleaseRunner` OBSERVE passes `returnedAt` as `latest` to both of its evaluations. The two-argument `evaluateSignal` call checks the age only, as before.
+
+### System impact
+A sample inside the window decides as before: staleness, the worse of the two evaluations, BREACH over INSUFFICIENT_DATA over PASS, the window end and the maximum wait.
+CLI/API/state compatibility: `evaluateHealth` and `evaluateSignal` gain optional trailing parameters; existing calls compile and behave as before. No stored record changes.
+Performance and resource lifetime: Not applicable: two comparisons per signal; no process, file or lock is added.
+Concurrency and locking: Not applicable: pure functions.
+
+### Security
+The change adds no new input path. `lastSampleAt` already comes from the health report, which `HealthReport` validates as a real time.
+Permissions and trust boundaries: Not applicable: no new command, file access or process.
+Untrusted input: the check narrows what a health report can prove; it accepts no new input.
+Secrets and personal data: Not applicable.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/scenarios/health-op.test.ts` gains one test per row of acceptance 1 and 2. Acceptance 3 moves the window of two existing blocks so their samples lie inside it.
+Failure cases: each mutant of acceptance 4 failed its named tests; the Attempt evidence lists them.
+Evidence and verification limits: the DoD passed on Windows, Node 22.23.1. The full suite runs in CI only.
+
+### Risk
+Low to medium. A health source whose sample times run ahead of the aidlc clock now gets INSUFFICIENT_DATA until the maximum wait stops the attempt.
+Failure and detection: such an attempt ends STOP/release-health `insufficient health data within the maximum wait` with disposition `failed`; the signal detail names the sample time and the bounds.
+Rollback and state recovery: revert the merge commit. The change leaves no state behind.
+
+### Ownership
+Card T0-HEALTH-SAMPLE-WINDOW, issue 1112.
+
+### Docs
+`changelog.d/T0-HEALTH-SAMPLE-WINDOW.md`. At CLOSE, doc_sync: `docs/OPERATIONS.md` OBSERVE paragraph and `docs/DELIVERY-OPS.md` Health.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/scenarios/health-op.test.ts`, three tests `T0-HEALTH-SAMPLE-WINDOW acceptance 1: a sample at ...`; RED on d2fe8be6 (base 02af468e): rows `T0 - 1s` and `T0 + 60s + 24h` get [['PASS'], ['close', 'done'], 'DONE', 'delivered'] | rows 1 and 3 RED, row 2 pass on base; all pass on candidate |
+| 2 | same file, eight tests `T0-HEALTH-SAMPLE-WINDOW acceptance 2: ...`; RED on d2fe8be6: 1 ms after the return gets PASS and `close`; the breaching rows 1 ms before the start and 1 ms after the return get BREACH and `recover`; the maximum-wait row gets `close` at once | 4 RED on base; all pass on candidate |
+| 3 | `git diff origin/main...HEAD -U0 -- tests/`: lines 582 and 596 change, the rest is appended after the last existing test | pass on candidate |
+| 4 | mutants in `git archive` copies of 924083c1 with a node_modules junction, `node --test tests/scenarios/health-op.test.ts`: M1 fails acc 1 (T0 - 1s) and acc 2 (breach 1 ms before start, maximum wait); M2 fails acc 1 (+24h) and acc 2 (1 ms after return, breach 1 ms after return); M3 fails acc 2 (30 s after start, at return) and `aidlc release next closes an observed attempt`; M4 fails acc 2 (breach 1 ms before start); M5 fails acc 2 (at the window start) and 8 existing tests; M6 fails acc 1 (T0 + 60s), acc 2 (at return) and 10 existing tests | each fails its named tests |
+| 5 | `tests/surface/changelog-fragments.test.ts` in the DoD | pass |
+| 6 | `npm run typecheck` (with `check:tree`, 470 tests) in the DoD | pass |
+
+Guard sweep (guards the change adds, each loosened alone): `at < from` removed (M1), `at > latest` removed (M2), start check only for a value within its threshold (M4), `<=` for `<` (M5), `>=` for `>` (M6), early evaluation with `latest = now` (M3); each fails the tests above.
+
+Premises on the current base 02af468e: after PR 1153, the cited release-runner lines moved by one (OBSERVE at :388, the two evaluations at :395-396, the maximum wait at :401); the diagnosis holds. Lines 582, 589 and 596 of the test file are as the card states. Impact sweep on the candidate: tests/core/health, release-machine, tests/infra/ops, exec-cmd-argv, exec-sync-tree, the six tests/scenarios/release*.test.ts files (release-async-no-id included), health-op, checkpoint-packet, goal-close-stages, goal-owed, journal-lock-refusal, op-clock, ops-cwd, tests/surface/grace-once, ledger-open-sets, removed-surface: 297 pass, 3 skipped, 0 fail.
+
+Size: 96 changed lines outside the card file (budget 103): src/core/health.ts 9+3, src/loop/release-runner.ts 3+2, the test file 76+2, the fragment 1.
