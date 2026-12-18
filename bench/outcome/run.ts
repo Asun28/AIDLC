@@ -20,6 +20,8 @@ import { attribute, claudeUsage, codexUsage, priceOf, reviewLogUsage, type Price
 
 /** The view file that reads the GitHub tables; not run with --no-github, which does not write them. */
 const GITHUB_VIEWS = '30-github.sql';
+/** The view file of the 14-day revert rate, which reads revert_window.jsonl; run, and that file written, only when GITHUB_VIEWS is. */
+const REVERT_VIEWS = '35-reverts.sql';
 /** The view file that reads the usage tables; not run with --no-usage, which does not write them. */
 const USAGE_VIEWS = '20-cost.sql';
 
@@ -90,12 +92,15 @@ function main(): number {
     }
   });
   const cohortTables: Record<string, Row[]> = cohorts.length === 0 ? {} : { cohorts, goals };
+  // The one row of revert_window.jsonl (card T0-REVERT-RATE-14D): the cutoff and the base as data, counted with no table.
+  let revertWindow: Record<string, Row[]> = {};
   if (github) {
     // The main checkout is resolved here, in the invocation directory, and every gh and git child runs in it.
     const repoRoot = mainRoot();
     const config = loadProjectConfig(repoRoot).config;
     const runner: SyncRunner = (command, args, options) => runSync(command, args, { ...options, cwd: repoRoot });
     tables = { ...tables, ...githubTables(runner, config.repository, config.base, config.github.requiredChecks) };
+    revertWindow = { revert_window: [{ cutoff: ranAt, base: config.base }] };
   }
   if (history) {
     // As above: the main checkout is resolved in the invocation directory and every git child runs in it.
@@ -115,7 +120,7 @@ function main(): number {
   }
   // The table write of this script: writeTables refuses an outDir inside a directory this run reads before it creates anything.
   writeTables(tables, outDir, readOnly);
-  for (const [name, rows] of Object.entries(cohortTables)) {
+  for (const [name, rows] of Object.entries({ ...cohortTables, ...revertWindow })) {
     rmSync(path.join(outDir, `${name}.jsonl`), { force: true });
     writeFileSync(path.join(outDir, `${name}.jsonl`), rows.map((row) => `${JSON.stringify(row)}\n`).join(''), { flag: 'wx' });
   }
@@ -124,7 +129,7 @@ function main(): number {
   // A given path (absolute, or holding a separator) is resolved here, against the invocation directory, since the child
   // runs in outDir. A bare name is left to the lookup of the operating system.
   const bin = values.duckdb !== undefined && /[\\/]/.test(values.duckdb) ? path.resolve(values.duckdb) : (values.duckdb ?? 'duckdb');
-  const views = readdirSync(viewsDir).filter((name) => name.endsWith('.sql') && (usage || name !== USAGE_VIEWS) && (github || name !== GITHUB_VIEWS) && (history || name !== HISTORY_VIEWS) && (cohorts.length > 0 || name !== COHORT_VIEWS)).sort().map((name) => readFileSync(path.join(viewsDir, name), 'utf8')).join('\n');
+  const views = readdirSync(viewsDir).filter((name) => name.endsWith('.sql') && (usage || name !== USAGE_VIEWS) && (github || (name !== GITHUB_VIEWS && name !== REVERT_VIEWS)) && (history || name !== HISTORY_VIEWS) && (cohorts.length > 0 || name !== COHORT_VIEWS)).sort().map((name) => readFileSync(path.join(viewsDir, name), 'utf8')).join('\n');
   /** One DuckDB process on an in-memory database: every view file, then `select`, whose rows it prints as a JSON array. */
   const query = (select: string): Row[] => queryDuckdb(bin, outDir, `${views}\n${select}\n`, select);
   try {
