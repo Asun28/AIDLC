@@ -292,7 +292,8 @@ export function exposure(run: string, manifest: Record<string, number | undefine
     if (use.name === 'Read') {
       const numbers = [...text.matchAll(/^ *(\d+)→/gm)].map((m) => Number(m[1]));
       const [first, last, lines] = [Math.min(...numbers), Math.max(...numbers), manifest[relOf(String(input.file_path)) ?? '']];
-      const ended = first === 1 && last < Number(input.limit ?? 2000);  // fewer lines than the Read asked for (2000 by default): the file ended at the Read
+      const plain = text.split('\n').every((t: string) => !t.trim() || /^ *\d+→/.test(t));  // any other line, such as a PARTIAL view notice, may mark a truncated page
+      const ended = plain && first === 1 && last < Number(input.limit ?? 2000);  // fewer lines than the Read asked for (2000 by default): the file ended at the Read
       const why = !numbers.length ? 'a Read result without line numbers' : ended || first > 1 ? '' : lines === undefined ? 'no line count of this file in the snapshot' : writers.some((n) => n < lineOf(resultRef!)) ? 'a tool call that can change files ran before this Read, so the file\'s length at the Read is unknown' : '';
       if (why) { const rel = relOf(String(input.file_path)); if (rel !== undefined) mark(rel, 'unknown', resultRef!, why); else at(input.file_path, 'unknown', resultRef!); }
       else at(input.file_path, ended || first === 1 && last >= lines! ? 'whole' : 'excerpt', resultRef!);

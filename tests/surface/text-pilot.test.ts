@@ -323,7 +323,7 @@ test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five s
     use('t22', 'Read', { file_path: '/work/repo/docs/w.md', limit: 1 }), result('t22', numbered(1, 1)), use('t23', 'Task', { subagent_type: 'nc' }), result('t23', 'done'),
     use('t24', 'Bash', { command: 'aidlc next' }), result('t24', 'read docs/y.md'), use('t25', 'Bash', { command: 'aidlc next; echo' }), result('t25', 'x'), use('t26', 'Bash', { command: 'echo aidlc' }), result('t26', 'x'),
     use('t27', 'Bash', { command: 'sh grow.sh' }), result('t27', 'ok'), use('t28', 'Read', { file_path: '/work/repo/docs/m2.md', limit: 3 }), result('t28', numbered(1, 3)), use('t29', 'Read', { file_path: '/work/repo/docs/z.md' }), result('t29', numbered(1, 5)), use('t30', 'Read', { file_path: '/work/repo/docs/big.md' }), result('t30', numbered(1, 2000)),
-    use('t31', 'Read', { file_path: '/work/repo/docs/pv.md' }), result('t31', `${numbered(1, 3)}\n\nPARTIAL view: the file is larger than this page; read on with offset`),
+    use('t31', 'Read', { file_path: '/work/repo/docs/pv.md' }), result('t31', `${numbered(1, 3)}\n\nPARTIAL view: lines 1 to 3 of a larger file; read on from 4→ with offset`),
   ];
   write(run, {
     'transcript.jsonl': lines.map((l) => JSON.stringify(l)).join('\n') + '\n', 'work/instructions.jsonl': JSON.stringify({ file_path: '/work/repo/docs/k.md', load_reason: 'session_start' }) + '\n',
