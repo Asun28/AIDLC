@@ -167,7 +167,9 @@ function prepare(deps: ActDeps, goal: Goal, card: Card, run: CardRun, claimed: C
   // A start leaves the worktree to the agent or the scaffold: the run stays in PREPARE and records no worktree path, so
   // the next `card next` decides again (card T0-PREPARE-WORKTREE R1). An attach, and either decision of the dry-run ship
   // path, which makes no worktree (R3), records the path and opens BUILD.
-  const start = decision.action === 'start' && deps.config.shipPath !== 'dry-run';
+  // An attach stays in PREPARE while git lists an untracked node_modules entry there or fails (card T0-PREPARE-MODULES-LINK).
+  const held = decision.action === 'attach' && deps.config.shipPath !== 'dry-run' ? modulesHeld(deps.git, card.id, decision.path) : undefined;
+  const start = (decision.action === 'start' && deps.config.shipPath !== 'dry-run') || held !== undefined;
   // A write that stores BUILD carries the reason of the prepare directive's worktree decision (card T0-CARD-STATE-STORED R2).
   if (!start) deps.storedReason(`${decision.action} ${decision.path}: ${decision.reason}`);
   const next = write.save({ ...run, state: start ? 'PREPARE' : 'BUILD', worktree: start ? undefined : decision.path, branch: card.id, ownerGeneration: claim.lease.generation, stop: undefined, blocker: undefined });
@@ -180,9 +182,26 @@ function prepare(deps: ActDeps, goal: Goal, card: Card, run: CardRun, claimed: C
       worktree: decision.path,
       skills: [],
       lessons,
-      narration: `${lessons.count} lessons so far; the most recent are in this directive, and docs/LESSONS.md holds them all for reference. ` + (decision.action === 'start' ? startNarration(deps, card.id, decision.path, decision.reason) : `Attach to existing worktree ${decision.path}: ${decision.reason}. Do not re-run start.`),
+      narration: `${lessons.count} lessons so far; the most recent are in this directive, and docs/LESSONS.md holds them all for reference. ` + (decision.action === 'start' ? startNarration(deps, card.id, decision.path, decision.reason) : held ?? `Attach to existing worktree ${decision.path}: ${decision.reason}. Do not re-run start.`),
     },
   };
+}
+
+/**
+ * Why an attach stays in PREPARE (issue 1120): a success attempt refuses untracked entries, and git applies the ignore
+ * rules. `/node_modules` ignores a junction and a symbolic link; `node_modules/` ignores only a junction.
+ */
+function modulesHeld(git: GitProbe, cardId: string, worktree: string): string | undefined {
+  let entries: string[];
+  let exclude: string;
+  try {
+    entries = git.status(worktree).untracked.filter((p) => /^"?node_modules(\/|"?$)/.test(p));
+    exclude = path.join(git.commonDir(worktree), 'info', 'exclude');
+  } catch (err) {
+    return `Worktree ${worktree} stays in PREPARE: git status or its common directory failed (${(err as Error).message}). Fix the cause, then run \`aidlc card next ${cardId}\` again.`;
+  }
+  if (!entries.length) return undefined;
+  return `Worktree ${worktree} stays in PREPARE: git lists ${entries.length} untracked node_modules entries (${entries.slice(0, 3).join(', ')}${entries.length > 3 ? ', ...' : ''}), and a success attempt refuses a worktree with untracked entries. Add the line \`/node_modules\` to ${exclude}, which git reads in every worktree, then run \`aidlc card next ${cardId}\` again.`;
 }
 
 /**

@@ -1,0 +1,1 @@
+- T0-PREPARE-MODULES-LINK: `card next` keeps a card in PREPARE while git lists an untracked `node_modules` entry in its worktree, or git status fails there, and names the line `/node_modules` to add to `info/exclude` (issue 1120).
