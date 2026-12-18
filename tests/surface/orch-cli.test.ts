@@ -47,8 +47,8 @@ function snapshot(dir: string): Record<string, string> {
   }));
 }
 
-/** `aidlc orch` with `os.cpus` scripted to `busy` percent, no session variable, and the checks of acceptance 2. */
-async function orch(root: string, busy: number): Promise<OrchDirective> {
+/** `aidlc orch` and `argv` with `os.cpus` scripted to `busy` percent, no session variable, and the checks of acceptance 2; returns standard output. */
+async function orchOut(root: string, busy: number, ...argv: string[]): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^aidlc_|^claude_code_session_id$/i.test(k)));
   const readings = [{ user: 0, nice: 0, sys: 0, idle: 0, irq: 0 }, { user: busy, nice: 0, sys: 0, idle: 100 - busy, irq: 0 }];
   const saved = os.cpus;
@@ -57,15 +57,16 @@ async function orch(root: string, busy: number): Promise<OrchDirective> {
   const before = snapshot(root);
   let r: Awaited<ReturnType<typeof runCliInProcess>>;
   try {
-    r = await runCliInProcess(['orch'], { cwd: root, env });
+    r = await runCliInProcess(['orch', ...argv], { cwd: root, env });
   } finally {
     os.cpus = saved;
   }
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(snapshot(root), before);
   assert.equal(existsSync(path.join(root, '.aidlc', 'session-default')), false);
-  return OrchDirective.parse(JSON.parse(r.stdout));
+  return r.stdout;
 }
+const orch = async (root: string, busy: number): Promise<OrchDirective> => OrchDirective.parse(JSON.parse(await orchOut(root, busy)));
 
 test('dispatch: the ready cards are items, a held card and an unmet dependency are not, and the holds are copied', async () => {
   const hold = { card: 'T1-H', item: 'T1-H', reason: 'owner hold', by: 'S1', at: AT };
@@ -95,6 +96,47 @@ for (const c of cases) {
     assert.deepEqual({ kind: d.kind, lanes: d.lanes, ...(c.want.item ? { item: d.items.map((i) => i.id) } : { items: d.items }) }, c.want);
   });
 }
+
+// T0-ORCH-BRIEF: `aidlc orch --brief` prints the directive with `holdCount` in place of the hold records, after the same validation (R1 to R5).
+/** The full and the brief directive of one fixture with the same scripted CPU sample. */
+async function both(root: string, busy: number): Promise<{ full: Record<string, unknown>; brief: Record<string, unknown> }> {
+  const full = JSON.parse(await orchOut(root, busy));
+  assert.deepEqual(full, OrchDirective.parse(full));
+  return { full, brief: JSON.parse(await orchOut(root, busy, '--brief')) };
+}
+
+test('brief: dispatch, wait and idle give the scheduling fields of the full directive and the count of the holds', async () => {
+  const hold = (card: string) => ({ card, item: card, reason: 'owner hold', by: 'S1', at: AT });
+  const rows: [Setup, number, string[]][] = [
+    [{ cards: [{ id: 'T1-A' }, { id: 'T1-H' }, { id: 'T1-J' }], ledger: { holds: [hold('T1-H'), hold('T1-J')] } }, 2, ['T1-A']],
+    [cases[0]!.setup, 0, []], [cases[1]!.setup, 0, []],
+  ];
+  for (const [setup, holdCount, items] of rows) {
+    const { full, brief } = await both(fixture(setup), 0);
+    assert.deepEqual(Object.keys(brief), ['kind', 'cpuBusy', 'lanes', 'items', 'reasons', 'holdCount']);
+    const { holds, ...rest } = full;
+    assert.deepEqual(brief, { ...rest, holdCount: (holds as unknown[]).length });
+    assert.deepEqual({ holdCount: brief.holdCount, items: (full.items as { id: string }[]).map((i) => i.id) }, { holdCount, items });
+  }
+});
+
+test('brief: a hold reason 1000 characters longer keeps the brief size, and the full directive keeps the reason', async () => {
+  const setup = (reason: string): Setup => ({ cards: [{ id: 'T1-A' }, { id: 'T1-H' }], ledger: { holds: [{ card: 'T1-H', item: 'T1-H', reason, by: 'S1', at: AT }] } });
+  const short = await both(fixture(setup('owner hold')), 0);
+  const big = await both(fixture(setup(`owner hold${'x'.repeat(1000)}`)), 0);
+  assert.deepEqual([JSON.stringify(big.brief).length, big.brief.holdCount, short.brief.holdCount], [JSON.stringify(short.brief).length, 1, 1]);
+  assert.equal((big.full.holds as { reason: string }[])[0]!.reason.length, 1010);
+});
+
+test('brief: a ledger the schema refuses fails as the full directive does', async () => {
+  const root = fixture({ cards: [{ id: 'T1-A' }] });
+  writeFileSync(path.join(root, '.aidlc', 'orch', 'ledger.json'), JSON.stringify({ holds: [{ card: 'T1-A', item: 'T1-A', reason: ' ', by: 'S1', at: AT }] }));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^aidlc_|^claude_code_session_id$/i.test(k)));
+  const full = await runCliInProcess(['orch'], { cwd: root, env });
+  const brief = await runCliInProcess(['orch', '--brief'], { cwd: root, env });
+  assert.ok(full.status !== 0 && /ledger\.json/.test(full.stderr), full.stderr);
+  assert.deepEqual({ status: brief.status, stdout: brief.stdout, stderr: brief.stderr }, { status: full.status, stdout: '', stderr: full.stderr });
+});
 
 // T1-ORCH-CLAIM-CLI: `orch claim`, `bind` and `release` change the ledger in one section after their checks, or exit 1 with the failed check.
 const ledgerFile = (root: string) => path.join(root, '.aidlc', 'orch', 'ledger.json');

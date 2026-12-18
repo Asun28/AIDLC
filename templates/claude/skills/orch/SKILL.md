@@ -20,8 +20,8 @@ runs its cards through the goal loop, the card loop, the DoD and R3.
 5. When a lane ends with the goal of its CARD terminal and the item has a later member card, start a fresh implementer subagent for the next member card with the same ITEM, N, `model`, `effort` and session id.
 6. On disagree (exit 2), start no lane: the cards are held.
 7. If `aidlc orch agree` exits 1, run `aidlc orch release ITEM --generation N` and start no lane.
-8. When a lane ends, or every 10 minutes, run `aidlc orch` again.
-9. On `wait` or `idle`, wait, then run `aidlc orch` again; only the owner ends this loop.
+8. When a lane ends, or every 10 minutes, run `aidlc orch --brief` again.
+9. On `wait` or `idle`, wait, then run `aidlc orch --brief` again; only the owner ends this loop.
 
 ## Lane procedure
 The orchestrator gives the lane ITEM, CARD, the claim generation N, the model, the
