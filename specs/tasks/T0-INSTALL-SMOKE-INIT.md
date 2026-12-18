@@ -74,3 +74,72 @@ npm run typecheck && node --test tests/surface/install-smoke.test.ts tests/surfa
 ```
 - Expected exit code: 0
 - Assertion: item 1 and the item 2 tests pass; on 1074f338 they fail as each states. Item 3 holds the other tests of the file.
+
+## PR summary
+
+### What
+`node scripts/install-smoke.ts` now runs the installed CLI on a project in each install directory. A package that installs and prints its version but has no templates now fails. Before, it gave `tarball: ok 0.2.0`; now it gives `tarball: FAILED template (no .claude/skills/aidlc-loop/SKILL.md)`.
+
+### Why / Intent
+Issue 1109: `aidlc init` skips a missing template directory with exit 0, so a package without its templates passed the smoke. Running the smoke before a publish or on pull requests was not taken: the decision of 2026-11-17 keeps the job on pushes only.
+
+### How / Behaviour
+After the version check, `smoke` runs `git init -q`, `npx --no-install aidlc init` and `npx --no-install aidlc cards validate --json` in the install directory. Each command gets the time left and `killTree`. Between init and validate it reads `aidlc.config.json` as JSON and checks that the aidlc-loop SKILL.md is not empty. Validate must print JSON whose `ok` is `true`. The first failing check gives one `FAILED <step> (<how>)` line and starts nothing more of that install.
+
+### System impact
+Only the smoke script and its CI job change.
+CLI/API/state compatibility: the script output keeps its two lines and its exit codes. New `FAILED` steps are `repo`, `init`, `config`, `template` and `validate`.
+Performance and resource lifetime: three more commands per install, inside the same 420 s deadline. The files that init writes are in the temporary directory, which is removed on every path.
+Concurrency and locking: Not applicable: the script takes no lock and runs once per CI job.
+
+### Security
+The new commands run the package under test in a temporary directory.
+Permissions and trust boundaries: the commands run the installed package of this checkout, as `--version` did before.
+Untrusted input: the config and the validate output are parsed with `JSON.parse` in a try block; a parse failure is a `FAILED` line.
+Secrets and personal data: Not applicable: the lines hold only the step, the failure and the version.
+Dependency changes: Not applicable: no package change.
+
+### Tests and review
+`tests/surface/install-smoke.test.ts` adds acceptance 1 of the card: twelve failing checks, each with its line and the exact started steps. The fixture of T1-INSTALL-GIT-DEP adds the three new calls; its call list and three start rows change as the card states.
+Failure cases: a package with no templates, each command failure, a missing or broken config, an empty SKILL.md and four bad validate outputs have a test. Twelve loosened guards each fail a named test.
+Evidence and verification limits: the DoD passed on Windows, Node 22.23.1. An offline replay with real `aidlc init` and `validate` passed for the candidate and failed for a copy without skills. The real CI job with the npm registry was not run: it runs on the push to main.
+
+### Risk
+Low: the change adds checks to a push-only CI job that is not a required check.
+Failure and detection: a broken package now gives a `FAILED` line and exit 1 in the `install-smoke` job.
+Rollback and state recovery: revert the commit. The change leaves no state behind.
+
+### Ownership
+Card T0-INSTALL-SMOKE-INIT, goal g-20261218105951-d8a47d, issue 1109.
+
+### Docs
+No document under docs/ describes the install smoke. The script header, the ci.yml comment and the changelog fragment name the new commands.
+
+## Attempt evidence
+
+Base origin/main bb7a404a. The card cites 1074f338; origin/main changes no path of this card since then. Windows, Node 22.23.1. Changed lines outside the card file: 116 (script 32, test 78, ci.yml 5, fragment 1), budget 145.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/install-smoke.test.ts`, T0-INSTALL-SMOKE-INIT acceptance 1 | RED on bb7a404a code with the new test: exit 1, row 1 gives `tarball: ok 0.2.0` against `tarball: FAILED template (no .claude/skills/aidlc-loop/SKILL.md)`. Passes on the candidate. |
+| 2 | Same file, T1-INSTALL-GIT-DEP acceptance 2 and 3 | RED on bb7a404a code: both fail (call list; row 1 keys). Pass on the candidate. `git diff origin/main...HEAD -U0 -- tests/` changes the fixture (with its `mkdirSync` import and the shared `ALL` and `without`), the title of acceptance 2, its call list, the three start rows and the deadline row only. |
+| 3 | Same file, acceptance 1, 4, 5, 6, 7; ci-shard.test.ts; ci-macos.test.ts | Pass unchanged, in the DoD. |
+| 4 | Guard sweep (below), each mutant run alone against the test file | Each of G1 to G12 fails a named test. |
+| 5 | Offline replay: scratch runner maps `npm pack` to a placeholder `.tgz`, `npm install` to no command, `npx --no-install aidlc <args>` to `node <package>/bin/aidlc.js <args>`; git real | Candidate as package: `ok 0.2.0` twice, exit 0. `git archive` copy of e319c9e3 without `templates/claude/skills` (node_modules junction, removed after): both lines `FAILED template (no .claude/skills/aidlc-loop/SKILL.md)`, exit 1. Base script with that copy: `ok 0.2.0` twice, exit 0. |
+| 6 | ci.yml diff | Comment names `git init -q`, `npx --no-install aidlc init` and `npx --no-install aidlc cards validate --json`; `if`, runners and steps unchanged. |
+| 7 | `tests/surface/changelog-fragments.test.ts` | Passes, in the DoD. |
+| 8 | `npm run typecheck` | Exit 0, in the DoD. |
+
+Guard sweep, each guard loosened in turn and restored:
+- G1 no `git init`: acceptance 2, 3 and card acceptance 1 fail.
+- G2 no `aidlc init`: acceptance 2, 3, 5 and card acceptance 1 fail.
+- G3 no config existence check (ENOENT thrown): card acceptance 1 fails.
+- G4 no config parse: card acceptance 1 fails.
+- G5 no template existence check: card acceptance 1 fails.
+- G6 no size check: card acceptance 1 fails.
+- G7 no validate call: acceptance 2, 3 and card acceptance 1 fail.
+- G8 no blank-output check: card acceptance 1 fails.
+- G9 `ok` tested as truthy: card acceptance 1 fails.
+- G10 `ok` not tested: card acceptance 1 fails.
+- G11 no trim before the blank check: card acceptance 1 fails.
+- G12 validate without `--json`: acceptance 2 fails.
