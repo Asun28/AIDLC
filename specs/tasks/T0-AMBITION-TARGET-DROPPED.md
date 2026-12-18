@@ -79,7 +79,7 @@ npm run typecheck && node --test tests/scenarios/ambition-projection-report.test
 Issue 1130. The controller validates the plan assessment and the projection assessment alone, so a stronger check the planner proposed could vanish without notice. A refusal of `cards-projected` was not taken: the card keeps the warning advisory.
 
 ### How / Behaviour
-`verifyAudit` reads the events of a verified chain only. It parses each assessment with a small zod schema and skips any payload that does not parse. Each assessed `CARDS_PROJECTED` is compared with the latest earlier assessed `PLAN_INVOKED` that is not `failed: true` and has an equal binding, by target id sets.
+`verifyAudit` reads the events of a verified chain only. It parses each assessment with a small zod schema and skips any payload that does not parse. Each assessed `CARDS_PROJECTED` is compared with the latest earlier assessed `PLAN_INVOKED` that is not `failed: true` and has an equal binding, by target id sets. The count is the number of distinct within-scope ids of the plan that the projection does not name as within-scope.
 
 ### System impact
 CLI/API/state compatibility: one new warning code; the audit level, the exit status and the stored records do not change.
@@ -93,7 +93,7 @@ Secrets and personal data: the detail holds no request text, target id or judge 
 Dependency changes: none; `zod` is already a dependency.
 
 ### Tests and review
-`ambition-projection-report.test.ts` acceptance 1 drives the controller and the CLI on two projections. `audit.test.ts` acceptance 2 covers 13 journals with no warning, one pair with the warning, and a tampered chain.
+`ambition-projection-report.test.ts` acceptance 1 drives the controller and the CLI on two projections. `audit.test.ts` acceptance 2 covers 13 journals with no warning, one pair with the warning, a tampered chain, and a plan that repeats one id.
 Failure cases: reordered and added targets, other bindings, later plans, failed or unassessed plans, and malformed payloads.
 Evidence and verification limits: the DoD passed on Windows, Node 22, on the candidate; CI runs the full suite.
 
@@ -111,7 +111,9 @@ Card T0-AMBITION-TARGET-DROPPED, issue 1130.
 ## Attempt evidence
 RED: commit 57fa9120 on base b285750b, Windows, Node 22. `node --test --test-name-pattern T0-AMBITION-TARGET-DROPPED tests/scenarios/ambition-projection-report.test.ts tests/scenarios/audit.test.ts` exits 1; acceptance 1 gets `[]` for the expected finding with seq 3 and 2; acceptance 2 gets `[]` for the pair.
 
-Changed lines outside the card file: 81 of budget 84 (src/audit/verifier.ts 18, ambition-projection-report.test.ts 16, audit.test.ts 46, the fragment 1).
+Changed lines outside the card file: 82 of budget 84 against base b285750b (src/audit/verifier.ts 18, ambition-projection-report.test.ts 16, audit.test.ts 47, the fragment 1; no line deleted).
+
+R3 decision 1 blocked: a plan that repeats a within-scope id counted it twice, where R4 asks for the count of ids. Repair: RED commit 331a1c90 adds that journal to acceptance 2 and fails with count 2; the fix counts distinct ids with a `Set`.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -137,3 +139,4 @@ Mutant and guard sweep (each alone on src/audit/verifier.ts, then restored; both
 - N10 `targets` as an array of any value: acceptance 2 fails.
 - G11 the `CARDS_PROJECTED` test on the compare removed, so a plan compares with the plan before it: acceptance 2 fails.
 - G12 `if (dropped)` loosened to any matched pair: acceptance 2 fails.
+- G13 the `Set` removed, so a repeated id counts twice: acceptance 2 fails.
