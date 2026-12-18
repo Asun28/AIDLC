@@ -82,12 +82,11 @@ A green job named `evals` read as evidence of agent behaviour, but CI runs no ag
 ### How / Behaviour
 The test gives `runEval` a `ClaudeCodeProvider` whose runner returns a transcript and starts no process. The `claude-code` stream reader takes the tool calls from the transcript, and the case's own checks judge them. Read in this order: `tests/surface/eval-transcripts.test.ts`, `evals/agent/transcripts/`, `.github/workflows/agent-evals.yml`.
 
+### System impact
+The `Agent evals` workflow gets one more step, which runs also when the check step fails. `loadEvals` reads only `.json` names, so the `.jsonl` transcripts never load as cases.
 CLI/API/state compatibility: No command, option or stored record changes. The workflow check name changes from `evals` to `Deterministic eval checks, no model run`; no required status check names it.
 Performance and resource lifetime: The summary step starts one `node -e` process that reads `evals-result.json`. The test makes one temporary git repository and `runEval` removes its temporary checkouts.
 Concurrency and locking: Not applicable: no lock and no shared state.
-
-### System impact
-The `Agent evals` workflow gets one more step, which runs also when the check step fails. `loadEvals` reads only `.json` names, so the `.jsonl` transcripts never load as cases.
 
 ### Security
 Permissions and trust boundaries: The new step reads only `evals-result.json` and appends to the job summary.
