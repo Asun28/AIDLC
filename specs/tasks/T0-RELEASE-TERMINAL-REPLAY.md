@@ -1,7 +1,7 @@
 ---
 id: T0-RELEASE-TERMINAL-REPLAY
 title: "A terminal release attempt that `aidlc release next` saved and did not report before the process ended is reported by the next DELIVER step of its goal, which then stops with the attempt's cause instead of opening a second attempt in the generation (issue 1113)"
-status: todo
+status: merged
 branch: T0-RELEASE-TERMINAL-REPLAY
 worktree: D:\wt\AIDLC\T0-RELEASE-TERMINAL-REPLAY
 allow_paths:
@@ -66,43 +66,3 @@ npm run typecheck && node --test tests/scenarios/release-terminal-replay.test.ts
 ```
 - Expected exit code: 0
 - Assertion: items 1, 2 and 4 pass; on main 0190a1ef they fail as each states. Item 3 and every test of `tests/scenarios/release.test.ts` pass.
-
-## Attempt evidence
-
-Attempt 1, base origin/main 30e2eea0, Windows, Node 22. The cited lines moved since 0190a1ef: `nextInDeliver` is at src/loop/controller.ts:519, the `release-result` case at :855, `owing` at :1030 and `completeOwed` at :1057; `aidlc release next` reports at src/cli/main.ts:1714. Each statement of the diagnosis still holds. RED commit 69dcf3c1: `node --test tests/scenarios/release-terminal-replay.test.ts` exits 1, 4 of 8 tests fail as the card states: acceptance 1 rows `interrupted` and `interrupted after a raw release-result report in PREPARE`, acceptance 2 `recovered` and acceptance 4 `read` (`release`, expected `stop`). Acceptance 1 control, acceptance 2 control, acceptance 3 and acceptance 4 `cancel` pass on the base.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `tests/scenarios/release-terminal-replay.test.ts`, three acceptance 1 rows | pass; RED on base: rows 1 and 2 get `release` twice, DELIVER, staging `pending`, attempts [STOP, PREPARE], no `GOAL_STOPPED` |
-| 2 | same file, acceptance 2 `recovered` and control | pass; RED on base: `recovered` gets `release` twice and attempts [DONE, PREPARE] |
-| 3 | same file, acceptance 3 | pass on base and candidate; it also stores the second attempt STOP unreported and expects `stop` (guard sweep M6) |
-| 4 | same file, acceptance 4 `read` and `cancel` | pass; RED on base: `read` gets `release` |
-| 5 | guard sweep below, each mutant in a `git archive` copy with a node_modules junction | each mutant fails its named tests |
-| 6 | `git diff origin/main...HEAD -U0 -- tests/` adds one new file and the line `eventKeyOf` in `tests/surface/public-surface.txt`; `tests/scenarios/release.test.ts` in the DoD | pass |
-| 7 | `changelog.d/T0-RELEASE-TERMINAL-REPLAY.md`; `tests/surface/changelog-fragments.test.ts` | pass |
-| 8 | `npm run typecheck` (check:tree included) in the DoD | pass |
-
-Guard sweep (each loosened form, then the tests that failed):
-
-| Mutant | Loosened form | Failed tests |
-|---|---|---|
-| M1 | every terminal attempt of the generation is reported | acceptance 3; acceptance 4 `cancel` |
-| M2 | a `RELEASE_STATE` without `eventKey` counts as applied | acceptance 2 `recovered` |
-| M3 | an attempt of any generation is reported | acceptance 4 `cancel` |
-| M4 | the event's state is not compared | acceptance 1 row 2 |
-| M5 | `e.data['eventKey']` read in the controller | `T0-JOURNAL-PAYLOAD-GOAL acceptance 6` and `T0-JOURNAL-PAYLOAD-CARD acceptance 1` of tests/surface/task-ps1-argv.test.ts |
-| M6 | the event's `attemptId` is not compared | acceptance 3 (the assertion added for this guard) |
-| M8 | the derived report is written on the record read inside the lock, not refused when another command wrote the goal since (candidate 253afeed) | R3 decision 2 test (`Missing expected exception`) |
-| M7 | the event type is not compared | equivalent: no other goal journal event carries an `eventKey` with top-level `attemptId` and `state`; the `releaseDeadline` NOTE nests `attemptId` and has no `state` |
-
-Changed lines outside the card file: 134 of budget 150 (src/loop/controller.ts 6, src/core/types.ts 5, the test file 121, public-surface.txt 1, the fragment 1).
-
-DoD on candidate 3391506a, by hand: exit 0. `npm run typecheck` is clean and check:tree gives 470 pass, 0 fail; the three card files give 32 pass, 0 fail.
-
-Impacted tests (`aidlc cards impact`: 175 test files for the card's paths, the DoD files among them), run on candidate 3391506a: exit 0, 3128 pass, 18 skipped, 0 fail. The full suite runs in CI only.
-
-Attempt 2 (repair of R3 decision 2, finding stale-terminal-replay at src/loop/controller.ts:537). Cause: the attempt 1 candidate applied the derived report through `report`, which decides again on the record inside the goal lock. A `release next` report and a `goal extend` that land between the read and the lock left a re-admitted goal in generation 0, and the replay stopped it for time again. Repair: `nextInDeliver` decides the `release-result` on the record it read and writes it with `saveGoal`, which refuses a goal written since with GOAL_STALE, as every derived write of `next` is refused. The new test `T0-RELEASE-TERMINAL-REPLAY R3 decision 2` runs that report and extension from inside the first goal write; it fails on 253afeed with `Missing expected exception` and passes on e7c63385. M1 to M4 and M6 were run again on e7c63385; each failed its named tests as listed above. The test file now shares one fixture wrapper, so its count fell.
-
-Changed lines outside the card file after attempt 2: 142 of budget 150 (src/loop/controller.ts 10, src/core/types.ts 5, the test file 125, public-surface.txt 1, the fragment 1).
-
-DoD on candidate e7c63385, by hand: exit 0. check:tree gives 470 pass, 0 fail; the three card files give 33 pass, 0 fail. The 175 impacted test files on e7c63385: exit 0, 3129 pass, 18 skipped, 0 fail.
