@@ -94,6 +94,10 @@ test('T0-RELEASE-TERMINAL-REPLAY acceptance 3: a reported STOP/time attempt is n
     assert.equal(fx.controller.next(goalId).kind, 'verify-arc');
     const rep = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.deepEqual([rep.directive.kind, attempts(fx, goalId)], ['release', [[0, 'STOP'], [0, 'PREPARE']]]);
+    // The report of the first attempt does not apply the second: saved STOP and not reported, it stops the goal.
+    const second = rep.directive.kind === 'release' ? rep.directive.attemptId : '';
+    fx.store.saveRelease({ ...fx.store.getRelease(second)!, state: 'STOP', disposition: 'failed', stop: makeStop('release-health', 'staging verification failed', 'diagnose', { at: fx.now(), global: false }) });
+    assert.deepEqual([fx.controller.next(goalId).kind, fx.goal(goalId).stop?.reason, attempts(fx, goalId)], ['stop', 'release-health', [[0, 'STOP'], [0, 'STOP']]]);
   } finally {
     fx.cleanup();
   }
