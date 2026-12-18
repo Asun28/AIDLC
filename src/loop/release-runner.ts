@@ -300,11 +300,11 @@ export class ReleaseRunner {
     });
     if (JSON.stringify(syncedSteps) !== JSON.stringify(attempt.steps)) attempt = this.save({ ...attempt, steps: syncedSteps });
     const still = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && ['issued', 'running'].includes(o.status));
-    if (still.length && Date.parse(now) < Date.parse(attempt.deadline)) return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `operations:${still.map((o) => o.id).join(',')}`, narration: 'Provider operations still running; wait on the known operation ids.' } };
-    // An `intended` operation is one of unknown outcome: its command may have run before the process ended. From the attempt
-    // deadline an `issued` or `running` one is handled the same way, so it ends with the grace.
+    const settledAt = this.clock();
+    if (still.length && Date.parse(settledAt) < Date.parse(attempt.deadline)) return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `operations:${still.map((o) => o.id).join(',')}`, narration: 'Provider operations still running; wait on the known operation ids.' } };
+    // An `intended` operation is one of unknown outcome: its command may have run before the process ended.
     const unknown = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && OPEN_OPERATION_STATUSES.includes(o.status));
-    if (unknown.length) return this.unknownOutcome(goal, attempt, unknown, now);
+    if (unknown.length) return this.unknownOutcome(goal, attempt, unknown, settledAt);
 
     // Environment ownership for external mutation states.
     if (['STAGE', 'APPLY', 'RECOVER'].includes(attempt.state) && attempt.environment) {
