@@ -1,0 +1,1 @@
+- T0-MODEL-TRIAL-PROTOCOL (issue 1142): `docs/reliability/implementer-model-trial.md` proposes a pending 30-card trial of Sonnet 5.5 against Opus 5.5 as the first implementer model of low-risk cards, and Part B of `intent/run-attribution.md` links it; no run starts and no model or configuration changes.

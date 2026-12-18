@@ -112,6 +112,7 @@ Part B, after card T1-DOD-GATE of `plans/execution-gate.md`:
    adjudicated defect and clean cases of the review bench (`plans/review-recall.md`) and on
    total family spend, by alternating assignment over 30 cards; confirmed regressions after
    merge are a later check.
+   Proposed trial of the implementer model: [implementer-model-trial.md](../docs/reliability/implementer-model-trial.md).
 
 ## Affected users and systems
 `src/loop/run-driver.ts`, `src/providers/claude-code.ts`, `src/providers/types.ts`,
