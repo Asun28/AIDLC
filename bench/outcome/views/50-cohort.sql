@@ -40,3 +40,10 @@ SELECT c.name AS cohort, c."from", c."until",
   coalesce(b.budget_cards, 0) AS budget_cards, b.median_budget
 FROM cohorts c LEFT JOIN review r ON r.cohort = c.name LEFT JOIN cost s ON s.cohort = c.name LEFT JOIN coverage v ON v.cohort = c.name LEFT JOIN budget b ON b.cohort = c.name
 ORDER BY c.name;
+
+-- summary_cohort_input (card T0-COHORT-GOAL-ERRORS): the goal rows read and the ingest_errors rows of source cohort-goal,
+-- over every cohort. A goal that could not be read has no createdAt, so no cohort holds it. The view names no path.
+CREATE OR REPLACE VIEW summary_cohort_input AS
+SELECT (SELECT count(*) FROM goals) AS goal_rows, count(*) AS read_errors,
+  CASE WHEN count(*) > 0 THEN 'cohort membership is unknown for goal records that could not be read' END AS warning
+FROM ingest_errors WHERE source = 'cohort-goal';

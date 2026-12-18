@@ -2,7 +2,7 @@
 // bench/outcome/views/*.sql in name order through the DuckDB CLI and prints each view named summary_* as one JSON line; with --summary
 // it then writes the commit, the run time, the table row counts and every view's rows to one JSON file.
 // See bench/outcome/README.md.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import { loadProjectConfig, resolveWorktreeRoot } from '../../src/config.ts';
 import { Goal, IsoTimestamp } from '../../src/core/types.ts';
 import { runSync, type SyncRunner } from '../../src/probes/exec.ts';
 import { resolveRepoIdentity, resolveStatePaths } from '../../src/state/paths.ts';
+import { StoreError, listJsonFiles, readJson } from '../../src/state/store.ts';
 import { NoDuckdb, queryDuckdb } from './duckdb.ts';
 import { githubTables } from './github.ts';
 import { historyTables } from './history.ts';
@@ -68,14 +69,24 @@ function main(): number {
     tables.usage_errors = read.flatMap((u) => u.errors);
     readOnly.push(...claudeDirs, codexDir);
   }
-  // --cohort: one row per file under <state>/goals that parses under Goal; any other file is skipped.
+  // --cohort: one row per `.json` file under <state>/goals that parses under Goal (the files the goal store lists, so no
+  // lock or temporary file). Each other such file, and a goals directory that is absent or cannot be listed, is one
+  // ingest_errors row of source cohort-goal: `missing directory` only when stat finds no entry, else the StoreError code.
   const goalsDir = path.join(stateDir, 'goals');
-  const goals = (cohorts.length === 0 || !existsSync(goalsDir) ? [] : readdirSync(goalsDir)).flatMap((name): Row[] => {
+  const unread = (file: string, problem: string): [] => (tables.ingest_errors.push({ source: 'cohort-goal', path: file, line: null, problem }), []);
+  const goalFiles = (): string[] => {
     try {
-      const goal = Goal.safeParse(JSON.parse(readFileSync(path.join(goalsDir, name), 'utf8')));
-      return goal.success ? [{ goalId: goal.data.id, createdAt: instant(goal.data.createdAt), size: goal.data.routing.size }] : [];
+      return statSync(goalsDir, { throwIfNoEntry: false }) ? listJsonFiles(goalsDir) : unread(goalsDir, 'missing directory');
     } catch {
-      return [];
+      return unread(goalsDir, 'READ_FAILED');
+    }
+  };
+  const goals = (cohorts.length === 0 ? [] : goalFiles()).flatMap((file): Row[] => {
+    try {
+      const goal = readJson(file, Goal);
+      return goal ? [{ goalId: goal.id, createdAt: instant(goal.createdAt), size: goal.routing.size }] : [];
+    } catch (err) {
+      return unread(file, err instanceof StoreError ? err.code : 'READ_FAILED');
     }
   });
   const cohortTables: Record<string, Row[]> = cohorts.length === 0 ? {} : { cohorts, goals };

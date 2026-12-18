@@ -123,3 +123,52 @@ test('T0-COHORT-USAGE-COVERAGE acceptance 1: cards_with_usage and cards_with_pri
   const names = ['cohort', 'cards', 'cards_with_usage', 'cards_with_priced_usage'];
   assert.deepEqual(guards(names), rows(names, ['before', 7, 1, 1], ['during', 5, 4, 3], ['empty', 0, 0, 0]));
 });
+
+/** A state directory with the card run of g-a and, under goals, each entry of `goals`: its text, or a directory for null; no goals directory when `goals` is undefined. */
+function stateWith(goals: Record<string, string | null> | undefined): string {
+  const state = path.join(temp(), 'state');
+  put(path.join(state, 'cards', 'g-a', 'T1-A.json'), JSON.stringify({ goalId: 'g-a', cardId: 'T1-A', cardRevision: 0, goalGeneration: 0, state: 'BUILD', startedAt: '2026-06-01T00:00:00Z', deadline: '2026-07-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z' }));
+  if (goals) mkdirSync(path.join(state, 'goals'));
+  for (const [name, text] of Object.entries(goals ?? {})) text === null ? mkdirSync(path.join(state, 'goals', name)) : put(path.join(state, 'goals', name), text);
+  return state;
+}
+/** The exit status, the rows of summary_cohort_input, [goals, cards] of the first summary_cohort_guards row, and the cohort-goal rows of ingest_errors as [path under the state directory, line, problem]. */
+function inputOf(state: string, args = ['--cohort', `all=${F}..2027-01-01T00:00:00Z`]): unknown[] {
+  const r = runOutcome([...args, '--state', state]);
+  const views = r.stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { view: string; rows: Row[] });
+  const errors = readFileSync(path.join(r.out, 'ingest_errors.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Row).filter((e) => e['source'] === 'cohort-goal');
+  const all = views.find((v) => v.view === 'summary_cohort_guards')?.rows[0];
+  return [r.status, views.find((v) => v.view === 'summary_cohort_input')?.rows, all && [all['goals'], all['cards']], errors.map((e) => [path.relative(state, String(e['path'])).split(path.sep).join('/'), e['line'], e['problem']])];
+}
+const GOAL_A = JSON.stringify(makeGoal('g-a', { createdAt: '2026-06-01T00:00:00Z' }));
+const WARNING = 'cohort membership is unknown for goal records that could not be read';
+
+test('T0-COHORT-GOAL-ERRORS acceptance 1: a goal file that is not JSON, not a Goal or not readable is one cohort-goal row and a read error in summary_cohort_input [R1] [R2] [R3] [R5] [R6] [R7]', { skip }, () => {
+  for (const [name, text, problem] of [['not JSON', '{"id": ', 'MALFORMED_JSON'], ['not a Goal', JSON.stringify({ id: 'g-b' }), 'SCHEMA_VIOLATION'], ['a directory', null, 'READ_FAILED']] as const) {
+    assert.deepEqual(inputOf(stateWith({ 'g-a.json': GOAL_A, 'g-b.json': text })), [0, [{ goal_rows: 1, read_errors: 1, warning: WARNING }], [1, 1], [['goals/g-b.json', null, problem]]], name);
+  }
+});
+
+test('T0-COHORT-GOAL-ERRORS acceptance 2: an absent or unlistable goals directory is one cohort-goal row, an empty one none, and lock and temporary files are not read [R1] [R4] [R5] [R6] [R7]', { skip }, () => {
+  assert.deepEqual(inputOf(stateWith(undefined)), [0, [{ goal_rows: 0, read_errors: 1, warning: WARNING }], [0, 0], [['goals', null, 'missing directory']]], 'absent');
+  assert.deepEqual(inputOf(stateWith({})), [0, [{ goal_rows: 0, read_errors: 0, warning: null }], [0, 0], []], 'empty');
+  const clean = { 'g-a.json': GOAL_A, 'g-a.json.lock': 'pid 1', 'g-a.json.tmp-123-0123abcd': '{', 'intake.lock': 'pid 1' };
+  assert.deepEqual(inputOf(stateWith(clean)), [0, [{ goal_rows: 1, read_errors: 0, warning: null }], [1, 1], []], 'lock and temporary files');
+  assert.deepEqual(inputOf(stateWith(clean), ['--cohort', `jan=${F}..${U}`]), [0, [{ goal_rows: 1, read_errors: 0, warning: null }], [0, 0], []], 'the goal in no cohort');
+  const file = stateWith(undefined);
+  put(path.join(file, 'goals'), 'not a directory');
+  assert.deepEqual(inputOf(file), [0, [{ goal_rows: 0, read_errors: 1, warning: WARNING }], [0, 0], [['goals', null, 'READ_FAILED']]], 'goals is a file');
+});
+
+test('T0-COHORT-GOAL-ERRORS acceptance 3: without --cohort no goal file is read, no cohort-goal row is written and no cohort view is printed [R8]', { skip }, () => {
+  const r = runOutcome(['--state', stateWith({ 'g-a.json': GOAL_A, 'g-b.json': '{' })]);
+  const errors = readFileSync(path.join(r.out, 'ingest_errors.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Row).filter((e) => e['source'] === 'cohort-goal');
+  assert.deepEqual([r.status, r.stdout.includes('summary_cohort_input'), r.stdout.includes('summary_cohort_guards'), errors], [0, false, false, []], r.stderr);
+});
+
+import { symlinkSync } from 'node:fs';
+test('T0-COHORT-GOAL-ERRORS acceptance 2: a goals path that exists and cannot be read, a link to itself, is one READ_FAILED row, not a missing directory [R4]', { skip }, () => {
+  const state = stateWith(undefined);
+  symlinkSync(path.join(state, 'goals'), path.join(state, 'goals'), 'junction');
+  assert.deepEqual(inputOf(state), [0, [{ goal_rows: 0, read_errors: 1, warning: WARNING }], [0, 0], [['goals', null, 'READ_FAILED']]]);
+});

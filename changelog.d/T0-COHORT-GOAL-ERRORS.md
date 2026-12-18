@@ -1,0 +1,1 @@
+- T0-COHORT-GOAL-ERRORS (issue 1131): `bench/outcome/run.ts --cohort` writes an `ingest_errors` row of source `cohort-goal` for each goal file it cannot read, parse or validate and for an absent or unlistable goals directory, reads no lock or temporary file, and prints `summary_cohort_input` with the goal rows, the read errors and a warning.
