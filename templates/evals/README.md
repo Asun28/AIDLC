@@ -65,6 +65,9 @@ checks that exit 0/1. No model-graded opinions.
   `origin` naming the CLAUDE.md rule it tests. They call a model, so CI
   never runs them; run them with
   `aidlc evals run --dir evals/agent --provider claude-code`.
+  `evals/agent/transcripts/` holds a hand-written pass and fail transcript
+  for each case. The test suite runs the case's checks on both with no
+  model: this tests the checks, not an agent.
 - `aidlc evals run --dir evals/agent --provider claude-code --variant <ref> --trials 3`
   runs each case 3 times on a temporary checkout of HEAD and 3 times on
   one of the ref, alternating sides case by case (HEAD, ref, HEAD, ref),
@@ -111,6 +114,9 @@ checks that exit 0/1. No model-graded opinions.
   the `--json` result names the held case, the retry time and the cases
   not run. Under `--skip-model` the `output-matches`,
   `json-field` and tool-call checks see no model output and fail.
+  The job is named `Deterministic eval checks, no model run`, and it
+  writes one line to the job summary with the case ids run and their
+  outcomes.
 - Run the model-backed suite locally:
   `aidlc evals run --provider claude-code --threshold 0.9` calls the
   `claude` CLI, which uses your Claude Code CLI login; no API key is needed.
