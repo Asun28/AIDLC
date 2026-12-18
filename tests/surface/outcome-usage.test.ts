@@ -340,6 +340,13 @@ test('T1-OUTCOME-USAGE acceptance 8, 10 and 11: run.ts writes the list-price cos
   const total = (rows: Row[], key: string): number => rows.reduce((sum, row) => sum + Number(row[key]), 0);
   const kinds = ['cacheReadTokens', 'cacheWriteTokens', 'cacheWrite1hTokens'];
   assert.deepEqual([total(gaps, 'requests'), ...kinds.map((key) => total(gaps, key))], [subRows.length, ...kinds.map((key) => total(subRows, key))]);
+  // R3 decision 1: requests at the same instant each have the gap 0, both as the first requests and after a gap of 600 s; the next request is 3600 s after them.
+  const peersDir = path.join(dir, 'claude-peers');
+  put(path.join(peersDir, 's9', 'subagents', 'agent-p1.jsonl'), [sub('q1', [1, 10, 0], day6('00:00:00.000Z')), sub('q2', [2, 20, 0], day6('02:00:00.000+02:00')), sub('q3', [4, 40, 0], day6('00:10:00.000Z')),
+    sub('q4', [8, 80, 0], day6('00:10:00.000+00:00')), sub('q5', [16, 160, 0], day6('01:10:00.000Z'))]);
+  const p = spawnRun(path.join(dir, 'out-peers'), '--claude-dir', peersDir);
+  assert.equal(p.status, 0, p.stderr);
+  assert.deepEqual(p.views.get('summary_subagent_cache_gaps'), [band('claude-opus-5-5', '<300', 4, 15, 150, 0), band('claude-opus-5-5', '>=3600', 1, 16, 160, 0)]);
 
   const noUsage = spawnRun(path.join(dir, 'out-no-usage'), '--no-usage');
   assert.equal(noUsage.status, 0, noUsage.stderr);
