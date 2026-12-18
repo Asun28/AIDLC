@@ -1005,6 +1005,7 @@ describe('GitHubShipPath base sync (T0-SHIP-BASE-SYNC)', () => {
     assert.ok(fetch >= 0 && resolve > fetch && tree > resolve && push > tree, `order fetch=${fetch} resolve=${resolve} merge-tree=${tree} push=${push}`);
     assert.equal(calls[fetch]!.cwd, f.wt, 'the sync runs in the card worktree');
     assert.equal(calls[tree]!.cwd, f.wt);
+    for (const c of calls.filter((c) => c.key.startsWith('git '))) assert.equal(c.cwd, f.wt, `${c.key} runs in the card worktree`);
     assert.ok(!calls.some((c) => c.key.startsWith(SYNC_MERGE) || c.key.startsWith('git rebase')), 'a clean sync issues no merge and never a rebase');
     assert.match(r.receipt.stdout, new RegExp(`^base sync: refs/remotes/origin/main \\(${BASE_OID}\\) merges cleanly into HEAD ${HEAD}$`, 'm'));
     assert.ok(!r.receipt.stdout.includes('[SHIP-BASE-SYNC'), 'a clean sync prints no sentinel');

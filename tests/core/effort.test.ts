@@ -78,6 +78,15 @@ describe('effort episodes (MA2 / Q25)', () => {
     assert.deepEqual(nextEffortAction(ep), { action: 'attempt', effort: 'medium', n: 3, escalated: false });
   });
 
+  test('progress on either of two same-cause failures permits the last baseline attempt', () => {
+    for (const first of [true, false]) {
+      let ep = createEpisode('t', 'implementer', 'medium', GPT);
+      ep = fail(ep, 1, 'same cause', first);
+      ep = fail(ep, 2, 'same cause', !first);
+      assert.deepEqual(nextEffortAction(ep), { action: 'attempt', effort: 'medium', n: 3, escalated: false });
+    }
+  });
+
   test('Q25: the fourth attempt escalates once only with progress, justification and an available level', () => {
     let ep = createEpisode('t', 'implementer', 'medium', GPT);
     ep = fail(ep, 1, 'a', true);
@@ -90,6 +99,8 @@ describe('effort episodes (MA2 / Q25)', () => {
     assert.equal(noJust.action === 'stop' && noJust.reason, 'exhausted');
     const partial = nextEffortAction(ep, { harderProblem: true, limitsPermit: false });
     assert.equal(partial.action === 'stop' && partial.reason, 'exhausted');
+    const ordinary = nextEffortAction(ep, { harderProblem: false, limitsPermit: true });
+    assert.equal(ordinary.action === 'stop' && ordinary.reason, 'exhausted');
     assert.deepEqual(nextEffortAction(ep, JUSTIFIED), { action: 'attempt', effort: 'high', n: 4, escalated: true });
   });
 

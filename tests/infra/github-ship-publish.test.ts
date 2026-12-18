@@ -22,14 +22,14 @@ const listing = (...entries: unknown[]): Script => ({ 'gh pr list': { stdout: JS
 
 /** A scripted runner with only the entries `publish` calls; each call is recorded as one string. */
 function recording(overrides: Script = {}, throwOn?: string) {
-  const calls: Array<{ line: string; args: string[] }> = [];
+  const calls: Array<{ line: string; args: string[]; cwd?: string }> = [];
   const inner = scriptedRunner({
     'gh api user -q .login': { stdout: 'alice\n' }, 'git rev-parse --verify HEAD': { stdout: HEAD + '\n' }, 'gh pr list': { stdout: '[]' }, [RESOLVE_REMOTE]: { stdout: BASE_OID + '\n' },
     scan: {}, 'git push': {}, 'gh pr create': { stdout: 'https://github.com/o/r/pull/42\n' }, ...overrides,
   });
   const runner: SyncRunner = (command, args, options) => {
     const line = [command, ...args].join(' ');
-    calls.push({ line, args });
+    calls.push({ line, args, cwd: options?.cwd });
     return throwOn !== undefined && line.startsWith(throwOn) ? assert.fail(new Error('boom')) : inner(command, args, options);
   };
   return { runner, calls, lines: () => calls.map((c) => c.line) };
@@ -60,6 +60,7 @@ test('T1-SHIP-PUBLISH acceptance 1 - publish scans the candidate, pushes that co
   assert.deepEqual(lines.slice(3, 6), [RESOLVE_REMOTE, `scan --range=${RANGE}`, `git push origin ${HEAD}:refs/heads/T1-A`]);
   const body = 'Closed loop: worktree + TDD + independent review. DoD in specs/tasks/T1-A.md.';
   assert.deepEqual(rec.calls[6]!.args, ['pr', 'create', '--draft', '--repo', 'o/r', '--base', 'main', '--head', 'T1-A', '--title', 'feat: [T1-A]', '--body', body]);
+  for (const c of rec.calls.filter((c) => c.line.startsWith('git '))) assert.equal(c.cwd, wt, `${c.line} runs in the card worktree`);
   assert.deepEqual(readdirSync(path.join(wt, '.review')), []);
   assert.equal(ship.readMergeToken('T1-A'), undefined);
 });
