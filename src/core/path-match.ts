@@ -3,7 +3,23 @@
  * `allow_paths` entry equals it, is a directory prefix (`dir/` or `dir/...`) or a glob (`*`, `**`, `?`).
  */
 /** An `allow_paths` entry as the scope gate reads it: `\` as `/`, no `./` prefix, `/...` as `/`, no outer spaces. */
-export const scopeEntry = (entry: string): string => entry.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/\.\.\.$/, '/').trim();
+const scopeEntry = (entry: string): string => entry.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/\.\.\.$/, '/').trim();
+
+/**
+ * The first pair of overlapping entries, one from each `allow_paths` list. Each entry is read as the scope gate reads it,
+ * then without letter case or a trailing slash. Two entries overlap when equal, when one lies below the other at a `/`,
+ * or when either holds `*` or `?`.
+ */
+export function overlappingEntries(a: string[], b: string[]): [string, string] | undefined {
+  const norm = (p: string) => scopeEntry(p).replace(/\/+$/, '').toLowerCase();
+  for (const x of a) {
+    for (const y of b) {
+      const [nx, ny] = [norm(x), norm(y)];
+      if (nx === ny || nx.startsWith(ny + '/') || ny.startsWith(nx + '/') || /[*?]/.test(nx + ny)) return [x, y];
+    }
+  }
+  return undefined;
+}
 
 export function pathAllowed(changedPath: string, allowPaths: string[]): boolean {
   const norm = changedPath.replace(/\\/g, '/').replace(/^\.\//, '');
