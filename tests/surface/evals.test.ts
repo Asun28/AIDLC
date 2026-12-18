@@ -793,3 +793,29 @@ test('T0-EVAL-SUITE-QUOTA acceptance 2: a failed check or a model error on e4 do
     assert.deepEqual({ total: suite.total, passed: suite.passed, passRate: suite.passRate, gate: suite.gate, hasHold: 'quotaHold' in suite }, { total: 10, passed: 9, passRate: 0.9, gate: 'pass', hasHold: false });
   }
 });
+
+// Card T0-EVAL-CASE-REPLAY (issue 1135): `caseId` replays the one case with that id, and the report has no suite gate.
+const threeCases = () => ['one', 'two', 'three'].map((id) => EvalCase.parse({ id, prompt: 'do it', checks: [{ type: 'output-matches', pattern: '^ok$' }] }));
+
+test('T0-EVAL-CASE-REPLAY acceptance 1: three cases and 3 trials make 9 provider calls, and caseId two makes 3, reported as a replay with no gate or verdict [R1] [R3]', async () => {
+  const { cwd } = setup();
+  const all = new MockProvider({ implementer: ['ok'] });
+  assert.equal('replay' in (await runTrials(threeCases(), all, { cwd, trials: 3, runner })), false);
+  assert.equal(all.calls.length, 9);
+  const one = new MockProvider({ implementer: ['ok'] });
+  const report = await runTrials(threeCases(), one, { cwd, trials: 3, runner, caseId: 'two' });
+  assert.equal(one.calls.length, 3);
+  assert.deepEqual({ replay: report.replay, cases: report.cases.map((c) => [c.id, c.head.passed, c.head.trials]), keys: ['gate', 'threshold', 'verdict', 'variant'].filter((k) => k in report) }, { replay: 'two', cases: [['two', 3, 3]], keys: [] });
+  assert.equal(formatTrials(report).split('\n')[0], 'replay of case two: not a suite result, no gate');
+});
+
+test('T0-EVAL-CASE-REPLAY acceptance 2: an id that matches no case or two cases, and caseId with a variant, are refused before any provider call [R2]', async () => {
+  const { cwd } = setup();
+  const provider = new MockProvider();
+  const cases = threeCases();
+  for (const [list, id, n] of [[cases, 'tw', 0], [cases, 'TWO', 0], [cases, 'two ', 0], [[...cases, cases[1]!], 'two', 2]] as const) {
+    await assert.rejects(runTrials([...list], provider, { cwd, trials: 3, runner, caseId: id }), (err: Error) => err.message === `--case ${JSON.stringify(id)} matches ${n} cases, not 1`, id);
+  }
+  await assert.rejects(runTrials(cases, provider, { cwd, trials: 3, runner, caseId: 'two', variant: 'HEAD' }), (err: Error) => err.message === '--case cannot be used with --variant');
+  assert.equal(provider.calls.length, 0, 'no provider call');
+});

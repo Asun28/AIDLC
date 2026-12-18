@@ -1807,11 +1807,13 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--skip-model', 'run only the deterministic checks')
     .option('--variant <ref>', 'run each case on temporary checkouts of HEAD and of this ref, alternating, and give the verdict for HEAD against the ref on the pass rate (no threshold gate)')
     .option('--trials <n>', `run each case n times (1 to ${MAX_TRIALS}, default 1) and report the pass counts and the pass-rate median and range`)
-    .action(async (o: { dir?: string; threshold: string; provider?: string; skipModel?: boolean; variant?: string; trials?: string }) => {
+    .option('--case <id>', 'with --trials, replay only the case with this id: not a suite result, no gate (not with --variant)')
+    .action(async (o: { dir?: string; threshold: string; provider?: string; skipModel?: boolean; variant?: string; trials?: string; case?: string }) => {
       // Card T1-EVAL-VARIANT: the option checks come before any case is read or run.
       const trials = Number(o.trials ?? '1');
       if (o.trials !== undefined && (!/^[0-9]+$/.test(o.trials) || trials < 1 || trials > MAX_TRIALS)) fail(`evals run: --trials must be an integer from 1 to ${MAX_TRIALS}, not ${JSON.stringify(o.trials)}`);
       if (o.variant !== undefined && o.skipModel) fail('evals run: --variant cannot be used with --skip-model');
+      if (o.case !== undefined && o.trials === undefined) fail('evals run: --case needs --trials: a replay of one case is not a suite run');
       const c = ctx(g());
       // The invoking worktree is evaluated: its cases, its working tree under --skip-model and its HEAD for a model run.
       const worktree = c.repo.worktreeRoot;
@@ -1832,7 +1834,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         // No threshold gate: exit 0 for any verdict, 1 when a temporary checkout could not be created.
         let report: EvalTrialsReport;
         try {
-          report = await runTrials(cases, providerFor(o.provider, c.config), { cwd: worktree, trials, variant: o.variant, skipModel: o.skipModel, dir });
+          report = await runTrials(cases, providerFor(o.provider, c.config), { cwd: worktree, trials, variant: o.variant, skipModel: o.skipModel, dir, caseId: o.case });
         } catch (err) {
           return fail(`evals run: ${(err as Error).message}`);
         }

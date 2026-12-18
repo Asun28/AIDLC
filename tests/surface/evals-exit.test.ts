@@ -111,3 +111,41 @@ for (const [name, args, pass, commit, exit] of ROWS) {
     assert.equal(r.stderr, '');
   });
 }
+
+// Card T0-EVAL-CASE-REPLAY (issue 1135): `evals run --case <id> --trials <n>` replays one case and reports no suite gate.
+/** A repository with the cases one, two and three, each passing, plus the `extra` files as [file name, id]. */
+function replayFixture(extra: Array<[string, string]> = []) {
+  const cwd = tmpDir('aidlc-evals-replay-');
+  writeFileSync(path.join(cwd, 'note.txt'), 'hello world', 'utf8');
+  git(cwd, 'init', '-q'), git(cwd, 'add', 'note.txt'), git(cwd, 'commit', '-q', '-m', 'fixture');
+  mkdirSync(path.join(cwd, 'evals'));
+  for (const [name, id] of [['one.json', 'one'], ['two.json', 'two'], ['three.json', 'three'], ...extra]) writeFileSync(path.join(cwd, 'evals', name!), JSON.stringify({ id, prompt: 'do it', checks: [{ type: 'contains', file: 'note.txt', text: 'hello' }] }));
+  return { cwd, env: { ...process.env, AIDLC_STATE_DIR: tmpDir('aidlc-evals-replay-state-') } };
+}
+
+test('T0-EVAL-CASE-REPLAY acceptance 3: --case two --trials 3 runs that case alone, exits 0 and reports the replay with no gate; the text report says so on its first line [R1] [R3] [R4]', async () => {
+  const { cwd, env } = replayFixture();
+  const json = await runCliInProcess(['evals', 'run', '--skip-model', '--case', 'two', '--trials', '3', '--json'], { cwd, env });
+  assert.equal(json.status, 0, json.stderr);
+  const r = JSON.parse(json.stdout) as Record<string, unknown> & { cases: Array<{ id: string; head: { passed: number; trials: number } }> };
+  assert.deepEqual({ replay: r['replay'], cases: r.cases.map((c) => [c.id, c.head.passed, c.head.trials]), keys: ['gate', 'threshold', 'verdict'].filter((k) => k in r) }, { replay: 'two', cases: [['two', 3, 3]], keys: [] });
+  const text = await runCliInProcess(['evals', 'run', '--skip-model', '--case', 'two', '--trials', '1', '--no-json'], { cwd, env });
+  assert.equal(text.status, 0, text.stderr);
+  assert.equal(text.stdout.split('\n')[0], 'replay of case two: not a suite result, no gate');
+});
+
+test('T0-EVAL-CASE-REPLAY acceptance 4: --case without --trials, with --variant, with an id that matches no case, and in a directory with two files of that id is refused with exit 1 and no report [R2] [R4]', async () => {
+  const rows: Array<[string[], string, Array<[string, string]>]> = [
+    [['--skip-model', '--case', 'two'], 'evals run: --case needs --trials: a replay of one case is not a suite run', []],
+    [['--provider', 'mock', '--case', 'two', '--trials', '3', '--variant', 'HEAD'], 'evals run: --case cannot be used with --variant', []],
+    [['--skip-model', '--case', 'tw', '--trials', '1'], 'evals run: --case "tw" matches 0 cases, not 1', []],
+    [['--skip-model', '--case', 'two', '--trials', '1'], 'both have the id "two"', [['two-copy.json', 'two']]],
+  ];
+  for (const [args, message, extra] of rows) {
+    const { cwd, env } = replayFixture(extra);
+    const r = await runCliInProcess(['evals', 'run', ...args], { cwd, env });
+    assert.equal(r.status, 1, `${args.join(' ')}: ${r.stderr}`);
+    assert.ok(r.stderr.includes(message), `${args.join(' ')}: ${r.stderr}`);
+    assert.equal(r.stdout, '', `${args.join(' ')}: no report`);
+  }
+});
