@@ -51,7 +51,7 @@ Commands (`src/cli/main.ts`)
 
 Agreement
 - R29. WHEN `orch.agree.command` is set, the command `aidlc orch agree ITEM` shall run it as an argv array through the runner of `src/probes/exec.ts`, write the item prompt to its stdin and close stdin.
-- R30. The item prompt shall hold the member cards' text, the cards of the running lanes but no live claim member bound to a terminal goal, and the reply contract `{"verdict":"agree"|"disagree","reason":TEXT}` as the last stdout line.
+- R30. The item prompt shall hold the member cards' text, the cards of the running lanes but no live claim member bound to a terminal goal, after them the lines `== running goal <id> ==` and `Goal <id> lists no card, so its scope is unknown.` for each open goal that no live claim binds and that lists no card, and the reply contract `{"verdict":"agree"|"disagree","reason":TEXT}` as the last stdout line.
 - R31. WHEN the verdict is `agree`, the command `aidlc orch agree` shall record the verdict with the item and the claim generation and exit 0.
 - R32. WHEN the verdict is `disagree`, the command `aidlc orch agree` shall record the verdict, record the holds of R26 with the verdict reason, end the claim in one ledger section, and exit 2.
 - R33. IF the command exits non-zero, gives no verdict line or gives a malformed one, THEN the command `aidlc orch agree` shall record nothing and exit 1.
