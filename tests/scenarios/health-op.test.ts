@@ -579,7 +579,7 @@ test('the staleness of a sample is judged when the health command has returned',
       result: 'approved',
       data: { kind: 'recovery', by: 'sre-lead', candidateDigest: 'c1', environment: 'production', operations: [], recovery: { eligibleBaseline: 'v1.4.2', healthTrigger: 'http_5xx_rate >= 1 over 5m', procedure: 'recover-cmd', migrationCompatibility: 'schema unchanged', windowMs: 30 * MINUTE_MS, owner: 'sre-oncall' } },
     });
-    const attempt = observing(own.fx, own.goalId);
+    const attempt = observing(own.fx, own.goalId, { healthWindow: { from: addMs(T0, -5 * MINUTE_MS), to: addMs(T0, 5 * MINUTE_MS) } });
     const breach = (): Receipt => {
       const sampled = addMs(own.fx.now(), -200000);
       own.fx.advance(150000);
@@ -593,7 +593,7 @@ test('the staleness of a sample is judged when the health command has returned',
   // The worse of the two evaluations is kept; the fixture clock is set forward again after each row.
   for (const [observed, result] of [[0.1, 'INSUFFICIENT_DATA'], [7.5, 'BREACH']] as const) {
     const started = fx.now();
-    const attempt = observing(fx, goalId, { healthWindow: undefined });
+    const attempt = observing(fx, goalId, { healthWindow: { from: addMs(started, -10 * MINUTE_MS), to: addMs(started, 10 * MINUTE_MS) } });
     const backward = (): Receipt => {
       const sampled = addMs(fx.now(), -301000);
       fx.clock.now = addMs(fx.now(), -2000);
@@ -621,4 +621,78 @@ test('the staleness of a sample is judged when the health command has returned',
   assert.equal(ops.HealthReport.safeParse(report).success, true);
   assert.equal(ops.HealthReport.safeParse({ ...report, environment: '' }).success, false);
   assert.equal(ops.HealthReport.safeParse({ ...report, candidate: '' }).success, false);
+});
+
+// T0-HEALTH-SAMPLE-WINDOW: a sample counts only from the window start to the return of the health command (issue 1112).
+const RATE = [{ name: 'rate', source: 'prometheus', threshold: { op: '<', value: 1 }, minSamples: 5, maxStalenessMs: 300000 }];
+const SEC = 1000;
+const rateReport = (lastSampleAt: string, observed = 0.01): Receipt => ({ exitCode: 0, stdout: printed({ environment: 'production', candidate: 'c1', signals: [{ name: 'rate', observed, samples: 42, lastSampleAt }] }) });
+const authorizeRecovery = (fx: Fx, goalId: string): void => {
+  fx.controller.report({
+    goalId,
+    generation: 0,
+    result: 'approved',
+    data: { kind: 'recovery', by: 'sre-lead', candidateDigest: 'c1', environment: 'production', operations: [], recovery: { eligibleBaseline: 'v1.4.2', healthTrigger: 'rate >= 1 over 5m', procedure: 'recover-cmd', migrationCompatibility: 'schema unchanged', windowMs: 30 * MINUTE_MS, owner: 'sre-oncall' } },
+  });
+};
+
+for (const [label, sampled, expected] of [
+  ['T0 - 1s', addMs(T0, -1 * SEC), [['INSUFFICIENT_DATA', 'INSUFFICIENT_DATA'], ['observe', 'observe'], 'OBSERVE', 'pending']],
+  ['T0 + 60s', addMs(T0, 60 * SEC), [['PASS'], ['close', 'done'], 'DONE', 'delivered']],
+  ['T0 + 60s + 24h', addMs(T0, 60 * SEC + 24 * HOUR_MS), [['INSUFFICIENT_DATA', 'INSUFFICIENT_DATA'], ['observe', 'observe'], 'OBSERVE', 'pending']],
+] as const) {
+  test(`T0-HEALTH-SAMPLE-WINDOW acceptance 1: a sample at ${label} read at the end of the window T0 to T0 + 60 s`, (t) => {
+    const { fx, goalId } = setup(t);
+    fx.advance(60 * SEC);
+    const attempt = observing(fx, goalId, { healthWindow: { from: T0, to: addMs(T0, 60 * SEC) } });
+    const runner = releaseRunner(fx, healthOps({ health: RATE }), recording(fx, () => rateReport(sampled)).runner);
+    const first = runner.next(fx.goal(goalId), attempt);
+    const second = runner.next(fx.goal(goalId), first.attempt);
+    const results = evaluations(fx, goalId, attempt.id).map((e) => e.result);
+    assert.deepEqual([results, [first.directive.kind, second.directive.kind], second.attempt.state, second.attempt.disposition], expected);
+  });
+}
+
+// The command starts at T0 + 60 s, the end of the window T0 to T0 + 60 s, and returns 50 s later.
+const START = addMs(T0, 60 * SEC);
+const RETURN = addMs(START, 50 * SEC);
+for (const [label, sampled, observed, expected] of [
+  ['a sample 30 s after the command starts', addMs(START, 30 * SEC), 0.01, ['PASS', 'close']],
+  ['a sample when the command returns', RETURN, 0.01, ['PASS', 'close']],
+  ['a sample at the window start', T0, 0.01, ['PASS', 'close']],
+  ['a sample 1 ms after the command returns', addMs(RETURN, 1), 0.01, ['INSUFFICIENT_DATA', 'observe']],
+  ['a breaching sample 30 s after the command starts', addMs(START, 30 * SEC), 7.5, ['BREACH', 'recover']],
+  ['a breaching sample 1 ms before the window start', addMs(T0, -1), 7.5, ['INSUFFICIENT_DATA', 'observe']],
+  ['a breaching sample 1 ms after the command returns', addMs(RETURN, 1), 7.5, ['INSUFFICIENT_DATA', 'observe']],
+] as const) {
+  test(`T0-HEALTH-SAMPLE-WINDOW acceptance 2: ${label}`, (t) => {
+    const { fx, goalId } = setup(t);
+    authorizeRecovery(fx, goalId);
+    fx.clock.now = START;
+    const attempt = observing(fx, goalId, { healthWindow: { from: T0, to: START } });
+    const slow = (): Receipt => {
+      fx.advance(50 * SEC);
+      return rateReport(sampled, observed);
+    };
+    const r = releaseRunner(fx, healthOps({ health: RATE }), recording(fx, slow).runner).next(fx.goal(goalId), attempt);
+    assert.deepEqual([evaluations(fx, goalId, attempt.id).map((e) => e.result), r.directive.kind], [[expected[0]], expected[1]]);
+  });
+}
+
+test('T0-HEALTH-SAMPLE-WINDOW acceptance 2: a sample before the window start stops the attempt at the end of the maximum wait', (t) => {
+  const { fx, goalId } = setup(t);
+  const waitEnd = addMs(START, 30 * MINUTE_MS);
+  let attempt = observing(fx, goalId, { healthWindow: { from: T0, to: START } });
+  const kinds: string[] = [];
+  for (const at of [START, addMs(waitEnd, -1), waitEnd]) {
+    fx.clock.now = at;
+    const slow = (): Receipt => {
+      fx.advance(50 * SEC);
+      return rateReport(addMs(T0, -1 * SEC));
+    };
+    const r = releaseRunner(fx, healthOps({ health: RATE }), recording(fx, slow).runner).next(fx.goal(goalId), attempt);
+    kinds.push(r.directive.kind);
+    attempt = r.attempt;
+  }
+  assert.deepEqual([kinds, attempt.state, attempt.stop?.reason, attempt.stop?.detail, attempt.disposition], [['observe', 'observe', 'stop'], 'STOP', 'release-health', 'insufficient health data within the maximum wait', 'failed']);
 });
