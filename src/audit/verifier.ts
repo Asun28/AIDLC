@@ -117,7 +117,7 @@ export function verifyAudit(input: VerifierInput): AuditReport {
     const key = JSON.stringify(assessed.binding), plan = plans.get(key);
     const within = assessed.targets.filter((t) => t.disposition === 'within-scope').map((t) => t.id);
     if (e.type === 'PLAN_INVOKED') plans.set(key, { seq: e.seq, within });
-    const dropped = e.type === 'CARDS_PROJECTED' && plan ? plan.within.filter((id) => !within.includes(id)).length : 0;
+    const dropped = e.type === 'CARDS_PROJECTED' && plan ? new Set(plan.within.filter((id) => !within.includes(id))).size : 0;
     if (dropped) findings.push({ severity: 'warn', code: 'AMBITION_TARGET_DROPPED', detail: `CARDS_PROJECTED #${e.seq} drops or defers ${dropped} within-scope target(s) of PLAN_INVOKED #${plan!.seq}` });
   }
 
