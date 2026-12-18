@@ -99,7 +99,9 @@ checks that exit 0/1. No model-graded opinions.
 - CI runs `aidlc evals run --skip-model --threshold 0.9` on changes to
   CLAUDE.md, `.claude/**`, `evals/**` and REVIEW.md, and nightly: the
   deterministic checks only, with no model and no credentials. The pass
-  rate gates the change. Under `--skip-model` the `output-matches`,
+  rate gates the change. A quota hold stops the suite and fails the gate;
+  the `--json` result names the held case, the retry time and the cases
+  not run. Under `--skip-model` the `output-matches`,
   `json-field` and tool-call checks see no model output and fail.
 - Run the model-backed suite locally:
   `aidlc evals run --provider claude-code --threshold 0.9` calls the
