@@ -295,7 +295,9 @@ export function isPlanSource(file: string, root: string, plansDir: string): bool
  */
 export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: string[]; tier0?: string[]; frozen?: string[] } = {}, planSources?: { root: string; plansDir: string }): Map<string, CardFinding[]> {
   const out = new Map<string, CardFinding[]>();
-  const ids = new Set(registry.cards.map((c) => c.card.id));
+  // One index per call, id -> [registry position, card] in registry order (card T0-REGISTRY-ID-INDEX).
+  const byId = new Map<string, Array<[number, ParsedCard]>>();
+  registry.cards.forEach((c, i) => { const bucket = byId.get(c.card.id); if (bucket) bucket.push([i, c]); else byId.set(c.card.id, [[i, c]]); });
   for (const parsed of registry.cards) {
     const findings = [...parsed.findings];
     // A card is archived when the registry read it from the archive directory. A card with no record of that (a registry
@@ -304,14 +306,14 @@ export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: st
     const isArchived = parsed.archived ?? (registry.archiveDir !== undefined && parsed.file !== undefined && liesInside(registry.archiveDir, parsed.file));
     if (!isArchived) {
       // One id, one card: a second file with the id (a copy left in the archive or beside the card) makes every lookup by id ambiguous.
-      const twins = registry.cards.filter((other) => other !== parsed && other.card.id === parsed.card.id && !sameFile(other.file, parsed.file));
+      const twins = byId.get(parsed.card.id)!.map(([, other]) => other).filter((other) => other !== parsed && !sameFile(other.file, parsed.file));
       if (twins.length) findings.push({ sentinel: '[CARD-ID-DUPLICATE]', severity: 'block', message: `id ${parsed.card.id} is also the id of ${twins.map((t) => t.file ?? 'another card').join(', ')}` });
-      for (const dep of parsed.card.depends_on) if (!ids.has(dep)) findings.push({ sentinel: '[CARD-REF-DANGLING]', severity: 'block', message: `depends_on ${dep} does not resolve` });
-      for (const p of parsed.card.parallelizable_with) if (!ids.has(p)) findings.push({ sentinel: '[CARD-REF-DANGLING]', severity: 'block', message: `parallelizable_with ${p} does not resolve` });
+      for (const dep of parsed.card.depends_on) if (!byId.has(dep)) findings.push({ sentinel: '[CARD-REF-DANGLING]', severity: 'block', message: `depends_on ${dep} does not resolve` });
+      for (const p of parsed.card.parallelizable_with) if (!byId.has(p)) findings.push({ sentinel: '[CARD-REF-DANGLING]', severity: 'block', message: `parallelizable_with ${p} does not resolve` });
       // The card a title says this card replaces must name it in superseded_by, the link the board, worktree reclaim and
       // review stats follow; without it the replaced card still reads as work to do. Only the first `(replaces <id>` is read.
       const replacedId = REPLACES_IN_TITLE.exec(parsed.card.title)?.[1];
-      const replaced = replacedId === undefined ? undefined : registry.cards.find((c) => c.card.id === replacedId)?.card;
+      const replaced = replacedId === undefined ? undefined : byId.get(replacedId)?.[0]![1].card;
       if (replaced && replaced.superseded_by !== parsed.card.id) findings.push({ sentinel: '[CARD-REPLACES-UNLINKED]', severity: 'block', message: `the title of ${parsed.card.id} says it replaces ${replacedId}, but ${replacedId} has ${replaced.superseded_by ? `superseded_by ${replaced.superseded_by}` : 'no superseded_by'}; add the line \`superseded_by: ${parsed.card.id}\` to ${replacedId}` });
       const computed = computeTier(parsed.card.allow_paths, tierPaths);
       if (parsed.card.tier && rank(parsed.card.tier) < rank(computed)) findings.push({ sentinel: '[CARD-TIER-LOWER]', severity: 'block', message: `declared tier ${parsed.card.tier} is below computed ${computed}` });
@@ -322,13 +324,13 @@ export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: st
         const active = parsed.card.status !== 'merged' && !parsed.card.superseded_by;
         findings.push({ sentinel: '[CARD-PLAN-REF]', severity: active ? 'block' : 'warn', message: `plan_ref ${parsed.card.plan_ref} is not Markdown under plansDir (${planSources.plansDir}) or docs/plans, so the context pack refuses it; move the plan there or point plan_ref to a plan file there` });
       }
-      for (const other of registry.cards) {
+      // Each declared id once, its cards in registry order, the declaring card left out.
+      const declared = [...new Set(parsed.card.parallelizable_with)].flatMap((id) => byId.get(id) ?? []).sort((a, b) => a[0] - b[0]);
+      for (const [, other] of declared) {
         if (other === parsed) continue;
-        if (parsed.card.parallelizable_with.includes(other.card.id)) {
-          const overlap = overlappingEntries(parsed.card.allow_paths, other.card.allow_paths);
-          const glob = overlap?.some((e) => /[*?]/.test(e)) ? '; an entry with * or ? overlaps every entry, as the scheduler reads it' : '';
-          if (overlap) findings.push({ sentinel: '[CARD-PARALLEL-OVERLAP]', severity: 'block', message: `parallelizable_with ${other.card.id} but allow_paths overlap: ${JSON.stringify(overlap[0])} and ${JSON.stringify(overlap[1])}${glob}` });
-        }
+        const overlap = overlappingEntries(parsed.card.allow_paths, other.card.allow_paths);
+        const glob = overlap?.some((e) => /[*?]/.test(e)) ? '; an entry with * or ? overlaps every entry, as the scheduler reads it' : '';
+        if (overlap) findings.push({ sentinel: '[CARD-PARALLEL-OVERLAP]', severity: 'block', message: `parallelizable_with ${other.card.id} but allow_paths overlap: ${JSON.stringify(overlap[0])} and ${JSON.stringify(overlap[1])}${glob}` });
       }
     }
     // Findings are keyed by id, so two cards with one id share an entry: each adds to it and neither replaces the other's.

@@ -1,0 +1,1 @@
+- T0-REGISTRY-ID-INDEX: `aidlc cards validate` indexes the cards by id once per call, so each card is read a fixed number of times, not once for every other card; the findings and their order stay the same (issue 1128).

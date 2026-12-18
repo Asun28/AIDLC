@@ -64,3 +64,68 @@ npm run typecheck && node --test tests/surface/registry-id-index.test.ts tests/s
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on the base item 1 fails as it states. Item 3 holds every existing test of the DoD files.
+
+## PR summary
+
+### What
+`aidlc cards validate` now reads each card a fixed number of times. Before, it read every card once for each other card. The findings and their order do not change.
+
+### Why / Intent
+Issue 1128: the registry holds about 900 cards, and one validation made 812,702 `includes` calls. The work grew with the square of the registry. A cache kept between calls was not taken, because the issue keeps loading out of scope.
+
+### How / Behaviour
+`validateRegistry` in `src/artifacts/card.ts` builds one map per call from each id to its cards and their registry positions. Duplicate ids, dangling references, replacement links and parallel overlap read that map. Parallel overlap takes each declared id once and sorts its cards by registry position.
+Files, in reading order: `src/artifacts/card.ts`, `tests/surface/registry-id-index.test.ts`.
+
+### System impact
+No command, option, exit code or finding text changes.
+CLI/API/state compatibility: `cards validate --json` on this registry prints the same bytes before and after. No stored record changes.
+Performance and resource lifetime: the work grows with the number of cards, not with its square. The map lives for one call only.
+Concurrency and locking: Not applicable: the function is pure and takes no lock.
+
+### Security
+The change adds no input, output or permission.
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: card files are parsed as before.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package change.
+
+### Tests and review
+`tests/surface/registry-id-index.test.ts` adds two tests. Acceptance 1 counts property reads through a Proxy at 100 and 200 cards, with two declaring cards, and with all but one declaring and every card replacing the last. Acceptance 2 fixes the ordered findings for duplicate, archived, same-file, replaced and parallel cases.
+Failure cases: six mutants each fail a named test; the attempt evidence lists them.
+Evidence and verification limits: the DoD passed on Windows, Node 22.23.1. The full suite runs in CI only.
+
+### Risk
+Low: the findings on the real registry are byte-identical, and the existing card tests pass unchanged.
+Failure and detection: a changed order or a lost finding fails acceptance 2 or the existing card tests.
+Rollback and state recovery: revert the commit. The change leaves no state behind.
+
+### Ownership
+Card T0-REGISTRY-ID-INDEX, goal g-20261218100545-44699e, issue 1128.
+
+### Docs
+Not applicable: no document states how `validateRegistry` finds cards. The changelog fragment records the change.
+
+## Attempt evidence
+
+Base origin/main 8e1aaa28 (T0-PATH-OVERLAP-RULE merged as b6bf680a). `validateRegistry` starts at src/artifacts/card.ts:296 there; the card cites 295. Windows, Node 22.23.1.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/registry-id-index.test.ts`, acceptance 1 | RED on f5cf24d1 (base code): `200 cards: 445213 reads, more than twice the 112613 of 100 cards`. Passes on the candidate. The Proxy also counts reads of each `card` object, so the numbers differ from the card's 71,609 and 283,209. |
+| 2 | Same file, acceptance 2 | Passes on the base code and on the candidate. |
+| 3 | DoD test files, no existing test line changed | 73 tests pass; `git diff origin/main...HEAD -- tests/` adds one new file only. |
+| 4 | `node bin/aidlc.js cards validate --json` on base and candidate; `count-includes.ts` from the lane scratch directory | Same bytes, 292,190, sha256 369f916c. Includes calls: base 812,702 (902 times 901), candidate 0. |
+| 5 | Mutant sweep in a copy with a node_modules junction | M1 to M5 fail acceptance 2. M6 (a filter over the registry for each card) fails acceptance 1: `200 cards: 207212 reads, more than twice the 53612 of 100 cards`. M6 guarded to declaring cards only fails acceptance 1 after the R3 repair: `200 cards, all declaring: 129597 reads, more than twice the 34797 of 100 cards`. M7, the replaced card found by `registry.cards.find`, fails acceptance 1: `130000 reads, more than twice the 35000`. |
+| 6 | `tests/surface/changelog-fragments.test.ts` | Passes. |
+| 7 | `npm run typecheck` | Exit 0, in the DoD. |
+
+Guard sweep, each guard loosened in a copy and restored:
+- `.sort` by registry position: removed (M1), acceptance 2 fails.
+- `new Set` over declared ids: removed (M2), acceptance 2 fails.
+- `[0]` first card with the replaced id: `.at(-1)` (M3), acceptance 2 fails.
+- `sameFile` exception, moved into the bucket filter: removed (M4), acceptance 2 fails.
+- `other === parsed` skip: removed (M5), acceptance 2 fails.
+- `?? []` for an undeclared id: `!`, acceptance 2 fails (T0-MISSING throws).
+- `?.` for a replaced id with no card: `!`, card-replaces-link.test.ts fails 2 tests.
+- A registry filter run only for each declaring card: R3 decision 2 found that two declaring cards keep it linear. Repair: acceptance 1 also runs a registry where every card but the target declares it and every card's title replaces the last card. The guarded filter (M6) and a `find` for the replaced card (M7), the other per-card lookup of the same class, now fail there. The repair hunks handle three input forms: two declaring cards (first assertion pair), all but one declaring (third assertion), and every card replacing a late card (third assertion).
