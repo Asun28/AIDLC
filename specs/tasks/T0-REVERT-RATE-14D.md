@@ -1,7 +1,7 @@
 ---
 id: T0-REVERT-RATE-14D
 title: "`bench/outcome/run.ts` adds the view `summary_reverts_14d` in `views/35-reverts.sql`: per UTC merge week, the base pull requests of `card_merge` whose 14-day window closed by the run time, the pending ones, the mature ones without a merge sha, the mature ones reverted 0 to 336 h after the merge, and the revert rate, withheld after a failed pull request or revert log read (issue 1133)"
-status: todo
+status: merged
 branch: T0-REVERT-RATE-14D
 worktree: D:\wt\AIDLC\T0-REVERT-RATE-14D
 allow_paths:
