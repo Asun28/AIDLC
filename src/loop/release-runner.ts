@@ -544,7 +544,7 @@ export class ReleaseRunner {
     this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, generation: goal.generation, data: { operationId: intent.id, status } });
     const steps = [...attempt.steps.filter((s) => s.name !== stepName), { name: stepName, status, operationId: intent.id }];
     const saved = this.save({ ...attempt, steps, operations: [...attempt.operations, intent.id], evidence: [...attempt.evidence, { id: `op-${intent.id}`, kind: role === 'deploy' ? ('deploy' as const) : ('recovery' as const), createdAt: now, candidateDigest: attempt.candidateDigest, environment, note: exec.detail }] });
-    if (status !== 'running') return this.step(goal, saved);
+    if (status !== 'running' || Date.parse(this.clock()) >= Date.parse(saved.deadline)) return this.step(goal, saved);
     return { attempt: saved, directive: { kind: 'wait', attemptId: saved.id, on: `${phase}:${intent.id}`, narration: `${role} issued (${exec.detail}); exit zero is not completion. Reconcile via provider status lookup.` } };
   }
 

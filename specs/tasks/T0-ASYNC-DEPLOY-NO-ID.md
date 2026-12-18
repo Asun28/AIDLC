@@ -72,7 +72,7 @@ An asynchronous deploy or recover step whose output names no provider operation 
 Issue 1114: such a release waited for ever, because the runner could not look the operation up. A lookup that always answers `running` waited the same way. Option B, a lookup by the idempotency key, was not taken.
 
 ### How / Behaviour
-`issue` in `src/loop/release-runner.ts` maps `issued` with no provider id to UNKNOWN with a fixed error. When the step's operation is not `running`, `issue` continues in the same call, so an UNKNOWN operation gets the `unknown:<ids>` wait. `step` reads the clock again after the provider lookups. It keeps the `operations:<ids>` wait only before the attempt deadline; from the deadline, every open operation goes to `unknownOutcome`.
+`issue` in `src/loop/release-runner.ts` maps `issued` with no provider id to UNKNOWN with a fixed error. When the step's operation is not `running`, or the command ended at or after the attempt deadline, `issue` continues in the same call. An UNKNOWN operation then gets the `unknown:<ids>` wait. `step` reads the clock again after the provider lookups, so a slow command or lookup is judged at the time it ends. It keeps the `operations:<ids>` wait only before the attempt deadline; from the deadline, every open operation goes to `unknownOutcome`.
 
 ### System impact
 CLI/API/state compatibility: `aidlc release next` gives a new wait and stop for these cases. An older ledger record stays readable; a `running` record without an id now ends at the grace.
@@ -87,8 +87,8 @@ Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 The new file `tests/scenarios/release-async-no-id.test.ts` covers acceptance items 1, 2 and 3. Items 1 and 2 failed on the base as the card states.
-Failure cases: no provider id, a lookup that answers `running` past the deadline and the grace, a lookup that crosses either time, and no `statusLookup` bound.
-Evidence and verification limits: the DoD passed on Windows, Node 22. Eight mutants each failed their named test. CI runs the full suite.
+Failure cases: no provider id, a lookup that answers `running` past the deadline and the grace, a deploy or a lookup that crosses either time, and no `statusLookup` bound.
+Evidence and verification limits: the DoD passed on Windows, Node 22. Ten mutants each failed their named test. CI runs the full suite.
 
 ### Risk
 Low: one source file, and only release operations that were already open change.
@@ -108,9 +108,9 @@ Base origin/main 515252ae. RED commit ddd826a7: items 1 and 2 failed as the card
 | Item | Proof | Result |
 |---|---|---|
 | 1 | release-async-no-id.test.ts acceptance 1 | pass; RED on base: record `running`, no error |
-| 2 | release-async-no-id.test.ts acceptance 2, and acceptance 2 with a lookup that crosses the deadline or the grace end (two subtests, R3 decision 2 repair) | pass; RED on base: `operations:<op>` at the deadline; the two subtests fail on candidate 3c962fca (M8) |
+| 2 | release-async-no-id.test.ts acceptance 2, and two table tests of acceptance 2 where a `status-cmd` (R3 decision 2 repair) or a `deploy-cmd` (R3 decision 3 repair) ends at the deadline or after the grace | pass; RED on base: `operations:<op>` at the deadline; M8 fails the `status-cmd` row, M9 and M10 fail the `deploy-cmd` row |
 | 3 | release-async-no-id.test.ts acceptance 3, three subtests | pass on base and candidate |
-| 4 | mutants M1-M8 on the repaired candidate, each in a `git archive` copy with a node_modules junction | M1, M3, M6 fail item 1; M2, M4, M5, M7, M8 fail item 2 |
+| 4 | mutants M1-M10 on the candidate after the decision 3 repair, each in a `git archive` copy with a node_modules junction | M1, M3, M6 fail item 1; M2, M4, M5, M7, M8, M9, M10 fail item 2 |
 | 5 | release.test.ts and release-reissue.test.ts in the DoD; no existing test line changed | pass |
 | 6 | changelog-fragments.test.ts in the DoD | pass |
 | 7 | `npm run typecheck` with `check:tree` | pass |
@@ -121,6 +121,7 @@ Guard sweep, each guard the change adds:
 - `status !== 'running'` continues in the same call; loosened to only `succeeded` or `failed` (M3): item 1 fails.
 - The fixed R1 error; loosened to the command's detail (M6): item 1 fails.
 - The unknown filter widened to `OPEN_OPERATION_STATUSES`; loosened to `intended` and `UNKNOWN` (M7): item 2 fails.
-- R3 decision 2 repair: `settledAt`, the clock read after the lookups, replaces the `now` read before them for the deadline check and `unknownOutcome`; loosened back to `now` (M8): both lookup-crossing subtests of item 2 fail.
+- R3 decision 2 repair: `settledAt`, the clock read after the lookups, replaces the `now` read before them for the deadline check and `unknownOutcome`; loosened back to `now` (M8): the `status-cmd` row of item 2 fails.
+- R3 decision 3 repair: `issue` continues into `step` when the clock after the command is at or after the attempt deadline; check removed (M9) or `>` for `>=` (M10): the `deploy-cmd` row of item 2 fails.
 
-Other tests that `aidlc cards impact` lists for `src/loop/release-runner.ts` ran on the candidate: checkpoint-packet, health-op, journal-lock-refusal, op-clock, ops-cwd, release-lease, release-publication, release-report-step, grace-once, ledger-open-sets and removed-surface; exit 0, 117 tests, 114 pass, 3 skipped, 0 fail. Both runs repeated on the repaired candidate with the same counts. The DoD by hand on the repaired candidate: exit 0, typecheck clean, 49 of 49 tests pass. Changed lines outside the card file after the repair: 128 of budget 137.
+Other tests that `aidlc cards impact` lists for `src/loop/release-runner.ts` ran on the candidate: checkpoint-packet, health-op, journal-lock-refusal, op-clock, ops-cwd, release-lease, release-publication, release-report-step, grace-once, ledger-open-sets and removed-surface; exit 0, 117 tests, 114 pass, 3 skipped, 0 fail. Both runs repeated on the repaired candidate with the same counts. The DoD by hand on the repaired candidate: exit 0, typecheck clean, 49 of 49 tests pass. Changed lines outside the card file after the decision 3 repair: 131 of budget 137.

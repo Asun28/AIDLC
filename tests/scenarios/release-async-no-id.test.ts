@@ -10,7 +10,7 @@ const NO_ID = 'issued with no provider operation id; the status lookup cannot ru
 
 /**
  * A staging goal in DELIVER with candidate c1 and staging approval, removed after test `t`. `call` runs one `release next` on
- * a new runner at `at`; a status lookup sets the clock to `lookup.at` when given.
+ * a new runner at `at`; a deploy or status command sets the clock to its entry in `jumpAt` when given.
  */
 function staged(t: TestContext, deployOut: string, statusOut: string, opsLoad: OpsLoad = opsConfigured({ asyncDeploy: true })) {
   const fx = makeFixture();
@@ -22,11 +22,11 @@ function staged(t: TestContext, deployOut: string, statusOut: string, opsLoad: O
   const rep = fx.controller.report({ goalId, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
   const attemptId = rep.directive.kind === 'release' ? rep.directive.attemptId : '';
   const calls: string[] = [];
-  const lookup: { at?: string } = {};
+  const jumpAt: Record<string, string> = {};
   const script = scriptedRunner({ 'deploy-cmd': { stdout: deployOut }, 'status-cmd': { stdout: statusOut } });
   const runner: typeof script = (command, args, options) => {
     calls.push(command);
-    if (command === 'status-cmd' && lookup.at) fx.clock.now = lookup.at;
+    if (jumpAt[command]) fx.clock.now = jumpAt[command];
     if (calls.length > 20) throw new Error('more than 20 provider commands');
     return script(command, args, options);
   };
@@ -39,7 +39,7 @@ function staged(t: TestContext, deployOut: string, statusOut: string, opsLoad: O
     return make().next(fx.goal(goalId), fx.store.getRelease(attemptId)!);
   };
   const op = () => fx.ops.list({ goalId, kind: 'deploy' })[0]!;
-  return { fx, call, op, calls, deadline, graceEnd: addMs(deadline, 5 * MINUTE_MS), lookup };
+  return { fx, call, op, calls, deadline, graceEnd: addMs(deadline, 5 * MINUTE_MS), jumpAt };
 }
 
 const waitOf = (d: ReleaseDirective) => [d.kind === 'wait' ? d.on : d.kind, d.kind === 'wait' ? d.until : undefined, /aidlc ops reconcile \S+ --status/.test(d.narration)];
@@ -72,21 +72,24 @@ test('T0-ASYNC-DEPLOY-NO-ID acceptance 2: a deploy whose lookup answers running 
   assert.equal(deploys(s.calls), 1, 'one deploy');
 });
 
-test('T0-ASYNC-DEPLOY-NO-ID acceptance 2: a lookup that answers running across the deadline or the grace end is judged at the time after the lookup', async (t) => {
-  await t.test('a lookup that ends at the deadline gives the reconcile wait until the grace end', (t) => {
-    const s = staged(t, 'ok id=dep1', 'running');
-    s.call();
-    s.lookup.at = s.deadline;
-    assert.deepEqual(waitOf(s.call(addMs(s.deadline, -1)).directive), [`unknown:${s.op().id}`, s.graceEnd, true]);
+// The deploy command of the issuing call, or the status lookup of the next call, ends at the deadline or after the grace.
+for (const command of ['status-cmd', 'deploy-cmd']) {
+  test(`T0-ASYNC-DEPLOY-NO-ID acceptance 2: a ${command} that ends at the deadline or after the grace is judged at the time after it`, async (t) => {
+    await t.test('ending at the deadline gives the reconcile wait until the grace end', (t) => {
+      const s = staged(t, 'ok id=dep1', 'running');
+      if (command === 'status-cmd') s.call();
+      s.jumpAt[command] = s.deadline;
+      assert.deepEqual(waitOf(s.call(addMs(s.deadline, -1)).directive), [`unknown:${s.op().id}`, s.graceEnd, true]);
+    });
+    await t.test('ending after the grace gives STOP/time', (t) => {
+      const s = staged(t, 'ok id=dep1', 'running');
+      if (command === 'status-cmd') s.call();
+      s.jumpAt[command] = addMs(s.graceEnd, 1);
+      const end = s.call(addMs(s.graceEnd, -1));
+      assert.deepEqual([end.directive.kind, end.attempt.stop?.reason, end.attempt.stop?.unresolvedOperations, deploys(s.calls)], ['stop', 'time', [s.op().id], 1]);
+    });
   });
-  await t.test('a lookup that ends after the grace gives STOP/time', (t) => {
-    const s = staged(t, 'ok id=dep1', 'running');
-    s.call();
-    s.lookup.at = addMs(s.graceEnd, 1);
-    const end = s.call(addMs(s.graceEnd, -1));
-    assert.deepEqual([end.directive.kind, end.attempt.stop?.reason, end.attempt.stop?.unresolvedOperations], ['stop', 'time', [s.op().id]]);
-  });
-});
+}
 
 test('T0-ASYNC-DEPLOY-NO-ID acceptance 3: no statusLookup bound, a succeeded lookup, and a reconciled provider id', async (t) => {
   await t.test('no statusLookup bound: the lookup records UNKNOWN and the attempt stops for time after the grace', (t) => {
