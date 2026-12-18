@@ -11,6 +11,7 @@ import { loadProjectConfig, resolveWorktreeRoot } from '../../src/config.ts';
 import { Goal, IsoTimestamp } from '../../src/core/types.ts';
 import { runSync, type SyncRunner } from '../../src/probes/exec.ts';
 import { resolveRepoIdentity, resolveStatePaths } from '../../src/state/paths.ts';
+import { StoreError, listJsonFiles, readJson } from '../../src/state/store.ts';
 import { NoDuckdb, queryDuckdb } from './duckdb.ts';
 import { githubTables } from './github.ts';
 import { historyTables } from './history.ts';
@@ -68,14 +69,24 @@ function main(): number {
     tables.usage_errors = read.flatMap((u) => u.errors);
     readOnly.push(...claudeDirs, codexDir);
   }
-  // --cohort: one row per file under <state>/goals that parses under Goal; any other file is skipped.
+  // --cohort: one row per `.json` file under <state>/goals that parses under Goal (the files the goal store lists, so no
+  // lock or temporary file). Each other such file, and a goals directory that is absent or cannot be listed, is one
+  // ingest_errors row of source cohort-goal whose problem is the StoreError code, or `missing directory`.
   const goalsDir = path.join(stateDir, 'goals');
-  const goals = (cohorts.length === 0 || !existsSync(goalsDir) ? [] : readdirSync(goalsDir)).flatMap((name): Row[] => {
+  const unread = (file: string, err: unknown): [] => (tables.ingest_errors.push({ source: 'cohort-goal', path: file, line: null, problem: err instanceof StoreError ? err.code : 'missing directory' }), []);
+  const goalFiles = (): string[] => {
     try {
-      const goal = Goal.safeParse(JSON.parse(readFileSync(path.join(goalsDir, name), 'utf8')));
-      return goal.success ? [{ goalId: goal.data.id, createdAt: instant(goal.data.createdAt), size: goal.data.routing.size }] : [];
-    } catch {
-      return [];
+      return existsSync(goalsDir) ? listJsonFiles(goalsDir) : unread(goalsDir, undefined);
+    } catch (err) {
+      return unread(goalsDir, err);
+    }
+  };
+  const goals = (cohorts.length === 0 ? [] : goalFiles()).flatMap((file): Row[] => {
+    try {
+      const goal = readJson(file, Goal);
+      return goal ? [{ goalId: goal.id, createdAt: instant(goal.createdAt), size: goal.routing.size }] : [];
+    } catch (err) {
+      return unread(file, err);
     }
   });
   const cohortTables: Record<string, Row[]> = cohorts.length === 0 ? {} : { cohorts, goals };
