@@ -27,13 +27,10 @@ const SETUP_FAILED = { log: `${at(1)} Current runner version: '2.337.0'\n${at(1)
 /** Job 456 failed at `Run ruff check .` with a ruff diagnostic in its log. */
 const RUFF_FAILED = {
   log: [`${at(0)} Current runner version: '2.337.0'`, `${at(2)} ##[group]Run ruff check .`, `${at(2)} shell: /usr/bin/bash -e {0}`, `${at(2)} ##[endgroup]`, `${at(2)} src/a.py:1:8: F401 [*] \`os\` imported but unused`, `${at(2)} Found 1 error.`].join('\n'),
-  steps: [
-    { number: 1, name: 'Set up job', conclusion: 'success', started_at: second(0), completed_at: second(0) },
-    { number: 2, name: 'Run ruff check .', conclusion: 'failure', started_at: second(2), completed_at: second(2) },
-  ],
+  steps: [{ number: 1, name: 'Set up job', conclusion: 'success', started_at: second(0), completed_at: second(0) }, { number: 2, name: 'Run ruff check .', conclusion: 'failure', started_at: second(2), completed_at: second(2) }],
 };
 
-/** Card `row.card` at SHIP on the GitHub ship path of account `row.account` and base `row.base`; `checks` is what GitHub reports for HEAD. */
+/** Card `row.card` at SHIP on the GitHub ship path of account `row.account` and base `row.base`; `state.checks` is what GitHub reports for HEAD. */
 function rig(row: Row) {
   const fx = makeFixture({ config: { base: row.base } });
   // A fixed clock after the real one, so the card deadline the CI resume passes as `mergeBy` is not reached.
@@ -72,45 +69,38 @@ function rig(row: Row) {
   const classes = () => fx.events(goalId).filter((e) => e.type === 'CI_CLASSIFIED').map((e) => e.data['class']);
   return { fx, state, run, classes, next: () => runner.next(g(), card, run()) };
 }
-
-for (const row of ROWS) {
-  test(`acceptance 1: pending checks at the CI timeout stay a CI wait on PR 42, then close once green (${label(row)}) [R1] [R2]`, () => {
-    const t = rig(row);
-    try {
-      const before = t.run();
-      const out = t.next();
-      assert.deepEqual([out.directive.kind, t.classes(), t.run().state, t.run().ciWait?.pr], ['wait', ['unknown'], 'WAIT', 42], out.directive.narration);
-      assert.deepEqual([t.run().candidate, t.run().dodReceipt, t.run().effort?.attempts.length], [before.candidate, before.dodReceipt, before.effort?.attempts.length], 'candidate, DoD receipt and attempt count kept');
-      t.state.checks = [{ name: 'check', status: 'completed', conclusion: 'success' }];
-      const green = t.next();
-      assert.deepEqual([green.directive.kind, t.state.pushes], ['close', 1], green.directive.narration);
-    } finally {
-      t.fx.cleanup();
-    }
-  });
-}
-
-for (const row of ROWS) {
-  test(`acceptance 2: job 456 of run 123 failed at Set up job: one rerun of run 123 (${label(row)}) [R1] [R2]`, () => {
-    const t = rig(row);
-    try {
-      t.state.checks = [RED_JOB];
-      const out = t.next();
-      assert.deepEqual([out.directive.kind, t.classes(), t.run().ci.reruns.map((x) => x.runId)], ['ship', ['transient'], ['123']], out.directive.narration);
-    } finally {
-      t.fx.cleanup();
-    }
-  });
-}
-
-test('acceptance 3: job 456 failed at Run ruff check . with a ruff diagnostic: BUILD as a code defect, the DoD receipt cleared [R1] [R2]', () => {
-  const t = rig(ROWS[0]!);
+function withRig(row: Row, body: (t: ReturnType<typeof rig>) => void): void {
+  const t = rig(row);
   try {
-    t.state.checks = [RED_JOB];
-    t.state.job = RUFF_FAILED;
-    const out = t.next();
-    assert.deepEqual([out.directive.kind, t.classes(), t.run().dodReceipt], ['build', ['code-defect'], undefined], out.directive.narration);
+    body(t);
   } finally {
     t.fx.cleanup();
   }
-});
+}
+
+for (const row of ROWS) {
+  test(`acceptance 1: pending checks at the CI timeout stay a CI wait on PR 42, then close once green (${label(row)}) [R1] [R2]`, () => withRig(row, (t) => {
+    const before = t.run();
+    const out = t.next();
+    assert.deepEqual([out.directive.kind, t.classes(), t.run().state, t.run().ciWait?.pr], ['wait', ['unknown'], 'WAIT', 42], out.directive.narration);
+    assert.deepEqual([t.run().candidate, t.run().dodReceipt, t.run().effort?.attempts.length], [before.candidate, before.dodReceipt, before.effort?.attempts.length], 'candidate, DoD receipt and attempt count kept');
+    t.state.checks = [{ name: 'check', status: 'completed', conclusion: 'success' }];
+    const green = t.next();
+    assert.deepEqual([green.directive.kind, t.state.pushes], ['close', 1], green.directive.narration);
+  }));
+}
+
+for (const row of ROWS) {
+  test(`acceptance 2: job 456 of run 123 failed at Set up job: one rerun of run 123 (${label(row)}) [R1] [R2]`, () => withRig(row, (t) => {
+    t.state.checks = [RED_JOB];
+    const out = t.next();
+    assert.deepEqual([out.directive.kind, t.classes(), t.run().ci.reruns.map((x) => x.runId)], ['ship', ['transient'], ['123']], out.directive.narration);
+  }));
+}
+
+test('acceptance 3: job 456 failed at Run ruff check . with a ruff diagnostic: BUILD as a code defect, the DoD receipt cleared [R1] [R2]', () => withRig(ROWS[0]!, (t) => {
+  t.state.checks = [RED_JOB];
+  t.state.job = RUFF_FAILED;
+  const out = t.next();
+  assert.deepEqual([out.directive.kind, t.classes(), t.run().dodReceipt], ['build', ['code-defect'], undefined], out.directive.narration);
+}));
