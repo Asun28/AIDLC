@@ -64,3 +64,71 @@ npm run typecheck && node --test tests/surface/outcome-cohort.test.ts tests/surf
 ```
 - Expected exit code: 0
 - Assertion: item 1 passes with DuckDB present; on 0b76e9d3 it fails as stated. Item 2 holds every existing test of the DoD files.
+
+## PR summary
+
+### What
+`summary_cohort_guards` gets two columns directly after `cards`: `cards_with_usage` and `cards_with_priced_usage`. Before: the `before` cohort of the fixture showed 7 cards and a cost of $0, with no sign that six cards had no usage. After: it shows `cards 7, cards_with_usage 1, cards_with_priced_usage 1`.
+
+### Why / Intent
+The cohort view gave cost per family and unpriced rows only, so a cohort card with no usage row was not visible (issue 1138). The experiment rule says unknown usage is not zero cost. A share column or an allocation of unattributed usage was not taken; the README says how to read the gap from the three counts.
+
+### How / Behaviour
+A new `coverage` CTE joins `cohort_cards` to `usage`, leaves out `same_as_codex` rows as the cost CTEs do, and counts distinct card ids per cohort. The priced count keeps only rows whose `costUsd` is not null, so a cost of 0 counts. A cohort with no such row gets 0.
+Read in this order: `bench/outcome/views/50-cohort.sql`, `tests/surface/outcome-cohort.test.ts`, `bench/outcome/README.md`.
+
+### System impact
+Readers that select columns by name see no change; `run.ts` prints and writes two more columns.
+CLI/API/state compatibility: no command, option or exit code changes. The frozen `current` row of `docs/reliability/rule-retirement.md` and `bench/outcome/summary.json` are not regenerated.
+Performance and resource lifetime: one more aggregate over the cohort cards and their usage rows, in the same DuckDB run.
+Concurrency and locking: Not applicable: the view writes nothing and takes no lock.
+
+### Security
+The view reads the same local tables as before.
+Permissions and trust boundaries: Not applicable: no new reader, writer or process.
+Untrusted input: Not applicable: no new input; the tables are read by the existing schemas.
+Secrets and personal data: Not applicable: the new columns are counts of card ids.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+One new test checks `(cohort, cards, cards_with_usage, cards_with_priced_usage)` on the existing fixture: `before 7 1 1`, `during 5 4 3`, `empty 0 0 0`.
+Failure cases: the fixture holds a $0 row, a `same_as_codex` log, a card with only an unpriced row, a superseded family member and usage of a card outside every cohort. Five mutants of the new SQL each fail the test.
+Evidence and verification limits: the DoD passed on Windows with Node 22 and DuckDB 1.5.6; CI runs the full suite and the build.
+
+### Risk
+Low: two added columns of a measurement view, and no change under `src/`.
+Failure and detection: a wrong count shows in the new test and in the `--cohort` output of `bench/outcome/run.ts`.
+Rollback and state recovery: revert the commit; the change leaves no state.
+
+### Ownership
+Card T0-COHORT-USAGE-COVERAGE, goal g-20261218080443-bfa980, issue 1138.
+
+### Docs
+`bench/outcome/README.md`, Cohort view section, and `changelog.d/T0-COHORT-USAGE-COVERAGE.md`, both in this pull request.
+
+## Attempt evidence
+
+Base: origin/main 834d400f. The paths of this card are unchanged from 2e71186d; the view, the fixture and the README section match the card's diagnosis.
+RED on 416f2caa (the test only, view of the base): `node --test --test-name-pattern T0-COHORT-USAGE-COVERAGE tests/surface/outcome-cohort.test.ts` exits 1, tests 1, fail 1, skipped 0; deepStrictEqual gets `cards_with_usage: undefined` and `cards_with_priced_usage: undefined` in each row.
+Changed lines outside the card file: 14 of budget 23 (50-cohort.sql 5, outcome-cohort.test.ts 5, README 3, fragment 1).
+Environment: Windows, Node 22, DuckDB 1.5.6 on PATH.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-COHORT-USAGE-COVERAGE acceptance 1` in tests/surface/outcome-cohort.test.ts | pass, skipped 0 |
+| 2 | the other 17 tests of tests/surface/outcome-cohort.test.ts; `git diff origin/main...HEAD -U0 -- tests/` shows added lines only | pass |
+| 3 | DoD TAP below; `node --test tests/surface/outcome-*.test.ts` (16 files) | DoD exit 0: check:tree tests 470, pass 470; card tests 22, pass 22, fail 0, skipped 0; exit 0, tests 150, pass 150, fail 0, skipped 0 |
+| 4 | mutant sweep below | M1 to M5 each fail item 1 |
+| 5 | README Cohort view: new bullet (a, b) and new paragraph (c, d, e, f); fragment one line; tests/surface/changelog-fragments.test.ts | pass |
+| 6 | `npm run typecheck` with `check:tree` | pass |
+
+Guard sweep, each mutant alone in the worktree, `node --test --test-name-pattern T0-COHORT-USAGE-COVERAGE tests/surface/outcome-cohort.test.ts`, then restored:
+
+| Mutant | Change | Result |
+|---|---|---|
+| M1 | `count(*)` in place of `count(DISTINCT c.cardId)` in both counts | exit 1, fail 1 |
+| M2 | priced count without `FILTER (WHERE u.costUsd IS NOT NULL)` | exit 1, fail 1 |
+| M3 | priced count with `u.costUsd > 0` | exit 1, fail 1 |
+| M4 | the two columns from `s.families` and `s.priced` of the `cost` CTE | exit 1, fail 1 |
+| M5 | no `coalesce` to 0 | exit 1, fail 1 |
+| R | `NOT u.same_as_codex` dropped from `coverage` | equivalent: exit 0, pass 1. A `same_as_codex` row always has a Codex row of the same card (20-cost.sql:10), so the card is counted anyway, and a `review-log` row has no `costUsd`. The filter stays for the rule of the cost aggregation. |
