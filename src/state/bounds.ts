@@ -16,7 +16,7 @@ type Bound = (typeof BOUNDS)[number];
 
 const ACT_KINDS = ['extensions', 'continuations', 'amendments', 'rulings'] as const;
 type ActCounts = Record<(typeof ACT_KINDS)[number], number>;
-/** One recorded act; `waitMs` is its time after the deadline in force (an extension) or after the stop (a continuation), 0 for the other kinds. */
+/** One recorded act; `waitMs` is its time after the deadline in force (an extension), after the stop (a continuation) or after `raisedAt` of its finding (a ruling), 0 for an amendment. */
 interface Act { kind: keyof ActCounts; at: string; by: string; waitMs: number }
 
 /**
@@ -27,7 +27,7 @@ interface Act { kind: keyof ActCounts; at: string; by: string; waitMs: number }
 export interface BoundStats {
   bounds: { bound: Bound; fired: number; outcomes: { DONE: number; STOP: Partial<Record<StopReason, number>>; open: number } }[];
   extensions: { goalId: string; count: number }[];
-  acts: (ActCounts & { month: string; extensionsAfterDeadline: number; hoursLateMedian: number | null; hoursFromStopMedian: number | null })[];
+  acts: (ActCounts & { month: string; extensionsAfterDeadline: number; hoursLateMedian: number | null; hoursFromStopMedian: number | null; ruledFindingsTimed: number; medianHoursToRuling: number | null })[];
   actors: (ActCounts & { by: string })[];
   stopped: { month: string; reasons: Partial<Record<StopReason, number>> }[];
 }
@@ -70,7 +70,7 @@ function ownerActs(goals: readonly Goal[], runs: readonly CardRun[]): Act[] {
     ...runs.flatMap((r) => [
       ...r.continuations.map((c): Act => ({ kind: 'continuations', at: c.at, by: c.by, waitMs: ms(c.at) - ms(c.stop.at) })),
       ...r.amendments.map((a): Act => ({ kind: 'amendments', at: a.at, by: a.by, waitMs: 0 })),
-      ...r.findings.flatMap(({ ruling }): Act[] => (ruling ? [{ kind: 'rulings', at: ruling.at, by: ruling.by, waitMs: 0 }] : [])),
+      ...r.findings.flatMap(({ ruling, raisedAt }): Act[] => (ruling ? [{ kind: 'rulings', at: ruling.at, by: ruling.by, waitMs: ms(ruling.at) - ms(raisedAt) }] : [])),
     ]),
   ];
 }
@@ -94,7 +94,9 @@ function monthActs([month, acts]: [string, Act[]]): BoundStats['acts'][number] {
   const { extensions, continuations, amendments, rulings } = actCounts(acts);
   const waits = (kind: Act['kind']) => acts.filter((a) => a.kind === kind).map((a) => a.waitMs);
   const late = waits('extensions').filter((wait) => wait > 0);
-  return { month, extensions, extensionsAfterDeadline: late.length, hoursLateMedian: medianHours(late), continuations, hoursFromStopMedian: medianHours(waits('continuations')), amendments, rulings };
+  // A negative interval, or NaN from a time Date.parse cannot read, is left out of the timing only.
+  const timed = waits('rulings').filter((wait) => wait >= 0);
+  return { month, extensions, extensionsAfterDeadline: late.length, hoursLateMedian: medianHours(late), continuations, hoursFromStopMedian: medianHours(waits('continuations')), amendments, rulings, ruledFindingsTimed: timed.length, medianHoursToRuling: medianHours(timed) };
 }
 
 function actCounts(acts: readonly Act[]): ActCounts {
@@ -148,7 +150,8 @@ export function formatBounds(s: BoundStats): string {
   const extended = s.extensions.filter((e) => e.count > 0).map((e) => `${asciiJson(e.goalId)} ${e.count}`);
   const late = (m: BoundStats['acts'][number]) => (m.extensions ? ` (${m.extensionsAfterDeadline} after the deadline${m.hoursLateMedian === null ? '' : `, median ${m.hoursLateMedian.toFixed(1)} h late`})` : '');
   const waited = (m: BoundStats['acts'][number]) => (m.hoursFromStopMedian === null ? '' : ` (median ${m.hoursFromStopMedian.toFixed(1)} h after the stop)`);
-  const acts = s.acts.map((m) => `${m.month} extensions ${m.extensions}${late(m)}, continuations ${m.continuations}${waited(m)}, amendments ${m.amendments}, rulings ${m.rulings}`);
+  const ruled = (m: BoundStats['acts'][number]) => (m.rulings ? ` (${m.ruledFindingsTimed} timed${m.medianHoursToRuling === null ? '' : `, median ${m.medianHoursToRuling.toFixed(1)} h from finding to ruling`})` : '');
+  const acts = s.acts.map((m) => `${m.month} extensions ${m.extensions}${late(m)}, continuations ${m.continuations}${waited(m)}, amendments ${m.amendments}, rulings ${m.rulings}${ruled(m)}`);
   const actors = s.actors.map((a) => `${asciiJson(a.by)} ${ACT_KINDS.map((kind) => `${kind} ${a[kind]}`).join(', ')}`);
   const stopped = s.stopped.map((m) => `${m.month} ${Object.entries(m.reasons).map(([reason, n]) => `${reason} ${n}`).join(', ')}`);
   const line = (label: string, items: string[], none = 'none') => `${label}: ${items.length ? items.join('; ') : none}`;

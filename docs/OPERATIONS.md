@@ -754,17 +754,17 @@ A firing is counted from persisted fields only, never from `detail` text: card b
 
 Owner acts (card T0-BOUNDS-OWNER-ACTS). `summarizeBounds` counts four kinds of act from the records it is given: an entry of `deadlines.extensions` of a goal, an entry of `continuations` of a card run, an entry of `amendments` of a card run, and a finding of a card run that holds a `ruling` (one act per ruled finding, at `ruling.at`). Each counts under the UTC calendar month `YYYY-MM` that is the first seven characters of its `at`.
 
-- `acts` holds one entry per month with at least one act, earliest month first, with `month`, `extensions`, `extensionsAfterDeadline`, `hoursLateMedian`, `continuations`, `hoursFromStopMedian`, `amendments` and `rulings`. An extension counts in `extensionsAfterDeadline` when its `at` is later than the deadline in force before it: `goalDeadline` for the first entry of a goal's `extensions`, and the `newDeadline` of the entry before it for every other entry, in the order of the array. `hoursLateMedian` is the median of `at` minus that deadline over the month's extensions after the deadline, and `hoursFromStopMedian` the median of `at` minus `stop.at` over the month's continuations. Each is in hours, the lower of the two middle values for an even count, rounded to one decimal place, and `null` when the month has no such entry.
+- `acts` holds one entry per month with at least one act, earliest month first, with `month`, `extensions`, `extensionsAfterDeadline`, `hoursLateMedian`, `continuations`, `hoursFromStopMedian`, `amendments`, `rulings`, `ruledFindingsTimed` and `medianHoursToRuling`. An extension counts in `extensionsAfterDeadline` when its `at` is later than the deadline in force before it: `goalDeadline` for the first entry of a goal's `extensions`, and the `newDeadline` of the entry before it for every other entry, in the order of the array. `hoursLateMedian` is the median of `at` minus that deadline over the month's extensions after the deadline, and `hoursFromStopMedian` the median of `at` minus `stop.at` over the month's continuations. Each is in hours, the lower of the two middle values for an even count, rounded to one decimal place, and `null` when the month has no such entry. The interval of a ruled finding is `ruling.at` minus `raisedAt` (card T0-BOUNDS-RULING-TIME). `ruledFindingsTimed` counts the ruled findings of the month of `ruling.at` whose interval is 0 or more, and `medianHoursToRuling` is the median of those intervals by the same rule.
 - `actors` holds one entry per distinct `by` text of the acts, the empty text included, ordered by that text in code unit order, with `by` and the four counts `extensions`, `continuations`, `amendments` and `rulings`.
 - `stopped` holds one entry per month of `stop.at` with at least one card run that is in `STOP`, has a `stop`, and whose goal, when the records given hold it, is neither `DONE` nor stopped with the reason `cancelled`; earliest month first, with `month` and `reasons`, the count of those runs per stop reason in StopReason order with no zero entry.
 
 After the `Extensions:` line, the line form prints:
 
-- `Acts: <month> extensions <n>[ (<m> after the deadline[, median <h> h late])], continuations <n>[ (median <h> h after the stop)], amendments <n>, rulings <n>; ...`, the first bracket when the extensions are above 0, the median inside it when `<m>` is above 0, the continuation bracket when the continuations are above 0, and `<h>` always with one decimal; `Acts: none` when no act is recorded.
+- `Acts: <month> extensions <n>[ (<m> after the deadline[, median <h> h late])], continuations <n>[ (median <h> h after the stop)], amendments <n>, rulings <n>[ (<k> timed[, median <h> h from finding to ruling])]; ...`, the ruling bracket when the rulings are above 0 and its median when `<k>` is above 0, the first bracket when the extensions are above 0, the median inside it when `<m>` is above 0, the continuation bracket when the continuations are above 0, and `<h>` always with one decimal; `Acts: none` when no act is recorded.
 - `By: <by as a JSON string> extensions <n>, continuations <n>, amendments <n>, rulings <n>; ...`; `By: none` when no act is recorded.
 - `Stopped: <month> <reason> <n>[, <reason> <n>]; ...`; `Stopped: none` when no run is counted.
 
-Seven limits of the count:
+Eight limits of the count:
 
 - A time STOP lifted by `aidlc goal extend` is not counted: the extension clears the goal stop and re-admits the time-stopped runs, so the STOP is no longer in either record. The extension count is reported instead.
 - The outcome of a firing is its goal's current state (DONE, STOP/<goal stop reason>, or open), not the first terminal event after the firing; a card-run firing takes the goal named by `run.goalId`.
@@ -773,6 +773,7 @@ Seven limits of the count:
 - An extension granted before a deadline passed and one granted to lift a time stop are both extensions; only `extensionsAfterDeadline` tells them apart.
 - `stopped` counts runs left in `STOP`, a run whose card a later card replaced included; it does not say that anyone is awaited.
 - A ruling is counted per finding, so one occasion on which the owner ruled several findings counts several times.
+- The interval from a finding to its ruling includes review and repair time before the owner could rule, so it does not measure the delay of the owner. A finding with no ruling has no interval. A negative or unreadable interval is left out of the timing only.
 
 ### Review statistics
 

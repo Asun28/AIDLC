@@ -1,0 +1,1 @@
+- T0-BOUNDS-RULING-TIME (issue 1132): `aidlc bounds` gives each month of `acts` `ruledFindingsTimed` and `medianHoursToRuling`, the median hours from `raisedAt` of each ruled finding to its `ruling.at`, and the `Acts:` line prints the count and the median after `rulings <n>`.
