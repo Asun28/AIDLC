@@ -61,3 +61,55 @@ npm run typecheck && node --test tests/surface/evals.test.ts tests/surface/chang
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 3 pass; on main 05bcaac9 they fail as each states. Item 2 passes. Item 4 holds every existing test of the DoD files.
+
+## Attempt evidence
+
+RED on 2cf00b89 (base 9419952c), Windows: `node --test --test-name-pattern T0-EVAL-DUPLICATE-ID tests/surface/evals.test.ts` exits 1, 2 of 3 fail. Item 1: `Missing expected exception: eight identical copies of a.json`. Item 3: the stderr assertion fails with stderr `--skip-model: ` (empty). Item 2 passes.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-EVAL-DUPLICATE-ID acceptance 1` in tests/surface/evals.test.ts | pass |
+| 2 | `T0-EVAL-DUPLICATE-ID acceptance 2` in the same file | pass (also on the base) |
+| 3 | `T0-EVAL-DUPLICATE-ID acceptance 3` in the same file | pass |
+| 4 | the DoD runs every existing test of tests/surface/evals.test.ts; `git diff origin/main...HEAD -U0 -- tests/` shows added lines only | pass |
+| 5 | mutants below, each alone in a `git archive` copy with a node_modules junction | each failed its named tests |
+| 6 | changelog.d/T0-EVAL-DUPLICATE-ID.md; tests/surface/changelog-fragments.test.ts in the DoD | pass |
+| 7 | `npm run typecheck` (includes `check:tree`) in the DoD | pass |
+
+Mutant sweep (item 5) and guard sweep. The change adds one guard: the `first !== undefined` refusal on a repeated id.
+- M1, guard removed (`if (false) throw`): items 1 and 3 fail.
+- M2, ids compared in lower case: item 2 fails with the R1 message for `a` and `A`.
+- M3, map keyed by file contents: item 1 row 2 fails (`Missing expected exception: c.json with the id of b.json`).
+- M4, message names only the second file: item 1 fails.
+
+The tests that `cards impact` lists for the two files ran on the candidate: exec-sync-tree, enum-once, eval-test-temp, evals-exit and templates, 144 pass, 0 fail.
+The sweep cites runner.ts lines of 05bcaac9; on base 9419952c `loadEvals` is at :102 and `runSuite` at :391. The statements still hold.
+
+## PR summary
+
+### What
+`loadEvals` refuses a case file whose id an earlier file of the directory already has. The error names both files and the id.
+
+### Why / Intent
+A copy of a passing case under a new file name counted as one more pass. Eight copies turned 1 of 2 into 9 of 10 and passed the 0.9 gate (issue 1126).
+
+### How / Behaviour
+`loadEvals` keeps a map from case id to file path in file-name order. A second file with a known id throws `eval case files <first> and <second> both have the id <id>`. Ids that differ only in letter case stay separate cases.
+
+### System impact
+`aidlc evals run` loads the cases before it runs any. A repeated id now exits 1 with the message on stderr, also with `--trials`. No check, provider call or temporary checkout runs.
+
+### Security
+No new input, secret or network access. The refusal closes a way to raise the eval pass rate without a real pass.
+
+### Tests and review
+Three new tests in tests/surface/evals.test.ts cover the refusal, letter case and the CLI exit. Four mutants each failed their named tests. R3 reviews the candidate.
+
+### Risk
+Low. A case directory with a repeated id now fails to load. The checked-in `evals/*.json` and `evals/agent/*.json` have no repeated id.
+
+### Ownership
+The aidlc maintainers own `src/evals/runner.ts` and the eval tests.
+
+### Docs
+The changelog fragment states the change. The doc_sync text for docs/OPERATIONS.md, docs/ARCHITECTURE.md and the evals READMEs is written at CLOSE on main.

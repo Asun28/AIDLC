@@ -681,3 +681,49 @@ test('T0-EVAL-SKILL-CHECK acceptance 2: used-skill passes on a Skill tool call n
   const skipped = await runEval(c, new MockProvider(), { cwd, runner, skipModel: true });
   assert.deepEqual(skipped.checks, [{ check: 'used-skill tdd', ok: false, detail: 'no model run' }]);
 });
+
+/** Writes each `[name, case]` pair as `<dir>/<name>`, creating `dir`; `pass` false makes the command check fail. */
+function writeCases(dir: string, files: Array<[string, { id: string; pass?: boolean; checks?: unknown[] }]>): void {
+  mkdirSync(dir, { recursive: true });
+  for (const [name, c] of files) writeFileSync(path.join(dir, name), JSON.stringify({ id: c.id, prompt: 'do it', checks: c.checks ?? [{ type: 'command', command: ['node', '-e', c.pass === false ? 'fail' : 'ok'] }] }));
+}
+
+test('T0-EVAL-DUPLICATE-ID acceptance 1: loadEvals refuses a case file whose id an earlier file has, naming both files and the id [R1]', () => {
+  const { cwd } = setup();
+  const copies = Array.from({ length: 8 }, (_, i): [string, { id: string }] => [`a${i}.json`, { id: 'a' }]);
+  const rows: Array<[string, Array<[string, { id: string; pass?: boolean; checks?: unknown[] }]>, string, string, string]> = [
+    ['eight identical copies of a.json', copies, 'a.json', 'a0.json', 'a'],
+    ['c.json with the id of b.json', [['c.json', { id: 'b', checks: [{ type: 'output-matches', pattern: 'x' }] }]], 'b.json', 'c.json', 'b'],
+  ];
+  for (const [name, extra, first, second, id] of rows) {
+    const dir = path.join(cwd, name.replace(/\W+/g, '-'));
+    writeCases(dir, [['a.json', { id: 'a' }], ['b.json', { id: 'b', pass: false }], ...extra]);
+    const message = `eval case files ${JSON.stringify(path.join(dir, first))} and ${JSON.stringify(path.join(dir, second))} both have the id ${JSON.stringify(id)}`;
+    assert.throws(() => loadEvals(dir), (err: Error) => err.message === message, name);
+  }
+});
+
+test('T0-EVAL-DUPLICATE-ID acceptance 2: ids that differ, also only in letter case, load as separate cases and count once each [R2]', async () => {
+  const { cwd } = setup();
+  const cased = path.join(cwd, 'cased');
+  writeCases(cased, [['a.json', { id: 'a' }], ['b.json', { id: 'b' }], ['upper.json', { id: 'A' }]]);
+  assert.deepEqual(loadEvals(cased).map((c) => c.id), ['a', 'b', 'A']);
+  const ten = path.join(cwd, 'ten');
+  writeCases(ten, Array.from({ length: 10 }, (_, i): [string, { id: string; pass: boolean }] => [`c${i}.json`, { id: `c${i}`, pass: i > 0 }]));
+  const suite = await runSuite(loadEvals(ten), new MockProvider(), { cwd, runner, skipModel: true, threshold: 0.9 });
+  assert.deepEqual([suite.total, suite.passed, suite.gate], [10, 9, 'pass']);
+});
+
+test('T0-EVAL-DUPLICATE-ID acceptance 3: evals run refuses two case files with one id, exits 1 and runs no case, with or without --trials [R3]', () => {
+  const { cwd, evalsDir } = setup();
+  const writes = [{ type: 'command', command: [process.execPath, '-e', "require('fs').writeFileSync('ran.txt', 'x')"] }];
+  writeCases(evalsDir, [['a.json', { id: 'a' }], ['b.json', { id: 'b', pass: false }], ['w1.json', { id: 'w', checks: writes }], ['w2.json', { id: 'w', checks: writes }]]);
+  for (const args of [['--skip-model'], ['--skip-model', '--trials', '1']]) {
+    const state = tempDir('aidlc-evals-state-');
+    const r = spawnSync(process.execPath, [cliMain, 'evals', 'run', ...args], { cwd, encoding: 'utf8', windowsHide: true, env: { ...process.env, AIDLC_STATE_DIR: state } });
+    assert.equal(r.status, 1, `${args.join(' ')}: ${r.stderr}`);
+    assert.ok(/w2\.json" both have the id "w"/.test(r.stderr), `${args.join(' ')}: ${r.stderr}`);
+    assert.equal(r.stdout, '', `${args.join(' ')}: no report`);
+    assert.equal(existsSync(path.join(cwd, 'ran.txt')), false, `${args.join(' ')}: no check ran`);
+  }
+});
