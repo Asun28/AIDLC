@@ -84,7 +84,7 @@ npm run typecheck && node --test tests/surface/install-smoke.test.ts tests/surfa
 Issue 1109: `aidlc init` skips a missing template directory with exit 0, so a package without its templates passed the smoke. Running the smoke before a publish or on pull requests was not taken: the decision of 2026-11-17 keeps the job on pushes only.
 
 ### How / Behaviour
-After the version check, `smoke` runs `git init -q`, `npx --no-install aidlc init` and `npx --no-install aidlc cards validate --json` in the install directory. Each command gets the time left and `killTree`. Between init and validate it reads `aidlc.config.json` as JSON and checks that the aidlc-loop SKILL.md is a regular file and not empty. Validate must print JSON whose `ok` is `true`. The first failing check gives one `FAILED <step> (<how>)` line and starts nothing more of that install.
+After the version check, `smoke` runs `git init -q`, `npx --no-install aidlc init` and `npx --no-install aidlc cards validate --json` in the install directory. Each command gets the time left and `killTree`. Between init and validate it checks that `aidlc.config.json` is a regular file that parses as JSON, and checks that the aidlc-loop SKILL.md is a regular file and not empty. Validate must print JSON whose `ok` is `true`. The first failing check gives one `FAILED <step> (<how>)` line and starts nothing more of that install.
 
 ### System impact
 Only the smoke script and its CI job change.
@@ -100,8 +100,8 @@ Secrets and personal data: Not applicable: the lines hold only the step, the fai
 Dependency changes: Not applicable: no package change.
 
 ### Tests and review
-`tests/surface/install-smoke.test.ts` adds acceptance 1 of the card: twelve failing checks and a SKILL.md directory from R3 decision 2, each with its line and the exact started steps. The fixture of T1-INSTALL-GIT-DEP adds the three new calls; its call list and three start rows change as the card states.
-Failure cases: a package with no templates, each command failure, a missing or broken config, an empty SKILL.md, a SKILL.md directory and four bad validate outputs have a test. Twelve of thirteen loosened guards fail a named test on Windows; the `isFile` guard fails only on Linux, where a directory has a size.
+`tests/surface/install-smoke.test.ts` adds acceptance 1 of the card: twelve failing checks, and a SKILL.md directory and a config directory from R3 decision 2, each with its line and the exact started steps. The fixture of T1-INSTALL-GIT-DEP adds the three new calls; its call list and three start rows change as the card states.
+Failure cases: a package with no templates, each command failure, a missing, broken or directory config, an empty SKILL.md, a SKILL.md directory and four bad validate outputs have a test. Thirteen of fourteen loosened guards fail a named test on Windows; the `isFile` guard fails only on Linux, where a directory has a size.
 Evidence and verification limits: the DoD passed on Windows, Node 22.23.1. An offline replay with real `aidlc init` and `validate` passed for the candidate and failed for a copy without skills. The real CI job with the npm registry was not run: it runs on the push to main.
 
 ### Risk
@@ -117,11 +117,11 @@ No document under docs/ describes the install smoke. The script header, the ci.y
 
 ## Attempt evidence
 
-Base origin/main bb7a404a. The card cites 1074f338; origin/main changes no path of this card since then. Windows, Node 22.23.1. Changed lines outside the card file: 118 (script 32, test 80, ci.yml 5, fragment 1), budget 145.
+Base origin/main bb7a404a. The card cites 1074f338; origin/main changes no path of this card since then. Windows, Node 22.23.1. Changed lines outside the card file: 120 (script 32, test 82, ci.yml 5, fragment 1), budget 145.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `node --test tests/surface/install-smoke.test.ts`, T0-INSTALL-SMOKE-INIT acceptance 1 | RED on bb7a404a code with the new test: exit 1, row 1 gives `tarball: ok 0.2.0` against `tarball: FAILED template (no .claude/skills/aidlc-loop/SKILL.md)`. Passes on the candidate. A thirteenth row from R3 decision 2: init writes SKILL.md as a directory; it passes on the repair. |
+| 1 | `node --test tests/surface/install-smoke.test.ts`, T0-INSTALL-SMOKE-INIT acceptance 1 | RED on bb7a404a code with the new test: exit 1, row 1 gives `tarball: ok 0.2.0` against `tarball: FAILED template (no .claude/skills/aidlc-loop/SKILL.md)`. Passes on the candidate. Two rows from R3 decision 2. Init writes SKILL.md as a directory: passes on the repair; not RED on Windows, where a directory has size 0. Init writes aidlc.config.json as a directory: RED on 57919b46 (EISDIR thrown, no line), passes on the repair. |
 | 2 | Same file, T1-INSTALL-GIT-DEP acceptance 2 and 3 | RED on bb7a404a code: both fail (call list; row 1 keys). Pass on the candidate. `git diff origin/main...HEAD -U0 -- tests/` changes the fixture (with its `mkdirSync` import and the shared `ALL` and `without`), the title of acceptance 2, its call list, the three start rows and the deadline row only. |
 | 3 | Same file, acceptance 1, 4, 5, 6, 7; ci-shard.test.ts; ci-macos.test.ts | Pass unchanged, in the DoD. |
 | 4 | Guard sweep (below), each mutant run alone against the test file | Each of G1 to G12 fails a named test. |
@@ -133,7 +133,8 @@ Base origin/main bb7a404a. The card cites 1074f338; origin/main changes no path 
 Guard sweep, each guard loosened in turn and restored:
 - G1 no `git init`: acceptance 2, 3 and card acceptance 1 fail.
 - G2 no `aidlc init`: acceptance 2, 3, 5 and card acceptance 1 fail.
-- G3 no config existence check (ENOENT thrown): card acceptance 1 fails.
+- G3 no config file check (ENOENT thrown): card acceptance 1 fails.
+- G14 (repair) config checked for existence, not `isFile`: card acceptance 1 fails with EISDIR (config directory row).
 - G4 no config parse: card acceptance 1 fails.
 - G5 no template existence check (`statSync` throws ENOENT): card acceptance 1 fails.
 - G6 no size check: card acceptance 1 fails (an empty SKILL.md).
@@ -143,5 +144,6 @@ Guard sweep, each guard loosened in turn and restored:
 - G10 `ok` not tested: card acceptance 1 fails.
 - G11 no trim before the blank check: card acceptance 1 fails.
 - G12 validate without `--json`: acceptance 2 fails.
-- G13 (R3 decision 2 repair) no `isFile` check: equivalent on Windows, where `statSync` gives a directory size 0 and G6 fails it. On Linux a directory has size 4096 (WSL `stat -c %s`), so the SKILL.md directory row fails there. Not run on Linux: WSL has no Node, and installing one needs the network. CI runs the file on ubuntu-latest.
-- Same class, not changed: an `aidlc.config.json` directory makes `readFileSync` throw EISDIR, so the script ends with an error and exit code 1, not a `FAILED` line. R4 names no step for it.
+- G13 (R3 decision 2 repair) no `isFile` check: equivalent on Windows, where `statSync` gives a directory size 0, so the kept size check fails it. On Linux a directory has size 4096 (WSL `stat -c %s`), so the SKILL.md directory row fails there. Not run on Linux: WSL has no Node, and installing one needs the network. CI runs the file on ubuntu-latest.
+- Repair input forms. SKILL.md stat: no entry (`undefined`, G5 row), empty file (G6 row), directory (G13 row), non-empty file (acceptance 2). Config stat: no entry (G3 row), directory (G14 row), file that is not JSON (G4 row), JSON file (acceptance 2). A stat error other than ENOENT (EACCES, or ENOTDIR on POSIX) still throws and ends the run; no test covers it.
+- Repros: `aidlc review repro` records F1 with the test file.
