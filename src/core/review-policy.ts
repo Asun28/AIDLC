@@ -259,9 +259,9 @@ function decideFromLedger(ledger: ReviewLedger, classified: ClassifiedVerdict, r
   }
 }
 
-/** Dedupe key for shared review admission (MS3). */
-export function reviewRequestKey(parts: { repository: string; candidateDigest: string; base: string; policyVersion: string; reviewer: string }): string {
-  return [parts.repository, parts.candidateDigest, parts.base, parts.policyVersion, parts.reviewer].map((p) => p.trim().toLowerCase()).join('|');
+/** Dedupe key for shared review admission (MS3); the ship's request adds the stage `ship`, which no formal request has (card T0-SHIP-REQUEST-STAGE). */
+export function reviewRequestKey(parts: { repository: string; candidateDigest: string; base: string; policyVersion: string; reviewer: string; stage?: string }): string {
+  return [parts.repository, parts.candidateDigest, parts.base, parts.policyVersion, parts.reviewer, ...(parts.stage ? [parts.stage] : [])].map((p) => p.trim().toLowerCase()).join('|');
 }
 
 const R3_PREFIX = 'r3:';

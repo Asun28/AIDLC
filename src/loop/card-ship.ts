@@ -114,9 +114,19 @@ export function ship(deps: ShipDeps, goal: Goal, card: Card, run: CardRun, resum
     deps.journal(goal.id).append({ type: 'OPERATION_INTENT', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { operationId: op.id, kind: 'merge', candidateDigest } });
   }
   // Shared review admission (MS3): one request per candidate/base/policy/reviewer. A resume makes no review request (R4).
-  const key = resume !== undefined ? undefined : reviewRequestKey({ repository: goal.repository, candidateDigest, base: deps.config.base, policyVersion: deps.config.reviewPolicyVersion, reviewer: deps.config.reviewer });
+  const parts = { repository: goal.repository, candidateDigest, base: deps.config.base, policyVersion: deps.config.reviewPolicyVersion, reviewer: deps.config.reviewer };
+  const requester = `${goal.id}:${card.id}`;
+  const key = resume !== undefined ? undefined : reviewRequestKey({ ...parts, stage: 'ship' });
   if (key !== undefined) {
-  let enq = deps.queue.enqueue({ pool: goal.reviewPool, repository: goal.repository, candidateDigest, base: deps.config.base, policyVersion: deps.config.reviewPolicyVersion, reviewer: deps.config.reviewer, requester: `${goal.id}:${card.id}`, deadline: run.deadline, now });
+  // The key without the stage is a formal request's, or one an earlier version's ship shared with it (card T0-SHIP-REQUEST-STAGE).
+  const sharedKey = reviewRequestKey(parts);
+  const shared = deps.queue.get(sharedKey);
+  if (shared?.state === 'running') {
+    if (recorded) deps.ops.markResult(op.id, 'cancelled', { error: 'joined running review request' }, now);
+    return deps.waitOn(run, card, `review:${sharedKey}`, 60, 'A matching review is already running in the shared pool; join it instead of launching another.');
+  }
+  if ((shared?.state === 'queued' || shared?.state === 'retry-after') && shared.requesters.every((r) => r === requester)) deps.queue.cancel(sharedKey, 'superseded by the ship request of the same candidate', now);
+  let enq = deps.queue.enqueue({ ...parts, pool: goal.reviewPool, stage: 'ship', requester, deadline: run.deadline, now });
   if (enq.status === 'completed') {
     // Same candidate shipped again (no-verdict retry or CI rerun): the request is requeued in order; the
     // ledger's allowances (one no-verdict retry, one rerun) decide whether it may run at all.

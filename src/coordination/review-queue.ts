@@ -26,6 +26,7 @@ export interface EnqueueInput {
   base: string;
   policyVersion: string;
   reviewer: string;
+  stage?: string;
   requester: string;
   deadline: string;
   now?: string;

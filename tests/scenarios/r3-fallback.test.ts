@@ -1024,3 +1024,52 @@ test('T1-REVIEW-POLICY-PIN R3 decisions 1-2: a ship whose merge base read fails 
     fx.cleanup();
   }
 });
+
+/** The primary R3 passes; then a runner with the top-level `reviewer` given ships. Returns the formal request's key (card T0-SHIP-REQUEST-STAGE). */
+async function shipAfterPrimaryPass(reviewer: string, withFallback: boolean, before?: (s: Awaited<ReturnType<typeof atReview>>, formalKey: string) => void) {
+  const s = await atReview(withFallback);
+  const f = await s.runner.formalReview(s.g(), s.card, s.run);
+  assert.equal(f.classified.outcome, 'pass');
+  const [formal] = s.fx.queue.list();
+  before?.(s, formal!.key);
+  const r = s.makeRunner({ ...s.fx.config, reviewer }).next(s.g(), s.card, f.run);
+  const merges = s.fx.ops.list({ goalId: s.goalId, kind: 'merge' }).map((o) => o.status);
+  const state = (q: { pool: string; state: string } | undefined) => [q?.pool, q?.state];
+  return { s, kind: r.directive.kind, narration: r.directive.narration, shipCalls: s.ship.requests.length, merges, formal: state(s.fx.queue.get(formal!.key)), others: s.fx.queue.list().filter((q) => q.key !== formal!.key).map(state) };
+}
+
+for (const [row, reviewer, withFallback] of [['primary with a fallback', 'primary', true], ['PRIMARY with a fallback', 'PRIMARY', true], ['ship with a fallback', 'ship', true], ['primary without a fallback', 'primary', false]] as Array<[string, string, boolean]>) {
+  test(`T0-SHIP-REQUEST-STAGE acceptance 1: reviewer ${row}: the ship has its own request in the goal pool and ships once [R1] [R2]`, async () => {
+    const t = await shipAfterPrimaryPass(reviewer, withFallback);
+    try {
+      assert.deepEqual([t.kind, t.shipCalls, t.merges], ['close', 1, ['succeeded']], t.narration);
+      assert.deepEqual(t.formal, [withFallback ? 'default/primary' : 'default', 'completed']);
+      assert.deepEqual(t.others, [['default', 'completed']]);
+    } finally {
+      t.s.fx.cleanup();
+    }
+  });
+}
+
+for (const [row, setup, formalEnd] of [
+  ['queued', () => {}, 'cancelled'],
+  ['held with retry-after', (s, key) => s.fx.queue.hold(key, '2099-01-01T00:00:00.000Z', '429', s.fx.now()), 'cancelled'],
+  ['joined by another card', (s, key) => {
+    const q = s.fx.queue.get(key)!;
+    s.fx.queue.enqueue({ pool: q.pool, repository: q.repository, candidateDigest: q.candidateDigest, base: q.base, policyVersion: q.policyVersion, reviewer: q.reviewer, requester: 'g-20260911000000-000000:T1-ELSE', deadline: q.deadline, now: s.fx.now() });
+  }, 'queued'],
+] as Array<[string, (s: Awaited<ReturnType<typeof atReview>>, key: string) => void, string]>) {
+  test(`T0-SHIP-REQUEST-STAGE acceptance 2: a formal request an earlier ship requeued, ${row}: the ship ships from the goal pool [R1] [R4] [R5]`, async () => {
+    const t = await shipAfterPrimaryPass('primary', true, (s, key) => {
+      s.fx.queue.requeue(key, s.fx.now());
+      setup(s, key);
+    });
+    try {
+      assert.equal(t.kind, 'close', t.narration);
+      assert.deepEqual(t.formal, ['default/primary', formalEnd]);
+      assert.deepEqual(t.others, [['default', 'completed']]);
+    } finally {
+      t.s.fx.cleanup();
+    }
+  });
+}
