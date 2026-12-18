@@ -1,7 +1,7 @@
 ---
 id: T0-AUDIT-TEST-GAPS
 title: "Tests pin the worktree of every git call of ship and publish, equal and successive deadline extensions, the grace remainder and the effort ladder's progress and harder-problem checks, and report an unavailable process listing as skipped (issues 1103, 1105, 1106, 1110)"
-status: todo
+status: merged
 branch: T0-AUDIT-TEST-GAPS
 worktree: D:\wt\AIDLC\T0-AUDIT-TEST-GAPS
 allow_paths:
