@@ -1,7 +1,7 @@
 ---
 id: T0-EVAL-SUITE-QUOTA
 title: "The eval suite stops at the first quota hold, makes no further provider call, and fails its gate with the held case, the retry time and the cases not run (issue 1121)"
-status: todo
+status: merged
 branch: T0-EVAL-SUITE-QUOTA
 worktree: D:\wt\AIDLC\T0-EVAL-SUITE-QUOTA
 allow_paths:
@@ -62,75 +62,3 @@ npm run typecheck && node --test tests/surface/evals.test.ts tests/surface/chang
 ```
 - Expected exit code: 0
 - Assertion: item 1 passes; on main 05bcaac9 it fails as it states. Item 2 passes. Item 3 holds every existing test of the DoD files.
-
-## PR summary
-
-### What
-`aidlc evals run` without `--trials` or `--variant` now stops at the first quota hold and fails the gate. Before: nine passes and a held last case gave `gate: pass` at 0.9. After: the same run gives `gate: fail` and `quotaHold: {"id":"e9","retryAfterMs":60000,"notRun":[]}`.
-
-### Why / Intent
-After a quota hold the suite went on and made one more provider call for each remaining case (issue 1121). A held case counted only as a failed check, so the gate could still pass. Option B of the issue, a resume of the cases not run, was not taken; the caller decides when to run again.
-
-### How / Behaviour
-`runSuite` wraps the provider to read the outcome of each case. At the outcome `quota` it stops, records the held case, its `retryAfterMs` and the ids of the cases not run, and fails the gate. `runTrials` uses the same wrapper in place of its own copy.
-Read in this order: `src/evals/runner.ts`, `tests/surface/evals.test.ts`.
-
-### System impact
-The result of `runSuite` gets the optional field `quotaHold`; `total`, `passed` and `passRate` count the cases that ran.
-CLI/API/state compatibility: a held suite now exits 1 through the existing gate check. A run with no hold, and a run under `--skip-model`, give the same result object as before.
-Performance and resource lifetime: a held suite makes fewer provider calls and creates fewer temporary checkouts.
-Concurrency and locking: Not applicable: no lock or shared record changes.
-
-### Security
-The change reads one more field of the provider result.
-Permissions and trust boundaries: Not applicable: no new reader, writer or process.
-Untrusted input: `retryAfterMs` is copied from the provider result as it is; nothing acts on it.
-Secrets and personal data: Not applicable: the new field holds case ids and a number.
-Dependency changes: Not applicable: no package changes.
-
-### Tests and review
-Two new tests in `tests/surface/evals.test.ts`. The first holds case 0, 4 or 9 of ten and checks the call count, the counts, the gate and `quotaHold`. The second checks that a failed check and a model error do not stop the suite.
-Failure cases: a hold on the first, a middle and the last case; a failed check; a model error.
-Evidence and verification limits: the DoD passed on Windows with Node 22. CI runs the full suite and the build.
-
-### Risk
-Low: one loop in the eval runner, and one shared wrapper.
-Failure and detection: a wrong stop shows as a failed gate and exit 1 from `aidlc evals run`, with `quotaHold` in the `--json` result.
-Rollback and state recovery: revert the commit; the change leaves no state.
-
-### Ownership
-Card T0-EVAL-SUITE-QUOTA, goal g-20261218080425-7ab306, issue 1121.
-
-### Docs
-`changelog.d/T0-EVAL-SUITE-QUOTA.md` in this pull request. The doc_sync step updates `docs/OPERATIONS.md`, `docs/ARCHITECTURE.md` and both evals READMEs after merge.
-
-## Attempt evidence
-
-Base: main 834d400f (the card's base 828b45cf plus PRs 1151 and 1155 of the same group). The premises held: `runSuite` ran every case and gated on the pass rate alone; `runTrials` held its own provider wrapper.
-RED on 8f71baa1 (tests only): `node --test --test-name-pattern T0-EVAL-SUITE-QUOTA tests/surface/evals.test.ts` exits 1, tests 5, pass 1, fail 4. Row e0 fails `expected: 1, actual: 10`; row e9 fails on the gate `pass`. Item 2 passes.
-Changed lines outside the card file: 73 of budget 90 (src/evals/runner.ts 41, tests/surface/evals.test.ts 31, the fragment 1).
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-EVAL-SUITE-QUOTA acceptance 1`, rows e0, e4, e9 | pass |
-| 2 | `T0-EVAL-SUITE-QUOTA acceptance 2` | pass |
-| 3 | every existing test of the DoD files; `git diff 834d400f -U0 -- tests/` adds lines only | pass |
-| 4 | mutant sweep below, each in a `git archive` copy | each failed its named tests |
-| 5 | `tests/surface/changelog-fragments.test.ts` | pass |
-| 6 | `npm run typecheck` (tsc and `check:tree`) | pass |
-
-Guard sweep (each loosened form run alone, with `--test-name-pattern T0-EVAL-SUITE-QUOTA`):
-
-| Guard | Loosened form | Failed test |
-|---|---|---|
-| M1 `break` after the hold | loop goes on | acceptance 1, rows e0 and e4 |
-| M2 `!quotaHold &&` in the gate | gate ignores the hold | acceptance 1, row e9 |
-| M3 `outcome !== 'quota'` | any outcome other than `ok` stops | acceptance 2 |
-| M4 `slice(i + 1)` | `notRun` starts at the held case | acceptance 1, rows e0, e4, e9 |
-| M5 `retryAfterMs` in `quotaHold` | field left out | acceptance 1, rows e0, e4, e9 |
-| M6 `quotaHold` key only on a hold | key always present | acceptance 2 |
-
-equivalent: `take()` clears the last result. Each `runEval` with a model makes exactly one call or stops the loop at a checkout error, and under `skipModel` no call is made, so a stale result is never read.
-
-DoD on the candidate, Windows, Node 22: exit 0; typecheck 470 pass, evals and changelog-fragments 51 pass, 0 fail.
-The tests `cards impact` lists for the two files, with `tests/surface/evals-exit.test.ts`: 202 pass, 0 fail.
