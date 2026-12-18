@@ -78,7 +78,9 @@ checks that exit 0/1. No model-graded opinions.
   (the base), on the pass rate alone: `better` or `worse` for HEAD when
   the two pass-rate ranges do not overlap, `no-measurable-difference` when they do, and `inconclusive`
   when either side has fewer than 3 trials or a model error or quota hold
-  in any trial. A quota hold stops the run. A case whose prompt or checks
+  in any trial, or when a temporary checkout cannot be created, which
+  stops the run; the report keeps the partial counts and the error. A
+  quota hold stops the run. A case whose prompt or checks
   differ at the ref runs from the HEAD copy on both sides, and the report
   notes it. The exit code is 0 for any verdict and 1 when a temporary
   checkout cannot be created; the threshold does not apply. `--trials`
