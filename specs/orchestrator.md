@@ -37,7 +37,7 @@ Ledger (`src/state/orch-ledger.ts`)
 - R18. The claim record shall hold the item id, the member ids, the session, the claim time, a generation, and for each member the goal id once bound.
 
 Commands (`src/cli/main.ts`)
-- R19. The command `aidlc orch` shall print one JSON directive with `kind` `dispatch`, `wait` or `idle`, the CPU busy percentage, the lane target, the running and free lanes, the items, the holds and the reasons, and write no file.
+- R19. The command `aidlc orch` shall print one JSON directive with `kind` `dispatch`, `wait` or `idle`, the CPU busy percentage, the lane target, the running and free lanes, the items, the holds and the reasons, and write no file. WHERE `--lane-cap N` is given, with N an integer from 1 to 16, the lane target shall be the smaller of the `laneTarget` result and N (card T0-ORCH-LANE-CAP).
 - R20. The command `aidlc orch` shall resolve the session without creating `STATE/session-default`.
 - R21. WHEN `aidlc orch claim ITEM` runs, the ledger section shall rebuild the item from the current registry, goals and ledger, and record the claim only when the same item id is ready with the same members and is `resourcesDisjoint` with every live claim member not bound to a terminal goal and every non-terminal goal.
 - R22. IF the claim check of R21 fails, THEN the command `aidlc orch claim` shall exit 1, name the failing check, and write nothing.
@@ -107,6 +107,7 @@ Main flow of the orchestrator:
 items: OrchItem[], holds: OrchHold[], reasons: string[] }`.
 The brief view of `aidlc orch --brief`, printed after the `OrchDirective` parse:
 `{ kind, cpuBusy, lanes, items, reasons, holdCount: number }`, where `holdCount` is the number of holds.
+`aidlc orch [--brief] --lane-cap <n>` puts the smaller of the CPU target and `n`, 1 to 16, in `lanes.target`; it adds no field.
 `OrchItem`: `{ id, kind: 'card'|'group', cards: CardId[], model, effort }`.
 `OrchLedger`: `{ claims: OrchClaim[], holds: OrchHold[], verdicts: OrchVerdict[],
 unholds: OrchUnhold[] }`, with `OrchClaim` `{ item, cards, session, at, generation,

@@ -1066,7 +1066,7 @@ The session records, the version records and the cache: docs/ARCHITECTURE.md, Pe
 `aidlc orch` lets one session keep several lanes busy, each lane one fresh implementer subagent on one member card of an item (goal orchestrator, cards T1-ORCH-*). A group item runs its member cards in order, one fresh lane each, under one claim (card T0-LANE-FRESH-AGENT). The `orch` skill gives the loop and the lane procedure. The CLI starts no agent: the session starts each lane.
 
 ```bash
-aidlc orch [--brief]
+aidlc orch [--brief] [--lane-cap <n>]
 aidlc orch claim <item>
 aidlc orch bind <item> --card <id> --goal <id> --generation <n>
 aidlc orch release <item> --generation <n> [--force --reason <text>]
@@ -1080,7 +1080,7 @@ Each subcommand prints JSON. A refused change exits 1, names the failed check on
 
 The directive. `aidlc orch` prints one JSON object and writes no file: `kind`, `cpuBusy`, `lanes` (`target`, `running`, `free`), `items`, `holds` and `reasons`. Each item has `id`, `kind` (`card` or `group`), `cards`, the implementer `model` and the highest baseline `effort` of its cards. `kind` is `wait` when no lane is free, `idle` when lanes are free and no item is ready, and `dispatch` with 1 to `free` items otherwise. `reasons` names each ready item left out because it is not `resourcesDisjoint` with a running card. A member of a live claim that is bound to a terminal goal is not a running card (card T0-ORCH-TERMINAL-MEMBER). `aidlc orch --brief` validates the same directive, then prints `kind`, `cpuBusy`, `lanes`, `items`, `reasons` and `holdCount`, the number of holds, in place of `holds` (card T0-ORCH-BRIEF, issue 1136). `aidlc orch holds` prints each hold.
 
-Lane target. `aidlc orch` reads the times of `os.cpus()` twice, 1 second apart, and takes the busy percentage of all logical CPUs; a sample it cannot read counts as 100. Busy below 40 gives `orch.maxLanes` lanes, 40 to 70 gives the larger of `orch.maxLanes - 1` and `orch.minLanes`, and above 70 gives `orch.minLanes` (defaults 3 and 5, each 1 to 16). The running lanes are the live claims plus the non-terminal goals that no live claim binds; the free lanes are the target less the running lanes, at least 0.
+Lane target. `aidlc orch` reads the times of `os.cpus()` twice, 1 second apart, and takes the busy percentage of all logical CPUs; a sample it cannot read counts as 100. Busy below 40 gives `orch.maxLanes` lanes, 40 to 70 gives the larger of `orch.maxLanes - 1` and `orch.minLanes`, and above 70 gives `orch.minLanes` (defaults 3 and 5, each 1 to 16). The running lanes are the live claims plus the non-terminal goals that no live claim binds; the free lanes are the target less the running lanes, at least 0. `aidlc orch --lane-cap N`, with N an integer from 1 to 16, sets the target of that call to the smaller of the CPU target and N (card T0-ORCH-LANE-CAP, issue 1141). The cap may go below `orch.minLanes` and never raises the target. It writes nothing and limits no `claim`. A session that polls with a lower target repeats `aidlc orch --brief --lane-cap 2`. Any other value exits 1 with `aidlc: --lane-cap must be an integer from 1 to 16, not <the value as a JSON string>`.
 
 Ready cards. A card is ready when its status is `todo`, it has no `superseded_by` field, every `depends_on` card is merged, and no non-terminal goal, hold or live claim names it. Items follow registry order.
 
