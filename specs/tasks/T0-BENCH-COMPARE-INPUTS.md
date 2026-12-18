@@ -1,7 +1,7 @@
 ---
 id: T0-BENCH-COMPARE-INPUTS
 title: "`aidlc review bench compare` gives `inconclusive` when a saved report selected no case, and appends to the reason the count and first three ids of the cases whose file hashes differ, keeping the verdict (issue 1134)"
-status: todo
+status: merged
 branch: T0-BENCH-COMPARE-INPUTS
 worktree: D:\wt\AIDLC\T0-BENCH-COMPARE-INPUTS
 allow_paths:
@@ -78,19 +78,3 @@ npm run typecheck && node --test tests/surface/review-bench.test.ts tests/surfac
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on 0a248a92 each fails as it states. Item 3 holds the pinned docs. Item 4 holds every existing test of the DoD files.
-
-## Attempt evidence
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-BENCH-COMPARE-INPUTS acceptance 1` | RED on df9fc6e9 (test only on 301988ad): exit 1, no-measurable-difference for two empty reports; passes on the candidate |
-| 2 | `T0-BENCH-COMPARE-INPUTS acceptance 2` | RED on df9fc6e9: recall reason without the suffix; passes on the candidate. It also asserts an id only one side hashes (R6) and the bound of three ids at 3 and 4 changed ids (R4) |
-| 3 | `T1-REVIEW-BENCH acceptance 9` | passes with the two new parts of the compare paragraph in docs/OPERATIONS.md and `OPERATIONS_SECTION` |
-| 4 | the other tests of the DoD files | pass; existing test lines changed: the compare paragraph of `OPERATIONS_SECTION` only, plus one import line |
-| 5 | mutants N1 to N12, each alone in a copy with a node_modules junction, `--test-name-pattern T0-BENCH-COMPARE-INPUTS` | N1 fails item 1; N2 fails items 1 and 2; N3 to N12 each fail item 2 |
-| 6 | `tests/surface/changelog-fragments.test.ts` | passes |
-| 7 | `npm run typecheck` (check:tree included) | exit 0 |
-
-Guard sweep, each guard of the change loosened alone: suffix bound `> 3` to `> 2` and to `> 4` fails item 2; `slice(0, 3)` to `slice(0, 4)` fails item 2; plural `> 1` to `> 0` fails item 2; the `!changed.length` early return removed fails items 1 and 2; the empty check removed fails item 1; regex, id-twice, `has`, sort and JSON quoting are N4, N5, N6, N7 and N8.
-
-`aidlc cards impact` files for bench.ts (11 files: tests/core/review-reasons and the ten under tests/surface/ the sweep names): 89 pass, 0 fail, 0 skipped.
