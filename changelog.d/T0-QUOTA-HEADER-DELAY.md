@@ -1,0 +1,1 @@
+- T0-QUOTA-HEADER-DELAY (issue 1104): a claude-api quota hold takes its delay from `retry-after-ms`, else from `retry-after` in seconds, skips a header value that is not a finite number above 0, and keeps that delay on an error event of a 200 stream that the word rule holds.

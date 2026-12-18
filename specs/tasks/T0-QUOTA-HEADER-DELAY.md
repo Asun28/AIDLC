@@ -67,3 +67,70 @@ npm run typecheck && node --test tests/surface/claude-api-retry-delay.test.ts te
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on bcd3a65b each fails as it states. Item 4 holds every existing test of the DoD files.
+
+## Attempt evidence
+
+Attempt 1, base origin/main 8f137513, Windows, Node 22. RED commit 3dac2bb4: `node --test tests/surface/claude-api-retry-delay.test.ts` exits 1, 8 of 19 tests fail, each on `retryAfterMs` as the card states.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/claude-api-retry-delay.test.ts`, 13 acceptance 1 rows | pass; RED on base: rows 2500, 2500+3, 1500+3 and `retry-after: Infinity` fail |
+| 2 | same file, 5 acceptance 2 rows | pass; RED on base: the first three rows fail, the last two pass |
+| 3 | same file, acceptance 3 | pass; RED on base: no `retryAfterMs` on the first call |
+| 4 | DoD files `claude-api-deadline`, `providers`, `parse-guard`, `quota-delay-bound`; `git diff origin/main...HEAD -U0 -- tests/` adds one new file only | pass; parse-guard.ts stays at 30 lines |
+| 5 | mutant sweep below, each mutant in its own copy with a node_modules junction | each mutant fails its named items |
+| 6 | `changelog.d/T0-QUOTA-HEADER-DELAY.md`; `tests/surface/changelog-fragments.test.ts` | pass |
+| 7 | `npm run typecheck` (check:tree included) in the DoD | pass |
+
+Impacted tests outside the DoD (`aidlc cards impact`): removed-surface, review-policy, t0-flow and pre-review give 269 pass, 0 fail.
+
+Guard sweep (acceptance 5 mutants; each loosened form, then the tests that failed):
+
+| Mutant | Loosened form | Failed tests |
+|---|---|---|
+| M1 | no `retry-after-ms` read | item 1 rows 1-3; item 2 rows 2-3 |
+| M2 | `retry-after` before `retry-after-ms` | item 1 rows 2-3; item 2 row 2 |
+| M3 | `ms > 0` without `Number.isFinite` | item 1, the two `Infinity` rows |
+| M4 | `Number.isFinite` without `ms > 0` | item 1 rows 4, 5, 7, 8, 10, 12; item 2 rows 1 and 4 |
+| M5 | the word rule drops the caller delay | item 2 rows 1-3; item 3 |
+| M6 | a caller delay without a hold | item 2 row 5 (`api_error`); item 3 |
+| M7 | the text delay before the caller delay | item 3 |
+
+## PR summary
+
+### What
+A claude-api quota hold now takes its delay from `retry-after-ms`, else from `retry-after` in seconds. A header value that is not a finite number above 0 gives no delay. An `overloaded_error` or `rate_limit_error` event in a 200 stream keeps the header delay.
+
+### Why / Intent
+Issue 1104. The provider read only `retry-after`, so a 429 with `retry-after-ms: 2500` had no delay, and `retry-after: Infinity` gave `Infinity`. A streamed error event lost the header delay, because the word rule dropped the caller delay. The SDK reads `retry-after-ms` first, so the provider now uses the same order.
+
+### How / Behaviour
+`ClaudeApiProvider.complete` reads the two headers in SDK order and passes the first valid delay to `detectQuotaHold`. `detectQuotaHold` keeps a caller delay on a word-rule hold before a delay read from the text. A result with no hold still has no delay.
+
+### System impact
+A caller that waits on `retryAfterMs` now waits the time the API asked for. A 500 and a streamed `api_error` stay errors with no delay.
+CLI/API/state compatibility: No command, option, exit code, configuration key or stored record changes. Other callers of `detectQuotaHold` pass no delay, so their results stay the same.
+Performance and resource lifetime: Not applicable: the change reads two headers of an error that already exists.
+Concurrency and locking: Not applicable: no lock, file or process is added.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, permission or process.
+Untrusted input: The response headers are parsed with `Number`, and only a finite value above 0 is used.
+Secrets and personal data: Not applicable: no new output to logs or records.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+`tests/surface/claude-api-retry-delay.test.ts` is new. It builds an SDK client with `maxRetries` 0 and a test fetch, so it makes no network or model call. It covers 13 terminal rows, 5 streamed rows and the `detectQuotaHold` rule.
+Failure cases: Text, `0`, negative and `Infinity` header values, a 500, a streamed `api_error` and no header each have a row.
+Evidence and verification limits: The DoD passed on Windows with Node 22; the Attempt evidence of the card has the counts. Seven mutants each failed their named tests. The full suite runs in CI only.
+
+### Risk
+Low: the change touches only the delay of an SDK error result.
+Failure and detection: A wrong delay makes a caller retry early or late; the result's `retryAfterMs` shows the value.
+Rollback and state recovery: Revert the merge commit. The change leaves no stored state.
+
+### Ownership
+Card T0-QUOTA-HEADER-DELAY, goal g-20261218104219-745d7b, issue 1104.
+
+### Docs
+The changelog fragment is new. `docs/OPERATIONS.md` gets one sentence at CLOSE, as the card's `doc_sync` states.
