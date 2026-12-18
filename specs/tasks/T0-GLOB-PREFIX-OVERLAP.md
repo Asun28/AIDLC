@@ -1,7 +1,7 @@
 ---
 id: T0-GLOB-PREFIX-OVERLAP
 title: "`aidlc orch`, `selectArc` and `[CARD-PARALLEL-OVERLAP]` read an `allow_paths` entry with `*`, `?` or `[` as its text before the first of them, so `eval/x/probes/**` no longer overlaps `src/a.ts` (issue 1174)"
-status: todo
+status: merged
 branch: T0-GLOB-PREFIX-OVERLAP
 worktree: D:\wt\AIDLC\T0-GLOB-PREFIX-OVERLAP
 allow_paths:
