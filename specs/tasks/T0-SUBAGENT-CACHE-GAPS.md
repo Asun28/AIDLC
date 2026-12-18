@@ -74,3 +74,48 @@ npm run typecheck && node --test tests/surface/outcome-usage.test.ts tests/surfa
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass with DuckDB present; on b9357179 they fail as each states. Item 3 holds every existing test of the DoD files.
+
+## PR summary
+
+### What
+`bench/outcome/run.ts` prints a new view, `summary_subagent_cache_gaps`. It counts Claude Code subagent requests and cache tokens per model and gap band.
+
+### Why / Intent
+Issue 1144 asks how many subagent cache writes follow a long gap. `summary_cache_share` averages all requests and cannot show this.
+
+### How / Behaviour
+The view orders the requests of each session, agent and model by instant, with offsets. It puts each request in `first`, `<300`, `300-<3600`, `>=3600` or `unorderable`.
+
+### System impact
+Only `bench/outcome/views/20-cost.sql` gains a view. A run with `--no-usage` prints no such line. No code under `src/` changes.
+
+### Security
+The view outputs no session id, agent id, time or path. The tests read only fixture files in a temporary directory.
+
+### Tests and review
+`outcome-usage.test.ts` checks every band, the order and the token sums. `outcome-github.test.ts` expects the view in the view list. A mutant sweep of the SQL is in the attempt evidence.
+
+### Risk
+Low. The change adds one read-only view and changes no existing view.
+
+### Ownership
+The bench/outcome maintainers own the view.
+
+### Docs
+The Cost views section of `bench/outcome/README.md` describes the view and its limits. A changelog fragment states the deliverable.
+
+## Attempt evidence
+
+RED on 28411496 (tests only, base b31b2b04): acceptance 8 test exit 1, fail 1, skipped 0, deepStrictEqual gets `[]`; GITHUB-2 acceptance 12 exit 1, fail 1, message `the views of the four files`. Line numbers checked on the base: outcome-usage.test.ts:320 and :324 and outcome-github.test.ts:533 hold as cited. Windows, DuckDB present.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/outcome-usage.test.ts`, test `T1-OUTCOME-USAGE acceptance 8, 10 and 11` | pass, skipped 0 |
+| 2 | `node --test tests/surface/outcome-github.test.ts`, test `T1-OUTCOME-GITHUB-2 acceptance 12` | pass, skipped 0 |
+| 3 | `git diff origin/main...HEAD -U0 -- tests/`: one changed existing line (`COST_VIEWS`), the rest added | reviewer row |
+| 4 | DoD: exit 0, tests 34, pass 34, fail 0, skipped 0. `node --test tests/surface/outcome-*.test.ts`: tests 159, pass 159, fail 0, skipped 0 | pass |
+| 5 | Mutant sweep, each alone against item 1: G1, G3 to G9, B1 to B4, S1, O1 to O5 each exit 1, fail 1, skipped 0. G2 exit 0, as stated (reviewer row) | pass |
+| 6 | README statements (a) to (f) and "six views"; SQL comment "six views"; one-line fragment; `changelog-fragments.test.ts` passes in the DoD | reviewer row |
+| 7 | `npm run typecheck` (tsc and check:tree) in the DoD, exit 0 | pass |
+
+Changed lines outside the card file: 44 of budget 55 (20-cost.sql 16, outcome-usage.test.ts 22, outcome-github.test.ts 2, README 3, fragment 1).
