@@ -1,8 +1,9 @@
-import { after, test } from 'node:test';
+import { after, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EvalCase, formatTrials, loadEvals, realPathRule, removeDir, runEval, runSuite, runTrials, type EvalTrialsReport, type TrialFigures } from '../../src/evals/runner.ts';
@@ -725,5 +726,39 @@ test('T0-EVAL-DUPLICATE-ID acceptance 3: evals run refuses two case files with o
     assert.ok(/w2\.json" both have the id "w"/.test(r.stderr), `${args.join(' ')}: ${r.stderr}`);
     assert.equal(r.stdout, '', `${args.join(' ')}: no report`);
     assert.equal(existsSync(path.join(cwd, 'ran.txt')), false, `${args.join(' ')}: no check ran`);
+  }
+});
+
+test('T0-EVAL-PARTIAL-TRIAL acceptance 1: a variant run stopped by a temporary checkout that cannot be created is inconclusive, keeps its partial counts and the checkout error; a run with no such stop keeps its verdict [R1] [R2] [R3]', async (t) => {
+  const { cwd } = twoCommits();
+  mkdirSync(path.join(cwd, 'node_modules'));
+  const cases = ['c0', 'c1'].map((id) => EvalCase.parse({ id, prompt: 'do it', checks: [{ type: 'output-matches', pattern: '^ok$' }] }));
+  const real = fs.symlinkSync;
+  const stopped = { verdict: 'inconclusive', reason: 'a temporary checkout could not be created, so the run stopped before its trials were complete', checkoutError: 'link unavailable' };
+  const rows = [
+    { failAt: 11, head: [3, 2], ref: [3, 2], ...stopped },
+    { failAt: 12, head: [3, 3], ref: [3, 2], ...stopped },
+    { failAt: 0, head: [3, 3], ref: [3, 3], verdict: 'better', reason: 'pass rate 1.00 to 1.00 HEAD, 0.00 to 0.00 "HEAD~1": the ranges do not overlap', checkoutError: undefined },
+  ];
+  for (const row of rows) {
+    await t.test(`link ${row.failAt} fails`, async () => {
+      let links = 0;
+      mock.method(fs, 'symlinkSync', (...args: Parameters<typeof real>) => {
+        if (++links === row.failAt) throw new Error('link unavailable');
+        return real(...args);
+      });
+      syncBuiltinESMExports();
+      try {
+        const provider = new MockProvider({ implementer: Array.from({ length: 12 }, (_, k) => (k % 2 === 0 ? 'ok' : 'no')) });
+        const report = await runTrials(cases, provider, { cwd, trials: 3, variant: 'HEAD~1', runner });
+        assert.deepEqual(
+          { head: report.cases.map((c) => c.head.trials), ref: report.cases.map((c) => c.variant?.trials), verdict: report.verdict, reason: report.reason, checkoutError: report.checkoutError },
+          { head: row.head, ref: row.ref, verdict: row.verdict, reason: row.reason, checkoutError: row.checkoutError },
+        );
+      } finally {
+        mock.restoreAll();
+        syncBuiltinESMExports();
+      }
+    });
   }
 });
