@@ -762,3 +762,34 @@ test('T0-EVAL-PARTIAL-TRIAL acceptance 1: a variant run stopped by a temporary c
     });
   }
 });
+
+/** Ten cases e0 to e9, each passing on the answer `ok`. */
+const tenCases = () => Array.from({ length: 10 }, (_, i) => EvalCase.parse({ id: `e${i}`, prompt: 'do it', checks: [{ type: 'output-matches', pattern: '^ok$' }] }));
+/** A provider that answers `ok` to each call, except call `k`, which gets `entry`. */
+const answersOkExcept = (k: number, entry: { text: string; outcome?: CompletionResult['outcome']; error?: string; retryAfterMs?: number }) =>
+  new MockProvider({ implementer: Array.from({ length: 10 }, (_, i) => (i === k ? entry : 'ok')) });
+
+test('T0-EVAL-SUITE-QUOTA acceptance 1: a quota hold on case k stops the suite after k + 1 calls, fails the gate and names the held case, the retry time and the cases not run [R1] [R2] [R3]', async (t) => {
+  const { cwd } = setup();
+  for (const k of [0, 4, 9]) {
+    await t.test(`hold on e${k}`, async () => {
+      const provider = answersOkExcept(k, { text: '', outcome: 'quota', error: 'rate limited', retryAfterMs: 60000 });
+      const suite = await runSuite(tenCases(), provider, { cwd, runner, threshold: 0.9 });
+      assert.equal(provider.calls.length, k + 1);
+      assert.deepEqual(
+        { total: suite.total, passed: suite.passed, gate: suite.gate, quotaHold: suite.quotaHold },
+        { total: k + 1, passed: k, gate: 'fail', quotaHold: { id: `e${k}`, retryAfterMs: 60000, notRun: Array.from({ length: 9 - k }, (_, i) => `e${k + 1 + i}`) } },
+      );
+    });
+  }
+});
+
+test('T0-EVAL-SUITE-QUOTA acceptance 2: a failed check or a model error on e4 does not stop the suite; the gate compares 0.9 with the threshold and the result has no quotaHold [R4]', async () => {
+  const { cwd } = setup();
+  for (const entry of [{ text: 'no' }, { text: '', outcome: 'error' as const, error: 'broken' }]) {
+    const provider = answersOkExcept(4, entry);
+    const suite = await runSuite(tenCases(), provider, { cwd, runner, threshold: 0.9 });
+    assert.equal(provider.calls.length, 10);
+    assert.deepEqual({ total: suite.total, passed: suite.passed, passRate: suite.passRate, gate: suite.gate, hasHold: 'quotaHold' in suite }, { total: 10, passed: 9, passRate: 0.9, gate: 'pass', hasHold: false });
+  }
+});
