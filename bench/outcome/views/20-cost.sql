@@ -72,7 +72,7 @@ GROUP BY source, model, stage ORDER BY source, model, stage;
 -- ts that is not a time ending in Z or an offset. cacheWrite1hTokens is a part of cacheWriteTokens. No id, time or path is output.
 CREATE OR REPLACE VIEW summary_subagent_cache_gaps AS
 WITH sub AS (
-  SELECT *, CASE WHEN sessionId IS NOT NULL AND regexp_matches(ts, '([Zz]|[+-]\d\d:?\d\d)$') THEN try_cast(ts AS TIMESTAMPTZ) END AS instant
+  SELECT *, CASE WHEN sessionId IS NOT NULL AND regexp_matches(ts, '\d\d:\d\d(:\d\d(\.\d+)?)?([Zz]|[+-]\d\d(:?\d\d)?)$') THEN try_cast(ts AS TIMESTAMPTZ) END AS instant
   FROM usage WHERE source = 'claude-code' AND agentId IS NOT NULL
 ), banded AS (
   SELECT *, CASE WHEN instant IS NULL THEN 'unorderable' WHEN gap IS NULL THEN 'first' WHEN gap < 300 THEN '<300' WHEN gap < 3600 THEN '300-<3600' ELSE '>=3600' END AS gap_band

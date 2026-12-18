@@ -114,10 +114,12 @@ RED on 28411496 (tests only, base b31b2b04): acceptance 8 test exit 1, fail 1, s
 | 2 | `node --test tests/surface/outcome-github.test.ts`, test `T1-OUTCOME-GITHUB-2 acceptance 12` | pass, skipped 0 |
 | 3 | `git diff origin/main...HEAD -U0 -- tests/`: one changed existing line (`COST_VIEWS`), the rest added | reviewer row |
 | 4 | DoD: exit 0, tests 34, pass 34, fail 0, skipped 0. `node --test tests/surface/outcome-*.test.ts`: tests 159, pass 159, fail 0, skipped 0 | pass |
-| 5 | Mutant sweep, each alone against item 1: G1, G3 to G9, B1 to B4, S1, O1 to O5, and the repair guards P1 (no equal-instant check) and P2 (no instant in the peer partition) each exit 1, fail 1, skipped 0. G2 exit 0, as stated (reviewer row) | pass |
+| 5 | Mutant sweep, each alone against item 1: G1, G3 to G9, B1 to B4, S1, O1 to O5, the repair guards P1 (no equal-instant check) and P2 (no instant in the peer partition), and H1 (offset minutes required) and H2 (no time before the offset) each exit 1, fail 1, skipped 0. G2 exit 0, as stated (reviewer row) | pass |
 | 6 | README statements (a) to (f) and "six views"; SQL comment "six views"; one-line fragment; `changelog-fragments.test.ts` passes in the DoD | reviewer row |
 | 7 | `npm run typecheck` (tsc and check:tree) in the DoD, exit 0 | pass |
 
 Changed lines outside the card file: 51 of budget 55 (20-cost.sql 16, outcome-usage.test.ts 29, outcome-github.test.ts 2, README 3, fragment 1).
 
 R3 decision 1 (block, P1): two requests at one instant got different gaps, against the non-goal that each is `<300`. Repair: a request that shares its instant with another of its session, agent and model has the gap 0. RED on 4b06b7eb: a third run with peers q1 to q5 fails on the old SQL (`first` 2, `300-<3600` 1). After the repair it passes. The peer run also reads request a1 of the first directory, so its expected list holds a1 as `first`.
+
+R3 decision 2 (block, P1): the offset check refused an hour-only offset such as `+02`, which R2 allows. Repair: the check accepts `Z`, `+HH`, `+HHMM` and `+HH:MM` after a time of day. A date with no time stays `unorderable`. RED on 0f4efe8a: q6 (`04:10:00+02`) fell in `unorderable`; after the repair it is `>=3600`, and q7 (`2026-01-06`) is `unorderable`.
