@@ -7,6 +7,7 @@ worktree: D:\wt\AIDLC\T0-CI-RERUN-ATTEMPT
 allow_paths:
   - src/loop/card-ship-result.ts
   - src/loop/card-closure.ts
+  - src/core/types.ts
   - tests/scenarios/ci-rerun-attempt.test.ts
   - changelog.d/T0-CI-RERUN-ATTEMPT.md
   - specs/tasks/T0-CI-RERUN-ATTEMPT.md
@@ -33,7 +34,8 @@ acceptance:
   - 9. The changelog fragment meets R7, and `tests/surface/changelog-fragments.test.ts` passes. [R7] [dod arm 2]
   - 10. The typecheck is clean, `check:tree` included. [dod arm 1]
 depends_on: []
-budget: 144
+budget: 170
+size_exception: "approved by the owner (asun28) in orchestrator session 2766956a-94a6-47b1-90fd-6f0d41f6d84f on 2026-12-18, raised from 144 to 170 after R3 decision 2 on goal g-20261218080434-a9f704 blocked on F3: the settled rerun and its OPERATION_RECONCILED event must be saved together as an owed event, which adds src/core/types.ts (the OwedEvent type list) and an append-failure test to a candidate at 140 of 144 lines."
 tdd: true
 diagnosis:
   root_cause: "`applyShipResult` records every rerun intent at attempt 1 (src/loop/card-ship-result.ts:406, :413), whatever attempt the failed run had. `ciReconcile` (src/loop/card-closure.ts:32-49) maps the status of `gh run view` alone. It compares no attempt, run id or head SHA, so the failed attempt still visible after the rerun request settles the rerun as `failure` and stores BUILD (:49). It also writes when no pending rerun exists, and `reconcileRerun` (src/core/ci-policy.ts:405-408) rewrites a settled record, so a later view overwrites `success`."
