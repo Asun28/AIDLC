@@ -347,14 +347,17 @@ describe('T1-INIT-BASE-CI: a target that keeps both workflows', () => {
 
   test('acceptance 3: a directory holding a package.json gets both workflows [R2]', () => {
     const target = holdingOneFile();
-    writeFileSync(path.join(target, 'package.json'), '{}');
+    writeFileSync(path.join(target, 'package.json'), '{"devDependencies":{"aidlc":"*"}}');
+    writeFileSync(path.join(target, 'package-lock.json'), '{}');
     assertBothWritten(target);
   });
 
-  test('acceptance 3: a package.json that is a directory exists, so both workflows are written [R2]', () => {
+  test('acceptance 3: a package.json that is a directory lists no aidlc, so aidlc-ci.yml is skipped for that reason (card T0-INIT-CI-DEPENDENCY) [R2]', () => {
     const target = holdingOneFile();
     mkdirSync(path.join(target, 'package.json'));
-    assertBothWritten(target);
+    const report = initProject({ target });
+    assert.equal(existsSync(path.join(target, CI)), false);
+    assert.ok(report.skipped.some((l) => l.startsWith(`${CI} (aidlc is not a dependency in package.json:`)) && !report.skipped.includes(SKIP_CI), report.skipped.join('\n'));
   });
 
   test('acceptance 3: .git alone counts as empty [R2]', () => {

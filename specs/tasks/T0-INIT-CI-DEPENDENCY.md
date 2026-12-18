@@ -69,3 +69,74 @@ npm run typecheck && node --test tests/surface/init-ci-dependency.test.ts tests/
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass; on 0b2dfe51 items 1, 3 and 4 fail as each states. Item 5 holds every other existing test of the DoD files.
+
+## PR summary
+
+### What
+`aidlc init` now writes `aidlc-ci.yml` and `agent-evals.yml` only into a package that lists aidlc and holds an npm lockfile. Otherwise it skips both, and each skip line names the setup step. Before: `init` in a package without aidlc wrote both workflows, and the first pull request failed CI. After: the report shows `.github/workflows/aidlc-ci.yml (aidlc is not a dependency in package.json: run npm i -D github:Asun28/AIDLC, ...)`.
+
+### Why / Intent
+Issue 1119: a team that runs aidlc from its own checkout got workflows that call `npx --no-install aidlc`, which exits 1 on a clean runner. This is option A of the issue. Option B, a pinned aidlc install inside CI, is not taken: it adds a download in CI.
+
+### How / Behaviour
+`nodeWorkflowGap` in `src/scaffold/init.ts` gives the skip reason for a target with a `package.json`. It reuses `readPackage` and `holdsAidlc`, which the hook command already uses. The first rule: aidlc must be in `dependencies` or `devDependencies`, or the package name must be `aidlc`. The second rule: `package-lock.json` or `npm-shrinkwrap.json` must exist. The existing skip path writes the reason, so `--force` and `--dry-run` decide the same, and an existing workflow stays as it is. A target with no `package.json` keeps the T1-INIT-BASE-CI rule.
+
+### System impact
+A package that does not list aidlc, or has no npm lockfile, now gets no `aidlc-ci.yml` and no `agent-evals.yml`. `security-scanners.yml` is still written. A re-init after the setup step writes both workflows.
+CLI/API/state compatibility: no option, exit code or configuration key changes. The skip line text is new; the `InitReport` shape does not change.
+Performance and resource lifetime: init reads `package.json` once more and checks two file names. It starts no process and keeps no state.
+Concurrency and locking: Not applicable: no lock.
+
+### Security
+Permissions and trust boundaries: init reads only the target's `package.json` and checks two file names in the target.
+Untrusted input: `package.json` content is parsed with `JSON.parse`; a file that is absent, a directory or not JSON lists nothing. A non-object dependency map lists nothing.
+Secrets and personal data: Not applicable: no secret or personal data is read or printed.
+Dependency changes: Not applicable: no package is added, removed or updated.
+
+### Tests and review
+`tests/surface/init-ci-dependency.test.ts` covers the dependency rule, the lockfile rule, the four option sets and a kept existing workflow. Two T1-INIT-BASE-CI acceptance 3 tests change, as acceptance 5 of the card names.
+Failure cases: no aidlc key, a string `devDependencies`, a directory `package.json`, only `yarn.lock`, and existing workflows with `--force`.
+Evidence and verification limits: the DoD passed on Windows, Node 22, with 83 tests. Six mutants each failed their named tests. A local replay ran `npm ci`, `npm test` and both `npx --no-install aidlc` steps with exit 0. The full suite runs in CI only.
+
+### Risk
+Low: the change only removes two workflow writes for targets where those workflows fail.
+Failure and detection: a wrong skip shows as a skip line in the `aidlc init` output, and the two workflow files are absent.
+Rollback and state recovery: revert the commit. Init writes no new state; a skipped target gets the workflows on a re-init after the setup step.
+
+### Ownership
+Card T0-INIT-CI-DEPENDENCY, goal g-20261218080455-9e885b, issue 1119.
+
+### Docs
+`docs/OPERATIONS.md`, Setup: a new paragraph after the T1-INIT-BASE-CI paragraph. `changelog.d/T0-INIT-CI-DEPENDENCY.md`.
+
+## Attempt evidence
+
+RED on base 834d400f with the test at c3b73acc: `node --test tests/surface/init-ci-dependency.test.ts` exit 1, 3 of 4 tests fail. Items 1 and 3: `expected: false, actual: true` (`aidlc-ci.yml` exists). Item 4: the R1 line of `aidlc-ci.yml` is missing from `report.skipped`. Item 2 passes on the base, as the card states. The base moved from 0b2dfe51 to 834d400f since planning; the cited lines of `src/scaffold/init.ts` (165, 185, 219, 355, 364) are unchanged.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `init-ci-dependency.test.ts` acceptance 1 | pass |
+| 2 | `init-ci-dependency.test.ts` acceptance 2 | pass |
+| 3 | `init-ci-dependency.test.ts` acceptance 3 | pass |
+| 4 | `init-ci-dependency.test.ts` acceptance 4 | pass |
+| 5 | `init-base-ci.test.ts`, the two acceptance 3 tests changed; `git diff origin/main...HEAD -U0 -- tests/` shows no other existing line changed | pass |
+| 6 | mutant sweep below, each mutant alone against `init-ci-dependency.test.ts` and `init-base-ci.test.ts` | each named test fails |
+| 7 | replay below, no global `aidlc` on PATH | pass |
+| 8 | `docs/OPERATIONS.md` paragraph after line 77; T1-INIT-BASE-CI acceptance 6 passes | pass |
+| 9 | `changelog-fragments.test.ts` | pass |
+| 10 | `npm run typecheck` (with `check:tree`) | pass |
+
+Guard sweep (each guard loosened alone, then restored):
+
+| Mutant | Guard loosened | Failing tests |
+|---|---|---|
+| M1 | dependency rule removed | items 1, 4, 5b |
+| M2 | lockfile rule removed | item 3 |
+| M3 | `dependencies` not read | item 2 |
+| M4 | package name `aidlc` not counted | item 2 |
+| M5 | `npm-shrinkwrap.json` not counted | item 2 |
+| M6 | skip only without `force` | items 1, 3, 4; T1-INIT-BASE-CI acceptance 2 (force, force and dryRun, force keeps copy) |
+
+Replay (item 7, temporary targets under the user temp directory, `npm` with `--offline`): the external target got both R1 skip lines and only `security-scanners.yml`. The target with `npm i -D --offline file:<worktree>` got all three workflows. There `npm ci`, `npm test`, `npx --no-install aidlc cards validate` and `npx --no-install aidlc evals run --skip-model --threshold 0.9 --json` each exited 0. The `node_modules/aidlc` junction and both targets were removed afterwards.
+
+Other tests that `cards impact` lists for `src/scaffold/init.ts` (init-cli-path, hook-command-root, init-no-package, mirror, notebook-edit-guards, ps-guard-wire, readme, templates, doc-claims, layers, prose): exit 0, 309 pass, 0 fail.

@@ -1,0 +1,1 @@
+- T0-INIT-CI-DEPENDENCY (bugfix): `aidlc init` writes `aidlc-ci.yml` and `agent-evals.yml` only into a package that lists aidlc and holds an npm lockfile; otherwise it skips both, and each skip line names the setup step.
