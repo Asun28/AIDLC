@@ -167,6 +167,16 @@ Card T1-TEXT-PILOT-HARNESS, plan `plans/agent-text-audit.md` section Pilot, owne
 
 ## Attempt evidence
 Revision 1 rerun (goal `g-20261218045537-b02a83`, owner ruling 2026-12-18): the candidate of goal `g-20261215061807-83c8a7`, stopped for time, continues unchanged. Merge `f50a2da1` brought main `0297ff8a` (allow_paths `probes/` and `fixtures/` as directories) into the branch. The DoD passed again: typecheck exit 0, 35 of 35 tests. Changed lines outside this card file: 1132 of the 1200 budget.
+R3 decision 1 of this goal (block, 5 findings, verdict `.review/T1-TEXT-PILOT-HARNESS.r3.1.a4d3b9e5.json`) and the repair. RED: commit `7afd5a83`, 2 of 5 tests of acceptance 3 and 4 fail (receipt `_local/lanes/T1-TEXT-PILOT-HARNESS/run3/red-r3-1.txt`). Changed lines after the repair: 1152 of 1200.
+- P1 cross-journal order: a ship event in the review's journal is ordered by `seq`; an event of another journal is ordered by `ts`, and one without a usable time is in `uncertainShip` (acceptance 3).
+- P1 failed agent: a Task is `whole` only with a non-error result and a snapshot line count of its agent file; otherwise `unknown` with the reason (acceptance 4).
+- P2 changed file: a Read of a file in the evaluator change list, or named by a non-Read tool call, is `unknown` (acceptance 4).
+- P2 Grep count: `path:count` keeps the path as `listed`; the assertion that expected `not observed` now expects `listed` (acceptance 4).
+- P2 shell text: Bash output always marks the paths it names `unknown`. Only a plain `aidlc` or `node .../bin/aidlc.js` command with no shell operator is generated text (acceptance 4).
+Guard sweep of this repair: 18 one-at-a-time mutants of `pilot.ts`, 17 killed.
+- acceptance 3: `journal-seq-everywhere`, `journal-time-everywhere`, `ship-uncertain-dropped`
+- acceptance 4: `task-no-result`, `task-error`, `task-count`, `edited-evaluator`, `edited-calls`, `edited-filter`, `edited-check`, `grep-count`, `grep-excerpt-mode`, `bash-named-always`, `aidlc-anchor`, `aidlc-node`, `aidlc-metachar`, `aidlc-end`
+- equivalent: `grep-count-digits` (`:\d+$` loosened to `:.*$`). Grep count mode prints `path:count` lines and a summary line without a colon, so the greedy path capture is the same.
 Revision 1 run (goal `g-20261215061807-83c8a7`). The run of revision 0 is in the cancelled goal `g-20261215001801-0f00a5`: RED `ec4cf5ff`, candidate `f8b7339e`, R3 decision 1 block with 12 findings, R11 STOP `b4ed7649`.
 Base sync: merge `5463962b` brought main `34684061` (boundary, egress, card revision 1) into the branch. No rebase.
 RED: commit `b734cb2c`, the revision 1 tests against the merged `pilot.ts` and `prereg.md`: 9 of 11 tests failed on the missing behaviour (no `node_modules` copy, other runner calls, no refusal, no rejection, scores, `manifest.filter`, no repeat check); the refusal and import tests passed.

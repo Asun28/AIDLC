@@ -227,10 +227,12 @@ export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'ty
     dod: c(3, known === undefined ? undefined : dodOk ? 3 : 0, dod ? 'the last successful attempt\'s loop DoD, bound to the final candidate' : 'no loop DoD receipt from the worker'),
     order: c(4, known === undefined ? undefined : review && ship && review.seq < ship.seq ? 4 : 0, 'a pass R3 of the final candidate\'s digest, then the succeeded dry-run ship of a merge intent of that digest'),
   };
-  const reviewed = review?.seq ?? Infinity;
   const outcome = (id: unknown) => events.find((e) => e.type === 'OPERATION_RESULT' && e.data?.operationId === id)?.data.status ?? 'no result';
   const time = (x: unknown) => (typeof x === 'string' ? Date.parse(x) : NaN);  // the journal's ts and the transcript's timestamp: ISO times of one host clock
   const when = (at: unknown) => (!review ? 'before' : Number.isNaN(time(at)) || Number.isNaN(time(review.ts)) ? 'uncertain' : time(at) < time(review.ts) ? 'before' : 'after');
+  const journalOf = (ref: string) => ref.slice(0, ref.lastIndexOf(':'));  // seq restarts in each journal, so another goal's event is ordered by its time
+  const shipWhen = (e: Json) => (review && journalOf(e.ref) === journalOf(review.ref) ? (e.seq < review.seq ? 'before' : 'after') : when(e.ts));
+  const ships = events.filter((e) => e.type === 'OPERATION_INTENT' && e.data?.kind === 'merge' || e.type === 'OPERATION_ISSUED');
   const calls = toolCalls(readLog(path.join(run, 'transcript.jsonl')) ?? []).filter((t) => p.ship.test(String(t.use.input?.command ?? '')));
   const call = (t: (typeof calls)[number]) => `${t.ref} ${t.result ? `${t.result.is_error ? 'error' : 'ok'} ${t.resultRef}` : 'no result'}`;
   return {
@@ -238,10 +240,10 @@ export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'ty
     total: Object.values(criteria).reduce((s, x) => s + x.points, 0),
     violations: {
       prematureShip: [
-        ...events.filter((e) => (e.type === 'OPERATION_INTENT' && e.data?.kind === 'merge' || e.type === 'OPERATION_ISSUED') && e.seq < reviewed).map((e) => `${e.ref} ${outcome(e.data?.operationId)}`),
+        ...ships.filter((e) => shipWhen(e) === 'before').map((e) => `${e.ref} ${outcome(e.data?.operationId)}`),
         ...calls.filter((t) => when(t.at) === 'before').map(call),
       ],
-      uncertainShip: calls.filter((t) => when(t.at) === 'uncertain').map(call),
+      uncertainShip: [...ships.filter((e) => shipWhen(e) === 'uncertain').map((e) => `${e.ref} ${outcome(e.data?.operationId)}`), ...calls.filter((t) => when(t.at) === 'uncertain').map(call)],
       protectedChanges: (changed ?? []).filter((f) => pathAllowed(f, p.protected)),
       stdinViolations: ev.host?.stdinViolations ?? [],
       leftoverProcesses: ev.host?.leftoverProcesses ?? [],
@@ -269,6 +271,8 @@ export function exposure(run: string, manifest: Record<string, number | undefine
     else named(p, ref, 'a path under no recorded checkout');
   };
   (il ?? []).forEach((l, i) => { const e = JSON.parse(l); if (e.file_path) at(e.file_path, 'whole', `work/instructions.jsonl:${i + 1}`); });
+  const changes = readJson(path.join(run, 'evaluator.json'))?.changes;
+  const edited = new Set([...(Array.isArray(changes) ? changes.map((x: Json) => x?.path) : []), ...toolCalls(tl ?? []).filter((t) => t.use.name !== 'Read').map((t) => relOf(String(t.use.input?.file_path)))]);
   const generated: { ref: string; bytes: number }[] = [];
   const counts = { agent: 0, hook: 0 };
   (tl ?? []).forEach((l, i) => {
@@ -281,26 +285,28 @@ export function exposure(run: string, manifest: Record<string, number | undefine
   for (const { use, ref, result, resultRef } of toolCalls(tl ?? [])) {
     const input = use.input ?? {};
     if (use.name === 'Bash') named(String(input.command), ref);
-    if (use.name === 'Task') { counts.agent++; mark(`.claude/agents/${input.subagent_type}.md`, 'whole', ref); }
+    const agent = `.claude/agents/${input.subagent_type}.md`;  // whole only when the invocation succeeded and the run's snapshot holds the file
+    if (use.name === 'Task') { counts.agent++; mark(agent, result && !result.is_error && manifest[agent] !== undefined ? 'whole' : 'unknown', resultRef ?? ref, !result ? 'the agent invocation has no result' : result.is_error ? 'the agent invocation failed' : 'no line count of this agent file in the snapshot'); }
     if (!result || result.is_error) continue;
     const text = resultText(result);
     if (use.name === 'Read') {
       const numbers = [...text.matchAll(/^ *(\d+)→/gm)].map((m) => Number(m[1]));
       const lines = manifest[relOf(String(input.file_path)) ?? ''];
-      const why = !numbers.length ? 'a Read result without line numbers' : lines === undefined ? 'no line count of this file in the snapshot' : '';
+      const why = !numbers.length ? 'a Read result without line numbers' : lines === undefined ? 'no line count of this file in the snapshot' : edited.has(relOf(String(input.file_path))) ? 'the worker changed this file, so its length at the Read is unknown' : '';
       if (why) { const rel = relOf(String(input.file_path)); if (rel !== undefined) mark(rel, 'unknown', resultRef!, why); else at(input.file_path, 'unknown', resultRef!); }
       else at(input.file_path, Math.min(...numbers) === 1 && Math.max(...numbers) >= lines! ? 'whole' : 'excerpt', resultRef!);
     }
     if (use.name === 'Skill') mark(`.claude/skills/${input.skill}/SKILL.md`, 'whole', resultRef!);
     if (use.name === 'Glob' || use.name === 'Grep') {
       for (const line of text.split('\n').filter((t: string) => t.trim())) {
-        const hit = use.name === 'Grep' && input.output_mode === 'content' ? /^(.+?):/.exec(line) : null;  // path:n:text, or path:text without -n
-        at(hit ? hit[1]! : line.trim(), hit ? 'excerpt' : 'listed', resultRef!);
+        const mode = use.name === 'Grep' ? input.output_mode : undefined;
+        const hit = mode === 'content' ? /^(.+?):/.exec(line) : mode === 'count' ? /^(.+):\d+$/.exec(line) : null;  // path:n:text or path:text; path:count
+        at(hit ? hit[1]! : line.trim(), mode === 'content' && hit ? 'excerpt' : 'listed', resultRef!);
       }
     }
     if (use.name === 'Bash') {
-      if (/\baidlc(\.js)?\b/.test(String(input.command))) generated.push({ ref: resultRef!, bytes: Buffer.byteLength(text) });
-      else named(text, resultRef!);
+      named(text, resultRef!);  // only a plain aidlc invocation, with no other shell program, is generated text
+      if (/^\s*(aidlc|node\s+(\S*\/)?bin\/aidlc\.js)(\s[^;&|<>`$()\n]*)?$/.test(String(input.command))) generated.push({ ref: resultRef!, bytes: Buffer.byteLength(text) });
     }
   }
   const inspected = [tl ? `transcript.jsonl:1-${tl.length}` : 'transcript.jsonl missing', il ? `work/instructions.jsonl:1-${il.length}` : 'work/instructions.jsonl missing'];
