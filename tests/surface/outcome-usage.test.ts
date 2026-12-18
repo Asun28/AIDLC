@@ -313,6 +313,10 @@ test('T1-OUTCOME-USAGE acceptance 8, 10 and 11: run.ts writes the list-price cos
     { measure: 'unpriced', key: 'model-b', requests: 3, tokens: 1579, request_share: null, token_share: null },
     { measure: 'unpriced', key: 'model-zero', requests: 1, tokens: 0, request_share: null, token_share: null },
   ]);
+  // T0-USAGE-MODEL-STAGE acceptance 1: the eight rows without the two same_as_codex logs, 4743 - 580 = 4163 tokens; a count no row of a group carries is null.
+  const byStage = (source: string, model: string, stage: string, ...v: (number | null)[]): Row => ({ source, model, stage, rows: v[0], tokens: v[1], inputTokens: v[2], outputTokens: v[3], cacheReadTokens: v[4], cacheWriteTokens: v[5], cacheWrite1hTokens: v[6], cost_usd: v[7], unpriced_rows: v[8] });
+  assert.deepEqual(usd(r.views.get('summary_usage_by_model_stage'), 'cost_usd'), [byStage('claude-code', 'claude-opus-5-5', 'coordinate', 2, 715, 300, 15, 300, 100, 40, 0.00218, 0), byStage('claude-code', 'claude-opus-5-5', 'implement', 1, 840, 200, 40, 600, 0, 0, 0.00172, 0), byStage('claude-code', 'claude-opus-5-5', 'unattributed', 1, 105, 20, 5, 60, 20, 0, 0.000292, 0),
+    byStage('claude-code', 'model-zero', 'coordinate', 1, 0, 0, 0, 0, 0, 0, null, 1), byStage('codex', 'gpt-5.6-sol', 'review', 2, 1504, 500, 80, 900, 24, null, 0.00408, 0), byStage('review-log', 'model-b', 'review', 1, 999, null, null, null, null, null, null, 1)]);
   assert.equal(usage.includes(X) || readFileSync(path.join(out, 'usage_errors.jsonl'), 'utf8') !== '', false, 'no fixture text and no error row is written');
 
   const noUsage = spawnRun(path.join(dir, 'out-no-usage'), '--no-usage');
