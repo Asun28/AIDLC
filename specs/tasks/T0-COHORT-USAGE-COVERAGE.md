@@ -132,3 +132,34 @@ Guard sweep, each mutant alone in the worktree, `node --test --test-name-pattern
 | M4 | the two columns from `s.families` and `s.priced` of the `cost` CTE | exit 1, fail 1 |
 | M5 | no `coalesce` to 0 | exit 1, fail 1 |
 | R | `NOT u.same_as_codex` dropped from `coverage` | equivalent: exit 0, pass 1. A `same_as_codex` row always has a Codex row of the same card (20-cost.sql:10), so the card is counted anyway, and a `review-log` row has no `costUsd`. The filter stays for the rule of the cost aggregation. |
+
+DoD TAP on 908f4384 (Windows, Node 22, DuckDB 1.5.6), exit 0. check:tree: `# tests 470`, `# pass 470`, `# fail 0`, `# skipped 0`. Card tests:
+
+```text
+ok 1 - T1-CHANGELOG-FRAGMENTS acceptance 1 - every file in changelog.d is the README or a well-formed fragment of a registered card
+ok 2 - T1-CHANGELOG-FRAGMENTS acceptance 2 - fragmentProblems refuses each malformed name and text and passes the two entry forms
+ok 3 - T1-CHANGELOG-FRAGMENTS acceptance 2 - fragmentProblems refuses a nested or empty qualifier and blank text, and reports a text problem after the registry problem
+ok 4 - T1-CHANGELOG-FRAGMENTS acceptance 3 - the fragment of this card holds its entry
+ok 5 - T1-AMBITION-LIVE-MEASURES acceptance 1: a goal at the meeting time is in `during` only, one 1 ms earlier in `before` only, rows in name order [R5]
+ok 6 - T1-AMBITION-LIVE-MEASURES acceptance 2: decided_cards and first_decision_pass_share from the review entries of each cohort's goals [R6]
+ok 7 - T1-AMBITION-LIVE-MEASURES acceptance 3: cost_usd, superseded spend and unpriced requests over the usage rows of each cohort's cards [R7]
+ok 8 - T1-AMBITION-LIVE-MEASURES acceptance 4: card families with their p50 and p90 cost, and the median budget, per cohort [R8] [R9]
+ok 9 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, no range: exit 1 before a table is written, naming the value [R1] [R2]
+ok 10 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, no until: exit 1 before a table is written, naming the value [R1] [R2]
+ok 11 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, upper-case name: exit 1 before a table is written, naming the value [R1] [R2]
+ok 12 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, equal from and until: exit 1 before a table is written, naming the value [R1] [R2]
+ok 13 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, from without a time: exit 1 before a table is written, naming the value [R1] [R2]
+ok 14 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, from 1 ms after until, text order the other way: exit 1 before a table is written, naming the value [R1] [R2]
+ok 15 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, capital before the name: exit 1 before a table is written, naming the value [R1] [R2]
+ok 16 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, until without a time: exit 1 before a table is written, naming the value [R1] [R2]
+ok 17 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, line feed after until: exit 1 before a table is written, naming the value [R1] [R2]
+ok 18 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, one name twice: exit 1 before a table is written, naming the value [R1] [R2]
+ok 19 - T1-AMBITION-LIVE-MEASURES acceptance 5: --cohort refused, with --no-usage: exit 1 before a table is written, naming the value [R1] [R2]
+ok 20 - T1-AMBITION-LIVE-MEASURES acceptance 6: a run with --cohort writes both tables and prints the view; a run without writes neither [R3] [R4]
+ok 21 - T0-OUTCOME-COHORT-CREATED-AT acceptance 1: a goal createdAt that Date reads on another day is written as that instant and counted; one Date cannot read is written as given [R1] [R2]
+ok 22 - T0-COHORT-USAGE-COVERAGE acceptance 1: cards_with_usage and cards_with_priced_usage count the cohort cards with a usage row and with a priced one, before families collapse [R1] [R2]
+# tests 22
+# pass 22
+# fail 0
+# skipped 0
+```
