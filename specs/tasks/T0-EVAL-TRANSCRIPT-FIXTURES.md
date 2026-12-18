@@ -96,7 +96,7 @@ Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
 Three new tests: the transcript names match the agent cases; each pass transcript passes and each fail transcript fails its case's checks; both workflow copies hold the job name and the summary step, whose program prints the expected line.
-Failure cases: Thirteen mutants each fail their named acceptance items (Attempt evidence of the card).
+Failure cases: Seventeen mutants each fail their named acceptance items (Attempt evidence of the card). The test parses each transcript line, so an invalid line, a tool call outside an assistant event or a late event fails it.
 Evidence and verification limits: The DoD passed on Windows, Node 22. The full suite and the workflow itself run in CI only.
 
 ### Risk
@@ -118,15 +118,22 @@ Card T0-EVAL-TRANSCRIPT-FIXTURES, goal g-20261218220839-6bc61d, issue 1111.
 | 2 | same file, acceptance 2 | pass; RED on 1107e5b4: ENOENT on `agent-add-test-reads-tdd-skill.pass.jsonl` |
 | 3 | same file, acceptance 3 | pass; RED on 1107e5b4: no job name line |
 | 4 | DoD: `command-lines.test.ts` and `changelog-fragments.test.ts` unchanged and passing; `git diff origin/main...HEAD -U0 -- tests/` adds only the new file | pass |
-| 5 | Mutant script in a clone of the candidate: M1 items 1, 2; M2 item 1; M3 to M6 item 2; M7 to M10 item 3; E1 to E3 item 2 | each fails its named items; clone restored clean |
+| 5 | Mutant script in a clone of the candidate: M1 items 1, 2; M2 item 1; M3 to M6 item 2; M7 to M10 item 3; E1 to E3 item 2; R3 F1 repair: F1 a pass `tool_use` moved into a `user` event, F2 an invalid JSON line, F3 an error result, F4 an event after the result, each item 2 | each fails its named items; clone restored clean |
 | 6 | `aidlc cards impact --worktree` lists init, command-lines, eval-transcripts, init-base-ci, init-ci-dependency, readme; run with evals, eval-test-temp, test-temp, test-git-helper, test-temp-cleanup, prose, templates | 311 tests, 310 pass, 1 skipped, 0 fail |
 | 7 | `changelog-fragments.test.ts` in the DoD | pass |
 | 8 | `npm run typecheck` (includes `check:tree`) | exit 0 |
 
+Repair of R3 decision 1, F1 (transcript-shape-unchecked, tests/surface/eval-transcripts.test.ts:34): the only site of the class is that assertion. Input forms the repair hunk handles: a blank line (skipped), a line that is not JSON (throws, F2), a `tool_use` block in a non-assistant event (not counted, F1), a last event that is not a result (F4) or is an error result (F3). DoD after the repair: exit 0, tests 19, pass 19, fail 0.
+
 Base note: the worktree started on origin/main 1107e5b4, not 594381da; they differ only in card files.
 
 Guard sweep (guards the change adds):
-- Test, `transcript tool_use count >= 2`: loosened by M6 (one tool call), item 2 fails.
+- Test, `tool_use count >= 2` in assistant events: loosened by M6 (one tool call), item 2 fails.
+- Test, the `assistant` event filter: removed together with F1, item 2 passes (L1), so the filter is what fails F1.
+- Test, `JSON.parse` of each line: made lenient together with F2, item 2 passes (L2), so the parse is what fails F2.
+- Test, the last event is `result`: replaced by any `result` event together with F4, item 2 passes (L4), so the last-event check is what fails F4.
+- Test, the blank-line filter: removed, item 2 fails with SyntaxError on the trailing empty line.
+- Test, `is_error` false on the last event: equivalent: with the check dropped, F3 still fails item 2 (L3), because `runEval` turns an error result into a `model` check that the check-name assertion refuses.
 - Workflow, `if: always()`: removed by M8, item 3 fails.
 - Workflow, `|| 'none'`: removed in the clone, item 3 fails on the empty-result line.
 - Test, `existsSync(DIR) ? ... : []`: equivalent: with the directory present no input tells it apart; it only makes RED an assertion, not ENOENT.
