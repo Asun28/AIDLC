@@ -58,3 +58,60 @@ npm run typecheck && node --test tests/surface/evals.test.ts tests/surface/chang
 ```
 - Expected exit code: 0
 - Assertion: item 1 passes; on main 05bcaac9 it fails as it states. Item 2 holds every existing test of the DoD files.
+
+## PR summary
+
+### What
+`aidlc evals run --variant <ref>` now gives the verdict `inconclusive` when a temporary checkout cannot be created. Before, a run that stopped in its last trial could still get `better` or `worse`.
+
+### Why / Intent
+Issue 1122: a stop at checkout 11 of 12 left a third trial with one case, and the verdict counted it as a full trial. This change takes option A of the issue. Option B, which filters to complete paired trials, is not taken; it changes the counts and needs more code.
+
+### How / Behaviour
+`runTrials` in `src/evals/runner.ts` still computes the `compareTrials` verdict. When the run recorded a checkout error, it then sets the verdict to `inconclusive` with a fixed reason. The per-case and total figures and `checkoutError` stay as before.
+
+### System impact
+Only the verdict and reason of a variant run with a checkout error change.
+CLI/API/state compatibility: the exit codes of `aidlc evals run` do not change; a checkout error still exits 1. No option, key or stored record changes.
+Performance and resource lifetime: Not applicable: the change adds one comparison and starts nothing.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path, command or permission.
+Untrusted input: Not applicable: the change reads no new input.
+Secrets and personal data: Not applicable: the reason is a fixed text, and the checkout error was already in the report.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+A new test in `tests/surface/evals.test.ts` mocks `fs.symlinkSync` to fail at link 11, link 12 and no link. The first two rows expect `inconclusive`, the partial counts and the error. The third row expects `better`.
+Failure cases: a checkout failure on the HEAD side and on the ref side of the last trial.
+Evidence and verification limits: the DoD ran on Windows 11 with Node 22. CI runs the full suite and the build.
+
+### Risk
+Low: one guarded assignment after the verdict, in one function.
+Failure and detection: a wrong guard shows as a wrong verdict in the report and in the new test.
+Rollback and state recovery: revert the commit. The change writes no state.
+
+### Ownership
+Card T0-EVAL-PARTIAL-TRIAL, goal g-20261218061618-e24247, issue 1122.
+
+### Docs
+`changelog.d/T0-EVAL-PARTIAL-TRIAL.md`. The card's doc_sync updates `docs/OPERATIONS.md` and both `evals/README.md` copies on main at CLOSE.
+
+## Attempt evidence
+Base: main 6b3dc7d5, after PR 1151 (T0-EVAL-DUPLICATE-ID). The card's premises hold there: `runTrials` still stops at the first failed checkout and attaches `checkoutError` after the `compareTrials` verdict. The lines moved: the stop is at src/evals/runner.ts:521-524, the verdict at :540 and `checkoutError` at :542.
+RED: commit 16f5d4e0. `node --test --test-name-pattern T0-EVAL-PARTIAL-TRIAL tests/surface/evals.test.ts` exits 1. Row 1 (link 11) gets `better` with the pass-rate reason beside `link unavailable`; row 2 fails the same way; row 3 passes.
+GREEN: one guarded assignment after `compareTrials` in `runTrials`, and the doc comment.
+
+Guard sweep, each mutant alone in a `git archive` copy with a node_modules junction:
+- M1, the guard removed (`if (false)`): item 1 rows 1 and 2 fail.
+- M2, the guard always true (`if (true)`): item 1 row 3 and both T1-EVAL-VARIANT acceptance 1 tests fail.
+- M3, the guard only when HEAD's per-case trial counts differ: item 1 row 2 fails.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `evals.test.ts` T0-EVAL-PARTIAL-TRIAL acceptance 1, rows link 11, link 12 and none | pass |
+| 2 | DoD arm 2: every T1-EVAL-VARIANT test passes; `git diff origin/main...HEAD -U0 -- tests/` changes only lines 1 and 4, adds the `node:module` import at line 6 and appends the new test | pass, reviewer |
+| 3 | Mutants M1, M2 and M3 above, each failing its named tests | pass |
+| 4 | `changelog.d/T0-EVAL-PARTIAL-TRIAL.md`; DoD arm 2 runs `changelog-fragments.test.ts` | pass |
+| 5 | DoD arm 1: `npm run typecheck`, `check:tree` included | pass |
