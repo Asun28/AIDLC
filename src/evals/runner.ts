@@ -68,6 +68,8 @@ export interface EvalSuiteResult {
   threshold: number;
   gate: 'pass' | 'fail';
   results: EvalResult[];
+  /** The quota hold that stopped the suite: the held case, its retry time when given, and the ids of the cases not run. */
+  quotaHold?: { id: string; retryAfterMs?: number; notRun: string[] };
 }
 
 /** Words that name the measurement; a case prompt carrying one as a whole word, in any letter case, is refused. */
@@ -392,14 +394,34 @@ async function closeWorkspace(w: Workspace, root: string): Promise<string | unde
   return left.length ? left.join('; ') : undefined;
 }
 
+/** `provider` wrapped so that `take()` returns the last result it gave since the previous `take()`. */
+function watched(provider: ModelProvider): { provider: ModelProvider; take: () => CompletionResult | undefined } {
+  let last: CompletionResult | undefined;
+  const take = () => {
+    const r = last;
+    last = undefined;
+    return r;
+  };
+  return { provider: { name: provider.name, available: () => provider.available(), complete: async (request) => (last = await provider.complete(request)) }, take };
+}
+
+/** Runs each case in order; a quota hold stops the suite and fails its gate (card T0-EVAL-SUITE-QUOTA). */
 export async function runSuite(cases: EvalCase[], provider: ModelProvider, options: { cwd: string; threshold?: number; runner?: SyncRunner; skipModel?: boolean }): Promise<EvalSuiteResult> {
+  const watch = watched(provider);
   const results: EvalResult[] = [];
-  for (const c of cases) results.push(await runEval(c, provider, options));
+  let quotaHold: EvalSuiteResult['quotaHold'];
+  for (const [i, c] of cases.entries()) {
+    results.push(await runEval(c, watch.provider, options));
+    const r = watch.take();
+    if (r?.outcome !== 'quota') continue;
+    quotaHold = { id: c.id, retryAfterMs: r.retryAfterMs, notRun: cases.slice(i + 1).map((x) => x.id) };
+    break;
+  }
   const passed = results.filter((r) => r.passed).length;
   const total = results.length;
   const passRate = total === 0 ? 0 : passed / total;
   const threshold = options.threshold ?? 0.9;
-  return { total, passed, passRate, threshold, gate: total > 0 && passRate >= threshold ? 'pass' : 'fail', results };
+  return { total, passed, passRate, threshold, gate: !quotaHold && total > 0 && passRate >= threshold ? 'pass' : 'fail', results, ...(quotaHold ? { quotaHold } : {}) };
 }
 
 /** The most trials one run takes. */
@@ -498,25 +520,16 @@ export async function runTrials(cases: EvalCase[], provider: ModelProvider, opti
     sides = [head, commit];
     if (options.dir !== undefined) differs = differsAt(cases, options.dir, commit, cwd);
   }
-  let outcome: CompletionResult['outcome'] | undefined;
-  const watched: ModelProvider = {
-    name: provider.name,
-    available: () => provider.available(),
-    complete: async (request) => {
-      const r = await provider.complete(request);
-      outcome = r.outcome;
-      return r;
-    },
-  };
+  const watch = watched(provider);
   const runs: TrialRun[][][] = sides.map(() => cases.map(() => []));
   const left: string[] = [];
   let checkoutError: string | undefined;
   run: for (let t = 0; t < trials; t++) {
     for (const [i, c] of cases.entries()) {
       for (const [s, ref] of sides.entries()) {
-        outcome = undefined;
         // Every trial run, with or without skipModel, runs in a temporary checkout, never in `cwd` itself.
-        const r = await runEval(c, watched, { cwd, runner: options.runner, skipModel: options.skipModel, ref, checkout: true });
+        const r = await runEval(c, watch.provider, { cwd, runner: options.runner, skipModel: options.skipModel, ref, checkout: true });
+        const outcome = watch.take()?.outcome;
         if (r.detail) left.push(r.detail);
         const checkout = r.checks.find((x) => x.check === 'checkout' && !x.ok);
         if (checkout) {
