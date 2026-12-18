@@ -300,10 +300,11 @@ export class ReleaseRunner {
     });
     if (JSON.stringify(syncedSteps) !== JSON.stringify(attempt.steps)) attempt = this.save({ ...attempt, steps: syncedSteps });
     const still = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && ['issued', 'running'].includes(o.status));
-    if (still.length) return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `operations:${still.map((o) => o.id).join(',')}`, narration: 'Provider operations still running; wait on the known operation ids.' } };
+    const settledAt = this.clock();
+    if (still.length && Date.parse(settledAt) < Date.parse(attempt.deadline)) return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `operations:${still.map((o) => o.id).join(',')}`, narration: 'Provider operations still running; wait on the known operation ids.' } };
     // An `intended` operation is one of unknown outcome: its command may have run before the process ended.
-    const unknown = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && ['intended', 'UNKNOWN'].includes(o.status));
-    if (unknown.length) return this.unknownOutcome(goal, attempt, unknown, now);
+    const unknown = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && OPEN_OPERATION_STATUSES.includes(o.status));
+    if (unknown.length) return this.unknownOutcome(goal, attempt, unknown, settledAt);
 
     // Environment ownership for external mutation states.
     if (['STAGE', 'APPLY', 'RECOVER'].includes(attempt.state) && attempt.environment) {
@@ -536,14 +537,14 @@ export class ReleaseRunner {
     let status: 'succeeded' | 'failed' | 'UNKNOWN' | 'running';
     if (exec.status === 'succeeded') status = 'succeeded';
     else if (exec.status === 'failed') status = 'failed';
-    else if (exec.status === 'issued') status = 'running';
+    else if (exec.status === 'issued') status = exec.providerOperationId ? 'running' : 'UNKNOWN';
     else status = 'UNKNOWN';
     if (status === 'running') this.ops.markRunning(intent.id, now);
-    else this.ops.markResult(intent.id, status, { error: exec.detail }, now);
+    else this.ops.markResult(intent.id, status, { error: exec.status === 'issued' ? 'issued with no provider operation id; the status lookup cannot run' : exec.detail }, now);
     this.journal(goal.id).append({ type: 'OPERATION_RESULT', goalId: goal.id, generation: goal.generation, data: { operationId: intent.id, status } });
     const steps = [...attempt.steps.filter((s) => s.name !== stepName), { name: stepName, status, operationId: intent.id }];
     const saved = this.save({ ...attempt, steps, operations: [...attempt.operations, intent.id], evidence: [...attempt.evidence, { id: `op-${intent.id}`, kind: role === 'deploy' ? ('deploy' as const) : ('recovery' as const), createdAt: now, candidateDigest: attempt.candidateDigest, environment, note: exec.detail }] });
-    if (status === 'succeeded' || status === 'failed') return this.step(goal, saved);
+    if (status !== 'running' || Date.parse(this.clock()) >= Date.parse(saved.deadline)) return this.step(goal, saved);
     return { attempt: saved, directive: { kind: 'wait', attemptId: saved.id, on: `${phase}:${intent.id}`, narration: `${role} issued (${exec.detail}); exit zero is not completion. Reconcile via provider status lookup.` } };
   }
 
