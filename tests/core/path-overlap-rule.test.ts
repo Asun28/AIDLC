@@ -42,7 +42,9 @@ test('T0-PATH-OVERLAP-RULE acceptance 2: the finding names the two entries and e
     severity: 'block',
     message: 'parallelizable_with T1-B but allow_paths overlap: "probes/**" and "src/a.ts"; an entry with * or ? overlaps every entry, as the scheduler reads it',
   }]);
-  assert.deepEqual(overlapFindings(pair('src/A.ts', 'src/a.ts')).map((f) => f.message), ['parallelizable_with T1-B but allow_paths overlap: "src/A.ts" and "src/a.ts"']);
+  // The second entry of the pair holds the glob.
+  assert.deepEqual(overlapFindings(pair('src/a.ts', 'src/?.ts')).map((f) => f.message), ['parallelizable_with T1-B but allow_paths overlap: "src/a.ts" and "src/?.ts"; an entry with * or ? overlaps every entry, as the scheduler reads it']);
+  assert.deepEqual(overlapFindings(pair('src/A.ts', 'src/a.ts')).map((f) => f.message),['parallelizable_with T1-B but allow_paths overlap: "src/A.ts" and "src/a.ts"']);
 });
 
 test('T0-PATH-OVERLAP-RULE acceptance 3: a shared resource serialises a pair but is no path overlap at validation', () => {
