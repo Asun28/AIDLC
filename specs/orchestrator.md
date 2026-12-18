@@ -59,6 +59,7 @@ Agreement
 - R35. WHEN the ledger holds a verdict for ITEM at the latest claim generation of ITEM, live or ended, the command `aidlc orch agree` shall print that verdict, run no command, write nothing, and exit 0 for `agree` and 2 for `disagree`, before the check of R37.
 - R36. WHEN `orch.agree.command` is empty, the command `aidlc orch agree ITEM --verdict agree|disagree --reason TEXT` shall record the verdict the session obtained, with the effects of R31 or R32.
 - R37. IF the ledger holds no verdict for ITEM at its latest claim generation and the session does not hold the live claim of ITEM, THEN the command `aidlc orch agree` shall exit 1 and write nothing.
+- R41. WHEN `--metrics` is given and the command of R29 is about to start, the command `aidlc orch agree ITEM` shall first write one line `{"otherLanes":L,"memberCards":M,"promptBytes":B}` to standard error. L is the live claims other than the claim of ITEM plus the open goals no live claim binds; M is the member card ids of the claim of ITEM; B is the UTF-8 bytes of the prompt (card T0-ORCH-AGREE-METRICS).
 
 Skill
 - R38. The `orch` skill under `templates/claude/skills/` and `.claude/skills/` shall give the orchestrator loop and the lane procedure, and `aidlc init` installs it.
