@@ -62,3 +62,65 @@ npm run typecheck && node --test tests/surface/orch-cli.test.ts tests/surface/ch
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on main bb7a404a they fail as each states. Item 3 holds every other test of the DoD files.
+
+## PR summary
+
+### What
+`aidlc orch agree ITEM --metrics` writes one JSON line to standard error just before it runs `orch.agree.command`. Example with no other lane and one member card: `{"otherLanes":0,"memberCards":1,"promptBytes":B}`, where B is the UTF-8 size of the prompt. Without `--metrics`, the output is the same as before.
+
+### Why / Intent
+Issue 1145: the owner cannot see how often a fresh agreement runs with no other lane, or how large its prompt is. The card does not store a record; the operator keeps the lines of standard error and counts them.
+
+### How / Behaviour
+The `orch agree` action in `src/cli/main.ts` builds the prompt text once and passes it to the runner. With `--metrics` and a set command, it first writes the counts. `otherLanes` is the live claims other than the claim of ITEM plus the open goals that no live claim binds, as `selectOrch` counts lanes. `promptBytes` is `Buffer.byteLength` of the text the runner writes in UTF-8.
+
+### System impact
+CLI/API/state compatibility: one new option on `aidlc orch agree`. Standard output, exit codes, the prompt, ledger writes and the command call do not change.
+Performance and resource lifetime: no new process, file read or file write.
+Concurrency and locking: Not applicable: the line uses the snapshot that the prompt already reads with no lock.
+
+### Security
+Permissions and trust boundaries: Not applicable: the option runs with the rights of `aidlc orch agree`.
+Untrusted input: Not applicable: the option takes no value, and the line holds three integers only.
+Secrets and personal data: the line holds no name, path, id or prompt text.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Two new tests in `tests/surface/orch-cli.test.ts`. The first runs five lane layouts and checks each line against the UTF-8 size of the prompt the stub captured. The second checks that a replay, a manual verdict and a refused claim write no line, and that a failed command keeps the line before its error.
+Failure cases: a command that exits 3 writes the line and then `aidlc: agreement command exited 3`.
+Evidence and verification limits: the DoD ran on Windows with Node 22. The full suite runs in CI only.
+
+### Risk
+Low: the line is written only with `--metrics`, and only to standard error.
+Failure and detection: a wrong count shows in the line itself; a line written without the flag fails the existing `agree` tests.
+Rollback and state recovery: revert the commit. The change leaves no state.
+
+### Ownership
+Card T0-ORCH-AGREE-METRICS, goal g-20261218204640-6ef35a, issue 1145.
+
+### Docs
+`changelog.d/T0-ORCH-AGREE-METRICS.md` is in this pull request. The doc_sync step updates `docs/OPERATIONS.md` and `specs/orchestrator.md` after merge.
+
+## Attempt evidence
+
+RED: 2e87e6d2 (origin/main, T0-ORCH-LANE-CAP merged) with the two new tests only. `node --test --test-name-pattern "^agree --metrics:" tests/surface/orch-cli.test.ts` exits 1, tests 2, pass 0, fail 2. Each run gets status 1 and `error: unknown option '--metrics'`. The card's sweep cites base bb7a404a; on 2e87e6d2 the `orch agree` action starts at `src/cli/main.ts:1605`, 3 lines later, and holds the same code.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | test `agree --metrics: solo, grouped, bound and empty-goal attempts ...` | pass |
+| 2 | test `agree --metrics: a stored replay, a manual verdict and a refused claim write no line ...` | pass |
+| 3 | DoD: the other tests of `orch-cli.test.ts` and `changelog-fragments.test.ts`; existing test lines change only in the `node:fs` import | pass |
+| 4 | Mutant sweep, each mutant alone on `src/cli/main.ts` of a `git archive` copy, then `node --test tests/surface/orch-cli.test.ts` | see rows below |
+| 4 M1 | line written without `--metrics` | fail: `agree`, `disagree`, five refusal rows after dispatch, three swap rows, `timeout`, `replay is per generation` |
+| 4 M2 | L counts the claim of ITEM | fail: items 1, 2 |
+| 4 M3 | L counts the claims only | fail: item 1 |
+| 4 M4 | L counts the running cards and the empty goals | fail: item 1 |
+| 4 M5 | L counts every open goal | fail: item 1 |
+| 4 M6 | B is `text.length` | fail: items 1, 2 |
+| 4 M7 | line written for a manual verdict | fail: item 2 |
+| 4 M8 | line written after the exit checks | fail: item 2 |
+| 4 E1 | line written after the command returns, before the timeout check | equivalent, as item 4 states: no test can see the order on one stream |
+| 5 | `changelog.d/T0-ORCH-AGREE-METRICS.md`, `tests/surface/changelog-fragments.test.ts` | pass |
+| 6 | `npm run typecheck` (includes `check:tree`) | pass |
+
+Guard sweep: the change adds one guard, `o.metrics && command !== undefined`. Loosened to `command !== undefined` (M1) and to `o.metrics` (M7), each fails a named test. Extra check: `tests/surface/cli-cwd-paths.test.ts` passes, 22 of 22.
