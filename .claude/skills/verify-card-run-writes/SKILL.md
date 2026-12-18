@@ -37,7 +37,7 @@ checks, are in `references/commands-driven.md`. Read
 command, a stage or a write. Add the sentence of a new command, stage or
 test to that file, not to this section.
 
-Sync commit: `c54fa7cc33f7949d08013b96481fe93e04993585`
+Sync commit: `53b6970e8a5e845aa70115a33cc5c82c83c42004`
 
 ## Run
 ```
