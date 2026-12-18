@@ -24,8 +24,8 @@ test('T0-PATH-OVERLAP-RULE acceptance 1: validation refuses a declared pair exac
     ['src/a', 'src/ab/x.ts', false],
     ['src/a/', 'src/ab.ts', false],
     ['src/a.ts', 'src/b.ts', false],
-    ['probes/**', 'src/a.ts', true],
-    ['src/?.ts', 'docs/x.md', true],
+    ['probes/**', 'src/a.ts', false],
+    ['src/?.ts', 'docs/x.md', false],
   ];
   for (const [p, q, overlaps] of rows) {
     for (const [x, y] of [[p, q], [q, p]] as const) {
@@ -37,13 +37,13 @@ test('T0-PATH-OVERLAP-RULE acceptance 1: validation refuses a declared pair exac
 });
 
 test('T0-PATH-OVERLAP-RULE acceptance 2: the finding names the two entries and explains a glob entry', () => {
-  assert.deepEqual(overlapFindings(pair('probes/**', 'src/a.ts')), [{
+  assert.deepEqual(overlapFindings(pair('probes/**', 'probes/a.ts')), [{
     sentinel: '[CARD-PARALLEL-OVERLAP]',
     severity: 'block',
-    message: 'parallelizable_with T1-B but allow_paths overlap: "probes/**" and "src/a.ts"; an entry with * or ? overlaps every entry, as the scheduler reads it',
+    message: 'parallelizable_with T1-B but allow_paths overlap: "probes/**" and "probes/a.ts"; an entry with *, ? or [ is read as its text before the first of them, as the scheduler reads it',
   }]);
   // The second entry of the pair holds the glob.
-  assert.deepEqual(overlapFindings(pair('src/a.ts', 'src/?.ts')).map((f) => f.message), ['parallelizable_with T1-B but allow_paths overlap: "src/a.ts" and "src/?.ts"; an entry with * or ? overlaps every entry, as the scheduler reads it']);
+  assert.deepEqual(overlapFindings(pair('src/a.ts', 'src/?.ts')).map((f) => f.message), ['parallelizable_with T1-B but allow_paths overlap: "src/a.ts" and "src/?.ts"; an entry with *, ? or [ is read as its text before the first of them, as the scheduler reads it']);
   assert.deepEqual(overlapFindings(pair('src/A.ts', 'src/a.ts')).map((f) => f.message),['parallelizable_with T1-B but allow_paths overlap: "src/A.ts" and "src/a.ts"']);
 });
 

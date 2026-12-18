@@ -329,7 +329,7 @@ export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: st
       for (const [, other] of declared) {
         if (other === parsed) continue;
         const overlap = overlappingEntries(parsed.card.allow_paths, other.card.allow_paths);
-        const glob = overlap?.some((e) => /[*?]/.test(e)) ? '; an entry with * or ? overlaps every entry, as the scheduler reads it' : '';
+        const glob = overlap?.some((e) => /[*?[]/.test(e)) ? '; an entry with *, ? or [ is read as its text before the first of them, as the scheduler reads it' : '';
         if (overlap) findings.push({ sentinel: '[CARD-PARALLEL-OVERLAP]', severity: 'block', message: `parallelizable_with ${other.card.id} but allow_paths overlap: ${JSON.stringify(overlap[0])} and ${JSON.stringify(overlap[1])}${glob}` });
       }
     }
