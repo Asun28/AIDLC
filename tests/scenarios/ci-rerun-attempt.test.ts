@@ -18,7 +18,8 @@ function rig(t: TestContext, n: number, seen: unknown = n, text = TRANSIENT) {
   const [card, g] = [fx.card('T1-RERUN'), () => fx.goal(goalId)];
   const ship = new InjectedShipPath(['ci-red', 'merged'], text);
   const views: string[] = [];
-  const gh = scriptedRunner({ 'gh run view 123 --repo o/r --json': () => (views.push('123'), seen === 'unreadable' ? { exitCode: 1 } : { stdout: JSON.stringify({ databaseId: 123, attempt: seen }) }) });
+  let ghView: object | undefined;
+  const gh = scriptedRunner({ 'gh run view 123 --repo o/r --json': () => (views.push('123'), seen === 'unreadable' ? { exitCode: 1 } : { stdout: JSON.stringify(ghView ?? { databaseId: 123, attempt: seen }) }) });
   // A new runner for every call reads only what the state directory holds: each call is a restart.
   const runner = () => new CardRunner({ ...fx.deps, shipPath: ship, runner: gh });
   const run = () => fx.store.getCardRun(goalId, 'T1-RERUN')!;
@@ -26,9 +27,11 @@ function rig(t: TestContext, n: number, seen: unknown = n, text = TRANSIENT) {
   const r = runner().next(g(), card, fx.controller.ensureCardRun(g(), 'T1-RERUN'));
   runner().recordAttempt(g(), card, runner().next(g(), card, r.run).run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: candidateShaFor('T1-RERUN') });
   const shipped = next();
-  const reconcile = (view: Partial<View>) => runner().ciReconcile(g(), card, run(), '123', () => ({ databaseId: 123, status: 'completed', conclusion: 'failure', headSha: run().candidate!.sha, attempt: n, ...view })).state;
+  const settle = (lookup?: () => View) => runner().ciReconcile(g(), card, run(), '123', lookup).state;
+  const reconcile = (view: Partial<View>) => settle(() => ({ databaseId: 123, status: 'completed', conclusion: 'failure', headSha: run().candidate!.sha, attempt: n, ...view }));
+  const reconcileGh = (view: object) => ((ghView = view), settle());
   const reruns = () => run().ci.reruns.map((x) => [x.runId, x.attempt, x.outcome]);
-  return { fx, goalId, ship, views, run, next, reconcile, reruns, shipped };
+  return { fx, goalId, ship, views, run, next, settle, reconcile, reconcileGh, reruns, shipped };
 }
 
 for (const seen of [0, '2', 'unreadable']) {
@@ -80,5 +83,21 @@ for (const n of [1, 2]) {
     const earlier = rig(t, n);
     earlier.fx.store.saveCardRun({ ...earlier.run(), ci: { reruns: earlier.run().ci.reruns.map((x) => ({ ...x, candidate: 'earlier' })) } });
     assert.deepEqual([earlier.reconcile({}), earlier.reruns()], ['BUILD', [['123', n, 'failure']]]);
+  });
+
+  for (const omit of ['databaseId', 'headSha', 'nothing']) {
+    test(`R3 decision 1 F1: gh shows attempt ${n + 1} green with ${omit} left out, which ${omit === 'nothing' ? 'settles the rerun' : 'settles nothing'} [R2] [R3]`, (t) => {
+      const r = rig(t, n);
+      const full = { databaseId: 123, headSha: r.run().candidate!.sha, attempt: n + 1, status: 'completed', conclusion: 'success' };
+      const view = Object.fromEntries(Object.entries(full).filter(([k]) => k !== omit));
+      assert.deepEqual([r.reconcileGh(view), r.reruns()], ['SHIP', [['123', n, omit === 'nothing' ? 'success' : 'requested']]]);
+    });
+  }
+
+  test(`R3 decision 1 F2: of two reconciles of attempt ${n + 1}, the one whose save is refused appends no event [R4] [R5]`, (t) => {
+    const r = rig(t, n);
+    const red = { databaseId: 123, headSha: r.run().candidate!.sha, attempt: n + 1, status: 'completed', conclusion: 'failure' };
+    assert.throws(() => r.settle(() => (r.reconcile({ attempt: n + 1, conclusion: 'success' }), red)), /changed since it was read/);
+    assert.deepEqual([r.reruns(), r.fx.events(r.goalId).filter((e) => e.type === 'OPERATION_RECONCILED').map((e) => e.data['outcome'])], [[['123', n, 'success']], ['success']]);
   });
 }
