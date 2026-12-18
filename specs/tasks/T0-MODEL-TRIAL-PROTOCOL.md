@@ -1,7 +1,7 @@
 ---
 id: T0-MODEL-TRIAL-PROTOCOL
 title: "docs/reliability/implementer-model-trial.md proposes the 30-card trial of Sonnet 5.5 against Opus 5.5 as the first implementer model of low-risk cards, pending while main cannot supply its routing or model evidence, and Part B of intent/run-attribution.md links it; documentation only (issue 1142)"
-status: todo
+status: merged
 branch: T0-MODEL-TRIAL-PROTOCOL
 worktree: D:\wt\AIDLC\T0-MODEL-TRIAL-PROTOCOL
 allow_paths:
