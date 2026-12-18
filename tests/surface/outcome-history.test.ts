@@ -446,6 +446,8 @@ test('T0-SECOND-PASS-FOLLOWUP acceptance 1: summary_second_pass_followup counts 
   f('g-1', 'T1-B', 'F5', 1, B, 'true'); // another round: not of the block
   f('g-1', 'T1-B', 'F6', 2, B, 'true', { stage: 'pre' }); // a pre-review finding: not of the block
   fixes.push({ goalId: 'g-1', cardId: 'T1-B', id: 'F1', file: 'a.ts', candidateSha: D, changedAfter: 'true' }); // a row of another candidate
+  fixes.push({ goalId: 'g-2', cardId: 'T1-B', id: 'F1', file: 'a.ts', candidateSha: B.toLowerCase(), changedAfter: 'true' }); // a row of another goal
+  fixes.push({ goalId: 'g-1', cardId: 'T1-Z', id: 'F1', file: 'a.ts', candidateSha: B.toLowerCase(), changedAfter: 'true' }); // a row of another card
   f('g-1', 'T1-C', 'F1', 2, E, 'false');
   f('g-1', 'T1-C', 'F2', 2, E, null); // unknown: a finding without a row
   f('g-1', 'T1-D', 'F1', 2, G, 'false');

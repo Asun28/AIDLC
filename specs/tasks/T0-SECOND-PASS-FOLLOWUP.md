@@ -102,7 +102,7 @@ Dependency changes: Not applicable: none.
 
 ### Tests and review
 "T0-SECOND-PASS-FOLLOWUP acceptance 1" checks the row over hand-written tables. Two existing view lists gain the new view name or pattern.
-Failure cases: each filter and join term has a mutant that fails acceptance 1 (M1 to M18 in the Attempt evidence).
+Failure cases: each filter and join term has a mutant that fails acceptance 1 (M1 to M20 in the Attempt evidence).
 Evidence and verification limits: the DoD ran on Windows with DuckDB present, skipped 0. CI runs the full suite.
 
 ### Risk
@@ -125,8 +125,8 @@ Card T0-SECOND-PASS-FOLLOWUP, goal g-20261218212943-463d63, issue 1143.
 | 3 | DoD, `T1-OUTCOME-HISTORY acceptance 6` | pass |
 | 4 | DoD files, every other test; `git diff origin/main...HEAD -U0 -- tests/` holds only items 2 and 3, the two import lines and the new test | pass |
 | 5 | DoD TAP skipped 0; every `tests/surface/outcome-*.test.ts` file with DuckDB present; diff under bench/outcome holds only 40-history.sql and README.md | DoD: check:tree 470/470, tests 47 pass 47 fail 0 skipped 0; outcome-*: tests 155 pass 155 fail 0 skipped 0 |
-| 6 | Mutant sweep, each mutant alone, test `T0-SECOND-PASS-FOLLOWUP acceptance 1` | M1 to M18 each fail it (fail 1); the view as written passes |
+| 6 | Mutant sweep, each mutant alone, test `T0-SECOND-PASS-FOLLOWUP acceptance 1` | M1 to M18, and M19 and M20 of the R3 repair, each fail it (fail 1); the view as written passes |
 | 7 | `tests/surface/changelog-fragments.test.ts` in the DoD; README and fragment by review | pass |
 | 8 | `npm run typecheck`, `check:tree` included | pass |
 
-Guard sweep (each guard the view adds, its loosened form, the result): M1 `secondPass IS TRUE` removed; M2 outcome filter removed; M3 goal match removed; M4 card match removed; M5 round match removed; M6 block candidate match removed; M7 advisory filter removed; M8 `lower()` removed; M9 `finding_fixes` candidate match removed; M10 unchanged when any finding is `false`; M11 `unknown` counted as `false`; M12 findings counted from `finding_fixes` rows; M13 changed only when no finding is unknown; M14 `findings > 0` removed; M15 grouped per finding; M16 `findings = 0` removed from unknown; M17 entry stage filter removed; M18 finding stage filter removed. Each made acceptance 1 fail. No guard is equivalent.
+Guard sweep (each guard the view adds, its loosened form, the result): M1 `secondPass IS TRUE` removed; M2 outcome filter removed; M3 goal match removed; M4 card match removed; M5 round match removed; M6 block candidate match removed; M7 advisory filter removed; M8 `lower()` removed; M9 `finding_fixes` candidate match removed; M10 unchanged when any finding is `false`; M11 `unknown` counted as `false`; M12 findings counted from `finding_fixes` rows; M13 changed only when no finding is unknown; M14 `findings > 0` removed; M15 grouped per finding; M16 `findings = 0` removed from unknown; M17 entry stage filter removed; M18 finding stage filter removed; M19 goal match on `finding_fixes` removed; M20 card match on `finding_fixes` removed. Each made acceptance 1 fail. M19 and M20 come from the second R3 pass, which found that both survived; acceptance 1 gained a true `finding_fixes` row of another goal and one of another card. No guard is equivalent.
