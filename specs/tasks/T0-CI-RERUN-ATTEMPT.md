@@ -68,3 +68,34 @@ npm run typecheck && node --test tests/scenarios/ci-rerun-attempt.test.ts tests/
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 6 pass; on 828b45cf items 1 to 4 fail as each states. Item 8 holds every existing test of `tests/scenarios/ci-rerun.test.ts`.
+
+## Attempt evidence
+- Premise check on base 834d400f (origin/main). PR 1148 (T0-SHIP-CI-NARRATIVE) changed the `ci-red` branch of `applyShipResult` (it reads `result.ciEvidence` and adds the CI wait). The rerun intent was still recorded at attempt 1 (`src/loop/card-ship-result.ts:406` and `:413`). `ciReconcile` (`src/loop/card-closure.ts:32-49`) was unchanged. The drafter's prototype applied with no conflict.
+- RED: commit 104aa36e. `node --test tests/scenarios/ci-rerun-attempt.test.ts` exits 1: 11 of 16 tests fail, each on an `AssertionError`. Item 2, n = 1, still the latest: 'BUILD', expected 'SHIP'. Item 1, n = 2: attempt 1, expected 2. Item 4: event attempts [undefined, undefined], expected [3, 1]. Items 5 and 6 and item 1, n = 1 pass, as the card states.
+- GREEN: commit 872d9539. The prototype's `src/` patch, less one redundant clause: `if (view && fresh)` became the base line `if (view)`, since the stale return follows it.
+- DoD at 872d9539: exit 0, `# tests 35`, `# pass 35`, `# fail 0`, typecheck clean, wall time 97 s.
+- Related files (the card's sweep list, `tests/surface/card-runner-family.test.ts` and `tests/surface/removed-surface.test.ts`): exit 0, 529 pass, 0 fail.
+- Changed lines outside the card file: 115 of budget 144 (src 30, test file 84, changelog 1).
+
+| Mutant or guard | Change | Tests that failed |
+|---|---|---|
+| M1 | `view.attempt > rerun.attempt` to `>=` | item 2, still the latest, n = 1 and 2 |
+| M2 | run id check to `true` | item 2, run 999, n = 1 and 2 |
+| M3 | head check to `true` | item 2, head `e`x40, n = 1 and 2 |
+| M4 | earlier-candidate clause removed | item 4, n = 1 and 2 |
+| M5 | `hasUnreconciledRerun` filter removed | item 3, n = 1 and 2 |
+| M6 | `if (!fresh) return run;` removed | all six rows of item 2 |
+| M7 | `attempt` and `sourceAttempt` left out of the event | item 4, n = 1 and 2 |
+| M8 | intent fixed at attempt 1 | items 1, 2 (still the latest), 3 and 4, n = 2 |
+| M9 | any reported value kept | item 5, attempt 0 and attempt '2' |
+| M10 | `catch` replaced by `finally` (unreadable run throws) | item 5, exit 1 |
+| M11 | run read for every class | item 6 |
+| `if (!rerun) return run;` | removed | item 3, n = 1 and 2 |
+| `seen > 0` | removed | item 5, attempt 0 |
+| `Number.isSafeInteger(seen)` | removed | item 5, attempt '2' |
+| `view.databaseId === undefined \|\|` | removed | ci-rerun.test.ts Q7 (its lookups omit the field) |
+| `view.headSha === undefined \|\|` | removed | ci-rerun.test.ts Q7 |
+| `!view \|\|` in `fresh` | removed | equivalent: with no view, `fresh` keeps `true` and the outcome stays `lost`, either through the clause or through the caught `TypeError` |
+| `deps.config.repository ?` in `applyShipResult` | removed | equivalent: with no repository, `runView` fails, the `catch` keeps attempt 1, and the outcome is the same; only a failed `gh` call is added |
+
+Each mutant ran alone in a `git archive` copy of 872d9539 with a `node_modules` junction, over `tests/scenarios/ci-rerun-attempt.test.ts` and `tests/scenarios/ci-rerun.test.ts`. The copies and junctions were removed.
