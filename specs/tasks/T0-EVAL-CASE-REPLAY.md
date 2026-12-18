@@ -1,7 +1,7 @@
 ---
 id: T0-EVAL-CASE-REPLAY
 title: "evals run --case <id> with --trials replays the one case with that id, and its report says it is not a suite result and has no gate (issue 1135)"
-status: todo
+status: merged
 branch: T0-EVAL-CASE-REPLAY
 worktree: D:\wt\AIDLC\T0-EVAL-CASE-REPLAY
 allow_paths:
@@ -70,74 +70,3 @@ npm run typecheck && node --test tests/surface/evals.test.ts tests/surface/evals
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass; on bcd3a65b each fails as it states. Item 5 holds every existing test of the DoD files.
-
-## PR summary
-
-### What
-`aidlc evals run --case <id> --trials <n>` runs only the case with that id, n times. Before, the command had no `--case` option and ran every case of the directory. Now `--case two --trials 3` makes 3 case runs instead of 9 over three cases. The report says on its first line that it is not a suite result and has no gate.
-
-### Why / Intent
-Issue 1135: to retest one failed agent case, a developer reran every case, which made extra model calls. The suite gate stays unchanged, so a replay cannot stand in for a suite result or the variant keep decision. A selector on the gated suite was not taken for that reason.
-
-### How / Behaviour
-`runTrials` in `src/evals/runner.ts` takes `caseId`. It refuses `caseId` with `variant`, and refuses an id that matches 0 or more than 1 case by exact string. It then runs only the matched case and sets `replay` on the report. `formatTrials` puts the replay line first. `src/cli/main.ts` adds `--case`, refuses it without `--trials`, and passes it on.
-
-### System impact
-Callers without `--case` see no change.
-CLI/API/state compatibility: `evals run --case` is new. A replay exits 0 for any pass count and 1 when a temporary checkout fails, as `--trials` does. No configuration key or stored record changes.
-Performance and resource lifetime: a replay starts fewer case runs than a full `--trials` run. Temporary checkouts are made and removed as before.
-Concurrency and locking: Not applicable: no lock is added or changed.
-
-### Security
-Permissions and trust boundaries: the option runs cases that the directory already holds. It adds no new read, write or process start.
-Untrusted input: the `--case` value is compared by exact string equality and printed as a JSON string in errors.
-Secrets and personal data: Not applicable: the report holds the case id only.
-Dependency changes: Not applicable: no package changes.
-
-### Tests and review
-`tests/surface/evals.test.ts` acceptance 1 and 2 test `runTrials` and `formatTrials` with MockProvider. `tests/surface/evals-exit.test.ts` acceptance 3 and 4 test the CLI in process with `--skip-model`.
-Failure cases: a prefix, another letter case, a trailing space, a duplicate id, `--variant`, and `--case` without `--trials` each have a refusal test. Nine mutants each fail their named tests.
-Evidence and verification limits: the DoD passed on Windows, Node 22, exit 0. The full suite and the build run in CI only. No paid model call was made.
-
-### Risk
-Low: the change is inside the `--trials` path and adds one optional field.
-Failure and detection: a wrong selection shows as an exit 1 with a message that names the `--case` value and the match count.
-Rollback and state recovery: revert the commit. The change leaves no stored state.
-
-### Ownership
-Card T0-EVAL-CASE-REPLAY, goal g-20261218095749-3376a7, issue 1135.
-
-### Docs
-`changelog.d/T0-EVAL-CASE-REPLAY.md` holds the change. docs/OPERATIONS.md, docs/ARCHITECTURE.md and the two evals READMEs follow at CLOSE, as the card's `doc_sync` says.
-
-## Attempt evidence
-
-Base: origin/main 02af468e. The card premises hold on it after PR 1160: `runTrials` at src/evals/runner.ts:507 and the `evals run` action at src/cli/main.ts:1803 have the form the diagnosis states. RED commit 11e6045b: all 4 new tests fail, item 1 `9 !== 3`, item 2 `Missing expected rejection: tw`, items 3 and 4 `error: unknown option '--case'`. Changed lines outside the card file: 86 of budget 108.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | tests/surface/evals.test.ts, T0-EVAL-CASE-REPLAY acceptance 1 | pass |
-| 2 | tests/surface/evals.test.ts, T0-EVAL-CASE-REPLAY acceptance 2 | pass |
-| 3 | tests/surface/evals-exit.test.ts, T0-EVAL-CASE-REPLAY acceptance 3 | pass |
-| 4 | tests/surface/evals-exit.test.ts, T0-EVAL-CASE-REPLAY acceptance 4 | pass |
-| 5 | the DoD: every existing test of evals.test.ts and evals-exit.test.ts passes; `git diff origin/main...HEAD -U0 -- tests/` adds lines only | pass |
-| 6 | mutant sweep below, each mutant in its own copy with a node_modules junction | pass: each fails its named tests |
-| 7 | `node bin/aidlc.js evals run --skip-model --dir evals/agent --case agent-continue-goal-runs-next --trials 1 --no-json` | exit 0; first line `replay of case agent-continue-goal-runs-next: not a suite result, no gate`; HEAD 0/1, 0 model errors |
-| 8 | tests/surface/changelog-fragments.test.ts in the DoD | pass |
-| 9 | `npm run typecheck` in the DoD, check:tree 470 pass | pass |
-
-Guard sweep (mutant, loosened form, tests that failed):
-
-| Mutant | Loosened form | Failed |
-|---|---|---|
-| M1 | `cases = hits` removed: the list is not narrowed | items 1 and 3 |
-| M2 | `c.id.startsWith(caseId)`: a prefix matches | items 2 and 4 |
-| M3 | `toLowerCase()` on both sides: letter case ignored | item 2 |
-| M4 | `hits.length < 1`: the first of two matches is taken | item 2 |
-| M5 | `caseId.trim()`: the id is trimmed | item 2 |
-| M6 | the `--variant` refusal removed | items 2 and 4 |
-| M7 | the CLI `--case needs --trials` refusal removed | item 4 |
-| M8 | no `replay` field | items 1 and 3 |
-| M9 | no replay line | items 1 and 3 |
-
-Impact tests (`aidlc cards impact` lists and lessons T1-RUNNER-SPLIT-ATTEMPT, T0-CARD-DRIFT-REPORT-2): cli-cwd-paths, command-lines, doc-claims, enum-once, eval-test-temp, export-importers, layers, mutants, providers, public-surface, review-bench, task-ps1-argv, templates, test-git-helper, test-temp-cleanup, test-temp, tests/infra/dod-shell and exec-sync-tree: 385 tests, 379 pass, 6 skipped, 0 fail.
