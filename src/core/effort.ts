@@ -84,7 +84,8 @@ export function nextEffortAction(episode: EffortEpisode, justification?: Escalat
   if (counted < MAX_BASELINE_ATTEMPTS) {
     return { action: 'attempt', effort: episode.baseline, n, escalated: false };
   }
-  if (episode.escalationUsed) {
+  // Only an evaluated escalated attempt spends the escalation; a not-counted one runs again (card T0-ESCALATION-EXCLUDED-RETRY).
+  if (evaluated.some((a) => a.effort !== episode.baseline)) {
     return { action: 'stop', reason: 'escalation-failed', detail: 'the single escalated attempt already failed; episode ends with evidence and next needed action' };
   }
   const next = nextSupportedEffort(episode);
