@@ -57,7 +57,7 @@ describe('T0-EXEC-SYNC-TREE-KILL callers of the synchronous runner [R3] [R4]', (
   });
 
   it('acceptance 4: GitProbe and GhProbe calls pass no killTree', () => {
-    const { runner, options } = recording('[]');
+    const { runner, options } = recording('{"check_runs":[]}');
     new GitProbe(runner).status('/repo');
     new GhProbe(runner).checkRuns('o/r', 'abc', '/repo');
     new GhProbe(runner).login('/repo');

@@ -171,12 +171,13 @@ export class GhProbe {
     return this.json<RunView>(['run', 'view', runId, '--repo', repo, '--json', 'databaseId,attempt,status,conclusion,headSha,jobs,url'], cwd);
   }
 
-  /** Check runs for a commit (paginated, up to 50 pages like the scaffold's CI gate). */
+  /** Check runs for a commit (paginated, up to 50 pages like the scaffold's CI gate); a page with no `check_runs` array throws (card T0-CHECK-PAGE-COMPLETE). */
   checkRuns(repo: string, sha: string, cwd?: string): CheckRun[] {
     const out: CheckRun[] = [];
     for (let page = 1; page <= 50; page += 1) {
-      const res = this.json<{ check_runs?: CheckRun[] }>(['api', `repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`], cwd);
-      const runs = res.check_runs ?? [];
+      const url = `repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`;
+      const runs: unknown = this.json<{ check_runs?: unknown } | null>(['api', url], cwd)?.check_runs;
+      if (!Array.isArray(runs)) throw new Error(`gh api ${url}: no check_runs array`);
       out.push(...runs);
       if (runs.length < 100) break;
     }

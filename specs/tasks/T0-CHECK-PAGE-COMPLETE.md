@@ -62,3 +62,45 @@ npm run typecheck && node --test tests/infra/gh.test.ts tests/infra/github-ship.
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on 32ba64cd items 1 and 2 fail.
+
+## PR summary
+### What
+A check-run read now fails when a page has no `check_runs` array. The ship gate waits instead of merging on the earlier pages.
+### Why / Intent
+Issue 1222: `checkRuns` read a missing or null `check_runs` as an empty last page, so the gate judged a partial check set.
+### How / Behaviour
+`GhProbe.checkRuns` throws an error naming the page URL and returns no row. The CI gate already treats a throw as an unreadable read.
+### System impact
+Only `checkRuns` changes. The sentinels and the required checks stay the same.
+CLI/API/state compatibility: Not applicable: no command, option, exit code, key or record changes.
+Performance and resource lifetime: Not applicable: the same calls run.
+Concurrency and locking: Not applicable: no lock changes.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: the `gh api` page output is now checked for an array.
+Secrets and personal data: the error names the API URL only.
+Dependency changes: Not applicable: none.
+### Tests and review
+gh.test.ts and github-ship.test.ts acceptance 1 and 2 cover each bad page and the valid empty page. One fixture now answers a valid page.
+Failure cases: `{}`, a null, a string and a null page each fail; a good read after a failed one still merges.
+Evidence and verification limits: the DoD passes on Windows, Node 22; CI runs the full suite.
+### Risk
+Low. A bad page now ends in `[CI-GATE-TIMEOUT]` instead of a merge.
+Failure and detection: the timeout line names the page URL.
+Rollback and state recovery: revert the commit; no state is written.
+### Ownership
+Card T0-CHECK-PAGE-COMPLETE, issue 1222.
+### Docs
+docs/OPERATIONS.md (requiredChecks), docs/ARCHITECTURE.md (`gh.ts`) and the changelog fragment.
+
+## Attempt evidence
+RED 34dc33b0: gh.test.ts acceptance 1 (no exception) and github-ship.test.ts acceptance 2 (merged, not ci-timeout) fail.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | gh.test.ts `T0-CHECK-PAGE-COMPLETE acceptance 1` | pass; RED on 34dc33b0 |
+| 2 | github-ship.test.ts `T0-CHECK-PAGE-COMPLETE acceptance 2` | pass; RED on 34dc33b0 |
+| 3 | exec-sync-tree.test.ts acceptance 4 and the rest of the DoD | pass |
+| 4 | Guard sweep: M1 to M6 of `hygiene`, each alone, fail item 1 (M1-M3, M5, M6 also item 2); `?.` on a `null` page removed gives a TypeError, not the R1 message, and fails item 1 | pass |
+| 5 | R4, R5: OPERATIONS.md, ARCHITECTURE.md, changelog fragment | for R3 |
+| 6 | `npm run typecheck`, `check:tree` included, exit 0; DoD 470 and 192 tests, 0 fail | pass |
