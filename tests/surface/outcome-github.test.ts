@@ -690,3 +690,20 @@ test('T0-REVERT-RATE-14D acceptance 4: run.ts writes revert_window.jsonl with th
   const off = outcome(['--duckdb', missingBin(), '--no-github']);
   assert.deepEqual([off.status, existsSync(path.join(off.out, 'revert_window.jsonl'))], [2, false], off.stderr);
 });
+
+test('T0-OUTCOME-EMPTY-RATES acceptance 1: on a state with no card run, run.ts with --no-github and with the stand-in gh exits 0 and writes a summary whose rates are null and whose counts are 0 [R1] [R2] [R3]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
+  const dir = tempDir();
+  mkdirSync(path.join(dir, 'state'));
+  mkdirSync(path.join(dir, 'tasks'));
+  /** The views of the summary file that run.ts writes over the empty state and registry, given `flags`. */
+  const summaryViews = (flags: string[]): Record<string, Row[]> => {
+    const summary = path.join(tempDir(), 'summary.json');
+    const r = outcome(['--duckdb', duckdb!, '--summary', summary, ...flags], { state: path.join(dir, 'state'), cards: path.join(dir, 'tasks') });
+    assert.equal(r.status, 0, r.stderr);
+    return (JSON.parse(readFileSync(summary, 'utf8')) as { views: Record<string, Row[]> }).views;
+  };
+  const successor = [{ card_attempts: 0, failed: 0, merged: 0, successor_rate: null }];
+  assert.deepEqual(summaryViews(['--no-github'])['summary_successor_rate'], successor);
+  const all = summaryViews([]);
+  assert.deepEqual([all['summary_successor_rate'], all['summary_pr_success']], [successor, [{ card_attempts: 0, accepted: 0, pr_success_rate: null, accepted_strict: 0, pr_success_rate_strict: null, failing_merged: 0, failing_checksGreen: 0, failing_notReverted: 0, failing_noHumanCommit: 0, failing_noRuling: 0, unknown_noHumanCommit: 0 }]]);
+});
