@@ -1,0 +1,1 @@
+- T0-CONTEXT-KEEP-CARD-ROW (issue 1199): a context pack that shortens an Order of work plan section keeps the card's own `<n>. <card id>:` row whole, after the heading, the next lines that fit and a `[...]` marker.

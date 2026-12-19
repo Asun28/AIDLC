@@ -101,17 +101,29 @@ export function contextPack(card: Card, sources: ContextSources, tokenBudget = C
     pack.planSection = '';
     pack.truncated.plan = points.length > 0;
     if (!fits()) throw new Error('Context mandatory fields exceed token budget; acceptance was not truncated');
-    let low = 0, high = points.length;
+    // Card T0-CONTEXT-KEEP-CARD-ROW: when the prefix would cut the one unfenced `<n>. <card id>:` row of an Order of work section, keep the heading, the next lines that fit, a marker and the row.
+    const lines = sources.planSection.split('\n');
+    let fence = '';
+    const rows = /^[^#]*#order-of-work$/.test(card.plan_ref ?? '') ? lines.flatMap((line, i) => { const delimiter = line.match(FENCE_DELIMITER); if (delimiter) fence = fenceAfter(fence, delimiter); return !fence && line.match(/^\d+\. ([^\s:]+):/)?.[1] === card.id ? [i] : []; }) : [];
+    const row = rows.length === 1 ? rows[0]! : 0;
+    const keep = (n: number) => [...lines.slice(0, n + 1), '[...]', lines[row]].join('\n');
+    const fitting = (text: string) => { pack.planSection = text; return fits(); };
+    const kept = row > 0 && !fitting(lines.slice(0, row + 1).join('\n')) && fitting(keep(0));
+    const at = kept ? keep : (n: number) => points.slice(0, n).join('');
+    let low = 0, high = kept ? row - 2 : points.length;
     while (low < high) {
       const mid = Math.ceil((low + high) / 2);
-      pack.planSection = points.slice(0, mid).join('');
+      pack.planSection = at(mid);
       if (fits()) low = mid; else high = mid - 1;
     }
-    pack.planSection = points.slice(0, low).join('');
+    pack.planSection = at(low);
   }
   return JSON.stringify(pack);
 }
 
+const FENCE_DELIMITER = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+/** The fence open after a delimiter line: the line's run opens one, a bare run as long and of its character closes it, any other keeps it. */
+const fenceAfter = (fence: string, [, run, info]: RegExpMatchArray) => !fence ? run! : run![0] === fence[0] && run!.length >= fence.length && !info!.trim() ? '' : fence;
 /** True when two paths differ at most in letter case: on a case-insensitive filesystem they name the same file. */
 function sameIgnoringCase(a: string, b: string): boolean { return a.toLowerCase() === b.toLowerCase(); }
 /** True when a component of the `/`-separated `ref` below `root` is a link; lstat reports a Windows junction as a link. */
@@ -152,10 +164,9 @@ export function loadContextPack(card: Card, root: string, modules: string[], pla
     const lines = planSection.split(/\r?\n/);
     let fence = '';
     const headings = lines.map((line) => {
-      const delimiter = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      const delimiter = line.match(FENCE_DELIMITER);
       if (delimiter) {
-        if (!fence) fence = delimiter[1]!;
-        else if (delimiter[1]![0] === fence[0] && delimiter[1]!.length >= fence.length && !delimiter[2]!.trim()) fence = '';
+        fence = fenceAfter(fence, delimiter);
         return null;
       }
       return fence ? null : line.match(/^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/);

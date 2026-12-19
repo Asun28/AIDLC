@@ -52,3 +52,27 @@ test('budget removes the earliest matching lesson first and keeps the newest in 
   assert.deepEqual(pack.lessons, ['- router: second', '- loop: third']);
   assert.equal(pack.truncated.lessons, 1);
 });
+
+// T0-CONTEXT-KEEP-CARD-ROW (issue 1199): a prefix of the section `late` cuts the card's late row; every budget has 4 digits, as 8192.
+const order = card('T1-X', { plan_ref: 'plans/p.md#order-of-work', acceptance: ['Keep the row. '.repeat(70)], allow_paths: ['src/loop/x.ts'] });
+const row = '42. T1-X: 日本語😀 the own row.';
+const section = (...tail: string[]) => ['## Order of work', '', ...Array.from({ length: 40 }, (_, i) => `${i + 1}. T1-E${i}: 日本語😀 step ${i}.`), '41. T1-X-2: the sibling.', ...tail].join('\n');
+const late = section(row, '43. T1-Y: after the row.');
+const packed = (c: typeof order, s: string, budget: number) => contextPack(c, { planSection: s, lessons: '- src/loop/x.ts: dropped first' }, budget);
+const trimmed = (c: typeof order, s: string, budget: number) => { const pack = packed(c, s, budget), { planSection, truncated, acceptance } = JSON.parse(pack); return [planSection, truncated, acceptance, Buffer.byteLength(pack) <= budget]; };
+const want = (planSection: string) => [planSection, { lessons: 1, plan: true }, order.acceptance, true];
+const fields = (planSection: string, lessons: string[], truncated: object) => ({ tokenBudget: 8192, planRef: order.plan_ref, planSection, acceptance: order.acceptance, allow_paths: order.allow_paths, non_goals: [], lessons, missingSources: [], truncated });
+const size = (planSection: string) => Buffer.byteLength(JSON.stringify(fields(planSection, [], { lessons: 1, plan: true })));
+const kept = (n: number) => [...late.split('\n').slice(0, n), '[...]', row].join('\n');
+const prefix = (s: string, budget: number) => { const p = Array.from(s); let k = p.length; while (size(p.slice(0, k).join('')) > budget) k--; return p.slice(0, k).join(''); };
+
+test('T0-CONTEXT-KEEP-CARD-ROW acceptance 1: a cut own row stays whole after the heading, the next lines that fit and a marker', () => {
+  for (const [budget, text] of [1, 2, 30].flatMap((n) => [[size(kept(n)), kept(n)], [size(kept(n)) - 1, n > 1 ? kept(n - 1) : prefix(late, size(kept(1)) - 1)]] as const)) assert.deepEqual(trimmed(order, late, budget), want(text), `${budget}`);
+  assert.deepEqual(trimmed(order, section('~~~', row, '```', '~~~', row), size(kept(30))), want(kept(30)), 'a row after a closed fence');
+});
+
+test('T0-CONTEXT-KEEP-CARD-ROW acceptance 2: a sibling, missing, repeated, fenced, oversized or complete row and another anchor keep the prefix', () => {
+  const cases: Array<[typeof order, string, number?]> = [[order, section()], [order, section(row, row)], [order, section('```', row, '```')], [order, section(`42. T1-X: ${'長'.repeat(3000)}`)], [order, late, size(late.slice(0, late.indexOf('\n43.') + 3))], [{ ...order, plan_ref: 'plans/p.md#order-of-step' }, late]];
+  for (const [c, s, budget = size(kept(30))] of cases) assert.deepEqual(trimmed(c, s, budget), want(prefix(s, budget)), s.slice(-30));
+  assert.equal(packed(order, late, 8192), JSON.stringify(fields(late, ['- src/loop/x.ts: dropped first'], { lessons: 0, plan: false })), 'a pack that fits');
+});
