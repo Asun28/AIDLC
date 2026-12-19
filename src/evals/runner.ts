@@ -467,6 +467,8 @@ export interface EvalTrialsReport {
   left?: string[];
   /** The id of the one case a replay ran (`--case`, card T0-EVAL-CASE-REPLAY): not a suite result, with no gate. */
   replay?: string;
+  /** A replay's failed checks (card T0-EVAL-REPLAY-CHECK-COUNTS), in case order: number from 1, type and the runs that ran the check and failed it; absent when none failed. */
+  checkFailures?: Array<{ check: number; type: EvalCheck['type']; failed: number }>;
 }
 
 /** The words of the verdict on HEAD (after) against the ref (before, quoted as a JSON string). */
@@ -539,6 +541,8 @@ export async function runTrials(cases: EvalCase[], provider: ModelProvider, opti
     if (hits.length !== 1) throw new Error(`--case ${JSON.stringify(caseId)} matches ${hits.length} cases, not 1`);
     cases = hits;
   }
+  // Card T0-EVAL-REPLAY-CHECK-COUNTS: per check of the replayed case, the runs that ran it and failed it.
+  const failed = caseId === undefined ? undefined : cases[0]!.checks.map(() => 0);
   let sides = ['HEAD'];
   let named: EvalTrialsReport['variant'];
   let differs = new Set<string>();
@@ -574,6 +578,8 @@ export async function runTrials(cases: EvalCase[], provider: ModelProvider, opti
           break run;
         }
         runs[s]![i]!.push({ passed: r.passed, modelError: outcome !== undefined && outcome !== 'ok' && outcome !== 'quota', quota: outcome === 'quota' });
+        // A model error or a quota hold runs no check; a skip-model run has no outcome and runs every check.
+        if (failed && (outcome ?? 'ok') === 'ok') for (const [k, x] of r.checks.entries()) if (!x.ok) failed[k]!++;
         if (outcome === 'quota') break run;
       }
     }
@@ -596,6 +602,8 @@ export async function runTrials(cases: EvalCase[], provider: ModelProvider, opti
   }
   if (checkoutError !== undefined) report.checkoutError = checkoutError;
   if (left.length) report.left = left;
+  const checkFailures = failed?.flatMap((n, k) => (n ? [{ check: k + 1, type: cases[0]!.checks[k]!.type, failed: n }] : []));
+  if (checkFailures?.length) report.checkFailures = checkFailures;
   return report;
 }
 
@@ -608,6 +616,7 @@ export function formatTrials(report: EvalTrialsReport): string {
   const runs = (side: 'head' | 'variant') => report.cases.reduce((n, c) => n + (c[side]?.trials ?? 0), 0);
   const { head, variant } = report.total;
   lines.push(`total over ${report.trials} trials: HEAD ${head.passed} of ${runs('head')} case runs${rest(head)}${variant ? `; ${ref} ${variant.passed} of ${runs('variant')} case runs${rest(variant)}` : ''}`);
+  if (report.checkFailures) lines.push(`check failures: ${report.checkFailures.map((f) => `check ${f.check} (${f.type}) ${f.failed}`).join(', ')}`);
   if (report.variant) lines.push(`HEAD (${report.variant.head.slice(0, 12)}) against ${ref} (${report.variant.commit.slice(0, 12)}): ${report.verdict}: ${report.reason}`);
   if (report.checkoutError) lines.push(`stopped: ${report.checkoutError}`);
   for (const l of report.left ?? []) lines.push(`left: ${l}`);

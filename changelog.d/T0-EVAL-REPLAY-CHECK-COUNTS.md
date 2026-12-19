@@ -1,0 +1,1 @@
+- T0-EVAL-REPLAY-CHECK-COUNTS (issue 1206): an `aidlc evals run --case` replay counts the failed runs of each case check by number and type, in `checkFailures` and on a `check failures:` line.

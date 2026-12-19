@@ -74,3 +74,34 @@ npm run typecheck && node --test tests/surface/evals.test.ts tests/surface/evals
 ```
 - Expected exit code: 0
 - Assertion: items 1, 2, 3 and 6 pass; on 67797285 items 1 and 2 fail as they state. `command-lines.test.ts` holds the README copies of item 5 identical.
+
+## PR summary
+### What
+A case replay now counts the failed runs of each case check, by check number from 1 and check type.
+### Why / Intent
+Issue 1206: a replay gave only pass totals, so a reader could not see which check failed.
+### How / Behaviour
+`runTrials` keeps one count per check of the replayed case. It sets `checkFailures` when a count is not 0. `formatTrials` prints a `check failures:` line after the total line.
+### System impact
+CLI/API/state compatibility: suite, `--trials` and variant reports are unchanged. Exit codes stay. Performance and resource lifetime: one loop over the checks of each run. Concurrency and locking: Not applicable: no lock changes.
+### Security
+Permissions and trust boundaries: Not applicable: no new input. Untrusted input: none; the entries hold no label, command or provider text. Secrets and personal data: none. Dependency changes: none.
+### Tests and review
+Two tests in `tests/surface/evals.test.ts` use MockProvider and skipModel replays. Failure cases: a model error, a quota hold and a passing replay add no count. Evidence and verification limits: DoD exit 0 on Windows 11; CI runs the full suite on Linux.
+### Risk
+Low: one optional report field and one text line, read by no gate. Failure and detection: a wrong count, number, type or line order fails the two new tests. Rollback and state recovery: revert the commit; no state.
+### Ownership
+Card T0-EVAL-REPLAY-CHECK-COUNTS, goal g-20261219174334-02870c, issue 1206.
+### Docs
+`docs/OPERATIONS.md`, Evals: one line after Case replay. Both evals READMEs: two lines. Changelog fragment.
+
+## Attempt evidence
+RED on 0829d8da (tests only): acceptance 1 got `json: undefined` for the first row; acceptance 2 got `undefined` for the skip-model replay.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | `T0-EVAL-REPLAY-CHECK-COUNTS acceptance 1`, `acceptance 2` | pass |
+| 3 | DoD: 87 of 87 tests of the four files pass; no existing test line changed | pass |
+| 4 | Guard sweep M1-M11: each loosened guard fails acceptance 1 or 2 | 11 of 11 killed |
+| 5 | OPERATIONS.md line, README lines, fragment; command-lines.test.ts keeps the READMEs identical | for R3 |
+| 6 | `npm run typecheck` exit 0, check:tree included | pass |
