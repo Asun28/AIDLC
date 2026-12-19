@@ -21,16 +21,16 @@ function rig(t: TestContext) {
   const r = fx.runner().next(g(), card, fx.controller.ensureCardRun(g(), 'T1-QUEUE'));
   fx.runner().recordAttempt(g(), card, fx.runner().next(g(), card, r.run).run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: HEAD });
   mkdirSync(path.join(fx.config.worktreeRoot, 'T1-QUEUE', '.review'), { recursive: true });
-  const state = { pr: 'OPEN', head: HEAD, queued: true as unknown, merges: 0, pushes: 0, checks: 0, asked: [] as string[][] };
+  const state = { pr: 'OPEN', head: HEAD, base: 'main' as string | undefined, check: 'completed', queued: true as unknown, merges: 0, pushes: 0, checks: 0, asked: [] as string[][] };
   const script = scriptedRunner({
     'gh api user -q .login': { stdout: 'alice\n' },
     'git add -A': {}, 'git diff --cached --quiet': {}, 'git rev-parse --verify HEAD': { stdout: `${HEAD}\n` },
     'git fetch': {}, 'git rev-parse --verify --quiet refs/remotes/origin/main^{commit}': { stdout: `${'d'.repeat(40)}\n` },
     'git merge-tree --write-tree HEAD': { stdout: `${'f'.repeat(40)}\n` }, 'git push': () => ((state.pushes += 1), {}),
     'gh pr list': { stdout: '[]' }, 'gh pr create': { stdout: 'https://github.com/o/r/pull/42\n' },
-    'gh api repos/o/r/commits': () => ((state.checks += 1), { stdout: JSON.stringify({ check_runs: [{ name: 'check', status: 'completed', conclusion: 'success' }] }) }),
+    'gh api repos/o/r/commits': () => ((state.checks += 1), { stdout: JSON.stringify({ check_runs: [{ name: 'check', status: state.check, conclusion: state.check === 'completed' ? 'success' : null }] }) }),
     'gh pr merge': () => ((state.merges += 1), {}), 'gh api graphql': (args) => (state.asked.push(args), state.queued === 'unreadable' ? { exitCode: 1 } : { stdout: JSON.stringify({ data: { repository: { pullRequest: { isInMergeQueue: state.queued } } } }) }),
-    'gh pr view 42 --repo o/r --json': () => ({ stdout: JSON.stringify({ number: 42, state: state.pr, headRefOid: state.head, baseRefName: 'main', mergeCommit: state.pr === 'MERGED' ? { oid: MERGE } : null, isDraft: false }) }),
+    'gh pr view 42 --repo o/r --json': () => ({ stdout: JSON.stringify({ number: 42, state: state.pr, headRefOid: state.head, baseRefName: state.base, mergeCommit: state.pr === 'MERGED' ? { oid: MERGE } : null, isDraft: false }) }),
     [`git rev-parse ${MERGE}^{tree}`]: { stdout: `${TREE}\n` },
   });
   const github = { requiredChecks: ['check'], requireVerdict: false, ciTimeoutMs: 0, ciPollMs: 1 };
@@ -82,5 +82,19 @@ test('acceptance 3: PR 42 leaves the queue unmerged, moves to another head, or t
     const out = r.next();
     assert.deepEqual([out.directive.kind, r.run().mergeVerified, r.counts()], ['stop', false, [1, 1, 1]], out.directive.narration);
     assert.match(out.directive.narration, why);
+  }
+});
+
+test('T0-RETAINED-PR-BASE: PR 42 merged during a CI wait into another base or none stops, with no push, check read or merge; into main it closes', (t) => {
+  for (const [base, head, kind] of [['release', HEAD, 'stop'], [undefined, HEAD, 'stop'], ['main', HEAD, 'close'], ['main', 'e'.repeat(40), 'wait']] as const) {
+    const r = rig(t);
+    r.state.check = 'in_progress';
+    assert.deepEqual([r.next().directive.kind, r.run().ciWait?.pr], ['wait', 42]);
+    const before = r.counts();
+    Object.assign(r.state, { pr: 'MERGED', base, head });
+    const out = r.next();
+    const merged = r.fx.ops.list({ cardId: 'T1-QUEUE' }).filter((o) => o.status === 'succeeded').length;
+    assert.deepEqual([out.directive.kind, r.run().mergeVerified ?? false, r.counts(), merged], [kind, kind === 'close', before, kind === 'close' ? 1 : 0], out.directive.narration);
+    if (kind === 'stop') assert.match(out.directive.narration, new RegExp(`PR #42 is MERGED at a{40} into ${base ?? 'no base'}, not a{40} into main`));
   }
 });

@@ -2068,6 +2068,8 @@ describe('GitHubShipPath.resumeCi waits on the checks of a retained PR and merge
       [[view({ baseRefName: 'dev' })], [], `PR #42 is OPEN at ${HEAD} into dev, not ${HEAD} into main`],
       [[view({ headRefOid: 'c'.repeat(40) })], [], `PR #42 is OPEN at ${'c'.repeat(40)} into main, not ${HEAD} into main`],
       [[view({ headRefOid: undefined })], [], `PR #42 is OPEN at no head into main, not ${HEAD} into main`],
+      [[view({ state: 'MERGED', baseRefName: 'release' })], [], `PR #42 is MERGED at ${HEAD} into release, not ${HEAD} into main`],
+      [[view({ state: 'MERGED', baseRefName: undefined })], [], `PR #42 is MERGED at ${HEAD} into no base, not ${HEAD} into main`],
     ];
     for (const [answers, waits, why] of rows) {
       const s = resume({ [VIEW]: answers });
@@ -2085,6 +2087,7 @@ describe('GitHubShipPath.resumeCi waits on the checks of a retained PR and merge
   test('acceptance 6: a MERGED retained PR ends the resume as merged with no check read and no merge [R6]', () => {
     const s = resume({ [VIEW]: [MERGED] });
     assert.deepEqual([s.r?.outcome, s.r?.prNumber, s.r?.receipt.stdout.split('\n'), s.calls], ['merged', 42, ['账号校验通过：个人账号 alice ✓', 'PR #42 already MERGED', '[SAGA-DONE]'], [...BEFORE, VIEW]]);
+    assert.equal(resume({ [VIEW]: [MERGED] }, { base: 'origin/main' }).r?.outcome, 'merged');
   });
 
   test('acceptance 7: a refused merge for which ship syncs the base again ends with [SHIP-MERGE-FAIL] naming PR 42 and the state, without the sync [R8]', () => {
