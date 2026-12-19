@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProjectConfig, resolveWorktreeRoot } from '../../src/config.ts';
 import { resolveRepoIdentity } from '../../src/state/paths.ts';
+import { queryDuckdb } from '../../bench/outcome/duckdb.ts';
 import { writeTables, type Row } from '../../bench/outcome/ingest.ts';
 import { attribute, claudeUsage, codexUsage, priceOf, reviewLogUsage, type Prices } from '../../bench/outcome/usage.ts';
 import { tmpDir } from '../infra/helpers.ts';
@@ -356,4 +357,23 @@ test('T1-OUTCOME-USAGE acceptance 8, 10 and 11: run.ts writes the list-price cos
   assert.equal(refused.status, 1, refused.stderr);
   assert.match(refused.stderr, /refusing to write/);
   assert.equal(existsSync(path.join(claudeDir, 'out')), false);
+});
+
+test('T0-OUTCOME-USAGE-DEDUP-COUNT acceptance 1: n Codex rows of a card and token count mark the first n reviewer logs of that card and count as same_as_codex, in either input order [R1] [R2]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
+  const dir = tempDir();
+  const views = `CREATE TABLE card_runs (cardId VARCHAR, mergeVerified BOOLEAN); CREATE TABLE cards (id VARCHAR, superseded_by VARCHAR); CREATE TABLE card_family (id VARCHAR, last_card VARCHAR);\n${readFileSync(path.join(root, 'bench', 'outcome', 'views', '20-cost.sql'), 'utf8')}`;
+  const q = (select: string): unknown[][] => queryDuckdb(duckdb!, dir, `${views}\n${select}\n`, select).map((row) => Object.values(row));
+  // Logs r1 and r2 of T0-A count 100 tokens; a1 of T0-B (100) and a2 of T0-A (99) match no session. Each session counts 70 + 30 tokens of T0-A; a Claude Code row of 70 + 30 is no session.
+  const log = (invocation: string, cardId = 'T0-A', totalTokens = 100): Row => ({ source: 'review-log', goalId: 'g-a', cardId, invocation, totalTokens, model: 'model-b', stage: 'review' });
+  const session = (sessionId: string): Row => ({ source: 'codex', sessionId, cardId: 'T0-A', model: 'model-c', stage: 'review', inputTokens: 70, outputTokens: 30, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0.5 });
+  put(path.join(dir, 'usage_errors.jsonl'), []);
+  for (const n of [0, 1, 2]) {
+    const rows = [log('r1'), log('r2'), log('a1', 'T0-B'), log('a2', 'T0-A', 99), { ...session('s0'), source: 'claude-code' }, ...['cx1', 'cx2'].slice(0, n).map(session)];
+    for (const order of [rows, [...rows].reverse()]) {
+      put(path.join(dir, 'usage.jsonl'), order.map((row) => JSON.stringify(row)));
+      assert.deepEqual(q('SELECT invocation FROM usage WHERE same_as_codex ORDER BY 1;'), [['r1'], ['r2']].slice(0, n));
+      assert.deepEqual(q('SELECT measure, requests, tokens FROM summary_unattributed;'), [['review_log_same_as_codex', n, 100 * n], ['unattributed', 0, 0], ['unpriced', 4, 399]]);
+      assert.deepEqual(q('SELECT source, rows, tokens, unpriced_rows FROM summary_usage_by_model_stage;'), [['claude-code', 1, 100, 0], ['codex', n, 100 * n, 0], ['review-log', 4 - n, 399 - 100 * n, 4 - n]].filter((row) => row[1] !== 0));
+    }
+  }
 });
