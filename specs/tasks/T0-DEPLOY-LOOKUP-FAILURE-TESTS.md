@@ -76,3 +76,43 @@ npm run typecheck && node --test tests/infra/ops.test.ts tests/scenarios/release
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1231/`, Windows 11, on 9a68f5cb. The prototype adds 41 lines and deletes none (`proto.diff`). It passes the four files, 51 of 51 (`green-main.txt`). `git merge-file` onto 9a68f5cb with both earlier prototypes applied has no conflict (`merge.txt`). There, DoD exit 0: `check:tree` 470 of 470, then 52 of 52 (`dod.txt`). Each of M1 to M4 typechecks and passes every existing test of the four files. Each fails the tests its row names on both bases (`mutants.txt`, `mutants-main.txt`). On the stacked base, each fails first at the assertion its row names (`mutants-rows.txt`).
+
+## PR summary
+### What
+Two new tests pin the deploy status lookup path. Only test files and this card change.
+### Why / Intent
+Issue 1231: no test failed when a lookup that exits 1 or times out but prints success was read as success. No test failed when an UNKNOWN operation synced to a running step.
+### How / Behaviour
+`ops.test.ts` checks `lookupOperation` on three scripted receipts. `release.test.ts` wraps `opsRunner` so only `status-cmd` exits 1, then checks the wait, ledger, attempt step, stage and runner calls.
+### System impact
+CLI/API/state compatibility: Not applicable: `src/` does not change.
+Performance and resource lifetime: Not applicable: tests only, with scripted runners.
+Concurrency and locking: Not applicable: no new lock or process.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+### Tests and review
+Four one-line mutants of `src/` each fail a new test at the assertion the card names. No real deploy, migration or rollback runs.
+Failure cases: exit 1 and timeout with success output; success and failure lines together; an UNKNOWN step sync.
+Evidence and verification limits: the DoD and the sweep ran on Windows; CI runs the full suite.
+### Risk
+Low: the change adds tests and changes no existing line.
+Failure and detection: a regression of the four mutants fails CI.
+Rollback and state recovery: revert the commit; no stored state changes.
+### Ownership
+Card T0-DEPLOY-LOOKUP-FAILURE-TESTS, goal g-20261219220442-c32cac, issue 1231.
+### Docs
+Not applicable: no behaviour change.
+
+## Attempt evidence
+`tdd: false`; the mutant sweep replaces RED. Candidate tests at 498b47a3 on d79939da.
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-DEPLOY-LOOKUP-FAILURE-TESTS acceptance 1` | pass |
+| 2 | `T0-DEPLOY-LOOKUP-FAILURE-TESTS acceptance 2` | pass |
+| 3 | sweep below, detached worktree of 498b47a3, removed after | each mutant fails as named |
+| 4 | the rest of the four DoD files; `git diff` adds lines only | 52 of 52 pass |
+| 5 | `npm run typecheck` with `check:tree` | clean, 470 of 470 |
+Sweep: M1 fails item 1 at the exit 1 row and item 2 at the wait. M2 fails item 1 at the `timedOut` row. M3 fails item 1 at the row with both patterns. M4 fails item 2 at the stored step, `running` for `UNKNOWN`. Each passes every existing test of the four files.
