@@ -73,3 +73,38 @@ npm run typecheck && node --test tests/scenarios/arc-repair-cards.test.ts tests/
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass; on a386dee3 the test fails at item 1.
+
+## PR summary
+### What
+`arc-failed` refuses a repair card whose registry status is `merged`. The refusal names each merged id as `already merged`.
+### Why / Intent
+Issue 1202: a merged repair card spent the one integration repair cycle, but it never runs.
+### How / Behaviour
+The existing `problems` check of `arc-failed` adds one reason after the registry check. A refusal writes nothing. The exhausted-cycle stop still comes first.
+### System impact
+Only the `arc-failed` report in VERIFY_ARC changes. No state form changes.
+### Security
+Not applicable: no input, secret or permission changes.
+### Tests and review
+`tests/scenarios/arc-repair-cards.test.ts` adds a merged fixture card and three list rows. Four mutants each fail the test. R3 reviews the candidate.
+### Risk
+Low. An operator who lists a merged card now gets a refusal and keeps the cycle.
+### Ownership
+The goal controller in `src/loop/controller.ts`.
+### Docs
+`docs/OPERATIONS.md` and `docs/ARCHITECTURE.md` state the not-`merged` condition. A changelog fragment states the change.
+
+## Attempt evidence
+RED on 663ebe5e: `Missing expected exception: a merged card: names each problem, and only those`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | arc-repair-cards.test.ts, rows `["T1-M"]` and `["T1-M","T1-B"]` | pass |
+| 2 | same test, `["T1-B"]` gives run-card, one cycle | pass |
+| 3 | same test, `["T1-NO","T1-NO","T1-M"]` stops for arc-verify | pass |
+| 4 | DoD files, 15 tests | pass |
+| 5 | Mutants M1-M4 each fail acceptance 1 and 2 (M2 on the mixed row, M4 on the second failure) | pass |
+| 6 | docs line 231 and 200, changelog fragment | for R3 |
+| 7 | `npm run typecheck` exit 0 | pass |
+
+Guard sweep: the added guard `entry.card.status === 'merged'` is M1 (removed), M2 (one-card lists only), M3 (dropped, not refused), M4 (moved before the stop). Not swept: its place after the earlier checks (R2) only changes the reason text of an id that fails two checks; no row tests that.
