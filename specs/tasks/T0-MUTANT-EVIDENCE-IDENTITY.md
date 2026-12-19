@@ -77,3 +77,37 @@ npm run typecheck && node --test tests/scenarios/mutants-review.test.ts tests/su
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1193/`: RED, row 1 gives the sweep and both survivors (`red.txt`). M1 to M6 each fail the row `hygiene` names (`mutants.txt`). DoD exit 0 (`dod.txt`); sync check in sync (`sync.txt`). The doc-pin tests that `cards impact` lists for the Mutant sweep section pass (`impact-tests.txt`).
+
+## PR summary
+### What
+The R3 prompt shows a mutant report of the candidate under review as unusable when it names another card or DoD command.
+### Why / Intent
+Issue 1193: `mutantEvidence` compared only the candidate SHA. A report for another card or command read as `current`.
+### How / Behaviour
+`mutantEvidence` takes the `Card`. One guard after the SHA check returns `unusable` on a `cardId` or exact `dodCommand` mismatch.
+### System impact
+Only the `## Surviving mutants` entry of the R3 prompt changes. No state, schema or write changes.
+### Security
+Not applicable: no input, secret or permission changes.
+### Tests and review
+`tests/scenarios/mutants-review.test.ts` adds four rows. Six mutants of the guard each fail a row. R3 reviews the candidate.
+### Risk
+Low. The evidence stays advisory and never gates a review or a ship.
+### Ownership
+The card review code in `src/loop/card-review-common.ts`.
+### Docs
+`docs/OPERATIONS.md`, Mutant sweep, states the identity check. A changelog fragment states the change.
+
+## Attempt evidence
+RED on 2c2ad12d: row 1 (`cardId` `T1-OTHER`) gives the sweep and both survivors, not the unusable entry.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | mutants-review.test.ts, `T0-MUTANT-EVIDENCE-IDENTITY acceptance 1`, four rows | pass |
+| 2 | mutants-review.test.ts, all 23 tests with the changed fixture | pass |
+| 3 | fault-points.test.ts in the DoD; sync check: only the two read hunks changed, in sync | pass |
+| 4 | M1-M6 each fail the row `hygiene` names (M4 on row 4, M3 on row 3) | pass |
+| 5 | OPERATIONS.md Mutant sweep paragraph, changelog fragment | for R3 |
+| 6 | `npm run typecheck` exit 0; pre-review.test.ts unchanged, pass | pass |
+
+Guard sweep: the added guard is M1 (no `cardId` test), M2 (no `dodCommand` test), M3 (trimmed), M4 (before the SHA check), M5 (`&&`), M6 (`other-candidate`); each fails a row of item 1.

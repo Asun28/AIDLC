@@ -30,9 +30,10 @@ const MISSING = '- no mutant report';
 const UNUSABLE = '- mutant report unusable';
 const OTHER_CANDIDATE = '- the mutant report is for another candidate';
 const SWEEP_3 = '- sweep of this candidate: 3 of 3 mutants run, 1 killed, 2 survived, 0 timed out';
+const DOD = `node --test tests/${CARD.toLowerCase()}.test.ts`;
 
 function reportText(candidateSha: string): string {
-  return JSON.stringify(MutantReport.parse({ schemaVersion: 1, cardId: CARD, candidateSha, base: 'main', dodCommand: 'node --test', operators: [...MUTATION_OPERATORS], max: 30, timeoutMs: 120000, baselineDurationMs: 7, generated: 3, skipped: 0, totals: { killed: 1, survived: 2, timeout: 0 }, startedAt: T0, finishedAt: T0, mutants: [SURVIVED, KILLED, SURVIVED_EMPTY] }));
+  return JSON.stringify(MutantReport.parse({ schemaVersion: 1, cardId: CARD, candidateSha, base: 'main', dodCommand: DOD, operators: [...MUTATION_OPERATORS], max: 30, timeoutMs: 120000, baselineDurationMs: 7, generated: 3, skipped: 0, totals: { killed: 1, survived: 2, timeout: 0 }, startedAt: T0, finishedAt: T0, mutants: [SURVIVED, KILLED, SURVIVED_EMPTY] }));
 }
 
 interface Setup {
@@ -127,6 +128,17 @@ describe('the survivors of the candidate reach the R3 prompt (card T1-VERIFY-MUT
     const { section } = await firstDecision(s);
     assert.deepEqual(entriesOf(section), [OTHER_CANDIDATE]);
   }));
+
+  test('T0-MUTANT-EVIDENCE-IDENTITY acceptance 1: a report of the pinned candidate for another card or DoD command gives the unusable entry, one of another candidate the other-candidate entry [R1] [R2]', async () => {
+    for (const [sha, field, expected] of [[SHA, { cardId: 'T1-OTHER' }, UNUSABLE], [SHA, { dodCommand: 'node obsolete-check.mjs' }, UNUSABLE], [SHA, { dodCommand: `${DOD} ` }, UNUSABLE], ['sha-other', { cardId: 'T1-OTHER' }, OTHER_CANDIDATE]] as const) {
+      await withSetup(async (s) => {
+        assert.equal(s.fx.card(CARD).dod_command, DOD, 'the fixture report names the card DoD');
+        writeReport(s, JSON.stringify({ ...(JSON.parse(reportText(sha)) as MutantReport), ...field }));
+        const { section } = await firstDecision(s);
+        assert.deepEqual(entriesOf(section), [expected], `${sha} ${JSON.stringify(field)}`);
+      })();
+    }
+  });
 
   test('acceptance 3: a file that does not parse, as JSON and as a report, puts the unusable entry there [R1] [R2]', async () => {
     for (const text of ['{ not json', JSON.stringify({ cardId: CARD, candidateSha: SHA, mutants: [SURVIVED] })]) {

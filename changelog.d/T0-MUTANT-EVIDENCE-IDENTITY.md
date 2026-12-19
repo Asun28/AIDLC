@@ -1,0 +1,1 @@
+- T0-MUTANT-EVIDENCE-IDENTITY: the R3 prompt reads a mutant report of the candidate under review as unusable when it names another card or another DoD command than the card's exact `dod_command` (issue 1193).
