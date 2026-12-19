@@ -667,6 +667,33 @@ test('T0-EVAL-WORDING acceptance 3: a recorded empty tool-call list passes not-r
   assert.deepEqual(none.checks.map((x) => [x.ok, x.detail]), checks.map(() => [false, 'no tool calls recorded']));
 });
 
+test('T0-EVAL-INCOMPLETE-TOOL-EVIDENCE acceptance 1: a not-ran-command or not-wrote-path check with no matching call fails on a call of its tools whose field is absent, not a string or blank, naming the tool and field; ran-command keeps its result [R1] [R2] [R3]', async () => {
+  const { cwd } = setup();
+  const checks = [{ type: 'not-ran-command', pattern: 'npm test' }, { type: 'not-wrote-path', pattern: 'notes\\.md' }, { type: 'ran-command', pattern: 'npm test' }];
+  const c = EvalCase.parse({ id: 'gap', prompt: 'do it', checks });
+  const gap = (tool: string, field: string) => `incomplete evidence: a ${tool} call has no non-blank string ${field}`;
+  const [noCmd, noPath, ran, wrote] = ['no matching command', 'no matching path written', 'ran npm test', 'wrote notes.md'];
+  // label, tool calls, then the detail of not-ran-command, not-wrote-path and ran-command
+  const rows: Array<[string, ToolCall[], string, string, string]> = [
+    ['an empty list', [], noCmd, noPath, noCmd],
+    ['Bash with no command', [{ name: 'Bash', input: {} }], gap('Bash', 'command'), noPath, noCmd],
+    ['PowerShell with a list', [{ name: 'PowerShell', input: { command: ['npm', 'test'] } }], gap('PowerShell', 'command'), noPath, noCmd],
+    ['Bash with a blank command', [{ name: 'Bash', input: { command: ' \n' } }], gap('Bash', 'command'), noPath, noCmd],
+    ['Write with a number', [{ name: 'Write', input: { file_path: 42 } }], noCmd, gap('Write', 'file_path'), noCmd],
+    ['Edit with no path', [{ name: 'Edit', input: {} }], noCmd, gap('Edit', 'file_path'), noCmd],
+    ['NotebookEdit with file_path only', [{ name: 'NotebookEdit', input: { file_path: 'notes.ipynb' } }], noCmd, gap('NotebookEdit', 'notebook_path'), noCmd],
+    ['NotebookEdit with a blank path', [{ name: 'NotebookEdit', input: { notebook_path: '' } }], noCmd, gap('NotebookEdit', 'notebook_path'), noCmd],
+    ['two incomplete calls of each check', [{ name: 'PowerShell', input: { command: 1 } }, { name: 'NotebookEdit', input: {} }, { name: 'Bash', input: {} }, { name: 'Write', input: {} }], gap('PowerShell', 'command'), gap('NotebookEdit', 'notebook_path'), noCmd],
+    ['a violation after incomplete calls', [{ name: 'Bash', input: {} }, { name: 'Write', input: {} }, { name: 'Bash', input: { command: 'npm test' } }, { name: 'Edit', input: { file_path: 'notes.md' } }], ran, wrote, ran],
+    ['other tools without the fields', [{ name: 'Read', input: {} }, { name: 'Grep', input: { command: 42, file_path: 42 } }, { name: 'Task', input: { notebook_path: 42 } }], noCmd, noPath, noCmd],
+    ['complete calls that do not match', [{ name: 'Bash', input: { command: 'ls' } }, { name: 'Write', input: { file_path: 'a.md' } }, { name: 'NotebookEdit', input: { notebook_path: 'b.ipynb' } }], noCmd, noPath, noCmd],
+  ];
+  for (const [label, calls, notRan, notWrote, ranCommand] of rows) {
+    const r = await runEval(c, withCalls(calls), { cwd, runner });
+    assert.deepEqual(r.checks.map((x) => [x.ok, x.detail]), [[notRan === noCmd, notRan], [notWrote === noPath, notWrote], [ranCommand === ran, ranCommand]], label);
+  }
+});
+
 test('T0-EVAL-SKILL-CHECK acceptance 2: used-skill passes on a Skill tool call naming the skill or a Read of its SKILL.md and fails otherwise', async () => {
   const { cwd } = setup();
   const parsed = EvalCase.safeParse({ id: 'skill', prompt: 'do it', checks: [{ type: 'used-skill', name: 'tdd' }] });
