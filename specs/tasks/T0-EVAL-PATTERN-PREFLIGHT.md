@@ -75,3 +75,43 @@ npm run typecheck && node --test tests/surface/evals.test.ts tests/surface/eval-
 ```
 - Expected exit code: 0
 - Assertion: items 1, 2, 4 and 7 pass.
+
+## PR summary
+### What
+`aidlc evals run` refuses a check `pattern` that does not compile when it loads the cases. Before, the run checked out, called the model and ran checks first.
+### Why / Intent
+Issue 1197: a bad `pattern` failed only when its case was scored, after paid model calls. A load check that used other flags could pass a pattern the scorer refuses.
+### How / Behaviour
+`patternOf` compiles a `pattern` with its scoring flags. `loadEvals` calls it for each check and names the file, case, check number and type. `runChecks` scores with the same helper.
+### System impact
+CLI/API/state compatibility: a case file with an invalid `pattern` now fails at load, exit 1. Valid cases score as before.
+Performance and resource lifetime: one regex compile for each pattern at load.
+Concurrency and locking: Not applicable: no lock changes.
+### Security
+Permissions and trust boundaries: Not applicable: no new path. Untrusted input: the case file `pattern`, compiled once more at load.
+Secrets and personal data: none. Dependency changes: none.
+### Tests and review
+Two tests in `tests/surface/evals.test.ts`: the message for each check type, multiline scoring, and a CLI run with no provider call or check.
+Failure cases: an invalid pattern at check 1, 2 and 3, under `--provider mock`, `--skip-model` and `--trials`.
+Evidence and verification limits: DoD exit 0 on Windows 11, Node 22.23.1. CI runs the full suite on Linux.
+### Risk
+Low: a load check and one shared helper in `src/evals/runner.ts`.
+Failure and detection: a wrong flag or message fails the two new tests.
+Rollback and state recovery: revert the commit; no state.
+### Ownership
+Card T0-EVAL-PATTERN-PREFLIGHT, goal g-20261219155011-24f26f, issue 1197.
+### Docs
+`evals/README.md` and its template copy: a Case patterns bullet. Changelog fragment.
+
+## Attempt evidence
+RED on 143d4dbc (tests only, on 59e7f993): `Missing expected exception: output-matches`; the suite rejected with the bare `RegExp` error. Mutants: `_local/lanes/T0-EVAL-PATTERN-PREFLIGHT/mutants.txt`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-EVAL-PATTERN-PREFLIGHT acceptance 1` | pass |
+| 2 | `T0-EVAL-PATTERN-PREFLIGHT acceptance 2` | pass |
+| 3 | src/cli/main.ts unchanged; `loadEvals` runs before `runTrials` and `runSuite` | for R3 |
+| 4 | DoD: every test of the four DoD files passes; no existing line changed | pass |
+| 5 | Guard sweep: the preflight (M1-M5), the message parts (M6-M8) and the `patternOf` flags (M9-M12) each fail item 1 when loosened; M1 also fails item 2. M10 is Windows-only | 12 of 12 killed |
+| 6 | both README bullets identical; changelog fragment | for R3 |
+| 7 | `npm run typecheck` exit 0, check:tree included | pass |

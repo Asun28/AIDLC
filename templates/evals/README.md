@@ -52,6 +52,8 @@ checks that exit 0/1. No model-graded opinions.
   field. When a check runs, a target whose real path (or that of its
   nearest existing parent) is outside the working directory or under its
   `.aidlc` fails the check, and nothing is read or run.
+- Case patterns: an invalid regex `pattern` is refused at load, before
+  any case runs, naming the file, case id, check number and type.
 - `aidlc evals run` refuses a `--dir` whose real path is inside the
   configured state directory or the repository's `.aidlc/`, and a case
   file whose real path is inside either of them is refused before it is

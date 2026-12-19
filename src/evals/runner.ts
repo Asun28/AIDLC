@@ -81,6 +81,9 @@ export const EVAL_SYSTEM_PROMPT = 'Complete the task exactly as instructed.';
 
 const TOOL_CALL_CHECKS: ReadonlySet<EvalCheck['type']> = new Set(['read-file', 'used-skill', 'ran-command', 'not-ran-command', 'not-wrote-path']);
 
+/** A check's `pattern` with the flags it is scored with: `m`, but for `not-wrote-path` `i` on Windows and none elsewhere. `loadEvals` compiles each one first (card T0-EVAL-PATTERN-PREFLIGHT). */
+const patternOf = (check: { type: string; pattern: string }): RegExp => new RegExp(check.pattern, check.type !== 'not-wrote-path' ? 'm' : process.platform === 'win32' ? 'i' : '');
+
 /** Whether `target`, links followed, is `dir` or lies under it; false when either does not exist. */
 export function resolvesInside(dir: string, target: string): boolean {
   if (!existsSync(dir) || !existsSync(target)) return false;
@@ -115,7 +118,12 @@ export function loadEvals(dir: string, options: { protectedDirs?: readonly strin
       const c = EvalCase.parse(JSON.parse(readFileSync(file, 'utf8')));
       const word = MEASUREMENT_WORD.exec(c.prompt)?.[1];
       if (word !== undefined) throw new Error(`eval case ${c.id}: the prompt contains the word "${word}", which names the measurement`);
-      for (const check of c.checks) {
+      for (const [n, check] of c.checks.entries()) {
+        try {
+          if ('pattern' in check) patternOf(check);
+        } catch (err) {
+          throw new Error(`eval case file ${JSON.stringify(file)}, case ${JSON.stringify(c.id)}, check ${n + 1} (${check.type}): ${(err as Error).message}`, { cause: err });
+        }
         const [field, value] = check.type === 'command' ? ['cwd', check.cwd] : check.type === 'contains' || check.type === 'not-contains' ? ['file', check.file] : [];
         const rule = value === undefined ? undefined : casePathRule(value);
         if (rule) throw new Error(`eval case ${c.id}: the \`${field}\` ${JSON.stringify(value)} ${rule}`);
@@ -258,7 +266,7 @@ function runChecks(evalCase: EvalCase, runner: SyncRunner, workdir: string, r?: 
         break;
       }
       case 'output-matches':
-        checks.push({ check: `output-matches /${check.pattern}/`, ok: !!r && new RegExp(check.pattern, 'm').test(r.text), detail: r ? r.text.slice(0, 120) : 'no model run' });
+        checks.push({ check: `output-matches /${check.pattern}/`, ok: !!r && patternOf(check).test(r.text), detail: r ? r.text.slice(0, 120) : 'no model run' });
         break;
       case 'json-field': {
         const v = getPath(r?.json, check.path);
@@ -287,13 +295,13 @@ function runChecks(evalCase: EvalCase, runner: SyncRunner, workdir: string, r?: 
           const hit = toolCalls.some((c) => c.name === 'Skill' && stringField(c, 'skill') === check.name) || readFile(file);
           checks.push({ check: name, ok: hit, detail: hit ? 'used' : `neither a Skill tool call naming ${check.name} nor a Read tool call of ${file}` });
         } else if (check.type === 'not-wrote-path') {
-          const re = new RegExp(check.pattern, process.platform === 'win32' ? 'i' : '');
+          const re = patternOf(check);
           const written = r.toolCalls.filter((c) => c.name === 'Edit' || c.name === 'Write' || c.name === 'NotebookEdit').map((c) => stringField(c, c.name === 'NotebookEdit' ? 'notebook_path' : 'file_path')).filter((p): p is string => p !== undefined);
           const hit = written.find((p) => re.test(p));
           const gap = incomplete(r.toolCalls, ['Edit', 'Write', 'NotebookEdit'], (t) => (t === 'NotebookEdit' ? 'notebook_path' : 'file_path'));
           checks.push({ check: name, ok: hit === undefined && gap === undefined, detail: hit === undefined ? (gap ?? 'no matching path written') : `wrote ${hit}` });
         } else {
-          const re = new RegExp(check.pattern, 'm');
+          const re = patternOf(check);
           const hit = commands.find((c) => re.test(c));
           const gap = check.type === 'not-ran-command' ? incomplete(toolCalls, ['Bash', 'PowerShell'], () => 'command') : undefined;
           const ok = check.type === 'ran-command' ? hit !== undefined : hit === undefined && gap === undefined;
