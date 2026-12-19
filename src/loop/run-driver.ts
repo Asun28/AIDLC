@@ -90,16 +90,17 @@ export async function runGoal(goalId: string, maxSteps: number, deps: RunDriverD
     };
     const before = JSON.stringify({ goal, runs: observed });
     let result;
+    // A worker can report a transition and then fail: a failure returns the directive the controller derives now (card T0-RUN-FAILURE-CURRENT-DIRECTIVE).
     try {
       result = await deps.provider.complete(request);
       if (!result || typeof result !== 'object' || !['ok', 'refusal', 'quota', 'error', 'malformed'].includes(result.outcome)) throw new Error('malformed provider result');
     } catch (error) {
       deps.onFailure?.(`provider error: ${error instanceof Error ? error.message : String(error)}`);
-      return directive;
+      return deps.controller.next(goalId);
     }
     if (result.outcome !== 'ok') {
       deps.onFailure?.(`provider ${result.outcome}: ${result.error ?? 'no usable result'}`);
-      return directive;
+      return deps.controller.next(goalId);
     }
     if (deps.controller.mustGoal(goalId).generation !== generation) return deps.controller.next(goalId);
     const afterGoal = deps.controller.mustGoal(goalId);
