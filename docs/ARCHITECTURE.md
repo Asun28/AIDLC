@@ -197,7 +197,7 @@ Report results by goal state (card T0-CARDS-PROJECTED-REENTRY). A listed card is
 |---|---|---|---|---|---|---|
 | `cards-projected` | accepted, to CARDS | accepted | accepted | refused | refused | refused |
 | `arc-verified` | refused | refused | refused | accepted only when every listed card is merged and `data.evidence` is a nonblank string or a nonempty list of nonblank strings | refused | refused |
-| `arc-failed` | refused | refused | refused | accepted, one cycle, only when each repair card id is a nonblank string, listed once, not listed by the goal and registered | refused | refused |
+| `arc-failed` | refused | refused | refused | accepted, one cycle, only when each repair card id is a nonblank string, listed once, not listed by the goal, registered and not `merged` | refused | refused |
 | `revision`, every listed card merged | accepted, stays | accepted, stays | accepted, to PLAN | accepted, stays | accepted, stays | accepted, stays |
 | `revision`, a listed card not merged | accepted, stays | accepted, stays | accepted, to PLAN | accepted, to PLAN | refused | refused |
 

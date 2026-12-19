@@ -853,10 +853,11 @@ export class GoalController {
         }
         const repairCards = Array.isArray(d['repairCards']) ? (d['repairCards'] as unknown[]) : [];
         if (!repairCards.length) throw new Error('arc-failed requires data.repairCards (coherent repair card ids, one per cause)');
-        // The whole list is checked before the one repair cycle is spent (card T0-ARC-REPAIR-CARDS).
+        // The whole list is checked before the one repair cycle is spent (card T0-ARC-REPAIR-CARDS); a merged card never runs, so it is refused (card T0-ARC-REPAIR-MERGED-REFUSAL).
         const registry = this.cardRegistry();
         const problems = repairCards.flatMap((c, i) => {
-          const reason = typeof c !== 'string' || !c.trim() ? 'not a card id' : repairCards.indexOf(c) < i ? 'listed twice' : goal.cards.includes(c) ? 'already in the projection' : !registry.cards.some((r) => r.card.id === c) ? `not in ${this.config.cardsDir}` : undefined;
+          const entry = registry.cards.find((r) => r.card.id === c);
+          const reason = typeof c !== 'string' || !c.trim() ? 'not a card id' : repairCards.indexOf(c) < i ? 'listed twice' : goal.cards.includes(c) ? 'already in the projection' : !entry ? `not in ${this.config.cardsDir}` : entry.card.status === 'merged' ? 'already merged' : undefined;
           return reason ? [`${JSON.stringify(c)}: ${reason}`] : [];
         });
         if (problems.length) throw new Error(`arc-failed is refused, no repair cycle is spent: ${problems.join('; ')}`);

@@ -1,0 +1,1 @@
+- T0-ARC-REPAIR-MERGED-REFUSAL (issue 1202): `arc-failed` refuses a repair card whose registry status is `merged`, names it, and keeps the one integration repair cycle unspent.
