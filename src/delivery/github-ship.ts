@@ -521,6 +521,9 @@ export class GitHubShipPath implements ShipPath {
     if (this.options.requireVerdict !== false && v.verdict?.sha && v.verdict.sha !== head) return fail('[R3-STALE-VERDICT-SHA]', `verdict sha ${v.verdict.sha} != HEAD ${head}`);
     // The base name, normalised exactly once: the branch the PR targets and the ref the sync fetches and tests.
     const base = req.base.replace(/^origin\//, '');
+    // GitHub can merge a PR between an OPEN view and a queue read that is not true, so that read gets one fresh view. It
+    // counts only as PR n at the head; a failed one, not retried, counts as none (card T0-QUEUE-MERGE-RECHECK).
+    const fresh = (n: number): PrInfo | undefined => { try { const v = this.checked.prView(this.options.repository, n, wt); return v.number === n && v.headRefOid === head ? v : undefined; } catch { return undefined; } };
     // Read-only PR reconciliation before the sync: a branch whose PR is already merged ends here (the runner verifies
     // the merge against the PR head), so a retried candidate never starts a merge against a base that moved since.
     let prNumber: number | undefined;
@@ -549,6 +552,11 @@ export class GitHubShipPath implements ShipPath {
       // A queued PR is observed only; one that left the queue unmerged is not merged again (card T0-SHIP-MERGE-QUEUE).
       const queued = req.queued ? inQueue(resumePr) : false;
       if (queued !== false) return fail('[SHIP-MERGE-QUEUED]', `PR #${resumePr} ${queued ? 'is in' : 'may be in (unreadable)'} the merge queue of ${base}`, resumePr);
+      const since = req.queued ? fresh(resumePr) : undefined;
+      if (since?.state === 'MERGED' && since.baseRefName === base) {
+        log.push(`PR #${resumePr} MERGED after the queue read`, '[SAGA-DONE]');
+        return { ...classifyShipOutput(this.receipt(log, 0, started)), resumeCommand: undefined, prNumber: resumePr };
+      }
       if (req.queued) return fail('[SHIP-MERGE-FAIL]', `PR #${resumePr} left the merge queue of ${base} without a merge`, resumePr);
       prNumber = resumePr;
     } else if (req.mode === 'remote') {
@@ -711,9 +719,13 @@ export class GitHubShipPath implements ShipPath {
       }
       return fail('[SHIP-MERGE-FAIL]', `${named}: ${merge.stderr}`, prNumber);
     }
-    const view = views.prView(this.options.repository, prNumber, wt);
-    if (view.state !== 'MERGED' && inQueue(prNumber)) return fail('[SHIP-MERGE-QUEUED]', `PR #${prNumber} is in the merge queue of ${base}`, prNumber);
+    let view = views.prView(this.options.repository, prNumber, wt);
+    const queued = view.state === 'MERGED' ? false : inQueue(prNumber);
+    if (queued) return fail('[SHIP-MERGE-QUEUED]', `PR #${prNumber} is in the merge queue of ${base}`, prNumber);
+    if (queued === false && view.state === 'OPEN') view = fresh(prNumber) ?? view;
     if (view.state !== 'MERGED') return fail('[SHIP-MERGE-FAIL]', `PR #${prNumber} state ${view.state} after merge`, prNumber);
+    // A PR retargeted during the CI gate merges into another base, which closes nothing (card T0-QUEUE-MERGE-RECHECK).
+    if (view.baseRefName !== base) return fail('[SHIP-MERGE-FAIL]', `PR #${prNumber} is MERGED at ${view.headRefOid ?? 'no head'} into ${view.baseRefName ?? 'no base'}, not ${head} into ${base}`, prNumber);
     this.writeToken(req.cardId, formatMergeToken({ tip: head, mergedPr: prNumber, utc: new Date().toISOString() }));
     log.push('[SAGA-DONE]');
     return { ...classifyShipOutput(this.receipt(log, 0, started)), prNumber };

@@ -1,0 +1,1 @@
+- T0-QUEUE-MERGE-RECHECK: A GitHub ship or queued resume that reads a pull request OPEN and then out of the merge queue reads it once more and closes when it merged meanwhile, and a merge into another base or none no longer closes the card (issue 1212).

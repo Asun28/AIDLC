@@ -71,3 +71,35 @@ npm run typecheck && node --test tests/scenarios/merge-queue.test.ts tests/infra
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 5 pass; before the change items 1 and 4 fail.
+
+## PR summary
+### What
+A ship or queued resume views a PR once more after a negative queue read. A merge into another base closes nothing.
+### Why / Intent
+Issue 1212: GitHub can merge a PR between the OPEN view and the queue read, so the card stopped on a merged PR.
+### How / Behaviour
+`fresh` views the PR once and counts it only as the same PR at the head. The view after the merge also needs the base.
+### System impact
+Only `GitHubShipPath` changes. The sentinels and the required checks stay the same.
+### Security
+No new input, secret or permission.
+### Tests and review
+A merge-queue scenario and infra rows cover each case. Eleven mutants each fail a test. R3 reviews the diff.
+### Risk
+Low. A failed queue read or fresh view ends as before.
+### Ownership
+Card T0-QUEUE-MERGE-RECHECK, issue 1212.
+### Docs
+docs/OPERATIONS.md (merge queue), docs/ARCHITECTURE.md (`GitHubShipPath`) and the changelog fragment.
+
+## Attempt evidence
+RED 16970aaf: merge-queue `T0-QUEUE-MERGE-RECHECK` and github-ship T0-SHIP-CI-RESUME acceptance 2 (`merged into release`) fail.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1-3 | merge-queue.test.ts `T0-QUEUE-MERGE-RECHECK`, every row | pass; RED on 16970aaf |
+| 4 | github-ship.test.ts acceptance 2, four new rows; a failed fresh view is not retried | pass; RED on 16970aaf |
+| 5 | DoD: 470 and 195 tests, 0 fail | pass |
+| 6 | Guard sweep: the ten mutants under Test cases, and a retried fresh view (R3 decision 1), each fail a DoD test | pass |
+| 7 | R5 to R7: OPERATIONS.md, ARCHITECTURE.md, changelog fragment | for R3 |
+| 8 | `npm run typecheck`, `check:tree` included, exit 0 | pass |
