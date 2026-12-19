@@ -53,6 +53,26 @@ describe('goal state machine (Q10 / Q15 / Q16)', () => {
     assert.equal(transitionGoal(v, 'CARDS', T0, { repairCycleAvailable: true }).state, 'CARDS');
   });
 
+  const deliveryTargets = ['package', 'staging', 'production', 'migration', 'operations'] as const;
+
+  test('T0-DELIVERY-GUARD-TESTS acceptance 1: VERIFY_ARC -> DELIVER needs passed integrated acceptance on each delivery target [R1] [R2]', () => {
+    for (const target of deliveryTargets) {
+      const v = goal({ state: 'VERIFY_ARC' }, target);
+      const before = structuredClone(v);
+      for (const guards of [{}, { integratedAcceptancePassed: false }]) assert.throws(() => transitionGoal(v, 'DELIVER', T0, guards), /integrated acceptance not passed/, `${target} ${JSON.stringify(guards)}`);
+      assert.deepEqual(transitionGoal(v, 'DELIVER', T0, { integratedAcceptancePassed: true }), { ...before, state: 'DELIVER' }, target);
+      assert.deepEqual(v, before, target);
+    }
+  });
+
+  test('T0-DELIVERY-GUARD-TESTS acceptance 2: DELIVER -> CARDS needs an available repair cycle on each delivery target [R3]', () => {
+    for (const target of deliveryTargets) {
+      const d = goal({ state: 'DELIVER' }, target);
+      for (const guards of [{}, { repairCycleAvailable: false }]) assert.throws(() => transitionGoal(d, 'CARDS', T0, guards), /repair cycle already used/, `${target} ${JSON.stringify(guards)}`);
+      assert.equal(transitionGoal(d, 'CARDS', T0, { repairCycleAvailable: true }).state, 'CARDS', target);
+    }
+  });
+
   test('CLOSE -> DONE needs complete closure and marks the goal terminal', () => {
     const c = goal({ state: 'CLOSE' });
     assert.throws(() => assertGoalTransition(c, 'DONE'), /closure incomplete/);
