@@ -167,6 +167,24 @@ test('T1-OPUS55-MODELS acceptance 4: stop_reason refusal yields outcome refusal 
   assert.equal(r.outcome, 'refusal');
 });
 
+test('T0-CLAUDE-TRUNCATED-COMPLETION acceptance 1: stop_reason max_tokens or model_context_window_exceeded is an error that keeps the result fields and has no JSON [R1] [R2]', async () => {
+  // The message arrives after 25 ms, so a kept duration is at least 20 ms.
+  const client = (message: unknown) => ({ messages: { stream: () => ({ finalMessage: () => new Promise((resolve) => setTimeout(resolve, 25, message)) }) } }) as unknown as ClaudeMessagesClient;
+  const run = (stopReason: string) => new ClaudeApiProvider({ client: client({ ...claudeMessage([{ type: 'text', text: '{"ok":true}' }], stopReason), model: 'claude-opus-5-5-m' }) }).complete({ ...REQUEST, jsonSchema: { type: 'object' } });
+  const done = await run('end_turn');
+  assert.deepEqual([done.outcome, done.json], ['ok', { ok: true }], 'end_turn: ok with the parsed JSON');
+  const ids = new Set([done.invocationId]);
+  for (const stopReason of ['max_tokens', 'model_context_window_exceeded']) {
+    const r = await run(stopReason);
+    assert.deepEqual([r.outcome, r.error, r.json], ['error', `stop_reason ${stopReason}: the completion is incomplete`, undefined], stopReason);
+    assert.deepEqual([r.text, r.model, r.stopReason, r.usage], ['{"ok":true}', 'claude-opus-5-5-m', stopReason, done.usage], stopReason);
+    assert.match(r.invocationId, /^claude-api-[0-9a-z]+-[0-9a-z]+$/);
+    ids.add(r.invocationId);
+    assert.ok(r.durationMs >= 20, `${stopReason}: durationMs ${r.durationMs}`);
+  }
+  assert.equal(ids.size, 3, 'each call keeps its own invocation id');
+});
+
 test('T1-OPUS55-MODELS acceptance 3: a request model wins over defaultModel, and defaultModel over the built-in default [R5]', async () => {
   const withDefault = fakeClaudeClient(claudeMessage([{ type: 'text', text: 'ok' }]));
   await new ClaudeApiProvider({ client: withDefault.client, defaultModel: 'claude-opus-5' }).complete(REQUEST);

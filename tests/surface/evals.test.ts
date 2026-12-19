@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EvalCase, formatTrials, loadEvals, realPathRule, removeDir, runEval, runSuite, runTrials, type EvalTrialsReport, type TrialFigures } from '../../src/evals/runner.ts';
 import { MockProvider } from '../../src/providers/mock.ts';
+import { ClaudeApiProvider, type ClaudeMessagesClient } from '../../src/providers/claude-api.ts';
 import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import type { CompletionRequest, CompletionResult, ModelProvider, ToolCall } from '../../src/providers/types.ts';
 import { cleanup } from '../infra/helpers.ts';
@@ -104,6 +105,17 @@ test('skipModel runs checks without calling the provider; model failures fail th
   assert.ok(quota.checks[0]?.detail.includes('quota'));
   assert.equal(provider.calls.length, 1);
   assert.equal(provider.calls[0]?.role, 'implementer');
+});
+
+test('T0-CLAUDE-TRUNCATED-COMPLETION acceptance 2: a claude-api completion cut at a limit fails the case at its model check, though its text matches [R3]', async () => {
+  const { cwd } = setup();
+  const c = EvalCase.parse({ id: 'cut', prompt: 'x', checks: [{ type: 'output-matches', pattern: '^done' }] });
+  const run = (stop_reason: string) => runEval(c, new ClaudeApiProvider({ client: { messages: { stream: () => ({ finalMessage: async () => ({ model: 'm', content: [{ type: 'text', text: 'done with part' }], stop_reason, usage: { input_tokens: 1, output_tokens: 1 } }) }) } } as unknown as ClaudeMessagesClient }), { cwd, runner });
+  assert.equal((await run('end_turn')).passed, true, 'end_turn: the output-matches check decides');
+  for (const stopReason of ['max_tokens', 'model_context_window_exceeded']) {
+    const r = await run(stopReason);
+    assert.deepEqual([r.passed, r.checks], [false, [{ check: 'model', ok: false, detail: `error: stop_reason ${stopReason}: the completion is incomplete` }]], stopReason);
+  }
 });
 
 /** A provider that answers every request with `toolCalls`. */
