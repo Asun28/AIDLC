@@ -1,0 +1,1 @@
+- T0-CHECK-PAGE-COMPLETE (bugfix): a check-run read with a page that has no `check_runs` array is unreadable, so the GitHub ship path never merges on the green rows of the pages before it (issue 1222).
