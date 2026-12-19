@@ -1,0 +1,1 @@
+- T0-ARC-MISSING-CARD-WAIT (issue 1201): `aidlc next` returns a `wait` on `registry:<ids>` instead of `verify-arc` while a projected card is missing from the card registry and has no merge-verified run in the goal, and resumes the card's step once its file is restored.
