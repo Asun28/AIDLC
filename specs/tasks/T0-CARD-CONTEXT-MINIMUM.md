@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-CONTEXT-MINIMUM
 title: "`aidlc cards validate` blocks an active card whose smallest context pack is over the 8192-byte default budget (issue 1198)"
-status: todo
+status: merged
 branch: T0-CARD-CONTEXT-MINIMUM
 worktree: D:\wt\AIDLC\T0-CARD-CONTEXT-MINIMUM
 allow_paths:
@@ -58,40 +58,3 @@ npm run typecheck && node --test tests/surface/card-plan-ref.test.ts tests/core/
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 and 7 pass.
-
-## PR summary
-### What
-`aidlc cards validate` blocks an active card whose smallest context pack is over 8192 bytes. A merged or superseded card gets a warning.
-### Why / Intent
-Issue 1198: such a card passed validation and failed only at dispatch. A configured budget in validate was not taken: dispatch uses the default.
-### How / Behaviour
-`mandatoryContextPack` in `card.ts` builds the smallest pack. `validateRegistry` measures its JSON in UTF-8 bytes. `contextPack` builds on the same fields and constant.
-CLI/API/state compatibility: new finding `[CARD-CONTEXT-SIZE]`; doctor and `project-cards` count it as blocking. No stored record changes.
-Performance and resource lifetime: one JSON measure per card; no file, process or network.
-Concurrency and locking: Not applicable: a pure function.
-### Security
-Permissions and trust boundaries: Not applicable: no new path. Untrusted input: card text, measured only. Secrets and personal data: the message holds the card id and a size. Dependency changes: none.
-### Tests and review
-Two tests in `card-plan-ref.test.ts` check 8192 and 8193 bytes from ASCII, a CJK character and an escaped quote, the severities and the archive. Failure cases: the pack still throws for an empty plan, a missing source and budget 8191.
-Evidence and verification limits: the DoD passed on Windows; CI runs the full suite. R3 reviews the candidate.
-### Risk
-Low: the validation blocks only active cards, and none on main exceeds the limit.
-Failure and detection: a wrong block shows as `[CARD-CONTEXT-SIZE]` in `cards validate` and doctor.
-Rollback and state recovery: revert the commit; no state is left.
-### Ownership
-Card T0-CARD-CONTEXT-MINIMUM, issue 1198.
-### Docs
-The Context size paragraph of `docs/OPERATIONS.md` and a changelog fragment.
-
-## Attempt evidence
-RED on 308e9c41: acceptance 1 finds no `[CARD-CONTEXT-SIZE]` for the issue card (`_local/lanes/T0-CARD-CONTEXT-MINIMUM/red.txt`).
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2 | card-plan-ref.test.ts, `T0-CARD-CONTEXT-MINIMUM acceptance 1` | pass |
-| 3 | card-plan-ref.test.ts, `T0-CARD-CONTEXT-MINIMUM acceptance 2` | pass |
-| 4, 6 | diff; context-pack tests unchanged and green | for R3 |
-| 5 | `cards validate --worktree` exit 0, 941 cards, 0 blocking, 8 size warnings; M1-M12 and M14 each fail item 1, M13 fails item 3 (`mutants.txt`) | pass |
-| 7 | `npm run typecheck` exit 0, `check:tree` 470 of 470 | pass |
-
-Guard sweep: `>` as `>=` (M1), UTF-16 length (M2), escapes uncounted (M3), each mandatory field dropped (M4-M7), `plan: false` (M8), three severity forms (M9-M11), budget 8191 (M12), check on archived cards (M14); each fails item 1.
