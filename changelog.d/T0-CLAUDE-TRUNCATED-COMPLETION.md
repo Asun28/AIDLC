@@ -1,0 +1,1 @@
+- T0-CLAUDE-TRUNCATED-COMPLETION: the `claude-api` provider returns an `error` result for the stop reasons `max_tokens` and `model_context_window_exceeded`, so a cut-off answer fails its eval at the `model` check (issue 1195).

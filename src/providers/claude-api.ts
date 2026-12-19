@@ -13,6 +13,7 @@
  * - The SDK error status decides a quota hold (429 and 529, `detectQuotaHold`), reported as `quota` with the
  *   provider's retry-after-ms, else retry-after, so the caller WAITs (MS4) instead of treating it as a reasoning failure.
  * - `stop_reason: "refusal"` is surfaced as `refusal`, never as an empty success.
+ * - `stop_reason` `max_tokens` or `model_context_window_exceeded` is an `error` that keeps the text and has no `json`: the completion is incomplete.
  * - The SDK is imported lazily so the CLI works without credentials (mock / dry-run modes).
  */
 import { detectQuotaHold } from '../core/parse-guard.ts';
@@ -114,6 +115,9 @@ export class ClaudeApiProvider implements ModelProvider {
       const durationMs = Date.now() - started;
       if (message.stop_reason === 'refusal') {
         return { invocationId, provider: this.name, model: message.model, text, usage, stopReason: message.stop_reason, outcome: 'refusal', error: message.stop_details?.explanation ?? 'refused', durationMs };
+      }
+      if (message.stop_reason === 'max_tokens' || message.stop_reason === 'model_context_window_exceeded') {
+        return { invocationId, provider: this.name, model: message.model, text, usage, stopReason: message.stop_reason, outcome: 'error', error: `stop_reason ${message.stop_reason}: the completion is incomplete`, durationMs };
       }
       const json = request.jsonSchema ? extractJson(text) : undefined;
       return {
