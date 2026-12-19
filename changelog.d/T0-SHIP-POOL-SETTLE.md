@@ -1,0 +1,1 @@
+- T0-SHIP-POOL-SETTLE (issue 1033): `aidlc card close` and `aidlc card next` at CLOSE or DONE release the review-pool request that a merged ship left `running` once the process that shipped has exited.

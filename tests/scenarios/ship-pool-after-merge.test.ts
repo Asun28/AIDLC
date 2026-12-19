@@ -110,20 +110,22 @@ test('T0-SHIP-POOL-SETTLE acceptance 3: card next at DONE releases a request tha
 
 /** Another process: the fixture's dead pid under another session and start time. */
 const OTHER = { session: 'lane-B', pid: deadPid(), processStart: addMs(T0, 1), host: hostName() };
+/** Another process that differs from the ship process by its pid alone: 4 below the dead pid, so no process holds it either. */
+const OTHER_PID = { session: 'lane-A', pid: deadPid() - 4, processStart: T0, host: hostName() };
 
 test('T0-SHIP-POOL-SETTLE acceptance 4: a request admitted again by another process at the same time, or by the ship process later, is left running [R2]', (t) => {
-  for (const [other, wait] of [[true, 0], [false, 60_000]] as const) {
+  for (const [other, wait] of [[OTHER, 0], [OTHER_PID, 0], [undefined, 60_000]] as const) {
     const { fx, lock, ship, next, request } = atShip(t, 'merged');
     ship();
     rmSync(lock);
     const { key, startedAt, slotOwner } = request();
     const at = fx.advance(wait);
-    assert.equal(at === startedAt, other);
+    assert.equal(at === startedAt, other !== undefined);
     fx.queue.release(key, 'the ship ended');
     fx.queue.requeue(key, at);
-    fx.queue.admit('default', other ? OTHER : slotOwner!, at, key);
+    fx.queue.admit('default', other ?? slotOwner!, at, key);
     assert.equal(next().directive.kind, 'close');
-    assert.deepEqual([request().state, request().slotOwner, request().startedAt], ['running', other ? OTHER : slotOwner, at]);
+    assert.deepEqual([request().state, request().slotOwner, request().startedAt], ['running', other ?? slotOwner, at]);
   }
 });
 
