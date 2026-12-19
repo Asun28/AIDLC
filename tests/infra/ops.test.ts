@@ -37,8 +37,12 @@ describe('delivery/ops (LC3 provider bindings, three-valued configuration)', () 
     assert.equal(loadDeliveryOps(bad, path.join(bad, 'nope.json')).status, 'not-configured');
   });
 
-  it('resolveRoles reports each required role as configured or NOT CONFIGURED; a missing role fails the target', () => {
-    const load = loadDeliveryOps(dir);
+  it('resolveRoles reports each required role as configured or NOT CONFIGURED; a missing role fails the target', (t) => {
+    const roleDir = tmpDir();
+    t.after(() => cleanup(roleDir));
+    writeFileSync(path.join(roleDir, OPS_CONFIG_FILE), JSON.stringify({ schemaVersion: 1, operations: [{ role: 'deploy', command: ['deploy-tool', 'submit'] }] }), 'utf8');
+    const load = loadDeliveryOps(roleDir);
+    assert.equal(load.status, 'configured');
     const staging = resolveRoles(load, 'staging');
     assert.equal(staging.ok, false);
     assert.deepEqual(
@@ -54,6 +58,7 @@ describe('delivery/ops (LC3 provider bindings, three-valued configuration)', () 
     assert.deepEqual(REQUIRED_ROLES.production, ['deploy', 'status', 'environment', 'health', 'recover']);
     const notConfigured = resolveRoles({ status: 'not-configured', file: 'x' }, 'package');
     assert.equal(notConfigured.ok, false);
+    assert.deepEqual(notConfigured.roles.map((r) => [r.role, r.status]), [['build', 'NOT CONFIGURED'], ['package', 'NOT CONFIGURED']]);
     assert.ok(notConfigured.roles.every((r) => r.status === 'NOT CONFIGURED'));
     const unreadable = resolveRoles({ status: 'unreadable', file: 'x', error: 'boom' }, 'migration');
     assert.equal(unreadable.ok, false);
