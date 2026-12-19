@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import type { Card } from '../core/types.ts';
 import { withoutRetired } from '../artifacts/lessons.ts';
-import { isPlanSource } from '../artifacts/card.ts';
+import { CONTEXT_PACK_BUDGET, isPlanSource, mandatoryContextPack } from '../artifacts/card.ts';
 
 export interface ContextSources { planSection: string; lessons: string; modules?: string[]; missingSources?: string[] }
 
@@ -85,7 +85,7 @@ function readOpenedSource(resolved: string): string {
 }
 
 /** Repository text stays JSON data; a byte is a conservative upper bound on a tokenizer token. */
-export function contextPack(card: Card, sources: ContextSources, tokenBudget = 8192): string {
+export function contextPack(card: Card, sources: ContextSources, tokenBudget = CONTEXT_PACK_BUDGET): string {
   if (!Number.isSafeInteger(tokenBudget) || tokenBudget <= 0) throw new Error('Context token budget must be a positive safe integer');
   const modules = [...card.allow_paths.flatMap((p) => p.match(/^src\/([^/]+)\//)?.[1] ?? []), ...(sources.modules ?? [])];
   const names = [...card.allow_paths, ...modules.flatMap((m) => m.startsWith('src/') ? [m, m.slice(4)] : [m, `src/${m}`])].filter(Boolean);
@@ -93,7 +93,7 @@ export function contextPack(card: Card, sources: ContextSources, tokenBudget = 8
     const descendants = card.allow_paths.includes(name) && name.endsWith('/') ? '|/' : '';
     return new RegExp(`(^|[^\\p{L}\\p{N}\\p{M}\\p{Pc}/.-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\/$/, '')}(?=$|[^\\p{L}\\p{N}\\p{M}\\p{Pc}/.-]|\\.(?=$|\\s)${descendants})`, 'u').test(line);
   });
-  const pack = { tokenBudget, planRef: card.plan_ref ?? null, planSection: sources.planSection, acceptance: card.acceptance, allow_paths: card.allow_paths, non_goals: card.non_goals ?? [], lessons: sources.lessons.split(/\r?\n/).filter((l) => l.startsWith('- ') && relevant(l)), missingSources: sources.missingSources ?? [], truncated: { lessons: 0, plan: false } };
+  const pack = { ...mandatoryContextPack(card, tokenBudget), planSection: sources.planSection, lessons: sources.lessons.split(/\r?\n/).filter((l) => l.startsWith('- ') && relevant(l)), missingSources: sources.missingSources ?? [], truncated: { lessons: 0, plan: false } };
   const fits = () => Buffer.byteLength(JSON.stringify(pack), 'utf8') <= tokenBudget;
   while (!fits() && pack.lessons.length) { pack.lessons.shift(); pack.truncated.lessons++; }
   if (!fits()) {

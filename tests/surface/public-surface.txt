@@ -13,6 +13,7 @@ CARD_LIMIT_MS
 CARD_RULES
 CLOSE_REASON
 CONFIG_FILE
+CONTEXT_PACK_BUDGET
 CONTRACT_FIELDS
 CandidateInfo
 Card
@@ -350,6 +351,7 @@ loadHookConfig
 loadProjectConfig
 lookupOperation
 makeStop
+mandatoryContextPack
 mapRevision
 matchesAuthorization
 mergeDigests
