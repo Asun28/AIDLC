@@ -73,3 +73,54 @@ npm run typecheck && node --test --test-name-pattern "resolveRoles reports" test
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1229/`, Windows 11, Node 22.23.1, on f1f05e84. Main's test run alone fails at the staging role vector (`before-isolated.txt`). The prototype adds 7 lines and deletes 2 (`proto.diff`). DoD exit 0 in 39 s: `check:tree` 470 of 470, the isolated run 1 of 1, then 13 of 13 (`dod.txt`). Each of M1 to M7 typechecks and fails the changed test at its row's assertion (`mutants.txt`). G1: under M1, the test without the by-name assertion passes. `git merge-file` with the T0-DEPLOY-LOOKUP-FAILURE-TESTS prototype has no conflict; on the merge, the isolated run passes and the file passes 14 of 14 (`merge.txt`).
+
+## PR summary
+
+### What
+The `resolveRoles` test of `tests/infra/ops.test.ts` loads its own deploy-only ops file and passes when run alone. It now names the missing package roles.
+
+### Why / Intent
+Issue 1229: the test loaded the ops file that an earlier test wrote, so it failed alone. It checked only that each package role is NOT CONFIGURED, so an empty role list passed.
+
+### How / Behaviour
+The test makes its own `tmpDir` and writes an ops file with one `deploy` binding. It asserts the load is `configured`. It asserts the roles `build` and `package`, in that order, for a not-configured load.
+
+### System impact
+Only one test changes; no file under `src/` changes.
+CLI/API/state compatibility: Not applicable: no command, option or stored record changes.
+Performance and resource lifetime: the test removes its temporary directory in `t.after`.
+Concurrency and locking: Not applicable: the test uses its own directory and takes no lock.
+
+### Security
+Permissions and trust boundaries: Not applicable: test code only.
+Untrusted input: Not applicable: the test writes a fixed synthetic ops file.
+Secrets and personal data: Not applicable: no secret or personal data is used.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+The test keeps its name and every assertion, and adds a load status assertion and a by-name role assertion.
+Failure cases: seven mutants of `resolveRoles` and `REQUIRED_ROLES`, listed in the card, each fail the changed test.
+Evidence and verification limits: the DoD passed on Windows 11, Node 22. CI runs the full suite on Linux.
+
+### Risk
+Low: test code only.
+Failure and detection: a later change that drops a package role or the role list fails this test in CI.
+Rollback and state recovery: revert the commit. The change leaves no state behind.
+
+### Ownership
+Card T0-OPS-ROLE-TEST-ISOLATION, goal g-20261219223129-f3ffea, issue 1229.
+
+### Docs
+Not applicable: no behaviour changes, so no changelog fragment and no document change.
+
+## Attempt evidence
+No RED: `tdd: false`. The test change is commit 1e3a3e7d; it equals the prototype on a68615c7. Main's file, run alone, fails at line 44, the staging role vector (`main-file.txt`). Mutant sweep on 1e3a3e7d in the detached worktree D:/wt/AIDLC/mut-ops-role with a `node_modules` junction, removed afterwards. Each anchor occurred once, and each mutant typechecks. The changed test, run alone, fails at line 61 (package roles by name) under M1 and M2, line 48 (staging role vector) under M3, line 58 (production roles) under M4, line 47 (`staging.ok`) under M5 and M6, and line 65 (`unreadable.roles` empty) under M7. Main's file run whole passes M1 and M2 (14 of 14). Evidence: `_local/lanes/T0-OPS-ROLE-TEST-ISOLATION/mutants.txt`, `main-file.txt`.
+Guard sweep. G1, the by-name assertion: under M1, the test without it passes (1 of 1), and with it fails at line 61. G2, the load status assertion: equivalent for the sweep; with a configured load, M5 and M6 already fail at line 47, and it only reports a bad fixture earlier.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | DoD arm 2: `ok 1 - resolveRoles reports each required role ...`, tests 1, pass 1 | pass |
+| 2 | DoD arm 3: tests 14, pass 14, fail 0 | pass |
+| 3 | Mutant sweep above: M1 to M7 each fail at the row's assertion | pass |
+| 4 | `git diff origin/main --stat`: one test and this card; name and assertions kept | reviewer |
+| 5 | DoD arm 1: `tsc` clean, `check:tree` 470 of 470 | pass |
