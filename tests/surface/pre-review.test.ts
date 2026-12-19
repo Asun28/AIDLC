@@ -1236,7 +1236,7 @@ test('T1-REVIEW-LOOP-GUARDS acceptance 3: docs/OPERATIONS.md and the CHANGELOG U
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
   const unreleased = changelogSince010(changelog);
   const docSentences = [
-    'A success attempt on a `tdd: true` card is refused when neither the stored run nor the attempt carries a RED receipt: `aidlc card attempt` names the missing RED receipt and records nothing (no attempt, no effort change, no candidate), so record the success again with `--red-receipt`.',
+    'A success attempt on a `tdd: true` card is refused when the RED receipt it would record is missing, empty or only white space (card T0-RED-RECEIPT-NONBLANK, issue 1189). That receipt is the attempt\'s `--red-receipt`, else the stored run\'s. `aidlc card attempt` names the missing RED receipt and records nothing (no attempt, no effort change, no candidate), so record the success again with `--red-receipt`. A non-blank RED receipt is stored as given.',
     'A verdict document inside a Markdown code fence (```json or a bare ```) is read as the verdict when the fence closes after it; a document inside a fence that never closes makes the output malformed, and the last document still decides, fenced or not.',
     'A fence opens on a line of up to three spaces, three backticks and an info string without a backtick, and closes on a line of up to three spaces and three backticks alone, or with backticks right after the document and nothing but whitespace after them on that line (card T1-REVIEW-LOOP-GUARDS).',
   ];

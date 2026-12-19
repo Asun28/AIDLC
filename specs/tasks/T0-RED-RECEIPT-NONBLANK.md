@@ -67,3 +67,46 @@ The card is registered on main before the lane starts, so the card PR changes th
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1189/`: RED, 4 of 31 fail (`red.txt`). M1 to M6 each fail a test (`mutants.txt`). DoD exit 0, 309 tests (`dod.txt`); sync check in sync (`sync.txt`).
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1, 3 | RED at 21db242a: the four new tests of describe T0-RED-RECEIPT-NONBLANK on main's code | 4 fail with `Missing expected exception`; acceptance 4 passes, as before |
+| 1 to 4 | the same tests after the fix, in the DoD | pass |
+| 5 | the two RED sentence pins, DoD | fail on main, pass with the R4 text |
+| 6 | `fault-points.test.ts` in the DoD; sync check | stage A passes; in sync: one save, its value changes only |
+| 7 | each mutant M1 to M6 applied alone, then restored | each fails a named test of items 1 to 4 |
+| 8 | the diff of `docs/OPERATIONS.md` and the fragment | for R3 |
+| 9 | the DoD | exit 0; 309 tests, 308 pass, 0 fail, 1 skipped (as on main) |
+
+Guard sweep: M1 no trim fails items 1 and 3. M2 `||` fails items 1 and 4. M3 inputs apart fails item 1. M4 guard before `deliverOwed` fails item 3. M5 no `card.tdd` and M6 no `success` fail item 4.
+
+## PR summary
+### What
+A successful attempt on a `tdd: true` card is refused, and records nothing, when its RED receipt is missing, empty or only white space.
+### Why / Intent
+Issue 1189. The guard tested each receipt alone by truthiness, so a blank given receipt passed on a stored one and replaced it.
+### How / Behaviour
+`recordAttempt` in `src/loop/card-attempt.ts` checks `input.redReceipt ?? run.redReceipt` under `trim`, and the save stores that value.
+CLI/API/state compatibility: the refusal message changes. Stored runs are read as before.
+Performance and resource lifetime: Not applicable: one string check.
+Concurrency and locking: Not applicable: the check comes before the one write, as before.
+### System impact
+A session must give a non-blank `--red-receipt` on a tdd success. Other attempts do not change.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: the receipt text is checked for non-blank content only.
+Secrets and personal data: Not applicable: none.
+Dependency changes: Not applicable: none.
+### Tests and review
+Five new tests in `dod-receipt-required.test.ts` cover the three blank cases, the retry, an owed event and the unchanged attempts.
+Failure cases: two spaces given, an empty string given over `red:1`, and a space with U+00A0 stored.
+Evidence and verification limits: the DoD exited 0 on Windows 11 at the candidate. CI runs the full suite and the build.
+### Risk
+Low: one guard condition and one stored value change.
+Failure and detection: `aidlc card attempt` prints the refusal naming `--red-receipt`.
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-RED-RECEIPT-NONBLANK, goal g-20261219074028-20a42e, issue 1189.
+### Docs
+`docs/OPERATIONS.md` (RED receipt sentence) and `changelog.d/T0-RED-RECEIPT-NONBLANK.md`.

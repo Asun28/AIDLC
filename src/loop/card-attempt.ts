@@ -55,8 +55,10 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
   // A success that lost checks contradicts itself: lost checks are a failed check, recorded as one.
   if (input.outcome === 'success' && input.checksLost?.length) throw new Error(`a successful attempt cannot report lost checks (${input.checksLost.join(', ')}); record the attempt as fail with the cause`);
   // A success on a tdd card binds the candidate and ends the episode; without a RED receipt the card could never ship, so
-  // it is refused before anything is recorded and the caller records it again with the receipt.
-  if (input.outcome === 'success' && card.tdd && !run.redReceipt && !input.redReceipt) throw new Error(`a successful attempt on tdd card ${card.id} needs a RED receipt: none is recorded on the run and the attempt carries none; record it again with --red-receipt "<sha>:<test>"`);
+  // it is refused before anything is recorded and the caller records it again with the receipt. The receipt checked is the
+  // one the save below records, and a blank one is none (card T0-RED-RECEIPT-NONBLANK).
+  const red = input.redReceipt ?? run.redReceipt;
+  if (input.outcome === 'success' && card.tdd && !red?.trim()) throw new Error(`a successful attempt on tdd card ${card.id} needs a RED receipt: the one it would record, the attempt's or else the run's, is missing or blank, and nothing was recorded; record it again with --red-receipt "<sha>:<test>"`);
   const ladder = implementerLadder(goal.roleProfiles);
   let episode = run.effort ?? createEpisode(card.id, 'implementer', baselineEffort(card, ladder), ladder);
   const owed: OwedEvent[] = [];
@@ -138,7 +140,7 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
   // A failed check, or lost checks, leave no DoD evidence: neither the active receipt nor the one a block retained.
   const checksHold = input.outcome === 'not-counted' && !input.checksLost?.length;
   // The finished attempt and its owed events land in one write; the events are appended after it (card T0-JOURNAL-FAULT-EVENTS).
-  const saved = deps.save({ ...run, effort: episode, dodReceipt: outcome === 'success' ? input.dodReceipt : checksHold ? run.dodReceipt : undefined, redReceipt: input.redReceipt ?? run.redReceipt, candidate, pendingRepair: clearsPendingRepair(run.pendingRepair, { ...input, outcome }) ? undefined : run.pendingRepair, blockedReceipt: checksHold ? run.blockedReceipt : undefined, journalOwed: deps.owedWith(goal.id, run, ...owed) });
+  const saved = deps.save({ ...run, effort: episode, dodReceipt: outcome === 'success' ? input.dodReceipt : checksHold ? run.dodReceipt : undefined, redReceipt: red, candidate, pendingRepair: clearsPendingRepair(run.pendingRepair, { ...input, outcome }) ? undefined : run.pendingRepair, blockedReceipt: checksHold ? run.blockedReceipt : undefined, journalOwed: deps.owedWith(goal.id, run, ...owed) });
   deps.deliverOwed(goal, card, saved, { keys: owed.map((o) => o.key) });
   return saved;
 }

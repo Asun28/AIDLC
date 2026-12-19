@@ -1,0 +1,1 @@
+- T0-RED-RECEIPT-NONBLANK (bugfix): `aidlc card attempt --outcome success` on a `tdd: true` card is refused, and records nothing, when the RED receipt it would record, the attempt's `--red-receipt` or else the stored run's, is missing, empty or only white space; a blank one was recorded as RED evidence before (issue 1189).
