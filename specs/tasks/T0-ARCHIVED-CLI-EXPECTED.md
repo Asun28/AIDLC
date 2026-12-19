@@ -1,7 +1,7 @@
 ---
 id: T0-ARCHIVED-CLI-EXPECTED
 title: "The cards validate CLI tests pin the archived-card report and the malformed-card error as literals (issue 1234)"
-status: todo
+status: merged
 branch: T0-ARCHIVED-CLI-EXPECTED
 worktree: D:\wt\AIDLC\T0-ARCHIVED-CLI-EXPECTED
 allow_paths:
@@ -72,53 +72,3 @@ npm run typecheck && node --test tests/surface/cards-validate-one.test.ts tests/
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1234/`, Windows 11, Node 22.23.1, on 0d96e186. The prototype adds 5 lines and deletes none (`proto.diff`). DoD exit 0 in 28 s, with the card file in `specs/tasks/`: `check:tree` 470 of 470, then 51 of 51 (`dod.txt`). Main's copy of the test file passes each of M1 to M6 (`mutants.txt`). The changed file fails M1 to M3 at the archived JSON (:89). It fails M4 to M6 at the `errors` literal (:96). `card.test.ts` fails M1 to M4 too; M5 and M6 fail no test of the two files on main.
-
-## PR summary
-
-### What
-Two `cards validate` CLI tests now also compare with literal expected results. One pins the JSON of `--card T0-ONE-ARCHIVED`; the other pins the error of a card without front matter.
-
-### Why / Intent
-Issue 1234: both tests compared the CLI with `validateRegistry`, which shares the registry code. A change to that code changed both sides, so the tests passed.
-
-### How / Behaviour
-The archived test runs `cards validate --card T0-ONE-ARCHIVED` and checks exit 0 and the literal JSON. The parse-error test checks the `errors` list against one literal string. Every existing line stays.
-
-### System impact
-Only one test file changes; no file under `src/` changes.
-CLI/API/state compatibility: Not applicable: no command, option or stored record changes.
-Performance and resource lifetime: one more in-process CLI run in the existing temporary repository.
-Concurrency and locking: Not applicable: the test takes no lock.
-
-### Security
-Permissions and trust boundaries: Not applicable: test code only.
-Untrusted input: Not applicable: the test uses fixed fixture cards.
-Secrets and personal data: Not applicable: no secret or personal data is used.
-Dependency changes: Not applicable: no package changes.
-
-### Tests and review
-The two changed tests fail on each of six one-line mutants of `src/artifacts/card.ts` that main's tests pass.
-Failure cases: mutants M1 to M6 of the card's Mutants table.
-Evidence and verification limits: the DoD passed on Windows 11, Node 22. CI runs the full suite on Linux.
-
-### Risk
-Low: test code only.
-Failure and detection: a later change to the archived-card or no-front-matter report fails these tests in CI.
-Rollback and state recovery: revert the commit. The change leaves no state behind.
-
-### Ownership
-Card T0-ARCHIVED-CLI-EXPECTED, goal g-20261219185928-fe2498, issue 1234.
-
-### Docs
-Not applicable: no behaviour changes, so no changelog fragment and no document change.
-
-## Attempt evidence
-No RED: `tdd: false`. The test change is commit c980f79f: the prototype, with the findings key written as the literal `'T0-ONE-ARCHIVED'`. Mutant sweep on c980f79f in the detached worktree D:/k/m1234 with a `node_modules` junction, removed afterwards. Each anchor occurred once. M1 to M3 fail the changed file at line 89 (archived JSON); M4 to M6 fail it at line 96 (`errors` literal); 13 pass, 1 fail each. Survivor S1 (`if (archived) result.findings = [];` deleted) passes, as the non-goal says. Main's file passes M1 to M6: draft evidence `_local/orch-2026-12-19/issue-1234/mutants.txt`. Evidence: `_local/lanes/T0-ARCHIVED-CLI-EXPECTED/mutants.txt`.
-Guard sweep: the change adds no guard in code; the two assertions are the guards, and M1 to M6 are their loosened forms.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | DoD arm 2: tests 51, pass 51, fail 0 | pass |
-| 2 | Mutant sweep above: M1 to M6 each fail at the row's assertion | pass |
-| 3 | `git diff origin/main --numstat`: 5 added, 0 deleted in the test file; no `src/` file | reviewer |
-| 4 | DoD arm 1: `tsc` clean, `check:tree` 470 of 470 | pass |
