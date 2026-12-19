@@ -1,0 +1,1 @@
+- T0-MUTANT-NULL-EXIT: `aidlc card mutants` stops with no report when a mutant's DoD run ends with no exit code and no timeout, so that run no longer counts as a kill (issue 1192).
