@@ -1,7 +1,7 @@
 ---
 id: T0-MUTANT-NULL-EXIT
 title: "`aidlc card mutants` stops with no report when a mutant's DoD run ends with no exit code and no timeout, so that run is no kill (issue 1192)"
-status: todo
+status: merged
 branch: T0-MUTANT-NULL-EXIT
 worktree: D:\wt\AIDLC\T0-MUTANT-NULL-EXIT
 allow_paths:
@@ -71,36 +71,3 @@ npm run typecheck && node --test tests/surface/mutants.test.ts tests/surface/cha
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1192/`: RED, the new test fails with `Missing expected rejection.` (`red.txt`). M1 to M6 each fail a test (`mutants.txt`). DoD exit 0: check:tree 470 tests, then 66 pass and 2 symlink skips (`dod.txt`). A `git merge-file` with a stand-in for the issue 1194 hunks has no conflict (`merge.txt`).
-
-## PR summary
-### What
-`aidlc card mutants` stops with no report when a mutant's DoD run ends with no exit code and no timeout.
-### Why / Intent
-Issue 1192: `outcomeOf` counted such a run as `killed`. A signal that ends the DoD gives no exit code, so an interrupted run counted as a kill.
-### How / Behaviour
-One guard in `runMutants` follows the restore of the file. It throws an error that names the mutant. The existing catch deletes the marker, and no report is written.
-### System impact
-Only a sweep with such a run changes. `outcomeOf`, the outcomes and the report form stay as they are.
-### Security
-Not applicable: no input, secret or permission changes.
-### Tests and review
-`tests/surface/mutants.test.ts` adds `T0-MUTANT-NULL-EXIT acceptance 1`, two rows. Six mutants each fail a test. R3 reviews the candidate.
-### Risk
-Low. The sweep is advisory, and no gate reads its report.
-### Ownership
-The mutant sweep code in `src/review/mutants.ts`.
-### Docs
-`docs/OPERATIONS.md`, Running a sweep, states the stop. A changelog fragment states the change.
-
-## Attempt evidence
-RED on 4f3db1bc: acceptance 1 fails with `Missing expected rejection.` (`_local/lanes/T0-MUTANT-NULL-EXIT/red.txt`).
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | mutants.test.ts, `T0-MUTANT-NULL-EXIT acceptance 1`, both rows | pass |
-| 2 | DoD: mutants.test.ts and changelog-fragments.test.ts 66 pass, 2 symlink skips, 0 fail; no existing line changed | pass |
-| 3 | M1-M6 each fail a test (`_local/lanes/T0-MUTANT-NULL-EXIT/mutants.txt`) | pass |
-| 4 | OPERATIONS.md, Running a sweep, outcome sentence; changelog fragment | for R3 |
-| 5 | `npm run typecheck` exit 0, `check:tree` 470 of 470 | pass |
-
-Guard sweep: no guard (M1), no `timedOut` test (M2, fails acceptance 4), guard before the file check (M3), guard after the progress line (M4), `continue` (M5), `signal !== null` (M6); M1 and M3-M6 fail item 1.
