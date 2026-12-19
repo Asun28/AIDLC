@@ -417,6 +417,38 @@ describe('runMutants (card T1-VERIFY-MUTANTS)', () => {
     assertNoArtifacts(r);
   }));
 
+  test('T0-MUTANT-TRACKED-DRIFT acceptance 1: tracked edits, unstaged or staged, left by the sweep refuse the report naming each, and a commit keeps the HEAD refusal; the edit stays, restored, no marker, no new report', async () => {
+    const drift = /^tracked files changed during the sweep: M +tests\/m\.test\.ts; no report is written$/;
+    for (const [step, earlier, message] of [['edit', undefined, /^tracked files changed during the sweep: M src\/m\.d\.ts, +M tests\/m\.test\.ts; no report is written$/], ['add', 'earlier report\n', drift], ['commit', 'earlier report\n', /^the worktree HEAD moved from /]] as const) {
+      await withRepo(async (r) => {
+        if (earlier) write(r.worktree, `.review/${CARD}.mutants.json`, earlier);
+        const dod = scriptedDod(r, (call) => {
+          if (call === 0 && step === 'commit') git(r.worktree, 'commit', '-q', '--allow-empty', '-m', 'moved');
+          if (call === 0) write(r.worktree, 'tests/m.test.ts', 'edited\n');
+          if (call === 0 && step === 'edit') write(r.worktree, 'src/m.d.ts', 'edited\n');
+          if (call === 0 && step === 'add') git(r.worktree, 'add', 'tests/m.test.ts');
+          return { exitCode: call === 0 ? 0 : 1 };
+        });
+        await assert.rejects(runMutants(input(r), deps(dod)), { message });
+        assert.deepEqual([dod.calls.length, r.read('tests/m.test.ts'), r.read(), existsSync(r.marker)], [5, 'edited\n', SOURCE, false], 'every mutant ran; the edit stays, the source is restored, the marker is gone');
+        assert.equal(existsSync(r.report) ? readFileSync(r.report, 'utf8') : undefined, earlier, 'no report is created or replaced');
+      })();
+    }
+  });
+
+  test('T0-MUTANT-TRACKED-DRIFT acceptance 2: a failed final status read refuses the report naming the failure; an untracked file the DoD writes does not', withRepo(async (r) => {
+    let statuses = 0;
+    const failing: MutantsDeps['git'] = (command, args, options) => (args.includes('status') && ++statuses === 2 ? { ...runSync(command, args, options), exitCode: 128, stderr: 'fatal: status broke' } : runSync(command, args, options));
+    await assertRefused(r, runMutants(input(r), { ...deps(killOne(r)), git: failing }), 'fatal: status broke');
+    assertCommitted(r);
+    const dod = scriptedDod(r, (call, source) => {
+      if (call === 0) write(r.worktree, 'out/coverage.txt', 'output\n');
+      return { exitCode: source.includes(KILLED_TEXT) ? 1 : 0 };
+    });
+    await runMutants(input(r), deps(dod));
+    assert.deepEqual([reportOf(r).candidateSha, reportOf(r).totals], [r.candidate, { killed: 1, survived: 3, timeout: 0 }]);
+  }));
+
   test('acceptance 8: a marker left by an interrupted run refuses a run naming --restore before either runner [R8]', withRepo(async (r) => {
     const held = interrupted(r);
     const never = (): never => assert.fail('no runner is called');
