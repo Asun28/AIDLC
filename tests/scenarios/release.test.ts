@@ -599,3 +599,31 @@ test('T0-RELEASE-RESULT-RAW-REFUSE acceptance 3', () => {
     fx.cleanup();
   }
 });
+
+test('T0-DEPLOY-LOOKUP-FAILURE-TESTS acceptance 2: a status lookup that exits 1 and prints `succeeded` leaves the async staging deploy UNKNOWN and waits', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, attemptId } = toDeliver(fx, 'staging');
+    const calls: string[] = [];
+    // The harness commands, except that the status command exits 1; its stdout stays `succeeded`.
+    const runner: typeof opsRunner = (command, args, options) => {
+      calls.push(command);
+      const receipt = opsRunner(command, args, options);
+      return command === 'status-cmd' ? { ...receipt, exitCode: 1 } : receipt;
+    };
+    const release = new ReleaseRunner({ paths: fx.paths, repo: fx.repo, store: fx.store, ops: fx.ops, leases: fx.leases, runner, opsLoad: opsConfigured({ asyncDeploy: true }), now: fx.now });
+    const attempt = release.setCandidate(fx.goal(goalId), fx.store.getRelease(attemptId)!, { candidateDigest: 'c1', sourceSha: candidateShaFor('T1-HELLO') });
+    stagingAuth(fx, goalId, 'c1');
+    const issued = release.next(fx.goal(goalId), attempt);
+    const deploys = () => fx.ops.list({ goalId, kind: 'deploy' });
+    const op = deploys()[0]!;
+    assert.deepEqual([issued.directive.kind, op.status], ['wait', 'running']);
+    const r = release.next(fx.goal(goalId), issued.attempt);
+    assert.equal(r.directive.kind === 'wait' ? r.directive.on : r.directive.kind, `unknown:${op.id}`, r.directive.narration);
+    const stored = fx.store.getRelease(attemptId)!;
+    assert.deepEqual([deploys().map((o) => [o.id, o.status]), stored.steps.map((s) => [s.name, s.status]), fx.goal(goalId).stages.staging], [[[op.id, 'UNKNOWN']], [['stage-deploy', 'UNKNOWN']], 'pending']);
+    assert.deepEqual(calls, ['deploy-cmd', 'status-cmd'], 'one deploy and one lookup: no reissue, no verification');
+  } finally {
+    fx.cleanup();
+  }
+});

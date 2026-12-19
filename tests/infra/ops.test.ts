@@ -125,6 +125,19 @@ describe('delivery/ops (LC3 provider bindings, three-valued configuration)', () 
     assert.equal(lookupOperation(withLookup, 'op-1', dir, runner('', 1)).status, 'UNKNOWN');
   });
 
+  it('T0-DEPLOY-LOOKUP-FAILURE-TESTS acceptance 1: a lookup that exits 1 or times out is UNKNOWN whatever it prints; a clean exit naming success and failure is failed', () => {
+    const binding = OperationBinding.parse({ role: 'deploy', command: ['deploy-tool'], statusLookup: ['deploy-tool', 'status', '{id}'], successPattern: 'SUCCEEDED', failurePattern: 'FAILED' });
+    const rows = [
+      [{ stdout: 'state: SUCCEEDED', exitCode: 1 }, ['UNKNOWN', 'status lookup failed']],
+      [{ stdout: 'state: SUCCEEDED', exitCode: 0, timedOut: true }, ['UNKNOWN', 'status lookup failed']],
+      [{ stdout: 'state: SUCCEEDED\nstate: FAILED', exitCode: 0 }, ['failed', 'failure pattern in status']],
+    ] as const;
+    for (const [receipt, want] of rows) {
+      const got = lookupOperation(binding, 'op-1', dir, scriptedRunner({ 'deploy-tool status op-1': receipt }));
+      assert.deepEqual([got.status, got.detail], want, JSON.stringify(receipt));
+    }
+  });
+
   it('T1-PARSE-GUARD acceptance 1: a blank successPattern, failurePattern or operationIdPattern is refused at its path, never read as a pattern [R1]', () => {
     const binding = { role: 'deploy', command: ['deploy-tool', 'submit'] };
     for (const key of ['successPattern', 'failurePattern', 'operationIdPattern']) {
