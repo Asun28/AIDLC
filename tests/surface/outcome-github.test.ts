@@ -530,7 +530,7 @@ test('T1-OUTCOME-GITHUB-2 acceptance 14: on a merge commit a required check canc
 const USAGE_FILES = ['usage.jsonl', 'usage_errors.jsonl'];
 const CARD_VIEWS = ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate'];
 const GITHUB_VIEWS = ['summary_ci', 'summary_escaped', 'summary_lead_time_pr', 'summary_pr_success', 'summary_reconcile', 'summary_reverts_14d'];
-const COST_VIEWS = ['summary_cache_share', 'summary_cost_by_stage', 'summary_cost_per_card', 'summary_superseded_spend', 'summary_unattributed', 'summary_usage_by_model_stage'];
+const COST_VIEWS = ['summary_cache_share', 'summary_cost_by_stage', 'summary_cost_per_card', 'summary_subagent_cache_gaps', 'summary_superseded_spend', 'summary_unattributed', 'summary_usage_by_model_stage'];
 
 test('T1-OUTCOME-GITHUB-2 acceptance 12: with --no-usage alone run.ts writes the six GitHub files and no usage table, and with --no-usage --no-github it writes neither set, and with neither flag over fixture session directories it writes both sets, each exit 0 [R6]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
   // `outcome` gives a run --no-usage unless it is given the usage arguments.

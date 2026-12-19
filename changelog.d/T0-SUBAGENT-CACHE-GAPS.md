@@ -1,0 +1,1 @@
+- T0-SUBAGENT-CACHE-GAPS (issue 1144): `bench/outcome/run.ts` prints the view `summary_subagent_cache_gaps`: the requests and the cache-read, cache-write and one-hour write tokens of Claude Code subagents per model and gap band, where the gap is the seconds since the request before it of the same session, agent and model.
