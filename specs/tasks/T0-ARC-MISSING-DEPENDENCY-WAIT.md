@@ -75,11 +75,12 @@ npm run typecheck && node --test tests/scenarios/t1-arc.test.ts tests/scenarios/
 | Item | Proof | Result |
 |---|---|---|
 | 1 | RED at 1376acef (base 04baae12): the new test | `dependent` gave a `stop`, not `registry:T1-A` |
+| 3 | RED at 717ae027 (R3 decision 2): variant `missing-stopped`, a missing T1-A with a STOP run | a `wait`, not the stop for `capability` |
 | 1 to 4, 7 | the DoD after the fix | exit 0; 72 tests, 72 pass |
-| 5 | the six mutants, each applied alone to `controller.ts`, then restored | each fails the new test |
+| 5 | the six mutants and M7 to M9 (the missing-card STOP check), each applied alone to `controller.ts`, then restored | each fails the new test |
 | 6 | the diff of both docs and the fragment | for R3 |
 
-Guard sweep: the `stop` verdict (M4), the stopped check (M1), the dependency check (M2) and the `waitingOn` source (M3, M6) each fail the new test when loosened.
+Guard sweep: the `stop` verdict (M4), the stopped check (M1), the dependency check (M2) the `waitingOn` source (M3, M6), and the STOP run of a missing card (M7 to M9) each fail the new test when loosened.
 
 ## PR summary
 ### What
@@ -87,7 +88,7 @@ Guard sweep: the `stop` verdict (M4), the stopped check (M1), the dependency che
 ### Why / Intent
 Issue 1218. A card file that failed to parse stopped every goal whose open card depended on it. The wait of T0-ARC-MISSING-CARD-WAIT is reused.
 ### How / Behaviour
-`nextInRun` returns the same wait for an arc `stop` with no stopped listed card, when a card in the arc's `waitingOn` depends on a missing card. A cycle gives an empty `waitingOn`, so it still stops.
+`nextInRun` returns the same wait for an arc `stop` with no stopped listed card, when a card in the arc's `waitingOn` depends on a missing card. A STOP run of a missing card also stops. A cycle gives an empty `waitingOn`, so it still stops.
 ### System impact
 CLI/API/state compatibility: only this arc `stop` changes; the wait writes no goal record and no journal event.
 Performance and resource lifetime: Not applicable: one scan of the listed cards.
@@ -99,7 +100,7 @@ Secrets and personal data: Not applicable: the narration names card ids only.
 Dependency changes: Not applicable: none.
 ### Tests and review
 One new test in `t1-arc.test.ts` covers the wait, the restore, a gap, a cycle and a stopped card.
-Failure cases: six mutants each fail the test.
+Failure cases: nine mutants each fail the test.
 Evidence and verification limits: the DoD passed on Windows. CI runs the full suite.
 ### Risk
 Low: one extra condition on an existing early return.

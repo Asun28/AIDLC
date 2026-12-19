@@ -243,7 +243,9 @@ test('a projected card missing from the registry that an open projected card dep
       const goal = goalForCards(fx, ['T1-A', 'T1-B', 'T1-C', 'T1-D'].slice(0, { dependent: 2, 'missing-stopped': 2, gap: 3, stopped: 3, cycle: 4 }[variant]), { size: 'T1' });
       if (variant === 'gap') writeCard(fx, { id: 'T1-C', title: 'c, merged elsewhere', status: 'merged', dependsOn: ['T1-A'], allowPaths: ['src/c.ts'] });
       const build = (id: string) => [1, 2].reduce((run) => fx.runner().next(fx.goal(goal.id), fx.card(id), run).run, fx.controller.ensureCardRun(fx.goal(goal.id), id));
+      const stop = (cardId: string) => fx.controller.report({ goalId: goal.id, generation: 0, result: 'card-result', cardId, data: { state: 'STOP', stop: { reason: 'capability', detail: 'no reviewer backend', nextAction: 'configure the reviewer', global: false, at: T0 } } }).directive;
       if (variant === 'stopped') build('T1-C');
+      if (variant === 'dependent') stop(fx.controller.ensureCardRun(fx.goal(goal.id), 'T1-OPEN').cardId); // an unlisted card's stopped run
       const before = fx.controller.next(goal.id);
       assert.equal(before.kind === 'run-card' && before.cardId, 'T1-A', before.narration);
       const saved = () => [readFileSync(fx.store.goalFile(goal.id), 'utf8'), fx.events(goal.id).length];
@@ -254,7 +256,7 @@ test('a projected card missing from the registry that an open projected card dep
       let held = fx.controller.next(goal.id);
       if (variant.endsWith('stopped')) {
         assert.equal(held.kind === 'wait' && held.on, variant === 'stopped' ? 'T1-C:BUILD' : 'registry:T1-A', `running work is waited on as before: ${held.narration}`);
-        held = fx.controller.report({ goalId: goal.id, generation: 0, result: 'card-result', cardId: variant === 'stopped' ? 'T1-C' : 'T1-A', data: { state: 'STOP', stop: { reason: 'capability', detail: 'no reviewer backend', nextAction: 'configure the reviewer', global: false, at: T0 } } }).directive;
+        held = stop(variant === 'stopped' ? 'T1-C' : 'T1-A');
       }
       if (variant !== 'dependent') {
         assert.equal(held.kind === 'stop' && held.stop?.reason, variant.endsWith('stopped') ? 'capability' : 'card', `${variant}: ${held.narration}`);
