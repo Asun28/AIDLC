@@ -122,6 +122,15 @@ describe('probes/gh (PR identity, CI runs, pagination)', () => {
     assert.deepEqual(requested, ['repos/Asun28/repo/commits/deadbeef/check-runs?per_page=100&page=1', 'repos/Asun28/repo/commits/deadbeef/check-runs?per_page=100&page=2']);
   });
 
+  it('T0-CHECK-PAGE-COMPLETE acceptance 1: checkRuns throws on a page with no check_runs array and keeps a valid empty page', () => {
+    const page1 = JSON.stringify({ check_runs: Array.from({ length: 100 }, (_, i) => ({ name: `job-${i}`, status: 'completed', conclusion: 'success' })) });
+    const read = (page2: string) => new GhProbe(scriptedRunner({ 'gh api repos/': (args) => ({ stdout: args[1]!.endsWith('&page=1') ? page1 : page2 }) })).checkRuns(REPO, 'deadbeef');
+    for (const page2 of ['{}', '{"check_runs":null}', '{"check_runs":"x"}', 'null']) {
+      assert.throws(() => read(page2), (e: unknown) => e instanceof Error && e.message === 'gh api repos/Asun28/repo/commits/deadbeef/check-runs?per_page=100&page=2: no check_runs array', page2);
+    }
+    assert.equal(read('{"check_runs":[]}').length, 100);
+  });
+
   it('login routes through the runner without inheriting tokens', () => {
     const seen: Array<{ args: string[]; env?: NodeJS.ProcessEnv }> = [];
     const probe = new GhProbe((cmd, args, options) => {

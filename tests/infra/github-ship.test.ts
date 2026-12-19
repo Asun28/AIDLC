@@ -243,6 +243,24 @@ describe('GitHubShipPath', () => {
     assert.equal(merges, 0);
   });
 
+  test('T0-CHECK-PAGE-COMPLETE acceptance 2: a green first page and a second page with no check_runs array time out and merge nothing; a valid empty second page merges', () => {
+    const page1 = JSON.stringify({ check_runs: Array.from({ length: 100 }, (_, i) => ({ name: `job-${i}`, status: 'completed', conclusion: 'success' })) });
+    for (const page2 of ['{}', '{"check_runs":null}', '{"check_runs":[]}']) {
+      const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+      dirs.push(f.root);
+      let merges = 0;
+      const runner = runnerWith({ 'gh api repos/o/r/commits': (args) => ({ stdout: args[1]!.endsWith('&page=1') ? page1 : page2 }), 'gh pr merge': () => (merges += 1, {}) });
+      const ship = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', ciTimeoutMs: 0, ciPollMs: 1, requiredChecks: ['job-0'], runner, sleep: () => {} });
+      const r = ship.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+      const valid = page2 === '{"check_runs":[]}';
+      assert.equal(r.outcome, valid ? 'merged' : 'ci-timeout', page2);
+      assert.equal(/\[CI-GATE-TIMEOUT\] check runs unreadable: .*page=2: no check_runs array/.test(r.receipt.stdout), !valid, page2);
+      assert.equal(r.receipt.stdout.includes('[CI-GATE-PASS]'), valid, page2);
+      assert.equal(merges, valid ? 1 : 0, page2);
+      assert.equal(ship.readMergeToken('T1-A')?.mergedPr, valid ? 42 : undefined, page2);
+    }
+  });
+
   test('an already merged PR for the branch is not a new start', () => {
     const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
     dirs.push(f.root);
