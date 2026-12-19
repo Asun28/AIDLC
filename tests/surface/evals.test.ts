@@ -579,6 +579,28 @@ test('T1-EVAL-VARIANT R5: --trials without --variant runs HEAD alone n times and
   assert.equal(report.variant, undefined);
 });
 
+test('T0-EVAL-TRIAL-HEAD-PIN acceptance 1: a commit made during a replay or a skip-model run changes no trial: every run checks out the commit HEAD named at the start [R1]', async () => {
+  const pin = (id: string) => EvalCase.parse({ id, prompt: 'do it', checks: [{ type: 'command', command: ['node', '-e', 'ok'] }, ...hello.checks] });
+  for (const skipModel of [false, true]) {
+    const { cwd } = setup();
+    // Each command check commits note.txt reading "bye" in the repository; after the first, git has nothing to commit.
+    const moving: SyncRunner = (c, a, o) => (writeFileSync(path.join(cwd, 'note.txt'), 'bye', 'utf8'), git(cwd, 'commit', '-q', '-am', 'second'), runner(c, a, o));
+    const { provider, notes } = sidesProvider();
+    const report = await runTrials([pin('r'), pin('s')], provider, { cwd, trials: 3, runner: moving, skipModel, caseId: skipModel ? undefined : 'r' });
+    const passed = report.cases.map((c) => [c.id, c.head.passed, c.head.trials]);
+    assert.deepEqual({ passed, notes, moved: git(cwd, 'log', '-1', '--format=%s').stdout.trim() }, { passed: skipModel ? [['r', 3, 3], ['s', 3, 3]] : [['r', 3, 3]], notes: skipModel ? [] : Array(3).fill('hello world'), moved: 'second' }, `skipModel ${skipModel}`);
+  }
+});
+
+test('T0-EVAL-TRIAL-HEAD-PIN acceptance 2: where HEAD names no commit, no case runs and the report carries the checkout error; an empty case list reports as before [R2] [R3]', async () => {
+  const cwd = tempDir('aidlc-evals-unborn-');
+  git(cwd, 'init', '-q');
+  const provider = new MockProvider();
+  const report = await runTrials([hello], provider, { cwd, trials: 3, runner, caseId: 'hello' });
+  assert.deepEqual([provider.calls.length, report.cases.map((c) => c.head.trials), report.checkoutError], [0, [0], 'no temporary checkout of HEAD: HEAD names no commit']);
+  assert.deepEqual(await runTrials([], provider, { cwd, trials: 1, runner }), { trials: 1, cases: [], total: { head: { passed: 0, trials: 0, passRate: null, modelErrors: 0, quotaHolds: 0 } } });
+});
+
 test('T1-EVAL-VARIANT card rule: a case whose prompt or checks differ at the variant runs from the HEAD copy on both sides, and the report notes it', async () => {
   const { cwd, first } = twoCommits();
   const evalsDir = path.join(cwd, 'evals');

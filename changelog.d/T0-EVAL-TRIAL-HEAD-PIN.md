@@ -1,0 +1,1 @@
+- T0-EVAL-TRIAL-HEAD-PIN (issue 1204): `aidlc evals run --trials` without `--variant`, a replay included, checks out for every run the commit HEAD named at the start.
