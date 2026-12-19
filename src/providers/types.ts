@@ -40,7 +40,7 @@ export interface CompletionResult {
   text: string;
   /** Parsed JSON when a schema was requested and the output parsed. */
   json?: unknown;
-  usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; costUsd?: number };
+  usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number; costUsd?: number };
   stopReason?: string;
   /** 'quota' when the provider reported a rate limit / usage window; callers WAIT rather than retry. */
   outcome: 'ok' | 'refusal' | 'quota' | 'error' | 'malformed';
@@ -56,6 +56,13 @@ export interface ModelProvider {
   complete(request: CompletionRequest): Promise<CompletionResult>;
   /** Whether the provider is usable in this environment (credentials, binary on PATH). */
   available(): Promise<{ ok: boolean; detail: string }>;
+}
+
+/** The prompt-cache counters of a Claude usage object: each one kept only as a nonnegative safe integer (card T0-PROVIDER-CACHE-USAGE). */
+export function cacheUsage(usage: object): { cacheReadTokens?: number; cacheWriteTokens?: number } {
+  const u = usage as Record<string, unknown>;
+  const keep = (field: string, n: unknown) => (Number.isSafeInteger(n) && (n as number) >= 0 ? { [field]: n as number } : {});
+  return { ...keep('cacheReadTokens', u['cache_read_input_tokens']), ...keep('cacheWriteTokens', u['cache_creation_input_tokens']) };
 }
 
 export function newInvocationId(provider: string): string {

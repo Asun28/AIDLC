@@ -6,7 +6,7 @@
 import { detectQuotaHold } from '../core/parse-guard.ts';
 import { needsShell, run, type Runner } from '../probes/exec.ts';
 import type { CompletionRequest, CompletionResult, ModelProvider, ToolCall } from './types.ts';
-import { extractJson, newInvocationId } from './types.ts';
+import { cacheUsage, extractJson, newInvocationId } from './types.ts';
 
 export interface ClaudeCodeOptions {
   binary?: string;
@@ -86,7 +86,7 @@ export class ClaudeCodeProvider implements ModelProvider {
       model: model ?? 'claude',
       text,
       json: request.jsonSchema ? extractJson(text) : undefined,
-      usage: usage ? { inputTokens: usage['input_tokens'], outputTokens: usage['output_tokens'], costUsd: typeof payload?.['total_cost_usd'] === 'number' ? (payload['total_cost_usd'] as number) : undefined } : undefined,
+      usage: usage ? { inputTokens: usage['input_tokens'], outputTokens: usage['output_tokens'], ...cacheUsage(usage), costUsd: typeof payload?.['total_cost_usd'] === 'number' ? (payload['total_cost_usd'] as number) : undefined } : undefined,
       outcome: request.jsonSchema && extractJson(text) === undefined ? 'malformed' : 'ok',
       durationMs,
     };

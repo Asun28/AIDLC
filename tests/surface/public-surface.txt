@@ -232,6 +232,7 @@ blockClasses
 blockList
 breachIdentity
 buildMigrationPlan
+cacheUsage
 canOpenIntegrationRepair
 canRerun
 candidatePinRef
