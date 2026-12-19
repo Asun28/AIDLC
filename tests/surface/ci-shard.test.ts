@@ -39,7 +39,7 @@ function shardCommand(): string {
   return script.replace(' "tests/', ' --test-shard=${{ matrix.shard }}/4 "tests/');
 }
 
-test('T1-CI-SHARD acceptance 1 - the Windows suite runs in four shard jobs that run the test script of package.json with the shard option before the pattern', () => {
+test('T1-CI-SHARD acceptance 1 - the Windows suite runs in four shard jobs that run the test script of package.json with the shard option before the pattern, and only shard 1 runs the typecheck', () => {
   const { jobs } = ci();
   const shard = jobs['check-windows-shard'];
   assert.ok(shard, 'ci.yml has a check-windows-shard job');
@@ -52,7 +52,7 @@ test('T1-CI-SHARD acceptance 1 - the Windows suite runs in four shard jobs that 
   assert.deepEqual(steps[0], check[0]);
   assert.deepEqual(steps[1], { ...check[1], with: { ...check[1]!.with, 'node-version': 22 } });
   assert.deepEqual(steps.at(-1), check.at(-1), 'the doctor step of check');
-  assert.deepEqual(runsOf(shard), ['npm ci', 'npm run typecheck', shardCommand(), 'npm run build', DOCTOR]);
+  assert.deepEqual(steps.slice(2, -1), [{ run: 'npm ci' }, { if: 'matrix.shard == 1', run: 'npm run typecheck' }, { run: shardCommand() }, { run: 'npm run build' }], 'T0-WINDOWS-TYPECHECK-ONCE: shard 1 alone runs the typecheck; the test step has no condition');
 });
 
 test('T1-CI-SHARD acceptance 2 - the job named check (windows-latest, 22) needs the shards, always runs and fails unless they succeeded, and check runs on ubuntu-latest only', () => {
