@@ -1,7 +1,7 @@
 ---
 id: T0-DELIVERY-GUARD-TESTS
 title: "Goal machine tests check VERIFY_ARC -> DELIVER without passed acceptance and DELIVER -> CARDS without a repair cycle, on each delivery target (issue 1228)"
-status: todo
+status: merged
 branch: T0-DELIVERY-GUARD-TESTS
 worktree: D:\wt\AIDLC\T0-DELIVERY-GUARD-TESTS
 allow_paths:
@@ -70,44 +70,3 @@ npm run typecheck && node --test tests/core/goal-machine.test.ts tests/scenarios
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1228/`, Windows 11, Node 22.23.1, on 06e53d38. The prototype adds 20 lines and deletes none (`proto.diff`). Main's three files pass 27 of 27 (`base.txt`). DoD exit 0: `check:tree` 470 of 470, then 29 of 29 (`dod.txt`). Each of M1 to M7 typechecks and passes main's three files, 27 of 27. Each fails the assertion its row names (`mutants.txt`). M6 passes main because `staging` is the only target the three files deliver.
-
-## PR summary
-### What
-`tests/core/goal-machine.test.ts` gains two tests. They check VERIFY_ARC -> DELIVER and DELIVER -> CARDS on the five delivery targets.
-### Why / Intent
-Issue 1228: one-line mutants of both delivery guards passed every goal-machine and goal scenario test. The card adds tests only.
-### How / Behaviour
-Acceptance 1 checks the acceptance flag absent, false and true, the returned goal and the unchanged input. Acceptance 2 checks the repair flag absent, false and true.
-### System impact
-Not applicable: only a test file changes.
-CLI/API/state compatibility: Not applicable: no code changes.
-Performance and resource lifetime: Not applicable: two fast unit tests.
-Concurrency and locking: Not applicable: no shared state.
-### Security
-Permissions and trust boundaries: Not applicable. Untrusted input: Not applicable: literal values only.
-Secrets and personal data: none. Dependency changes: none.
-### Tests and review
-The new tests fail on each mutant M1 to M7 of the card, and main's three DoD files pass on each.
-Failure cases: a deleted or narrowed guard, a guard that refuses a valid move, and a write into the input goal.
-Evidence and verification limits: DoD exit 0 on Windows 11, 29 of 29 pass. CI runs the full suite.
-### Risk
-Low: tests only.
-Failure and detection: a later change to either delivery guard fails these tests.
-Rollback and state recovery: revert the commit; no state.
-### Ownership
-Card T0-DELIVERY-GUARD-TESTS, goal g-20261219145210-50cca7, issue 1228.
-### Docs
-Not applicable: no behaviour of aidlc changes.
-
-## Attempt evidence
-`tdd: false`: no RED receipt. Mutant sweep on candidate 5afb5048 in a detached worktree, since removed (`_local/lanes/T0-DELIVERY-GUARD-TESTS/mutants.txt`).
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-DELIVERY-GUARD-TESTS acceptance 1` | pass |
-| 2 | `T0-DELIVERY-GUARD-TESTS acceptance 2` | pass |
-| 3 | M1 absent flag, M3 false flag, M5 input unchanged (:64), M6 true flag on `package` (:63) fail acceptance 1; M2 absent flag, M4 false flag, M7 true flag fail acceptance 2; main's three files pass each, 27 of 27 | 7 of 7 killed |
-| 4 | DoD: 29 of 29 pass; `git diff` adds 20 test lines and deletes none | pass |
-| 5 | `npm run typecheck` exit 0, check:tree included | pass |
-
-Guard sweep: the tests add no guard, and `src/` does not change.
