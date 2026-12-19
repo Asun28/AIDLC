@@ -68,3 +68,42 @@ npm run typecheck && node --test tests/core/review-policy.test.ts tests/scenario
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass; on 05209c6d the new test fails at item 1.
+
+## PR summary
+### What
+A review block that carries `routed_skip` now stays a block under the existing block rules. Only a pass with `routed_skip` is a routed skip.
+### Why / Intent
+Issue 1224: `classifyVerdict` gave `routed-skip` to every current, successful verdict with `routed_skip`. A required block with that metadata then recorded a pass and let the ship go on.
+### How / Behaviour
+The routed-skip check in `classifyVerdict` now also needs `verdict` `pass`. The stale and unsuccessful-run checks still come first, and a missing or malformed verdict still fails closed.
+### System impact
+CLI/API/state compatibility: no command, option or record changes; stored invocations are read as before.
+Performance and resource lifetime: Not applicable: one comparison more in a pure function.
+Concurrency and locking: Not applicable: a pure function changes.
+### Security
+Permissions and trust boundaries: a reviewer's block can no longer be turned into a pass by skip metadata. Untrusted input: Not applicable: no new input.
+Secrets and personal data: none. Dependency changes: none.
+### Tests and review
+One test in `tests/core/review-policy.test.ts` classifies and records a block and a pass with `routed_skip`.
+Failure cases: a required spec block, a standards block at tier S, a stale sha and a `tool_error` run, each with `routed_skip`.
+Evidence and verification limits: DoD exit 0 on Windows 11, Node 22.23.1. CI runs the full suite.
+### Risk
+Low: one condition in `classifyVerdict`.
+Failure and detection: a wrong condition fails the new test or the Q6 tests.
+Rollback and state recovery: revert the commit; stored ledgers are read as before.
+### Ownership
+Card T0-REVIEW-BLOCK-BEFORE-SKIP, goal g-20261219163059-b7cd4d, issue 1224.
+### Docs
+`docs/OPERATIONS.md`: one paragraph. `docs/ARCHITECTURE.md`: one parenthesis. Changelog fragment.
+
+## Attempt evidence
+RED on 2e540e5a (review-policy.ts and its test as on 05209c6d): the new test failed at item 1 with `routed-skip`, `pass`, `proceed-merge`. Mutants: `_local/lanes/T0-REVIEW-BLOCK-BEFORE-SKIP/mutants.txt`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3 | `T0-REVIEW-BLOCK-BEFORE-SKIP` test | pass |
+| 4 | DoD: typecheck, review-policy, t0-flow and changelog-fragments tests | pass |
+| 5 | M1 guard removed, M2 above stale, M3 above run status, M4 forced block-defect, M5 skip reason, M6 skip substantive: each fails the new test | 6 of 6 killed |
+| 6 | OPERATIONS.md paragraph, ARCHITECTURE.md parenthesis, changelog fragment | for R3 |
+
+Guard sweep: the new `verdict === 'pass'` guard removed (M1) fails item 1. `equivalent:` `!== 'block'` in its place, since `parseVerdict` admits only `pass` and `block`.
