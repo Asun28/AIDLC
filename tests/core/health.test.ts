@@ -39,6 +39,28 @@ describe('health evaluation (LC7 / Q19)', () => {
     assert.equal(evaluateSignal(signal({ threshold: { op: '<=', value: 1 }, observed: 1 }), T0).result, 'PASS');
   });
 
+  test('T0-HEALTH-BOUNDARY-TESTS acceptance 1: each operator at 98, 99 and 100 against 99, at exactly the minimum of five samples', () => {
+    const table: Record<string, string[]> = {
+      // observed:  98        99        100
+      '<': ['PASS', 'BREACH', 'BREACH'],
+      '<=': ['PASS', 'PASS', 'BREACH'],
+      '>': ['BREACH', 'BREACH', 'PASS'],
+      '>=': ['BREACH', 'PASS', 'PASS'],
+      '==': ['BREACH', 'PASS', 'BREACH'],
+    };
+    for (const [op, results] of Object.entries(table)) {
+      [98, 99, 100].forEach((observed, i) => {
+        const e = evaluateSignal(signal({ threshold: { op, value: 99 }, observed, samples: 5, minSamples: 5 }), T0);
+        assert.equal(e.result, results[i], `observed ${observed} ${op} 99`);
+      });
+    }
+  });
+
+  test('T0-HEALTH-BOUNDARY-TESTS acceptance 2: evaluateHealth gives BREACH for HTTP status 500 where 200 is expected', () => {
+    const status = signal({ name: 'http-status', threshold: { op: '==', value: 200 }, observed: 500, lastSampleAt: addMs(T0, 30_000) });
+    assert.equal(evaluateHealth([status], WINDOW, addMs(T0, 60_000)).result, 'BREACH');
+  });
+
   test('Q19: BREACH takes precedence over INSUFFICIENT_DATA, which takes precedence over PASS', () => {
     const breach = signal({ name: 'errors', observed: 0.5 });
     const insufficient = signal({ name: 'latency', samples: 0 });

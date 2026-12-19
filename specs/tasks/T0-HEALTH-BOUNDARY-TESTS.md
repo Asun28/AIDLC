@@ -78,3 +78,44 @@ npm run typecheck && node --test tests/core/health.test.ts tests/scenarios/healt
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1226/`, Windows 11, on 5a1208d6. The prototype adds 22 lines, deletes none (`proto.diff`). DoD exit 0: `check:tree` 470 of 470, then 94 tests, 91 pass, 3 POSIX-only skips (`dod.txt`). Each of M1 to M5 passes main's four files, 89 pass and 3 skips, and fails the tests its row names (`mutants.txt`). Without `samples: 5, minSamples: 5`, acceptance 1 passes under M3, so the exact minimum is what fails M3 (`mutants.txt`, G1).
+
+## PR summary
+### What
+`tests/core/health.test.ts` gains two tests. They check each threshold operator at 98, 99 and 100 against 99, and HTTP 500 against an expected 200.
+### Why / Intent
+Issue 1226: five one-line mutants of `src/core/health.ts` passed every health and release test. The card adds tests only and changes no code.
+### How / Behaviour
+Acceptance 1 checks a literal table of 15 results with exactly 5 samples and `minSamples` 5. Acceptance 2 calls `evaluateHealth` with a fresh sample inside the window.
+### System impact
+Not applicable: only a test file changes.
+CLI/API/state compatibility: Not applicable: no code changes.
+Performance and resource lifetime: Not applicable: two fast unit tests.
+Concurrency and locking: Not applicable: no shared state.
+### Security
+Permissions and trust boundaries: Not applicable. Untrusted input: Not applicable: literal values only.
+Secrets and personal data: none. Dependency changes: none.
+### Tests and review
+The new tests fail on each mutant M1 to M5 of the card, and main's four DoD files pass on each.
+Failure cases: an inverted, widened or narrowed comparison, and a sample check off by one.
+Evidence and verification limits: DoD exit 0 on Windows 11, 91 pass and 3 POSIX-only skips. CI runs the full suite.
+### Risk
+Low: tests only.
+Failure and detection: a later change to `compare` or the sample check fails these tests.
+Rollback and state recovery: revert the commit; no state.
+### Ownership
+Card T0-HEALTH-BOUNDARY-TESTS, goal g-20261219134417-464240, issue 1226.
+### Docs
+Not applicable: no behaviour of aidlc changes.
+
+## Attempt evidence
+`tdd: false`: no RED receipt. Mutant sweep on candidate 2d0be369 in a detached worktree, since removed (`_local/lanes/T0-HEALTH-BOUNDARY-TESTS/mutants.txt`).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-HEALTH-BOUNDARY-TESTS acceptance 1` | pass |
+| 2 | `T0-HEALTH-BOUNDARY-TESTS acceptance 2` | pass |
+| 3 | M1, M3, M4, M5 fail acceptance 1; M2 fails acceptance 1 and 2; main's four files pass each mutant, 89 pass and 3 skips | 5 of 5 killed |
+| 4 | DoD: 94 tests, 91 pass, 3 POSIX-only skips; `git diff` adds 22 lines and deletes none | pass |
+| 5 | `npm run typecheck` exit 0, check:tree 470 of 470 | pass |
+
+Guard sweep: the tests add no guard. Guard G1: without `samples: 5, minSamples: 5`, acceptance 1 passes under M3, so the exact minimum is what kills M3.
