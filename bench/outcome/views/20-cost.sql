@@ -6,7 +6,7 @@ CREATE OR REPLACE VIEW usage_rows AS SELECT *, coalesce(totalTokens, coalesce(in
 FROM read_json('usage.jsonl', format = 'newline_delimited', columns = {source: 'VARCHAR', sessionId: 'VARCHAR', ts: 'VARCHAR', model: 'VARCHAR', cwd: 'VARCHAR', sidechain: 'BOOLEAN', inputTokens: 'BIGINT', outputTokens: 'BIGINT', cacheReadTokens: 'BIGINT', cacheWriteTokens: 'BIGINT', cacheWrite1hTokens: 'BIGINT', totalTokens: 'BIGINT', durationMs: 'BIGINT', invocation: 'VARCHAR', agentId: 'VARCHAR', agentType: 'VARCHAR', agentCard: 'VARCHAR', goalId: 'VARCHAR', cardId: 'VARCHAR', stage: 'VARCHAR', costUsd: 'DOUBLE'});
 -- same_as_codex: a reviewer-log row with a Codex row of the same card whose inputTokens + outputTokens equals its totalTokens
 -- (the log counts the input that was not cached, and the output). That log and that session are one request, so the sums
--- of the five views below other than summary_unattributed leave the log out; summary_unattributed counts it.
+-- of the six views below other than summary_unattributed leave the log out; summary_unattributed counts it.
 CREATE OR REPLACE VIEW usage AS SELECT u.*, u.source = 'review-log' AND EXISTS (SELECT 1 FROM usage_rows c WHERE c.source = 'codex' AND c.cardId = u.cardId AND c.inputTokens + c.outputTokens = u.totalTokens) AS same_as_codex FROM usage_rows u;
 CREATE OR REPLACE VIEW usage_errors AS SELECT * FROM read_json('usage_errors.jsonl', format = 'newline_delimited', columns = {source: 'VARCHAR', path: 'VARCHAR', problem: 'VARCHAR'});
 
@@ -66,3 +66,17 @@ SELECT source, model, stage, count(*) AS rows, sum(tokens)::BIGINT AS tokens, su
   sum(costUsd) AS cost_usd, count(*) FILTER (WHERE costUsd IS NULL) AS unpriced_rows
 FROM usage WHERE NOT same_as_codex
 GROUP BY source, model, stage ORDER BY source, model, stage;
+
+-- Claude Code subagent requests (an agentId) per model and gap band. The gap is the seconds since the request before it of the same
+-- sessionId, agentId and model, in timestamp order with its offset; requests at one instant each have the gap 0. `first`: no request before it. `unorderable`: no sessionId, or a
+-- ts that is not a time ending in Z or an offset. cacheWrite1hTokens is a part of cacheWriteTokens. No id, time or path is output.
+CREATE OR REPLACE VIEW summary_subagent_cache_gaps AS
+WITH sub AS (
+  SELECT *, CASE WHEN sessionId IS NOT NULL AND regexp_matches(ts, '\d\d:\d\d(:\d\d(\.\d+)?)?([Zz]|[+-]\d\d(:?\d\d)?)$') THEN try_cast(ts AS TIMESTAMPTZ) END AS instant
+  FROM usage WHERE source = 'claude-code' AND agentId IS NOT NULL
+), banded AS (
+  SELECT *, CASE WHEN instant IS NULL THEN 'unorderable' WHEN gap IS NULL THEN 'first' WHEN gap < 300 THEN '<300' WHEN gap < 3600 THEN '300-<3600' ELSE '>=3600' END AS gap_band
+  FROM (SELECT *, CASE WHEN count(*) OVER (PARTITION BY sessionId, agentId, model, instant) > 1 THEN 0 ELSE epoch(instant) - epoch(lag(instant) OVER (PARTITION BY sessionId, agentId, model ORDER BY instant)) END AS gap FROM sub)
+)
+SELECT model, gap_band, count(*) AS requests, sum(cacheReadTokens)::BIGINT AS cacheReadTokens, sum(cacheWriteTokens)::BIGINT AS cacheWriteTokens, sum(cacheWrite1hTokens)::BIGINT AS cacheWrite1hTokens
+FROM banded GROUP BY model, gap_band ORDER BY model, list_position(['first', '<300', '300-<3600', '>=3600', 'unorderable'], gap_band);

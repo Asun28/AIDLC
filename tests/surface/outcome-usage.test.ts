@@ -318,6 +318,35 @@ test('T1-OUTCOME-USAGE acceptance 8, 10 and 11: run.ts writes the list-price cos
   assert.deepEqual(usd(r.views.get('summary_usage_by_model_stage'), 'cost_usd'), [byStage('claude-code', 'claude-opus-5-5', 'coordinate', 2, 715, 300, 15, 300, 100, 40, 0.00218, 0), byStage('claude-code', 'claude-opus-5-5', 'implement', 1, 840, 200, 40, 600, 0, 0, 0.00172, 0), byStage('claude-code', 'claude-opus-5-5', 'unattributed', 1, 105, 20, 5, 60, 20, 0, 0.000292, 0),
     byStage('claude-code', 'model-zero', 'coordinate', 1, 0, 0, 0, 0, 0, 0, null, 1), byStage('codex', 'gpt-5.6-sol', 'review', 2, 1504, 500, 80, 900, 24, null, 0.00408, 0), byStage('review-log', 'model-b', 'review', 1, 999, null, null, null, null, null, null, 1)]);
   assert.equal(usage.includes(X) || readFileSync(path.join(out, 'usage_errors.jsonl'), 'utf8') !== '', false, 'no fixture text and no error row is written');
+  // T0-SUBAGENT-CACHE-GAPS acceptance 1: a second Claude directory of subagent requests in session s9, its lines out of time order. Agent g1 asks at
+  // 00:00:00, 00:04:59, 00:09:59 (written 02:09:59+02:00), 01:09:58 and 02:09:58, gaps of 299, 300, 3599 and 3600 seconds; once more on another
+  // model at 00:05:09; and once with no valid timestamp, once with no offset. g2 shares the session; g3 has no session id; g1 also asks in session s8. Request a1 and the main-thread and Codex rows run too.
+  const gapsDir = path.join(dir, 'claude-gaps');
+  const sub = (id: string, [read, write, hour]: number[], ts: string, model = 'claude-opus-5-5', extra: object = {}): string => claudeLine('assistant', id, [1, 1, read!, write!, hour], ts, { isSidechain: true, sessionId: 's9', ...extra }).replace('"model-a"', `"${model}"`);
+  const day6 = (time: string): string => `2026-01-06T${time}`;
+  put(path.join(gapsDir, 's9', 'subagents', 'agent-g1.jsonl'), [sub('n4', [16, 160, 0], day6('01:09:58.000Z')), sub('n1', [1, 10, 0], day6('00:00:00.000Z')), sub('n3', [8, 80, 80], day6('02:09:59.000+02:00')), sub('n5', [32, 320, 320], day6('02:09:58.000Z')),
+    sub('n2', [4, 40, 0], day6('00:04:59.000Z')), sub('n6', [64, 640, 0], day6('00:05:09.000Z'), 'claude-sonnet-5-5'), sub('n7', [128, 1280, 0], 'not-a-time'), sub('n10', [512, 5120, 0], day6('00:20:00.000'))]);
+  put(path.join(gapsDir, 's9', 'subagents', 'agent-g2.jsonl'), [sub('n8', [2, 20, 20], day6('00:01:40.000Z'))]);
+  put(path.join(gapsDir, 's8', 'subagents', 'agent-g1.jsonl'), [sub('n11', [1024, 10240, 0], day6('00:02:00.000Z'), undefined, { sessionId: 's8' })]);
+  put(path.join(gapsDir, 's9', 'subagents', 'agent-g3.jsonl'), [sub('n9', [256, 2560, 2560], day6('00:30:00.000Z'), undefined, { sessionId: null })]);
+  const g = spawnRun(path.join(dir, 'out-gaps'), '--claude-dir', gapsDir);
+  assert.equal(g.status, 0, g.stderr);
+  const band = (model: string, gap_band: string, ...v: number[]): Row => ({ model, gap_band, requests: v[0], cacheReadTokens: v[1], cacheWriteTokens: v[2], cacheWrite1hTokens: v[3] });
+  const gaps = g.views.get('summary_subagent_cache_gaps') ?? [];
+  assert.deepEqual(gaps, [band('claude-opus-5-5', 'first', 4, 1627, 10270, 20), band('claude-opus-5-5', '<300', 1, 4, 40, 0), band('claude-opus-5-5', '300-<3600', 2, 24, 240, 80), band('claude-opus-5-5', '>=3600', 1, 32, 320, 320),
+    band('claude-opus-5-5', 'unorderable', 3, 896, 8960, 2560), band('claude-sonnet-5-5', 'first', 1, 64, 640, 0)]);
+  // The bands add up to the subagent rows of the usage table the run wrote: each row once, and no main-thread or Codex row.
+  const subRows = readFileSync(path.join(dir, 'out-gaps', 'usage.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Row).filter((row) => row['source'] === 'claude-code' && row['agentId'] !== null);
+  const total = (rows: Row[], key: string): number => rows.reduce((sum, row) => sum + Number(row[key]), 0);
+  const kinds = ['cacheReadTokens', 'cacheWriteTokens', 'cacheWrite1hTokens'];
+  assert.deepEqual([total(gaps, 'requests'), ...kinds.map((key) => total(gaps, key))], [subRows.length, ...kinds.map((key) => total(subRows, key))]);
+  // R3 decision 1: requests at the same instant each have the gap 0, both as the first requests and after a gap of 600 s; the next request is 3600 s after them. Request a1 of the first directory is first. q6 has an hour-only offset, 3600 s after q5; q7 is a date with no time.
+  const peersDir = path.join(dir, 'claude-peers');
+  put(path.join(peersDir, 's9', 'subagents', 'agent-p1.jsonl'), [sub('q1', [1, 10, 0], day6('00:00:00.000Z')), sub('q2', [2, 20, 0], day6('02:00:00.000+02:00')), sub('q3', [4, 40, 0], day6('00:10:00.000Z')),
+    sub('q4', [8, 80, 0], day6('00:10:00.000+00:00')), sub('q5', [16, 160, 0], day6('01:10:00.000Z')), sub('q6', [32, 320, 0], day6('04:10:00+02')), sub('q7', [64, 640, 0], '2026-01-06')]);
+  const p = spawnRun(path.join(dir, 'out-peers'), '--claude-dir', peersDir);
+  assert.equal(p.status, 0, p.stderr);
+  assert.deepEqual(p.views.get('summary_subagent_cache_gaps'), [band('claude-opus-5-5', 'first', 1, 600, 0, 0), band('claude-opus-5-5', '<300', 4, 15, 150, 0), band('claude-opus-5-5', '>=3600', 2, 48, 480, 0), band('claude-opus-5-5', 'unorderable', 1, 64, 640, 0)]);
 
   const noUsage = spawnRun(path.join(dir, 'out-no-usage'), '--no-usage');
   assert.equal(noUsage.status, 0, noUsage.stderr);
