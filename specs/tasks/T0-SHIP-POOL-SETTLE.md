@@ -35,6 +35,7 @@ acceptance:
   - 10. The typecheck and `npm run check:tree` pass, rule A9 of `tests/surface/card-runner-family.test.ts` among them. [dod arm 1]
 depends_on: []
 budget: 150
+size_exception: "owner pre-approval 2026-12-13: growth below 200 lines for R3 fixes; 163 lines, R3 decision 1 host-identity test (recorded after merge, 2026-12-19)"
 tdd: true
 doc_sync: "move the Sync commit line of `.claude/skills/verify-card-run-writes/SKILL.md` to the merge commit: outcome in sync, since the change adds no card-run write or journal append"
 diagnosis:
