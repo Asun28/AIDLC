@@ -183,6 +183,23 @@ describe('classifyVerdict (Q6)', () => {
     assert.equal(c.outcome, 'routed-skip');
     assert.equal(c.mergeBlocking, false);
   });
+
+  test('T0-REVIEW-BLOCK-BEFORE-SKIP: a block with skip metadata takes the block rules; a pass with it stays a skip', () => {
+    const skip = { predicate: 'AllPathsMatch', reason: 'docs only', changed_paths: ['README.md'] };
+    const required = { candidateSha: SHA, gateRequired: true };
+    const decide = (v: Verdict) => {
+      const c = classifyVerdict(v, required);
+      const r = recordReviewOutcome(ReviewLedger.parse({}), inv('i1'), c, v);
+      return [c.outcome, c.mergeBlocking, r.ledger.invocations[0]?.outcome, r.decision.action, c.reasons, r.ledger.substantiveDecisions, r.ledger.substantiveBlocks];
+    };
+    assert.deepEqual(decide({ ...specBlock, routed_skip: skip }), ['block-defect', true, 'block', 'review-fix', specBlock.reasons, 1, 1]);
+    assert.deepEqual(decide({ ...pass, routed_skip: skip }), ['routed-skip', false, 'pass', 'proceed-merge', ['docs only'], 0, 0]);
+    assert.equal(classifyVerdict({ ...standardsBlock, routed_skip: skip }, { candidateSha: SHA, tier: 'S' }).outcome, 'block-advisory');
+    for (const v of [specBlock, pass]) {
+      assert.equal(classifyVerdict({ ...v, routed_skip: skip, sha: 'b'.repeat(40) }, required).stale, true);
+      assert.equal(classifyVerdict({ ...v, routed_skip: skip, run_status: 'tool_error' }, required).outcome, 'no-verdict');
+    }
+  });
 });
 
 describe('R3 stops on no progress (T1-EFF-R3-PROGRESS)', () => {

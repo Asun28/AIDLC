@@ -99,7 +99,7 @@ export function classifyVerdict(verdict: Verdict | undefined, options: ClassifyO
   const stale = Boolean(options.candidateSha && verdict.sha && verdict.sha !== options.candidateSha);
   if (stale) return { outcome: 'no-verdict', mergeBlocking: false, runStatus: verdict.run_status ?? 'no_output', reasons: ['stale verdict sha'], stale: true };
   if (verdict.run_status && verdict.run_status !== 'success') return { outcome: quota.hold ? 'quota-hold' : 'no-verdict', mergeBlocking: false, runStatus: verdict.run_status, reasons: quota.hold ? [...verdict.reasons, held] : verdict.reasons, stale: false };
-  if (verdict.routed_skip) return { outcome: 'routed-skip', mergeBlocking: false, runStatus: 'success', reasons: [verdict.routed_skip.reason], stale: false };
+  if (verdict.routed_skip && verdict.verdict === 'pass') return { outcome: 'routed-skip', mergeBlocking: false, runStatus: 'success', reasons: [verdict.routed_skip.reason], stale: false };
   if (verdict.verdict === 'pass') return { outcome: 'pass', mergeBlocking: false, runStatus: 'success', reasons: [], stale: false };
   const specBlock = verdict.axes?.spec?.verdict === 'block' || (!verdict.axes && verdict.verdict === 'block');
   const mergeBlocking = Boolean(options.gateRequired) || (specBlock && (options.tier === undefined || options.tier === 'S'));

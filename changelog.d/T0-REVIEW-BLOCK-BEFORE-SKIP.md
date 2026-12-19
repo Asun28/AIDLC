@@ -1,0 +1,1 @@
+- T0-REVIEW-BLOCK-BEFORE-SKIP (issue 1224): a review block that also carries `routed_skip` stays a block under the existing block rules; only a pass is a routed skip.
