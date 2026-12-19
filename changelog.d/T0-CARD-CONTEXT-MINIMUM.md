@@ -1,0 +1,1 @@
+- T0-CARD-CONTEXT-MINIMUM (issue 1198): `aidlc cards validate` blocks an active card whose smallest context pack is over the 8192-byte default budget, and warns on a merged or superseded one.

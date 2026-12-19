@@ -289,6 +289,12 @@ export function isPlanSource(file: string, root: string, plansDir: string): bool
   return path.extname(target).toLowerCase() === '.md' && within('.') && [plansDir, 'docs/plans'].some((dir) => within(dir));
 }
 
+/** The default context pack budget: UTF-8 bytes of the pack's JSON (card T0-CARD-CONTEXT-MINIMUM). */
+export const CONTEXT_PACK_BUDGET = 8192;
+
+/** The context pack fields a worker receives intact, every source field empty and `truncated` at its shortest: the fewest bytes the pack takes. */
+export function mandatoryContextPack(card: Card, tokenBudget = CONTEXT_PACK_BUDGET) { return { tokenBudget, planRef: card.plan_ref ?? null, planSection: '', acceptance: card.acceptance, allow_paths: card.allow_paths, non_goals: card.non_goals ?? [], lessons: [] as string[], missingSources: [] as string[], truncated: { lessons: 0, plan: true } }; }
+
 /**
  * Cross-card checks: dangling references, duplicate ids, replacement links, parallel overlap; with `planSources`, a
  * `plan_ref` the context pack refuses (card T0-PLAN-REF-VALIDATE).
@@ -324,6 +330,9 @@ export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: st
         const active = parsed.card.status !== 'merged' && !parsed.card.superseded_by;
         findings.push({ sentinel: '[CARD-PLAN-REF]', severity: active ? 'block' : 'warn', message: `plan_ref ${parsed.card.plan_ref} is not Markdown under plansDir (${planSources.plansDir}) or docs/plans, so the context pack refuses it; move the plan there or point plan_ref to a plan file there` });
       }
+      // The pack refuses a card whose mandatory fields alone exceed the default budget, but only at dispatch.
+      const contextBytes = Buffer.byteLength(JSON.stringify(mandatoryContextPack(parsed.card)), 'utf8');
+      if (contextBytes > CONTEXT_PACK_BUDGET) findings.push({ sentinel: '[CARD-CONTEXT-SIZE]', severity: parsed.card.status !== 'merged' && !parsed.card.superseded_by ? 'block' : 'warn', message: `the context pack of ${parsed.card.id} takes at least ${contextBytes} bytes, over the limit of ${CONTEXT_PACK_BUDGET}; move case detail from acceptance and non_goals into a Test cases section of the card body` });
       // Each declared id once, its cards in registry order, the declaring card left out.
       const declared = [...new Set(parsed.card.parallelizable_with)].flatMap((id) => byId.get(id) ?? []).sort((a, b) => a[0] - b[0]);
       for (const [, other] of declared) {
