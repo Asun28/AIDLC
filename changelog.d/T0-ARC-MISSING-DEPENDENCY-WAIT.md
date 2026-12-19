@@ -1,0 +1,1 @@
+- T0-ARC-MISSING-DEPENDENCY-WAIT (issue 1218): `aidlc next` returns a `wait` on `registry:<ids>` instead of stopping the goal for `card` when a projected card that is not closed depends on a projected card missing from the card registry, with no dependency cycle and no projected card stopped, and resumes once the card file is restored.

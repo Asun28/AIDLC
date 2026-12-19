@@ -452,10 +452,12 @@ export class GoalController {
     const poolBusy = this.queue.pool(goal.reviewPool).maxConcurrent <= 1;
     const arc = selectArc({ cards, outcomes, maxWorkers: goal.maxWorkers, singleReviewerSlot: poolBusy && goal.maxWorkers > 1 ? false : undefined });
     this.writeBoard(goal, cards, runs, outcomes, owners);
+    // A projected card the registry does not hold is closed only by this goal's verified merge, never by its absence (card T0-ARC-MISSING-CARD-WAIT).
+    const absent = goal.cards.filter((id) => !cards.some((c) => c.id === id) && !runs.find((r) => r.cardId === id)?.mergeVerified);
+    // A stop with no stopped card, where a waiting card depends on such a card, waits on it as well (card T0-ARC-MISSING-DEPENDENCY-WAIT).
+    const blockedByAbsent = arc.verdict === 'stop' && !Object.values(outcomes).includes('stopped') && cards.some((c) => arc.waitingOn.includes(c.id) && c.depends_on.some((d) => absent.includes(d)));
+    if (absent.length && (arc.verdict === 'done' || blockedByAbsent)) return Directive.parse({ kind: 'wait', ...base, on: `registry:${absent.join(',')}`, pollSeconds: 90, narration: `Projected card(s) ${absent.join(', ')} not in the card registry: restore each card file in ${this.config.cardsDir} (aidlc cards validate names a file that does not parse), or remove the card by a revision (aidlc goal amend ${goal.id} --text "<request>" --cards <ids>).` });
     if (arc.verdict === 'done') {
-      // A projected card the registry does not hold is closed only by this goal's verified merge, never by its absence (card T0-ARC-MISSING-CARD-WAIT).
-      const absent = goal.cards.filter((id) => !cards.some((c) => c.id === id) && !runs.find((r) => r.cardId === id)?.mergeVerified);
-      if (absent.length) return Directive.parse({ kind: 'wait', ...base, on: `registry:${absent.join(',')}`, pollSeconds: 90, narration: `Projected card(s) ${absent.join(', ')} not in the card registry: restore each card file in ${this.config.cardsDir} (aidlc cards validate names a file that does not parse), or remove the card by a revision (aidlc goal amend ${goal.id} --text "<request>" --cards <ids>).` });
       // A goal parked in WAIT (polled while its cards were running) resumes to RUN first: the diagram
       // derives VERIFY_ARC from RUN only, never from WAIT.
       if (goal.state === 'WAIT') {
