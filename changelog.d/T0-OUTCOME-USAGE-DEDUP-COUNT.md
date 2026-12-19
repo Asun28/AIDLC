@@ -1,0 +1,1 @@
+- T0-OUTCOME-USAGE-DEDUP-COUNT (issue 1207): `bench/outcome` marks at most n reviewer logs of a card and token count as `same_as_codex` when n Codex rows match them, so each log beyond n stays in the cost views as an unpriced request.

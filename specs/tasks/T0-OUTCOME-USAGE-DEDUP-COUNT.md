@@ -71,3 +71,49 @@ npm run typecheck && node --test tests/surface/outcome-usage.test.ts tests/surfa
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass with DuckDB present and `skipped 0` (item 4), and so does the fragment test of item 6.
+
+## PR summary
+### What
+`bench/outcome` marks at most n reviewer logs as `same_as_codex` when n Codex rows match their card and token count. Each further log stays in the cost views as an unpriced request.
+### Why / Intent
+Issue 1207: one Codex session marked every log of its card and count, so the views dropped real reviewer requests. A session id in the log was not taken: it is a non-goal.
+### How / Behaviour
+The `usage` view numbers the logs of each card and count by `goalId`, `invocation`, `model` and `stage`. It marks the logs numbered up to the Codex row count of that key.
+### System impact
+Only `bench/outcome/views/20-cost.sql` changes; `usage` keeps its columns and their order.
+CLI/API/state compatibility: Not applicable: no command, option, exit code, key or stored record changes.
+Performance and resource lifetime: one window function per DuckDB run; no new process or file.
+Concurrency and locking: Not applicable: the views are read-only.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: the test uses hand-written rows, no real usage data.
+Dependency changes: none.
+### Tests and review
+`outcome-usage.test.ts` adds acceptance 1: 0, 1 and 2 Codex rows mark none, r1, and r1 and r2, in both input orders.
+Failure cases: a log of another card, a log of another count and a Claude Code row of the same count.
+Evidence and verification limits: DoD exit 0 with DuckDB 1.5.6 on Windows, skipped 0. R3 reviews the candidate; CI runs the full suite.
+### Risk
+Low. The view marks fewer logs only where several logs share a card and count.
+Failure and detection: a wrong mark shows in `summary_unattributed` as the `review_log_same_as_codex` count.
+Rollback and state recovery: revert the commit; the views hold no state.
+### Ownership
+Card T0-OUTCOME-USAGE-DEDUP-COUNT, goal g-20261219113834-861ac9, issue 1207.
+### Docs
+`bench/outcome/README.md` line 108 and the SQL comment state the heuristic, the bound and the order. A changelog fragment states the change.
+
+## Attempt evidence
+RED on aedc5f78: acceptance 1 at n = 1 marks `[['r1'], ['r2']]`, expected `[['r1']]`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | outcome-usage.test.ts `T0-OUTCOME-USAGE-DEDUP-COUNT acceptance 1` | pass |
+| 3 | DoD files, 37 tests, no existing line changed | pass |
+| 4 | DoD TAP: pass 37, skipped 0, DuckDB 1.5.6 | pass |
+| 5 | Mutant sweep below | pass |
+| 6 | README :108, SQL comment, fragment test | for R3 |
+| 7 | `npm run typecheck` exit 0 | pass |
+
+Guard sweep, each mutant alone against acceptance 1 and T1-OUTCOME-USAGE acceptance 8 (control passes both):
+- B1, B2, B3, O1, O2, O4, P1, P2, S1, S2, S3 fail acceptance 1; B2, B3, S2 and S4 fail acceptance 8.
+- B4 and P3 pass, equivalent: only `review-log` rows carry `totalTokens` (bench/outcome/usage.ts:168). O3 passes, not caught: every fixture log is in goal g-a (item 5).

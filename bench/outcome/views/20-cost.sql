@@ -7,7 +7,10 @@ FROM read_json('usage.jsonl', format = 'newline_delimited', columns = {source: '
 -- same_as_codex: a reviewer-log row with a Codex row of the same card whose inputTokens + outputTokens equals its totalTokens
 -- (the log counts the input that was not cached, and the output). That log and that session are one request, so the sums
 -- of the six views below other than summary_unattributed leave the log out; summary_unattributed counts it.
-CREATE OR REPLACE VIEW usage AS SELECT u.*, u.source = 'review-log' AND EXISTS (SELECT 1 FROM usage_rows c WHERE c.source = 'codex' AND c.cardId = u.cardId AND c.inputTokens + c.outputTokens = u.totalTokens) AS same_as_codex FROM usage_rows u;
+-- A heuristic: n such Codex rows mark at most n logs of that card and count, the first n by goalId, invocation, model and stage.
+CREATE OR REPLACE VIEW usage AS SELECT * EXCLUDE (log_rank, sessions), source = 'review-log' AND log_rank <= sessions AS same_as_codex FROM (
+  SELECT u.*, row_number() OVER (PARTITION BY u.source, u.cardId, u.totalTokens ORDER BY u.goalId, u.invocation, u.model, u.stage) AS log_rank,
+    (SELECT count(*) FROM usage_rows c WHERE c.source = 'codex' AND c.cardId = u.cardId AND c.inputTokens + c.outputTokens = u.totalTokens) AS sessions FROM usage_rows u);
 CREATE OR REPLACE VIEW usage_errors AS SELECT * FROM read_json('usage_errors.jsonl', format = 'newline_delimited', columns = {source: 'VARCHAR', path: 'VARCHAR', problem: 'VARCHAR'});
 
 -- The two card groups of the cost views: `merged`, a card with a run that has mergeVerified, and `superseded`, a card with
