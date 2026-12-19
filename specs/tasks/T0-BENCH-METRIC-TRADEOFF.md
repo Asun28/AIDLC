@@ -1,7 +1,7 @@
 ---
 id: T0-BENCH-METRIC-TRADEOFF
 title: "`aidlc review bench compare` adds both false-block ranges to the recall reason when they point to the other verdict (issue 1191)"
-status: todo
+status: merged
 branch: T0-BENCH-METRIC-TRADEOFF
 worktree: D:\wt\AIDLC\T0-BENCH-METRIC-TRADEOFF
 allow_paths:
@@ -61,37 +61,3 @@ npm run typecheck && node --test tests/core/trial-compare.test.ts tests/surface/
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 6, 9 and 10 pass, and so does the pin of item 8.
-
-## PR summary
-### What
-`aidlc review bench compare` adds both false-block ranges to the recall reason when they point to the other verdict.
-### Why / Intent
-Issue 1191: recall decided alone, so a worse false-block rate stayed hidden behind a `better` verdict.
-### How / Behaviour
-`compareTrials` also decides the second metric. When both decide and differ, the first reason gains the second metric's ranges. The verdict stays.
-### System impact
-Only the compare reason changes. The eval variant run has no second metric and keeps its output.
-### Security
-Not applicable: no input, secret or permission changes.
-### Tests and review
-Two new tests cover the core function and saved reports. Nine mutants each fail them. R3 reviews the candidate.
-### Risk
-Low. The bench stays outside the loop and gates no card.
-### Ownership
-The trial comparison in `src/core/trial-compare.ts`.
-### Docs
-The compare paragraph of `docs/OPERATIONS.md` states the rule with an example. A changelog fragment states the change.
-
-## Attempt evidence
-RED on 0c7a2f60: acceptance 1 and 2 give the recall reason with no suffix (`_local/lanes/T0-BENCH-METRIC-TRADEOFF/red.txt`).
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2, 3 | trial-compare.test.ts, `T0-BENCH-METRIC-TRADEOFF acceptance 1` | pass |
-| 4, 5 | review-bench.test.ts, `T0-BENCH-METRIC-TRADEOFF acceptance 2` | pass |
-| 6 | DoD tests 54 of 54; only the compare line of `OPERATIONS_SECTION` changed | pass |
-| 7 | M1-M9 each fail item 1, 2 or 3 (`mutants.txt`) | pass |
-| 8, 9 | OPERATIONS.md compare paragraph, its pin, changelog fragment | for R3 |
-| 10 | `npm run typecheck` exit 0, `check:tree` 470 of 470 | pass |
-
-Guard sweep: opposite-verdict check dropped (M1), suffix dropped (M2), second verdict (M3), ranges swapped (M4), one-metric return dropped (M5), second metric first (M6), overlap by medians (M7), missing range as 0 (M8), medians for ranges (M9); each fails.
