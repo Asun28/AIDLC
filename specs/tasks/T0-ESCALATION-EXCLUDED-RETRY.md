@@ -1,7 +1,7 @@
 ---
 id: T0-ESCALATION-EXCLUDED-RETRY
 title: "An escalated attempt that a quota wait or a tool outage ends as not counted leaves the escalation unspent (issue 1225)"
-status: todo
+status: merged
 branch: T0-ESCALATION-EXCLUDED-RETRY
 worktree: D:\wt\AIDLC\T0-ESCALATION-EXCLUDED-RETRY
 allow_paths:
@@ -65,42 +65,3 @@ npm run typecheck && node --test tests/core/effort.test.ts tests/scenarios/revie
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 5 pass; on c3510f1e the new test fails at item 1.
-
-## PR summary
-### What
-An escalated attempt that a quota wait or a tool outage ends as not counted no longer ends the effort episode. The next step offers the escalation again at the same effort and ladder number.
-### Why / Intent
-Issue 1225: `nextEffortAction` stopped as `escalation-failed` on the `escalationUsed` flag, which `startAttempt` sets when the attempt starts. An interruption that spends no attempt then spent the escalation.
-### How / Behaviour
-The stop guard in `nextEffortAction` reads the evaluated attempts (success or fail) at an effort other than the baseline, not the flag. The progress, time and justification checks still come before the retry.
-### System impact
-CLI/API/state compatibility: no command, option or record changes; `escalationUsed`, the board mark and the bound statistic are unchanged.
-Performance and resource lifetime: Not applicable: one array scan of the episode's attempts.
-Concurrency and locking: Not applicable: a pure function changes.
-### Security
-Permissions and trust boundaries: Not applicable: no new path. Untrusted input: Not applicable: no new input.
-Secrets and personal data: none. Dependency changes: none.
-### Tests and review
-One test in `tests/core/effort.test.ts` runs a quota wait and a tool outage on the escalation, then a real failure.
-Failure cases: the limits refused after each interruption, a ship failure while the escalation runs, and the failed escalation.
-Evidence and verification limits: DoD exit 0 on Windows 11, Node 22.23.1. CI runs the full suite.
-### Risk
-Low: one condition in `nextEffortAction`.
-Failure and detection: a wrong guard fails the new test or the Q25 ladder tests.
-Rollback and state recovery: revert the commit; stored episodes are read as before.
-### Ownership
-Card T0-ESCALATION-EXCLUDED-RETRY, goal g-20261219155000-37308a, issue 1225.
-### Docs
-`docs/OPERATIONS.md` and `docs/ARCHITECTURE.md`: one sentence each. Changelog fragment.
-
-## Attempt evidence
-RED on 59e7f993 (src/core/effort.ts as on c3510f1e): the new test failed at `after quota` with `escalation-failed`. Mutants: `_local/lanes/T0-ESCALATION-EXCLUDED-RETRY/mutants.txt`.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2, 3, 4 | `T0-ESCALATION-EXCLUDED-RETRY` test | pass |
-| 5 | DoD: typecheck, effort, review-block and changelog-fragments tests | pass |
-| 6 | M1 flag and M2 not-counted fail item 1 (`after quota`); M3 forced false fails item 3; M4 no mark fails item 4 (`running (quota)`) | 4 of 4 killed |
-| 7 | OPERATIONS.md and ARCHITECTURE.md sentences; changelog fragment | for R3 |
-
-Guard sweep: the new guard loosened to `false` (M3) and its comparison inverted (M5) each fail named tests; M5 fails item 1 at `before quota`.
