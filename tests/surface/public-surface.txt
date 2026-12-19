@@ -350,6 +350,7 @@ loadEvals
 loadHookConfig
 loadProjectConfig
 lookupOperation
+lostCaseWarning
 makeStop
 mandatoryContextPack
 mapRevision
