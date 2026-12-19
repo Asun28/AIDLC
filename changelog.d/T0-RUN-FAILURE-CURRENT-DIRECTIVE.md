@@ -1,0 +1,1 @@
+- T0-RUN-FAILURE-CURRENT-DIRECTIVE (issue 1203): after a failed provider call, `aidlc run` prints the directive the controller derives after the call, so a report the worker made before the failure counts.

@@ -641,13 +641,8 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       if (!Number.isSafeInteger(maxSteps) || maxSteps < 1) fail('--max-steps must be a positive integer');
       const c = ctx(g());
       if (c.config.provider !== 'claude-code') fail(`aidlc run needs a command-capable provider (claude-code); configured ${c.config.provider}`);
-      let failure: string | undefined;
-      const directive = await runGoal(o.goal, maxSteps, { controller: c.controller, store: c.store, queue: new ReviewQueue(c.paths.reviewQueue), provider: runProviderFor(c.paths.root, run, c.config.claudeCode.forwardEffort), cwd: c.root, onFailure: (reason) => { failure = reason; } });
+      const directive = await runGoal(o.goal, maxSteps, { controller: c.controller, store: c.store, queue: new ReviewQueue(c.paths.reviewQueue), provider: runProviderFor(c.paths.root, run, c.config.claudeCode.forwardEffort), cwd: c.root, onFailure: (reason) => { process.stderr.write(`aidlc run: ${reason}\n`); process.exitCode = 1; } });
       out(c, directive, () => `[${directive.kind}] goal=${directive.goalId} gen=${directive.generation} state=${directive.goalState} deadline=${directive.deadline}\n${directive.narration}`);
-      if (failure) {
-        process.stderr.write(`aidlc run: ${failure}\n`);
-        process.exitCode = 1;
-      }
     });
 
   program
