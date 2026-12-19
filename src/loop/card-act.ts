@@ -21,7 +21,7 @@ import { currentActor } from '../state/journal.ts';
 import { resolveWorktreeRoot } from '../config.ts';
 import type { CardDirective, CardHost, DispatchWriter } from './card-host.ts';
 import { type ReviewCommonDeps, blockAnswered, classRepairNote, formalAllowance, quotedList } from './card-review-common.ts';
-import { type ClosureDeps, close } from './card-closure.ts';
+import { type ClosureDeps, close, settleShipRequest } from './card-closure.ts';
 import { type ShipDeps, ship } from './card-ship.ts';
 import { foreignDispatch, pathKind } from './card-assess.ts';
 
@@ -117,8 +117,10 @@ export function act(deps: ActDeps, goal: Goal, card: Card, run: CardRun, next: C
       return { run: next, directive: { kind: 'wait', cardId: card.id, on: decision.reason, pollSeconds: 60, narration: decision.reason } };
     }
     case 'CLOSE':
+      settleShipRequest(deps, goal, card);
       return close(deps, goal, card, next, write.save);
     case 'DONE': {
+      settleShipRequest(deps, goal, card);
       next = write.save(next);
       return { run: next, directive: { kind: 'done', cardId: card.id, narration: 'Card DONE (child result). The parent still verifies and delivers the goal.' } };
     }

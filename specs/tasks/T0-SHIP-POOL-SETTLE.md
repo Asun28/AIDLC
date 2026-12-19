@@ -75,3 +75,76 @@ npm run typecheck && node --test tests/scenarios/ship-pool-after-merge.test.ts t
 | Mutants | M0 to M7 and M4b each fail a named test (`mutants.txt`) |
 | dod_command, this card in the scratch worktree | exit 0; check:tree 470 pass; DoD 333 tests, 327 pass, 6 filesystem skips, the fault-point suites among them (`dod.txt`) |
 | `aidlc cards validate` | exit 0; one [CARD-TIER] warn (`validate.txt`) |
+
+## Attempt evidence
+RED: commit c56283cb, `node --test tests/scenarios/ship-pool-after-merge.test.ts`, exit 1: card-closure.ts exports no `settleShipRequest`. With a no-op export: tests 10, fail 4 (acceptance 1, 2, 3 and 5), each `running` where `cancelled` was expected or no release ran.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | ship-pool-after-merge.test.ts, T0-SHIP-POOL-SETTLE acceptance 1 | pass |
+| 2 | Same file, acceptance 2 | pass |
+| 3 | Same file, acceptance 3 | pass |
+| 4 | Same file, acceptance 4: another process by start time, another process by pid, the ship process 60 s later; acceptance 4 and 5: an `OPERATION_ISSUED` process on another host, at the read | pass |
+| 5 | Same file, acceptance 5; acceptance 4 and 5: the same host mismatch made inside the release section | pass |
+| 6 | Same file, acceptance 6 | pass |
+| 7 | Same file, acceptance 7 | pass |
+| 8 | T0-SHIP-POOL-AFTER-MERGE acceptance 1 with two lines swapped; the other DoD files unchanged and green | pass |
+| 9 | Reviewer check against the diff; `settleShipRequest` has three callers: CLOSE, DONE and `markClosure` | for R3 |
+| 10 | dod_command: typecheck and the DoD tests | pass, DoD receipt |
+
+Guard sweep (each guard loosened in turn, the test file run, then restored):
+
+| Guard | Loosened form | Result |
+|---|---|---|
+| `r.startedAt === op.issuedAt` | `true` | acceptance 4 fails |
+| `slotOwner.pid === by.pid` | `true` | acceptance 4 fails |
+| `slotOwner.processStart === by.processStart` | `true` | acceptance 4 and 5 fail |
+| `before` check in the release section | removed | acceptance 5 fails |
+| `catch` | rethrow | acceptance 2, 3, 5 and 6 fail |
+| call in `markClosure`, at CLOSE, at DONE | removed | acceptance 2; 1 and 5; 3 fail |
+| `slotOwner.host === by.host` | `true` | acceptance 4 and 5 fails (added after R3 decision 1) |
+| `r.state === 'running'` | `true` | equivalent: `release` refuses a request that is not `running` and writes nothing |
+| `by !== undefined`, `r.slotOwner !== undefined` | removed | equivalent for one operation: the property read throws inside the `try`, and nothing is released |
+| `op.issuedAt !== undefined` | removed | equivalent: `admit` sets `startedAt` on every `running` request |
+| `kind: 'merge'` filter | removed | equivalent: another operation of the card issued at the same instant by the same process is the same ship call, so it names the same request key |
+| journal `cardId` filter | removed | equivalent: operation ids are unique |
+
+## PR summary
+
+### What
+`aidlc card close`, and `aidlc card next` at CLOSE or DONE, free the review-pool request that a merged ship left `running`. They do this only once the process that shipped has exited.
+
+### Why / Intent
+Issue 1033: a merged ship whose pool completion is refused, for example `LOCKED`, leaves its request `running`. The request holds a pool slot until a person frees it by hand. A requester NOTE in the journal was not taken, because it adds a journal append to two commands.
+
+### How / Behaviour
+`settleShipRequest` in `src/loop/card-closure.ts` reads the merge operations of the card and their `OPERATION_ISSUED` events. It frees a request only when the request is `running`, started at the operation's `issuedAt`, and is held by the process of that event. The check runs before and inside the queue section. `card-act.ts` calls it at CLOSE and DONE, and `markClosure` calls it after it fences the card lease.
+Read in this order: `src/loop/card-closure.ts`, `src/loop/card-act.ts`, `tests/scenarios/ship-pool-after-merge.test.ts`, the docs.
+
+### System impact
+Callers of `card close` and `card next` see no new output and no new exit code.
+CLI/API/state compatibility: no command, option or record changes. A freed request becomes `cancelled` with a reason that names the card and the operation.
+Performance and resource lifetime: each call reads the operation ledger, the journal and one queue record for each merge operation. No process starts.
+Concurrency and locking: the queue write takes the queue lock. A held lock or a live owner refuses, the error is caught, and a later call tries again.
+
+### Security
+Permissions and trust boundaries: Not applicable: the path runs inside existing commands on local state.
+Untrusted input: Not applicable: it reads only records that aidlc wrote.
+Secrets and personal data: Not applicable: the reason text holds a card id and an operation id.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Eight tests in `tests/scenarios/ship-pool-after-merge.test.ts` cover CLOSE, DONE and `card close`, readmission by another process or later, a readmission inside the section, failed reads, and a request with no owner.
+Failure cases: a held queue lock, a throwing queue read, a throwing ledger read, and readmission by start time, pid, host or a later admission.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
+
+### Risk
+Low: the change cancels only a request that its own ship admitted, and the queue refuses a live owner.
+Failure and detection: a missed cancel leaves the request `running`, which `aidlc review status` shows.
+Rollback and state recovery: revert the commit; the manual command of T0-SHIP-POOL-AFTER-MERGE still frees a slot.
+
+### Ownership
+Card T0-SHIP-POOL-SETTLE, goal g-20261219032742-e2f117, issue 1033.
+
+### Docs
+`docs/OPERATIONS.md` (Review pools list), `docs/ARCHITECTURE.md` (Review admission paragraph) and `changelog.d/T0-SHIP-POOL-SETTLE.md`.

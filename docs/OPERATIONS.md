@@ -371,6 +371,7 @@ Card T0-REVIEW-POOL-LIMIT (issue 603): every pool starts at a limit of 1. `aidlc
 - A quota hold stops every new admission of its pool until the reset; the requests already running continue.
 - A queued request whose caller stops asking keeps its place until its deadline; no process starts it.
 - A ship that returns `merged` or `merge-unconfirmed` records its result even when the completion of its pool request is refused, for example `LOCKED` by another writer of the queue (card T0-SHIP-POOL-AFTER-MERGE, issue 1033). The directive then names the request key and the refusal. A refusal before the request write leaves the request `running` under the process that shipped. Once that process has exited, `aidlc review release <key> --reason <text>` frees the slot. A ship of any other outcome still throws the refusal and leaves its operation `issued`.
+- `aidlc card close`, and an `aidlc card next` that selects CLOSE or DONE, release that request once the process that shipped has exited (card T0-SHIP-POOL-SETTLE, issue 1033). They release only a `running` request that a merge operation of the card admitted: at the time the operation was issued, by the process that journaled its `OPERATION_ISSUED`. A refusal or a failure, `LOCKED` among them, fails no command. The next such call retries the release, and `aidlc review release` remains.
 
 ## Goal writes
 

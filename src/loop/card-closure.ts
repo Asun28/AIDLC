@@ -4,10 +4,10 @@
  */
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { findingMarker, followupFindings, followupIssueBody } from '../core/review-policy.ts';
+import { findingMarker, followupFindings, followupIssueBody, reviewRequestKey } from '../core/review-policy.ts';
 import { hasUnreconciledRerun, reconcileRerun } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
-import { type CardRun, leaseLive, sameLeaseOwner, type Card, type Goal, type Lease } from '../core/types.ts';
+import { type CardRun, leaseLive, operationIdOf, sameLeaseOwner, type Card, type Goal, type Lease, type ReviewRequest } from '../core/types.ts';
 import { resourceKeys } from '../coordination/lease.ts';
 import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES } from '../coordination/reconcile.ts';
 import { EvidenceStore } from '../audit/manifest.ts';
@@ -23,7 +23,7 @@ import { resolveWorktreeRoot } from '../config.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
 
 /** What the functions of this file read through `deps`: members of `CardHost`. */
-export type ClosureDeps = Pick<CardHost, 'paths' | 'repo' | 'config' | 'store' | 'leases' | 'ops' | 'git' | 'gh' | 'clock' | 'lessonsFile' | 'journal' | 'save' | 'updateRun' | 'owe' | 'owedWith' | 'deliverOwed'>;
+export type ClosureDeps = Pick<CardHost, 'paths' | 'repo' | 'config' | 'store' | 'leases' | 'ops' | 'queue' | 'git' | 'gh' | 'clock' | 'lessonsFile' | 'journal' | 'save' | 'updateRun' | 'owe' | 'owedWith' | 'deliverOwed'>;
 
 /** The label of the follow-up issues (card T1-REVIEW-FOLLOWUP-ISSUE-2). */
 const FOLLOWUP_LABEL = 'review-followup';
@@ -115,6 +115,27 @@ export function close(deps: ClosureDeps, goal: Goal, card: Card, caller: CardRun
   const followupHint = missing.includes('followups') ? ` \`--followups\`, which \`--all\` includes, records the GitHub issue of the advisory and deferred findings, found by its marker or submitted once, or why there is none; \`--skip-followups "<why>"\` records the step with no issue and no gh call.` : '';
   const lessonHint = missing.includes('lessons') ? ` Default to no lesson: \`aidlc card close ${card.id} --all\` records the lesson step without a lesson or skip explanation. Add \`--lesson "<NEVER|ALWAYS|NOTE> <rule> (source: <ref>)"\` to that call only when a concrete review finding or incident yields a reusable rule missing from current guidance; the command appends the line to docs/LESSONS.md itself (do not write it by hand). \`--skip-lesson "<why>"\` remains available for an explicit skip reason. Keep batch-specific observations in execution evidence. A lesson that supersedes or replaces an earlier line is followed, in the closure commit, by \`aidlc lessons retire --line <old> --by <new> --reason "<why>"\` run in the main checkout.` : '';
   return { run: next, directive: { kind: 'close', cardId: card.id, missing, narration: `Merge verified.${steps}${followupHint}${lessonHint}` } };
+}
+
+/**
+ * Release a ship request that a merge operation of the card left `running` (card T0-SHIP-POOL-SETTLE, issue 1033): the
+ * operation's own admission, made when the operation was issued by the process that journaled its `OPERATION_ISSUED`, checked
+ * before and inside the release section. `ReviewQueue.release` frees it only once that process is gone from this host. Every
+ * error is caught: a later call retries, and `aidlc review release` remains.
+ */
+export function settleShipRequest(deps: ClosureDeps, goal: Goal, card: Card): void {
+  try {
+    const issued = deps.journal(goal.id).filter((e) => e.type === 'OPERATION_ISSUED' && e.cardId === card.id);
+    for (const op of deps.ops.list({ goalId: goal.id, cardId: card.id, kind: 'merge' })) {
+      const by = issued.find((e) => operationIdOf(e.data) === op.id)?.actor;
+      const admitted = (r: ReviewRequest | undefined) => by !== undefined && r?.slotOwner !== undefined && r.state === 'running' && op.issuedAt !== undefined && r.startedAt === op.issuedAt && r.slotOwner.pid === by.pid && r.slotOwner.processStart === by.processStart && r.slotOwner.host === by.host;
+      const key = reviewRequestKey({ repository: goal.repository, candidateDigest: op.candidateDigest ?? 'unknown', base: deps.config.base, policyVersion: deps.config.reviewPolicyVersion, reviewer: deps.config.reviewer, stage: 'ship' });
+      if (!admitted(deps.queue.get(key))) continue;
+      deps.queue.release(key, `released at the closure of ${card.id}: the process of ship ${op.id} is gone`, { now: deps.clock(), before: (r) => { if (!admitted(r)) throw new Error('admitted again'); } });
+    }
+  } catch {
+    /* a read failed, or the release refused or failed part way: a later call retries */
+  }
 }
 
 /**
@@ -230,6 +251,7 @@ export function markClosure(deps: ClosureDeps, goal: Goal, card: Card, run: Card
   if (current.ownerGeneration === undefined) throw new Error(`card ${card.id} holds no card lease; run aidlc card next ${card.id} to hold it before closing`);
   const generation = current.ownerGeneration;
   deps.leases.fence(resourceKeys.card(deps.repo.key, card.id), generation, currentActor(), now);
+  settleShipRequest(deps, goal, card);
   const failures: string[] = [];
   // A call that asks for the follow-up step alone records nothing else.
   const only = Object.keys(flags).length === 0 && (followups === true || skipFollowups !== undefined);
