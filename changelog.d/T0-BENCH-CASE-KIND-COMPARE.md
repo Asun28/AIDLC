@@ -1,0 +1,1 @@
+- T0-BENCH-CASE-KIND-COMPARE (issue 1190): `aidlc review bench compare` gives `inconclusive` when a case id that both reports score is a bug case in one and a clean case in the other, and names those ids in the reason.

@@ -57,3 +57,39 @@ npm run typecheck && node --test tests/surface/review-bench.test.ts tests/surfac
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 5 and 8 pass, and so does the pin of item 7.
+
+## PR summary
+### What
+`aidlc review bench compare` gives `inconclusive` when a case id is a bug case in one report and a clean case in the other.
+### Why / Intent
+Issue 1190: `compareTrials` compares ids only. A kind change gave a decisive `better` or `worse` from scores of other work.
+### How / Behaviour
+`savedReport` returns the kind of each case. `compareBenchReports` names the changed ids last among the causes. The hash suffix follows it.
+### System impact
+Only the verdict and reason of the compare command change, and only when a kind changes. `compareTrials` stays as it is.
+### Security
+Not applicable: no input, secret or permission changes.
+### Tests and review
+`tests/surface/review-bench.test.ts` adds `T0-BENCH-CASE-KIND-COMPARE acceptance 1`. Ten mutants each fail it. R3 reviews the candidate.
+### Risk
+Low. The bench stays outside the loop and gates no card.
+### Ownership
+The reviewer bench code in `src/review/bench.ts`.
+### Docs
+`docs/OPERATIONS.md`, the compare paragraph, states the kind cause. A changelog fragment states the change.
+
+## Attempt evidence
+RED on fea2a870: acceptance 1 gives `better` and `worse` in place of `inconclusive` (`_local/lanes/T0-BENCH-CASE-KIND-COMPARE/red.txt`).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | review-bench.test.ts, `T0-BENCH-CASE-KIND-COMPARE acceptance 1`, `bug to clean and back` | pass |
+| 2 | same test, `a swap that keeps the counts, with hashes` | pass |
+| 3 | same test, `case order alone` | pass |
+| 4 | same test, `other causes stay` and `the bound of three ids` | pass |
+| 5 | DoD: review-bench.test.ts and changelog-fragments.test.ts 48 of 48; only the compare line of `OPERATIONS_SECTION` changed | pass |
+| 6 | M1-M10 each fail the assertion item 6 names (`mutants.txt`) | pass |
+| 7 | OPERATIONS.md compare paragraph, `OPERATIONS_SECTION` pin, changelog fragment | for R3 |
+| 8 | `npm run typecheck` exit 0, `check:tree` 470 of 470 | pass |
+
+Guard sweep: no `has` check (M1), no sort (M2), other causes dropped (M3), decisive reason kept (M4), hash suffix dropped (M5), bound 5 (M6), kinds by position (M7), `> 1` (M8), verdict kept (M9, M10); each fails the test. Doc and bench impact tests: 154 of 154.
