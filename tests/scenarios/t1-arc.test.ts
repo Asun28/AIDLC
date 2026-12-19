@@ -230,3 +230,41 @@ test('a projected card missing from the registry waits by name and resumes its s
     }
   }
 });
+
+test('a projected card missing from the registry that an open projected card depends on is waited on by name, not a stop for card; running work, a stopped card, a cycle and another gap keep their directive (issue 1218)', () => {
+  for (const variant of ['gap', 'cycle', 'stopped', 'dependent'] as const) {
+    const fx = makeFixture();
+    try {
+      const a = writeCard(fx, { id: 'T1-A', title: 'a', allowPaths: ['src/a.ts'] });
+      writeCard(fx, { id: 'T1-B', title: 'b', dependsOn: [variant === 'gap' ? 'T1-OPEN' : 'T1-A'], allowPaths: ['src/b.ts'] });
+      writeCard(fx, { id: 'T1-OPEN', title: 'open under no goal', allowPaths: ['src/open.ts'] });
+      for (const id of ['T1-C', 'T1-D']) writeCard(fx, { id, title: id, allowPaths: [`src/${id}.ts`] });
+      const valid = readFileSync(a, 'utf8');
+      const goal = goalForCards(fx, ['T1-A', 'T1-B', 'T1-C', 'T1-D'].slice(0, { dependent: 2, gap: 3, stopped: 3, cycle: 4 }[variant]), { size: 'T1' });
+      if (variant === 'gap') writeCard(fx, { id: 'T1-C', title: 'c, merged elsewhere', status: 'merged', dependsOn: ['T1-A'], allowPaths: ['src/c.ts'] });
+      if (variant === 'stopped') [1, 2].reduce((run) => fx.runner().next(fx.goal(goal.id), fx.card('T1-C'), run).run, fx.controller.ensureCardRun(fx.goal(goal.id), 'T1-C'));
+      const before = fx.controller.next(goal.id);
+      assert.equal(before.kind === 'run-card' && before.cardId, 'T1-A', before.narration);
+      const saved = () => [readFileSync(fx.store.goalFile(goal.id), 'utf8'), fx.events(goal.id).length];
+      const was = saved();
+      if (variant === 'cycle') for (const [id, dep] of [['T1-C', 'T1-D'], ['T1-D', 'T1-C']] as const) writeCard(fx, { id, title: id, dependsOn: [dep], allowPaths: [`src/${id}.ts`] });
+      writeFileSync(a, '---\nid: T1-A\n---\n');
+      let held = fx.controller.next(goal.id);
+      if (variant === 'stopped') {
+        assert.equal(held.kind === 'wait' && held.on, 'T1-C:BUILD', `running work is waited on as before: ${held.narration}`);
+        held = fx.controller.report({ goalId: goal.id, generation: 0, result: 'card-result', cardId: 'T1-C', data: { state: 'STOP', stop: { reason: 'capability', detail: 'no reviewer backend', nextAction: 'configure the reviewer', global: false, at: T0 } } }).directive;
+      }
+      if (variant !== 'dependent') {
+        assert.equal(held.kind === 'stop' && held.stop?.reason, variant === 'stopped' ? 'capability' : 'card', `${variant}: ${held.narration}`);
+        continue;
+      }
+      assert.equal(held.kind === 'wait' && held.on, 'registry:T1-A', held.narration);
+      assert.deepEqual(saved(), was, 'the wait writes no goal record and journals nothing');
+      assert.match(held.narration, /restore each card file in specs\/tasks.*aidlc goal amend/);
+      writeFileSync(a, valid);
+      assert.deepEqual(fx.controller.next(goal.id), before, 'restoring the file resumes the goal');
+    } finally {
+      fx.cleanup();
+    }
+  }
+});
