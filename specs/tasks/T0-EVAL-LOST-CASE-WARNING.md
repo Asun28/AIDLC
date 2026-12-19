@@ -1,7 +1,7 @@
 ---
 id: T0-EVAL-LOST-CASE-WARNING
 title: "`aidlc evals run --variant` with the verdict `better` or `no-measurable-difference` ends its reason with a warning that names the cases which passed every ref trial and failed every HEAD trial (issue 1205)"
-status: todo
+status: merged
 branch: T0-EVAL-LOST-CASE-WARNING
 worktree: D:\wt\AIDLC\T0-EVAL-LOST-CASE-WARNING
 allow_paths:
@@ -71,42 +71,3 @@ npm run typecheck && node --test tests/surface/evals.test.ts tests/surface/evals
 ```
 - Expected exit code: 0
 - Assertion: items 1, 2, 3 and 6 pass.
-
-## PR summary
-### What
-A variant eval run with the verdict `better` or `no-measurable-difference` now warns in its reason of lost cases. A lost case passed every ref trial and failed every HEAD trial.
-### Why / Intent
-Issue 1205: a flat or better total could hide a case that HEAD lost completely.
-### How / Behaviour
-The exported `lostCaseWarning` gives the count and at most three ids in case order. `runTrials` appends it to the reason after the checkout override.
-### System impact
-CLI/API/state compatibility: the reason text grows only for those two verdicts with a lost case. Verdicts, report fields and exit codes stay.
-Performance and resource lifetime: one filter over the cases.
-Concurrency and locking: Not applicable: no lock changes.
-### Security
-Permissions and trust boundaries: Not applicable: no new input or path. Untrusted input: case ids, quoted as JSON strings.
-Secrets and personal data: none. Dependency changes: none.
-### Tests and review
-Two tests in `tests/surface/evals.test.ts`: MockProvider variant runs and built case figures.
-Failure cases: a model error, 2 trials, a replay, partial losses, a gain and a case with no ref figures give no warning.
-Evidence and verification limits: DoD exit 0 on Windows 11. CI runs the full suite on Linux.
-### Risk
-Low: text appended to an existing reason; no gate reads it.
-Failure and detection: a wrong count, order or verdict fails the two new tests.
-Rollback and state recovery: revert the commit; no state.
-### Ownership
-Card T0-EVAL-LOST-CASE-WARNING, goal g-20261219170130-a5a8a1, issue 1205.
-### Docs
-`docs/OPERATIONS.md`, Evals: a Lost cases paragraph. Changelog fragment.
-
-## Attempt evidence
-RED on 50ce4e64 (tests and helper, no call): acceptance 1 got the reason without the warning. Tests alone: the file did not load, no export `lostCaseWarning`. Mutants: `_local/lanes/T0-EVAL-LOST-CASE-WARNING/mutants.txt`.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-EVAL-LOST-CASE-WARNING acceptance 1` | pass |
-| 2 | `T0-EVAL-LOST-CASE-WARNING acceptance 2` | pass |
-| 3 | DoD: every test of the four DoD files passes; no existing line changed; main.ts:1844 reads only `checkoutError` | pass |
-| 4 | Guard sweep: M1-M5 (call and verdict gate) fail item 1 or the T1-EVAL-VARIANT mirror; M6-M14 fail item 2 | 14 of 14 killed |
-| 5 | OPERATIONS.md paragraph, fragment, one public-surface line | for R3 |
-| 6 | `npm run typecheck` exit 0, check:tree included | pass |
