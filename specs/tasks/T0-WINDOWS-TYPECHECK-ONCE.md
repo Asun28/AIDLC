@@ -63,3 +63,42 @@ npm run typecheck && node --test tests/surface/ci-shard.test.ts tests/surface/ci
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on 3c84169f item 1 fails.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED at 95d01338 (base 22031ef3): T1-CI-SHARD acceptance 1 | fails on the missing `if` |
+| 1 to 3 | the DoD after the fix | exit 0; `check:tree` 470 pass; the DoD tests 38 and 2 pass |
+| 4 | M1 to M6, each applied alone and restored | M1 to M5 fail T1-CI-SHARD acceptance 1; M6 fails acceptance 2 |
+| 5 | the diff | for R3 |
+
+Guard sweep: the one guard is `if: matrix.shard == 1`. Removed (M1) or set to shard 5 (M2), it fails T1-CI-SHARD acceptance 1.
+
+## PR summary
+### What
+Only shard 1 of the Windows matrix of `ci.yml` runs `npm run typecheck`. All four shards still run their tests, the build and doctor.
+### Why / Intent
+Issue 1216. Each shard ran the same typecheck, about 146 runner-seconds a pull request in shards 2 to 4. A separate typecheck job was not taken: it adds a job start and a runner.
+### How / Behaviour
+The typecheck step gains `if: matrix.shard == 1`. A typecheck failure fails shard 1, so `check (windows-latest, 22)` fails.
+### System impact
+CLI/API/state compatibility: Not applicable: no command, key or record changes.
+Performance and resource lifetime: shards 2 to 4 skip one step; the Linux `check` job still typechecks.
+Concurrency and locking: Not applicable: the concurrency group is unchanged.
+### Security
+Permissions and trust boundaries: Not applicable: no permission changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none.
+Dependency changes: Not applicable: none.
+### Tests and review
+T1-CI-SHARD acceptance 1 now matches the Windows step list exactly, with the condition.
+Failure cases: six mutants each fail a named test.
+Evidence and verification limits: the DoD passed on Windows. The five-run timing comparison of the issue is a later observation.
+### Risk
+Low: one step condition.
+Failure and detection: a type error that only Windows shows still fails shard 1 and the aggregate check.
+Rollback and state recovery: revert the commit; no state is stored.
+### Ownership
+Card T0-WINDOWS-TYPECHECK-ONCE, issue 1216.
+### Docs
+Not applicable: no document describes the shard steps. The changelog fragment records the change.

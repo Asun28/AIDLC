@@ -1,0 +1,1 @@
+- T0-WINDOWS-TYPECHECK-ONCE (CI): in the `ci` workflow only Windows shard 1 runs `npm run typecheck`; all four shards still run their tests, the build and doctor, and a failed typecheck still fails `check (windows-latest, 22)`.

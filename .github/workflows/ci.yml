@@ -54,7 +54,8 @@ jobs:
         run: node bin/aidlc.js doctor --json || true
 
   # The Windows suite in four shards; Node splits the test files by path. The option stays before the pattern: Node reads
-  # an argument after the pattern as another pattern and runs every file.
+  # an argument after the pattern as another pattern and runs every file. Shard 1 alone runs the typecheck, which does
+  # not depend on the shard; its failure fails that shard and so the check below.
   check-windows-shard:
     runs-on: windows-latest
     strategy:
@@ -68,7 +69,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
+      - if: matrix.shard == 1
+        run: npm run typecheck
       - run: node --test --test-reporter=spec --test-shard=${{ matrix.shard }}/4 "tests/**/*.test.ts"
       - run: npm run build
       - name: doctor (informational)
