@@ -66,3 +66,42 @@ npm run typecheck && node --test tests/surface/init-ci-dependency.test.ts tests/
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass; on db0acecf items 1 and 2 fail.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | RED at e85e6365 (base bdb2112d): tests 1 and 2 | `no option: verdict` and `force false` |
+| 1 to 4 | the DoD after the fix | exit 0; `check:tree` 470 pass; the DoD tests 27 pass |
+| 5 | M1 to M7 of item 5, each applied alone to `init.ts`, then restored | each fails test 1 or 2; M6 at `a write before the stat` |
+| 6 | the diff of `init.ts`, the doc and the fragment | for R3 |
+
+Guard sweep: the suite check (M1, M2), the `.json` filter (M3), the directory check (M4), the sample name (M5) and the stat form (M6, M7) each fail a new test when loosened.
+
+## PR summary
+### What
+`aidlc init` no longer adds `evals/example-regression.json` when `evals/` holds a top-level `.json` file, also with `--force`. It lists the sample in `skipped` as `(an eval suite exists)`.
+### Why / Intent
+Issue 1213. The sample became one more case of an existing suite, so it could change that suite's gate. The eval loader stays unchanged.
+### How / Behaviour
+Before its first write, `initProject` stats `evals/` and lists it. `copyTree` skips the sample when the listing holds a `.json` name. A stat or listing error other than ENOENT stops init.
+### System impact
+CLI/API/state compatibility: one new `skipped` entry; no option, exit code or record changes.
+Performance and resource lifetime: Not applicable: one stat and one directory listing.
+Concurrency and locking: Not applicable: no new lock or write.
+### Security
+Permissions and trust boundaries: Not applicable: init reads only the target's `evals/`.
+Untrusted input: file names under `evals/` are only tested for a `.json` ending.
+Secrets and personal data: Not applicable: the report names a template path only.
+Dependency changes: Not applicable: none.
+### Tests and review
+Two new tests in `init-ci-dependency.test.ts` compare the eval verdict before and after init, and cover force, an empty target and a self-linked `evals`.
+Failure cases: seven mutants each fail a new test.
+Evidence and verification limits: the DoD passed on Windows. CI runs the full suite.
+### Risk
+Low: one skip condition in the template copy.
+Failure and detection: a wrong skip shows in the `skipped` list of the init report.
+Rollback and state recovery: revert the commit; init stores no state.
+### Ownership
+Card T0-INIT-PRESERVE-EVAL-SUITE, issue 1213.
+### Docs
+`docs/OPERATIONS.md` (Setup) and the changelog fragment.
