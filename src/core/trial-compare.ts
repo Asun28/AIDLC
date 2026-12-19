@@ -63,5 +63,8 @@ export function compareTrials(before: TrialSide, after: TrialSide, names: TrialN
   const { recall: r1, falseBlockRate: f1 } = after.summary;
   const first = decide(names.first, r0, r1, true);
   if (names.second === undefined) return first ?? { verdict: 'no-measurable-difference', reason: `the ${names.first} ranges overlap or are not scored on both sides` };
-  return first ?? decide(names.second, f0, f1, false) ?? { verdict: 'no-measurable-difference', reason: `the ${names.first} ranges and the ${names.second} ranges each overlap or are not scored on both sides` };
+  const second = decide(names.second, f0, f1, false);
+  // The first metric keeps the verdict; a second metric that points the other way adds its ranges (card T0-BENCH-METRIC-TRADEOFF).
+  if (first && second && second.verdict !== first.verdict) return { verdict: first.verdict, reason: `${first.reason}; the ${names.second} is ${second.verdict}: ${span(f1!)} ${names.after}, ${span(f0!)} ${names.before}` };
+  return first ?? second ?? { verdict: 'no-measurable-difference', reason: `the ${names.first} ranges and the ${names.second} ranges each overlap or are not scored on both sides` };
 }

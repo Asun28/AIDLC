@@ -1,0 +1,1 @@
+- T0-BENCH-METRIC-TRADEOFF (issue 1191): `aidlc review bench compare` keeps the recall verdict and adds both false-block ranges to its reason when they do not overlap and point to the other verdict.
