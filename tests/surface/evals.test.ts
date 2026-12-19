@@ -790,6 +790,34 @@ test('T0-EVAL-DUPLICATE-ID acceptance 3: evals run refuses two case files with o
   }
 });
 
+test('T0-EVAL-PATTERN-PREFLIGHT acceptance 1: loadEvals refuses a pattern that does not compile with the flags of its check, naming the file, case, check number and type; a valid multiline pattern still matches [R1] [R2] [R4]', async () => {
+  const { cwd } = setup();
+  const engine = (pattern: string, flags: string): string => { try { return String(new RegExp(pattern, flags)); } catch (err) { return (err as Error).message; } };
+  for (const [type, pattern, n] of [['output-matches', '[', 1], ['ran-command', '(', 2], ['not-ran-command', 'a{2,1}', 3], ['not-wrote-path', '*', 2]] as const) {
+    const dir = path.join(cwd, type);
+    writeCases(dir, [['a.json', { id: 'a' }], ['b.json', { id: 'b', checks: [...Array(n - 1).fill({ type: 'output-matches', pattern: 'ok' }), { type, pattern }] }]]);
+    const flags = type !== 'not-wrote-path' ? 'm' : process.platform === 'win32' ? 'i' : '';
+    assert.throws(() => loadEvals(dir), (err: Error) => err.message === `eval case file ${JSON.stringify(path.join(dir, 'b.json'))}, case "b", check ${n} (${type}): ${engine(pattern, flags)}`, type);
+  }
+  writeCases(path.join(cwd, 'multi'), [['m.json', { id: 'm', checks: [{ type: 'output-matches', pattern: '^second$' }, { type: 'ran-command', pattern: '^npm test$' }] }]]);
+  const provider = new MockProvider({ implementer: [{ text: 'first\nsecond', toolCalls: [{ name: 'Bash', input: { command: 'cd app\nnpm test' } }] }] });
+  assert.deepEqual((await runEval(loadEvals(path.join(cwd, 'multi'))[0]!, provider, { cwd, runner })).checks.map((x) => x.ok), [true, true]);
+});
+
+test('T0-EVAL-PATTERN-PREFLIGHT acceptance 2: after a valid a.json, a b.json with the pattern [ stops the run before any provider call; evals run exits 1 naming it and runs no check, also with --skip-model or --trials [R1] [R3]', async () => {
+  const { cwd, evalsDir } = setup();
+  const marker = path.join(tempDir('aidlc-evals-marker-'), 'ran.txt');
+  writeCases(evalsDir, [['a.json', { id: 'a', checks: [{ type: 'command', command: [process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x')`] }] }], ['b.json', { id: 'b', checks: [{ type: 'output-matches', pattern: '[' }] }]]);
+  const named = /b\.json", case "b", check 1 \(output-matches\): Invalid regular expression/;
+  const provider = new MockProvider();
+  await assert.rejects(async () => runSuite(loadEvals(evalsDir), provider, { cwd }), named);
+  assert.equal(provider.calls.length, 0, 'no provider call');
+  for (const args of [['--provider', 'mock'], ['--skip-model'], ['--provider', 'mock', '--trials', '1']]) {
+    const r = spawnSync(process.execPath, [cliMain, 'evals', 'run', ...args], { cwd, encoding: 'utf8', windowsHide: true, env: { ...process.env, AIDLC_STATE_DIR: tempDir('aidlc-evals-state-') } });
+    assert.deepEqual([r.status, named.test(r.stderr), r.stdout, existsSync(marker)], [1, true, '', false], `${args.join(' ')}: ${r.stderr}`);
+  }
+});
+
 test('T0-EVAL-PARTIAL-TRIAL acceptance 1: a variant run stopped by a temporary checkout that cannot be created is inconclusive, keeps its partial counts and the checkout error; a run with no such stop keeps its verdict [R1] [R2] [R3]', async (t) => {
   const { cwd } = twoCommits();
   mkdirSync(path.join(cwd, 'node_modules'));
