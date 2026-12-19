@@ -1347,6 +1347,20 @@ test('T0-BENCH-COMPARE-INPUTS acceptance 1: a report that selected no case makes
   }
 });
 
+test('T0-BENCH-METRIC-TRADEOFF acceptance 2: a saved report that blocks the clean case keeps the recall verdict and names the false-block ranges before any hash warning', () => {
+  const dir = tmpDir('aidlc-rbench-tradeoff-');
+  try {
+    const save = (name: string, b: boolean, c: boolean, sha?: string) => writeSaved(dir, name, { a: true, b }, { c }, sha ? ['a', 'b', 'c'].map((id) => ({ id, sha256: H(id === 'c' ? sha : '1') })) : null);
+    const [before, blocks] = [save('before.json', false, false), save('blocks.json', true, true)];
+    const worse = `${RECALL_BETTER}; the false-block rate is worse: 1.00 to 1.00 after, 0.00 to 0.00 before`;
+    assert.deepEqual([compareBenchReports(before, blocks), compareBenchReports(blocks, before)], [{ verdict: 'better', reason: worse }, { verdict: 'worse', reason: 'recall 0.50 to 0.50 after, 1.00 to 1.00 before: the ranges do not overlap; the false-block rate is better: 0.00 to 0.00 after, 1.00 to 1.00 before' }]);
+    assert.deepEqual(compareBenchReports(before, save('passes.json', true, false)), { verdict: 'better', reason: RECALL_BETTER }, 'the control');
+    assert.deepEqual(compareBenchReports(save('h1.json', false, false, '1'), save('h2.json', true, true, '2')), { verdict: 'better', reason: `${worse}; the case file hashes differ for 1 case: "c"` });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('T0-BENCH-COMPARE-INPUTS acceptance 2: changed case file hashes are appended to the reason and keep the verdict; equal hashes in another order and reports without usable hashes keep the reason [R3] [R4] [R5] [R6]', () => {
   const dir = tmpDir('aidlc-rbench-hashes-');
   try {

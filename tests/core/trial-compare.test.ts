@@ -59,3 +59,19 @@ test('T1-EVAL-VARIANT acceptance 5: the verdict with one metric and no second me
     reason: '"main" has 2 trials, fewer than the 3 a verdict needs; HEAD has 1 quota holds and 1 model errors over its trials',
   });
 });
+
+// Card T0-BENCH-METRIC-TRADEOFF: recall keeps the verdict, and a false-block rate that points the other way is named.
+test('T0-BENCH-METRIC-TRADEOFF acceptance 1: an opposing false-block rate adds its ranges to the recall reason, and every other result stays', () => {
+  const at = (r: number, f: number | null, extra: Partial<TrialSummary> = {}) => side({ recall: range(r, r), falseBlockRate: f === null ? null : range(f, f), ...extra });
+  const up = 'recall 1.00 to 1.00 after, 0.50 to 0.50 before: the ranges do not overlap';
+  assert.deepEqual(compareTrials(at(0.5, 0), at(1, 1)), { verdict: 'better', reason: `${up}; the false-block rate is worse: 1.00 to 1.00 after, 0.00 to 0.00 before` });
+  assert.deepEqual(compareTrials(at(1, 1), at(0.5, 0)), { verdict: 'worse', reason: 'recall 0.50 to 0.50 after, 1.00 to 1.00 before: the ranges do not overlap; the false-block rate is better: 0.00 to 0.00 after, 1.00 to 1.00 before' });
+  assert.deepEqual(compareTrials(side({ recall: range(0.4, 0.5), falseBlockRate: range(0.1, 0.3, 0.15) }), side({ recall: range(0.8, 1), falseBlockRate: range(0.5, 0.9, 0.6) })), { verdict: 'better', reason: 'recall 0.80 to 1.00 after, 0.40 to 0.50 before: the ranges do not overlap; the false-block rate is worse: 0.50 to 0.90 after, 0.10 to 0.30 before' }, 'ranges, not medians');
+  assert.deepEqual(compareTrials(at(0.5, 0), at(1, 0)), { verdict: 'better', reason: up }, 'the control: the same recall, false blocks unchanged');
+  assert.deepEqual(compareTrials(at(0.5, 1), at(1, 0)), { verdict: 'better', reason: up }, 'aligned');
+  const fb = (r: number, min: number, max: number) => side({ recall: range(r, r), falseBlockRate: range(min, max) });
+  assert.deepEqual(compareTrials(fb(0.5, 0, 0.5), fb(1, 0.5, 1)), { verdict: 'better', reason: up }, 'ranges that touch overlap');
+  assert.deepEqual([compareTrials(at(0.5, null), at(1, 1)), compareTrials(at(0.5, 0), at(1, null))], [{ verdict: 'better', reason: up }, { verdict: 'better', reason: up }], 'a missing range');
+  assert.deepEqual(compareTrials(at(0.5, 0, { errors: 1 }), at(1, 1)), { verdict: 'inconclusive', reason: 'before has 0 no-verdict and 1 errors over its trials' });
+  assert.deepEqual(compareTrials(at(0.5, 0), at(1, 1), one), { verdict: 'better', reason: 'pass rate 1.00 to 1.00 HEAD, 0.50 to 0.50 "main": the ranges do not overlap' }, 'the single-metric eval variant');
+});
