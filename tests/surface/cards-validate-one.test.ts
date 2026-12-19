@@ -83,12 +83,17 @@ test('acceptance 2: an id a card or an archived card has, and no --card, print w
   }
   const valid = await runCliInProcess(['cards', 'validate', '--card', VALID], { cwd: repo, env });
   assert.equal(valid.status, 0);
+  // Issue 1234: a literal expectation catches a change to the registry code that the comparison above shares.
+  const archived = await runCliInProcess(['cards', 'validate', '--card', ARCHIVED], { cwd: repo, env });
+  assert.equal(archived.status, 0, archived.stdout);
+  assert.deepEqual(JSON.parse(archived.stdout), { ok: true, cards: 1, blocking: [], errors: [], findings: { 'T0-ONE-ARCHIVED': [] } });
 });
 
 test('acceptance 2: a registry parse error is printed and fails the valid id, a missing id and the whole registry', async () => {
   const { repo, env } = repository({ broken: true });
   const errors = registryErrors(repo);
   assert.equal(errors.length, 1);
+  assert.deepEqual(errors, ['T0-ONE-BROKEN.md: no front matter [CARD-FM-MISSING]']);
   for (const argv of [['--card', VALID], [], ['--card', MISSING]]) {
     const json = await runCliInProcess(['cards', 'validate', ...argv], { cwd: repo, env });
     assert.equal(json.status, 1, argv.join(' '));
