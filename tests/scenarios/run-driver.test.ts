@@ -427,6 +427,50 @@ test('T0-PLAN-BOOKKEEPING-STALL acceptance 3: a directive other than plan contin
   } finally { fx.cleanup(); }
 });
 
+test('T0-RUN-FAILURE-CURRENT-DIRECTIVE: a failed dispatch returns the directive the controller derives after the call', async () => {
+  for (const [effect, expected] of [['plan', ['project-cards', 0]], ['generation', ['plan', 1]], ['none', ['plan', 0]]] as const) {
+    for (const failure of ['error', 'throw', 'null'] as const) {
+      const fx = makeFixture();
+      try {
+        const goal = fx.controller.createGoal({ text: 'Create a useful feature', source: 'natural-language', explicitSize: 'T1', affectedSurfaces: [] });
+        const provider = new MockProvider();
+        const dispatched: unknown[] = [];
+        provider.complete = async (request) => {
+          dispatched.push(JSON.parse(request.prompt.slice(request.prompt.indexOf('{'), request.prompt.lastIndexOf('}') + 1)));
+          if (effect === 'plan') fx.controller.report({ goalId: goal.id, generation: 0, result: planned[0], data: planned[1] });
+          if (effect === 'generation') for (const [result, data] of [['cancel', { detail: 'replaced' }], ['resume', { reason: 'new generation' }]] as const) fx.controller.report({ goalId: goal.id, generation: 0, result, data });
+          if (failure === 'throw') throw new Error('unavailable');
+          return (failure === 'null' ? null : { outcome: 'error', error: 'unavailable' }) as Awaited<ReturnType<typeof provider.complete>>;
+        };
+        const failures: string[] = [];
+        const directive = await runGoal(goal.id, 4, { controller: fx.controller, store: fx.store, queue: fx.queue, provider, cwd: fx.tmp, now: fx.now, onFailure: (reason) => failures.push(reason) });
+        const row = `${effect}/${failure}`;
+        assert.deepEqual([directive.kind, directive.generation, dispatched.length, failures.length], [...expected, 1, 1], row);
+        assert.match(failures[0]!, failure === 'null' ? /malformed provider result/ : /unavailable/, row);
+        if (effect === 'none') assert.deepEqual(JSON.parse(JSON.stringify(directive)), dispatched[0], row);
+      } finally { fx.cleanup(); }
+    }
+  }
+});
+
+test('T0-RUN-FAILURE-CURRENT-DIRECTIVE: a directive read that throws after a failure rejects after the one failure reason', async () => {
+  for (const failure of ['error', 'throw'] as const) {
+    const fx = makeFixture();
+    try {
+      const goal = fx.controller.createGoal({ text: 'Create a useful feature', source: 'natural-language', explicitSize: 'T1', affectedSurfaces: [] });
+      const provider = new MockProvider({ planner: [{ outcome: 'error', error: 'unavailable' }] });
+      const complete = provider.complete.bind(provider);
+      provider.complete = async (request) => { const result = await complete(request); if (failure === 'throw') throw new Error('unavailable'); return result; };
+      const next = fx.controller.next.bind(fx.controller);
+      fx.controller.next = (id) => { if (provider.calls.length) throw new Error('directive read failed'); return next(id); };
+      const failures: string[] = [];
+      await assert.rejects(runGoal(goal.id, 4, { controller: fx.controller, store: fx.store, queue: fx.queue, provider, cwd: fx.tmp, now: fx.now, onFailure: (reason) => failures.push(reason) }), /directive read failed/);
+      assert.equal(provider.calls.length, 1, failure);
+      assert.deepEqual(failures.map((reason) => /unavailable/.test(reason)), [true], failure);
+    } finally { fx.cleanup(); }
+  }
+});
+
 test('an ordinary wait polls at most max-steps without a provider call', async () => {
   const fx = makeFixture();
   try {
