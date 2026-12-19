@@ -291,6 +291,34 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
     assert.equal(ship.readMergeToken('T1-A'), undefined);
   });
 
+  test('T0-EMPTY-CHECK-GATE-TESTS acceptance 1: with no required names, valid empty check-run pages up to the deadline end in ci-timeout and merge nothing', () => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    let merges = 0;
+    const ship = new GitHubShipPath({ ...base(f), runner: runnerWith({ ...runsOf([]), 'gh pr merge': () => (merges += 1, {}) }), ciTimeoutMs: 0, ciPollMs: 1, requiredChecks: [] });
+    const r = ship.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+    assert.equal(r.outcome, 'ci-timeout', r.receipt.stdout);
+    assert.ok(!r.receipt.stdout.includes('[CI-GATE-PASS]'), r.receipt.stdout);
+    assert.equal(merges, 0);
+    assert.equal(ship.readMergeToken('T1-A'), undefined);
+  });
+
+  test('T0-EMPTY-CHECK-GATE-TESTS acceptance 2: with no required names, a valid empty page and then one green check merge PR 42 after two reads', () => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    let [reads, merges, sleeps] = [0, 0, 0];
+    const page = () => ({ stdout: JSON.stringify({ check_runs: (reads += 1) === 1 ? [] : [{ name: 'ci', status: 'completed', conclusion: 'success' }] }) });
+    // A second wait throws, so a gate that polls past the green page fails at once instead of waiting out the 30-minute default.
+    const sleep = () => { if ((sleeps += 1) > 1) throw new Error('a second CI wait'); };
+    const ship = new GitHubShipPath({ ...base(f), sleep, runner: runnerWith({ 'gh api repos/o/r/commits': page, 'gh pr merge': () => (merges += 1, {}) }), requiredChecks: [] });
+    const r = ship.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+    assert.equal(r.outcome, 'merged', r.receipt.stdout);
+    assert.equal(reads, 2);
+    assert.equal(merges, 1);
+    assert.ok(r.receipt.stdout.includes('[CI-GATE-PASS]'), r.receipt.stdout);
+    assert.deepEqual([r.prNumber, ship.readMergeToken('T1-A')?.mergedPr, ship.readMergeToken('T1-A')?.tip], [42, 42, HEAD]);
+  });
+
   test('required checks present and green merge; a red check outside the list still reds the gate', () => {
     const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
     dirs.push(f.root);
