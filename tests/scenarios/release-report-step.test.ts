@@ -295,6 +295,7 @@ test('a failed verification stops the attempt as a failed operation of its state
   // release-result patch writes one, and so did main's `release report` in any state) leaves `next` as it is for the
   // same attempt without that step.
   const plain = runner.next(fx.goal(goalId), stored(fx, goalId, { target: 'staging' }));
+  runner.next(fx.goal(goalId), runner.reportStep(fx.goal(goalId), plain.attempt, 'stage-verify', 'succeeded'));
   const carrying = runner.next(fx.goal(goalId), stored(fx, goalId, { target: 'staging', steps: [step('package-run-proof', 'failed')] }));
   assert.deepEqual([carrying.directive.kind, carrying.attempt.state, carrying.attempt.stop?.reason, carrying.attempt.stop?.detail], [plain.directive.kind, plain.attempt.state, plain.attempt.stop?.reason, plain.attempt.stop?.detail]);
   assert.notEqual(carrying.attempt.stop?.detail, FAILED_STOP['package-run-proof'].detail);
