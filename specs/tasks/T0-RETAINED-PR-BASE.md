@@ -1,7 +1,7 @@
 ---
 id: T0-RETAINED-PR-BASE
 title: "A CI resume refuses a retained PR merged into another base or none (issue 1211)"
-status: todo
+status: merged
 branch: T0-RETAINED-PR-BASE
 worktree: D:\wt\AIDLC\T0-RETAINED-PR-BASE
 allow_paths:
@@ -65,37 +65,3 @@ npm run typecheck && node --test tests/infra/github-ship.test.ts tests/scenarios
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 5 pass; on 06e53d38 items 1 and 3 fail.
-
-## PR summary
-### What
-A CI resume refuses a retained PR that GitHub reports MERGED into another base or none.
-### Why / Intent
-Issue 1211: `resumeCi` returned `merged` before its base check, so a card could close on a merge into the wrong branch.
-### How / Behaviour
-The MERGED branch of `resumeCi` now also needs the normalised base. Other MERGED views reach the existing `[SHIP-RESUME-REFUSED]` check.
-### System impact
-Only `GitHubShipPath.resumeCi` changes. The sentinels and the required checks stay the same.
-### Security
-No new input, secret or permission.
-### Tests and review
-Infra rows and a merge-queue scenario cover each base. Three mutants each fail a test. R3 reviews the diff.
-### Risk
-Low. A MERGED view into the base still ends `merged`.
-### Ownership
-Card T0-RETAINED-PR-BASE, issue 1211.
-### Docs
-docs/OPERATIONS.md (CI WAIT), docs/ARCHITECTURE.md (`resumeCi`) and the changelog fragment.
-
-## Attempt evidence
-RED f5d9ca6b: github-ship acceptance 4 and merge-queue `T0-RETAINED-PR-BASE` fail (`merged`/`close` for base `release`).
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | github-ship.test.ts acceptance 4, rows `release` and no base | pass; RED on f5d9ca6b |
-| 2 | github-ship.test.ts acceptance 6, `origin/main` assertion | pass |
-| 3 | merge-queue.test.ts `T0-RETAINED-PR-BASE`, rows `release` and no base | pass; RED on f5d9ca6b |
-| 4 | same test, rows `main` at the candidate (close) and another head (wait) | pass |
-| 5 | DoD: 470 and 169 tests, 0 fail | pass |
-| 6 | Guard sweep: no base check fails 1 and 3; an absent base accepted fails 1 and 3; `req.base` compared fails 2 | pass |
-| 7 | R5 and R6: OPERATIONS.md, ARCHITECTURE.md, changelog fragment | for R3 |
-| 8 | `npm run typecheck`, `check:tree` included, exit 0 | pass |
