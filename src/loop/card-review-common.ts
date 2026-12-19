@@ -441,10 +441,11 @@ export function findingIdentities(deps: ReviewCommonDeps, checkout: string, cand
  * evidence for the formal prompt: the report never fails or gates a review. A path inside a checkout is chosen by the candidate,
  * so a report reached through a link, one past a size limit, one that cannot be read or parsed and one with more mutants than it
  * generated are unusable; `missing` is no entry at the path. The limits run before the schema, whose issues per element of an
- * array cost far more memory than the file: its two arrays are bounded.
+ * array cost far more memory than the file: its two arrays are bounded. A report of the candidate that names another card or
+ * another `dod_command` is unusable too (card T0-MUTANT-EVIDENCE-IDENTITY).
  */
-export function mutantEvidence(checkout: string, cardId: string, candidateSha: string): MutantEvidence {
-  const file = mutantsReportPath(checkout, cardId);
+export function mutantEvidence(checkout: string, card: Card, candidateSha: string): MutantEvidence {
+  const file = mutantsReportPath(checkout, card.id);
   try {
     const stat = lstatSync(file, { throwIfNoEntry: false });
     if (!stat) return { state: 'missing' };
@@ -455,6 +456,7 @@ export function mutantEvidence(checkout: string, cardId: string, candidateSha: s
     const report = MutantReport.safeParse(parsed);
     if (!report.success || report.data.generated < report.data.mutants.length) return { state: 'unusable' };
     if (report.data.candidateSha !== candidateSha) return { state: 'other-candidate' };
+    if (report.data.cardId !== card.id || report.data.dodCommand !== card.dod_command) return { state: 'unusable' };
     return { state: 'current', generated: report.data.generated, mutants: report.data.mutants };
   } catch {
     return { state: 'unusable' };
