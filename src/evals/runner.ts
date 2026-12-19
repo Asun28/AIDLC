@@ -541,7 +541,13 @@ export async function runTrials(cases: EvalCase[], provider: ModelProvider, opti
   const runs: TrialRun[][][] = sides.map(() => cases.map(() => []));
   const left: string[] = [];
   let checkoutError: string | undefined;
-  run: for (let t = 0; t < trials; t++) {
+  if (variant === undefined && cases.length > 0) {
+    // Card T0-EVAL-TRIAL-HEAD-PIN: every run checks out the commit HEAD names now, so a commit made meanwhile changes no run.
+    const head = commitOf('HEAD', cwd);
+    if (head === undefined) checkoutError = 'no temporary checkout of HEAD: HEAD names no commit';
+    else sides = [head];
+  }
+  run: for (let t = 0; t < trials && checkoutError === undefined; t++) {
     for (const [i, c] of cases.entries()) {
       for (const [s, ref] of sides.entries()) {
         // Every trial run, with or without skipModel, runs in a temporary checkout, never in `cwd` itself.

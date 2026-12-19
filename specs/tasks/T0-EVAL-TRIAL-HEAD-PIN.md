@@ -72,3 +72,44 @@ npm run typecheck && node --test tests/surface/evals.test.ts tests/surface/evals
 ```
 - Expected exit code: 0
 - Assertion: items 1, 2, 3 and 6 pass.
+
+## PR summary
+### What
+`aidlc evals run --trials` without `--variant` checks out the commit HEAD names at the start for every run. A replay and `--skip-model` do the same.
+### Why / Intent
+Issue 1204: each run checked out HEAD by name, so a commit made during the run changed later runs. `runSuite` keeps its behaviour, as the issue asks.
+### How / Behaviour
+`runTrials` resolves HEAD once with `commitOf`, after the argument checks, and puts the commit in `sides`. An unresolved HEAD sets `checkoutError`, and no trial runs.
+### System impact
+CLI/API/state compatibility: report fields and exit codes are unchanged; an unresolved HEAD still exits 1, with a new error text.
+Performance and resource lifetime: one more `git rev-parse` call for each run with cases.
+Concurrency and locking: Not applicable: no lock changes.
+### Security
+Permissions and trust boundaries: Not applicable: no new path. Untrusted input: Not applicable: no new input.
+Secrets and personal data: none. Dependency changes: none.
+### Tests and review
+Two tests in `tests/surface/evals.test.ts`: a command check commits during the run, and a repository with no commit.
+Failure cases: HEAD moved during a replay and a `--skip-model` run, an unresolved HEAD, and an empty case list.
+Evidence and verification limits: DoD exit 0 on Windows 11, Node 22.23.1. CI runs the full suite.
+### Risk
+Low: one block in `runTrials`.
+Failure and detection: a wrong pin fails the two new tests or the T1-EVAL-VARIANT tests.
+Rollback and state recovery: revert the commit; no state.
+### Ownership
+Card T0-EVAL-TRIAL-HEAD-PIN, goal g-20261219151510-4b083a, issue 1204.
+### Docs
+`docs/OPERATIONS.md`, Evals: a Pinned HEAD paragraph. Changelog fragment.
+
+## Attempt evidence
+RED on ddefe8b6 (tests only, on 8687a272): the replay read `hello world, bye, bye` and passed 1 of 3; the error was `fatal: invalid reference: HEAD`. Mutants: `_local/lanes/T0-EVAL-TRIAL-HEAD-PIN/mutants.txt`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-EVAL-TRIAL-HEAD-PIN acceptance 1` | pass |
+| 2 | `T0-EVAL-TRIAL-HEAD-PIN acceptance 2` | pass |
+| 3 | DoD: every test of evals, evals-exit and changelog-fragments passes; no existing line changed | pass |
+| 4 | M1 no pin, M2 not under skipModel, M3 not with caseId, M9 pin at each trial fail item 1; M4 empty list, M6 symbolic fallback, M8 loop runs fail item 2; M7 throw fails item 2 and T0-EVALS-EXIT 1 and 3; M5 variant pinned fails T1-EVAL-VARIANT acceptance 1 | 9 of 9 killed |
+| 5 | OPERATIONS.md Pinned HEAD paragraph; changelog fragment | for R3 |
+| 6 | `npm run typecheck` exit 0, check:tree included | pass |
+
+Guard sweep: `variant === undefined` (M5), `cases.length > 0` (M4), `head === undefined` (M6, M7) and `checkoutError === undefined` in the loop (M8) each fail a named test when loosened.
