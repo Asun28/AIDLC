@@ -85,6 +85,18 @@ describe('coordination/reconcile (Q18 operation recovery)', () => {
     assert.equal(ledger.unresolved('goal-1', 'T9-NOPE').length, 0);
   });
 
+  for (const stale of [{ status: 'running' }, { status: 'UNKNOWN', detail: 'lookup timed out' }, { status: 'failed', error: 'stale' }] as const) {
+    it(`T0-RECONCILE-KEEP-TERMINAL acceptance 1: a ${stale.status} lookup after another ledger saved succeeded returns and keeps that record`, () => {
+      const [a, b] = [new OperationLedger(path.join(dir, `keep-${stale.status}`)), new OperationLedger(path.join(dir, `keep-${stale.status}`))];
+      const id = a.recordIntent(intent({ goalId: 'goal-keep' }), iso(0)).id;
+      a.markIssued(id, 'p-1', iso(1));
+      let settled: unknown;
+      const got = a.reconcile(id, () => ((settled = b.markResult(id, 'succeeded', { evidenceRef: 'confirmed' }, iso(2))), stale), iso(3));
+      const want = JSON.parse(JSON.stringify(settled));
+      assert.deepEqual([got, a.get(id), a.unresolved('goal-keep')], [want, want, []]);
+    });
+  }
+
   it('unresolved() lists intended/issued/running/UNKNOWN and nothing terminal', () => {
     const l = new OperationLedger(path.join(dir, 'ops2'));
     const a = l.recordIntent(intent({ candidateDigest: 'a' }), iso(0));

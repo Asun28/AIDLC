@@ -78,3 +78,44 @@ npm run typecheck && node --test tests/infra/reconcile.test.ts tests/infra/ledge
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1223/`: RED, items 1 and 2 fail on unchanged src (`red.txt`). DoD exit 0: check:tree 470 tests, then 43 pass (`dod.txt`). M1 to M6 each fail a test (`mutants.txt`). The sweep (`sweep.txt`). `git merge-file` with the T0-RELEASE-ATTEMPT-LEASE prototype has no conflict (`merge.txt`). With that prototype applied on top, both cards' tests pass (`stacked.txt`).
+
+## PR summary
+### What
+A reconciliation no longer reopens an operation that another writer settled during the provider lookup. `release next` journals the status the ledger keeps.
+### Why / Intent
+Issue 1223: `OperationLedger.reconcile` checked for a settled record only before the lookup, so a stale `running` could overwrite `succeeded`. A refusal in `markIssued`, `markRunning` or `markResult` stays out of scope.
+### How / Behaviour
+The private `update` takes `keepSettled`. With it, the locked change returns a settled record as read, so `updateJson` writes nothing. Only the three writes of `reconcile` pass it.
+### System impact
+CLI/API/state compatibility: no command, option, exit code or record format changes.
+Performance and resource lifetime: no new read, write or process.
+Concurrency and locking: the check runs inside the existing record lock; the lookup stays outside it.
+### Security
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+### Tests and review
+`reconcile.test.ts` has three rows where ledger B saves `succeeded` inside ledger A's lookup. A `release.test.ts` test settles the deploy during the status lookup.
+Failure cases: lookups `running`, `UNKNOWN` and `failed` after a settle; a `pending` status after a settle.
+Evidence and verification limits: the DoD ran on Windows with scripted runners; CI runs the full suite.
+### Risk
+Low: one condition in one locked update with three callers in `reconcile`.
+Failure and detection: a wrong keep shows as an open operation in `aidlc goal reconcile` or a wait of `release next`.
+Rollback and state recovery: revert the commit; no stored state changes.
+### Ownership
+Card T0-RECONCILE-KEEP-TERMINAL, goal g-20261219213817-347d97, issue 1223.
+### Docs
+docs/OPERATIONS.md and docs/ARCHITECTURE.md, and a changelog fragment.
+
+## Attempt evidence
+RED: 576c3ab2, items 1 (all three rows) and 2 fail; each returns its lookup status, item 2 journals `running`.
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-RECONCILE-KEEP-TERMINAL acceptance 1`, rows `running`, `UNKNOWN`, `failed` | pass |
+| 2 | `T0-RECONCILE-KEEP-TERMINAL acceptance 2` | pass |
+| 3 | the rest of the DoD tests, unchanged | 43 of 43 pass |
+| 4 | guard sweep below | each mutant fails as named |
+| 5 | the diff: R5 to R7 text | for R3 |
+| 6 | `npm run typecheck` in the DoD | clean |
+Guard sweep (`keepSettled` clause): M1 clause removed, M3 lookup in the lock and M6 no flag on the settled write fail item 1. M2 clause on every update fails ledger-update acceptance 3-4. M4 journal the lookup status fails item 2. M5 fast path removed fails reconcile.test.ts line 54 and ledger-update acceptance 1-2.

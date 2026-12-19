@@ -122,9 +122,9 @@ export class OperationLedger {
     const record = this.mustGet(id);
     if (['succeeded', 'failed', 'cancelled'].includes(record.status)) return record;
     const result = lookup(record);
-    if (result.status === 'UNKNOWN') return this.update(id, { status: 'UNKNOWN', reconciledAt: now, error: result.detail });
-    if (result.status === 'running') return this.update(id, { status: 'running', reconciledAt: now, providerOperationId: result.providerOperationId ?? record.providerOperationId });
-    return this.update(id, { status: result.status, reconciledAt: now, finishedAt: now, providerOperationId: result.providerOperationId ?? record.providerOperationId, evidenceRef: result.evidenceRef, error: result.error });
+    if (result.status === 'UNKNOWN') return this.update(id, { status: 'UNKNOWN', reconciledAt: now, error: result.detail }, true);
+    if (result.status === 'running') return this.update(id, { status: 'running', reconciledAt: now, providerOperationId: result.providerOperationId ?? record.providerOperationId }, true);
+    return this.update(id, { status: result.status, reconciledAt: now, finishedAt: now, providerOperationId: result.providerOperationId ?? record.providerOperationId, evidenceRef: result.evidenceRef, error: result.error }, true);
   }
 
   /** Operations that must be reconciled before any new mutation is admitted. */
@@ -140,9 +140,10 @@ export class OperationLedger {
   }
 
   /** One `updateJson` section of the record. The operation lock is a leaf: the change takes no other lock. */
-  private update(id: string, patch: Partial<OperationRecord>): OperationRecord {
+  private update(id: string, patch: Partial<OperationRecord>, keepSettled = false): OperationRecord {
     return updateJson(this.file(id), OperationRecord, (record) => {
       if (!record) throw new Error(`unknown operation ${id}`);
+      if (keepSettled && !OPEN_OPERATION_STATUSES.includes(record.status)) return record;
       return OperationRecord.parse({ ...record, ...patch });
     }, this.lock)!;
   }

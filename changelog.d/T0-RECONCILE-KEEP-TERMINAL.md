@@ -1,0 +1,1 @@
+- T0-RECONCILE-KEEP-TERMINAL: An operation reconciliation keeps a result that another writer saved during its provider lookup, and `release next` journals the status it keeps (issue 1223).
