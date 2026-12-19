@@ -75,7 +75,7 @@ npm run typecheck && node --test tests/surface/providers.test.ts tests/surface/e
 |---|---|---|
 | 1, 2 | RED at 497d4f73 (base f8b15c57): the two new tests | `max_tokens` gives outcome `ok` and `passed: true` |
 | 1 to 3, 6 | the DoD after the fix | exit 0; 613 tests, 613 pass |
-| 4 | M1 to M14, each applied alone to `claude-api.ts`, then restored | each fails item 1; M1, M2, M8 and M9 also fail item 2 |
+| 4 | M1 to M18, each applied alone to `claude-api.ts`, then restored; M15 to M18 make text, model, usage or duration constant (R3 decision 1) | each fails item 1; M1, M2, M8 and M9 also fail item 2 |
 | 5 | the diff of `docs/OPERATIONS.md` and the fragment | for R3 |
 
 Guard sweep: M1 drops `max_tokens` and M2 drops `model_context_window_exceeded` from the new guard; both fail items 1 and 2.
@@ -98,7 +98,7 @@ Secrets and personal data: Not applicable: the result keeps the same fields as b
 Dependency changes: Not applicable: none.
 ### Tests and review
 One new test in `providers.test.ts` and one in `evals.test.ts`, both on a fixture client with no network.
-Failure cases: each stop reason, with `end_turn` as the control; 14 mutants each fail a new test.
+Failure cases: each stop reason, with `end_turn` as the control; 18 mutants each fail a new test. Item 1 varies text, model and usage per call and mocks `Date` for an exact duration.
 Evidence and verification limits: the DoD passed on Windows. Not verified: a real API answer, because a paid call is out of scope.
 ### Risk
 Low: one branch with a fixed result.
