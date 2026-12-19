@@ -5,6 +5,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { makeFixture, writeCard, goalForCards, driveCardToDone, opsConfigured, opsNotConfigured, opsRunner, candidateShaFor, T0 } from './_harness.ts';
 import { ReleaseRunner } from '../../src/loop/release-runner.ts';
+import { scriptedRunner } from '../../src/probes/exec.ts';
 import { ReleaseAttempt, HOUR_MS, MINUTE_MS, addMs, type HealthSignal, type ReleaseState } from '../../src/core/types.ts';
 import { DeliveryOpsConfig, type OpsLoad } from '../../src/delivery/ops.ts';
 
@@ -125,6 +126,22 @@ test('Q18: an asynchronous deploy is issued, waited on, reconciled by status loo
     // for stage-verify (directive 'stage').
     assert.equal(r.directive.kind, 'stage', `expected stage after reconciliation, got ${r.directive.kind}: ${r.directive.narration}`);
     assert.equal(r.attempt.steps.find((s) => s.name === 'stage-deploy')?.status, 'succeeded');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-RECONCILE-KEEP-TERMINAL acceptance 2: a deploy another writer settles during the status lookup is journaled as settled', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, attemptId } = toDeliver(fx, 'staging');
+    const deploys = () => fx.ops.list({ goalId, kind: 'deploy' });
+    // The status lookup reports `pending` after another writer saved the deploy as succeeded.
+    const runner = new ReleaseRunner({ paths: fx.paths, repo: fx.repo, store: fx.store, ops: fx.ops, leases: fx.leases, runner: scriptedRunner({ 'deploy-cmd': { stdout: 'ok id=dep1' }, 'status-cmd': () => (fx.ops.markResult(deploys()[0]!.id, 'succeeded', {}, T0), { stdout: 'pending' }) }), opsLoad: opsConfigured({ asyncDeploy: true }), now: fx.now });
+    stagingAuth(fx, goalId, 'c1');
+    const r = runner.next(fx.goal(goalId), runner.setCandidate(fx.goal(goalId), fx.store.getRelease(attemptId)!, { candidateDigest: 'c1', sourceSha: candidateShaFor('T1-HELLO') }));
+    const { directive } = runner.next(fx.goal(goalId), r.attempt);
+    assert.deepEqual([directive.kind, deploys().map((o) => o.status), fx.events(goalId).filter((e) => e.type === 'OPERATION_RECONCILED').map((e) => e.data['status'])], ['stage', ['succeeded'], ['succeeded']]);
   } finally {
     fx.cleanup();
   }
