@@ -253,6 +253,9 @@ export async function runMutants(input: RunMutantsInput, deps: MutantsDeps): Pro
 
   const head = git.head(worktree);
   if (head !== candidate) throw new Error(`the worktree HEAD moved from ${candidate} to ${head} during the sweep; no report is written`);
+  // A tracked edit still there can have decided an outcome; one undone before this read is not seen (card T0-MUTANT-TRACKED-DRIFT).
+  const drift = git.status(worktree).entries.filter((entry) => !entry.startsWith('??'));
+  if (drift.length > 0) throw new Error(`tracked files changed during the sweep: ${drift.join(', ')}; no report is written`);
   const count = (outcome: MutantOutcome) => mutants.filter((m) => m.outcome === outcome).length;
   const report = MutantReport.parse({
     schemaVersion: 1,
