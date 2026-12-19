@@ -4,11 +4,14 @@ import { test, type TestContext } from 'node:test';
 import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { candidateShaFor, goalForCards, makeFixture, writeCard, T0 } from './_harness.ts';
+import { addMs } from '../../src/core/types.ts';
+import { OperationLedger } from '../../src/coordination/reconcile.ts';
 import { cleanup } from '../infra/helpers.ts';
 import { deadPid } from '../infra/dead-pid.ts';
-import { hostName } from '../../src/state/paths.ts';
-import { ReviewQueue } from '../../src/coordination/review-queue.ts';
+import { hostName, shortKey } from '../../src/state/paths.ts';
+import { ReviewQueue, type ReleaseOptions } from '../../src/coordination/review-queue.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
+import { settleShipRequest, type ClosureDeps } from '../../src/loop/card-closure.ts';
 import { DryRunShipPath, type ShipOutcomeClass, type ShipRequest, type ShipResult } from '../../src/delivery/ship.ts';
 
 const CARD = 'T1-POOL-LOCK';
@@ -38,7 +41,9 @@ function atShip(t: TestContext, outcome: ShipOutcomeClass) {
     assert.ok(tail.startsWith(` The review-pool request ${request().key} was not completed (LOCKED: locked by another writer (pid=${process.pid} at=${T0} nonce=other-lane)`), narration);
     assert.ok(tail.endsWith(`_queue.json)). Once this process has exited, \`aidlc review release ${request().key} --reason "<why>"\` frees its slot if it is still running.`), narration);
   };
-  return { fx, goalId: goal.id, lock, ship, next: () => fx.runner().next(fx.goal(goal.id), card, fx.store.getCardRun(goal.id, CARD)!), request, named };
+  /** `card close` with these flags on the runner whose queue waits 50 ms for its lock. */
+  const closeWith = (flags: Record<string, boolean>) => runner.markClosure(fx.goal(goal.id), card, fx.store.getCardRun(goal.id, CARD)!, flags, { skipped: 'no rule' });
+  return { fx, goalId: goal.id, lock, ship, next: () => fx.runner().next(fx.goal(goal.id), card, fx.store.getCardRun(goal.id, CARD)!), request, named, closeWith };
 }
 
 test('T0-SHIP-POOL-AFTER-MERGE acceptance 1: a merged ship records the merge, names the request, and the release it names frees the slot [R1] [R2]', (t) => {
@@ -50,8 +55,8 @@ test('T0-SHIP-POOL-AFTER-MERGE acceptance 1: a merged ship records the merge, na
   assert.equal(fx.events(goalId).filter((e) => e.type === 'OPERATION_RESULT' && e.data['status'] === 'succeeded').length, 1);
   assert.deepEqual([request().state, request().slotOwner?.pid], ['running', deadPid()]);
   rmSync(lock);
-  assert.equal(next().directive.kind, 'close');
   assert.equal(fx.queue.release(request().key, 'the ship ended').state, 'cancelled');
+  assert.equal(next().directive.kind, 'close');
   assert.deepEqual(fx.queue.pool('default').active, []);
 });
 
@@ -68,4 +73,97 @@ test('T0-SHIP-POOL-AFTER-MERGE acceptance 3: a ship that did not merge still thr
   assert.throws(ship, /LOCKED: locked by another writer/);
   assert.deepEqual(fx.ops.list({ cardId: CARD }).map((o) => o.status), ['issued']);
   assert.equal(request().state, 'running');
+});
+
+// Card T0-SHIP-POOL-SETTLE (issue 1033): `card next` at CLOSE or DONE and `card close` release the request that ship left running.
+
+test('T0-SHIP-POOL-SETTLE acceptance 1: the next card next at CLOSE releases the request the merged ship left running [R1]', (t) => {
+  const { fx, lock, ship, next, request } = atShip(t, 'merged');
+  ship();
+  rmSync(lock);
+  assert.equal(next().directive.kind, 'close');
+  const [op] = fx.ops.list({ cardId: CARD });
+  assert.deepEqual([request().state, request().lastError], ['cancelled', `released at the closure of ${CARD}: the process of ship ${op!.id} is gone`]);
+  assert.deepEqual(fx.queue.pool('default').active, []);
+});
+
+test('T0-SHIP-POOL-SETTLE acceptance 2: card close releases it, and a release refused LOCKED leaves the closure recorded [R1] [R3]', (t) => {
+  const { lock, ship, request, closeWith } = atShip(t, 'merged');
+  ship();
+  assert.equal(closeWith({ docSync: true }).closure.docSync, true);
+  assert.equal(request().state, 'running');
+  rmSync(lock);
+  closeWith({ findings: true });
+  assert.equal(request().state, 'cancelled');
+});
+
+test('T0-SHIP-POOL-SETTLE acceptance 3: card next at DONE releases a request that card close could not [R1] [R3]', (t) => {
+  const { fx, lock, ship, next, request, closeWith } = atShip(t, 'merged');
+  ship();
+  closeWith({ metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, lessons: true, followups: true });
+  assert.equal(request().state, 'running');
+  rmSync(lock);
+  assert.equal(next().directive.kind, 'done');
+  assert.equal(request().state, 'cancelled');
+  assert.deepEqual(fx.queue.pool('default').active, []);
+});
+
+/** Another process: the fixture's dead pid under another session and start time. */
+const OTHER = { session: 'lane-B', pid: deadPid(), processStart: addMs(T0, 1), host: hostName() };
+
+test('T0-SHIP-POOL-SETTLE acceptance 4: a request admitted again by another process at the same time, or by the ship process later, is left running [R2]', (t) => {
+  for (const [other, wait] of [[true, 0], [false, 60_000]] as const) {
+    const { fx, lock, ship, next, request } = atShip(t, 'merged');
+    ship();
+    rmSync(lock);
+    const { key, startedAt, slotOwner } = request();
+    const at = fx.advance(wait);
+    assert.equal(at === startedAt, other);
+    fx.queue.release(key, 'the ship ended');
+    fx.queue.requeue(key, at);
+    fx.queue.admit('default', other ? OTHER : slotOwner!, at, key);
+    assert.equal(next().directive.kind, 'close');
+    assert.deepEqual([request().state, request().slotOwner, request().startedAt], ['running', other ? OTHER : slotOwner, at]);
+  }
+});
+
+test('T0-SHIP-POOL-SETTLE acceptance 5: a request admitted again by another process between the read and the release section is left running [R2]', (t) => {
+  const { fx, goalId, lock, ship, request } = atShip(t, 'merged');
+  ship();
+  rmSync(lock);
+  const at = fx.now();
+  const queue = new (class extends ReviewQueue {
+    override release(key: string, reason: string, options?: ReleaseOptions) {
+      super.release(key, 'the ship ended');
+      this.requeue(key, at);
+      this.admit('default', OTHER, at, key);
+      return super.release(key, reason, options);
+    }
+  })(fx.paths.reviewQueue);
+  assert.equal(new CardRunner({ ...fx.deps, queue }).next(fx.goal(goalId), fx.card(CARD), fx.store.getCardRun(goalId, CARD)!).directive.kind, 'close');
+  assert.deepEqual([request().state, request().slotOwner], ['running', OTHER]);
+});
+
+test('T0-SHIP-POOL-SETTLE acceptance 6: a queue or ledger read that throws fails neither card next nor card close [R3]', (t) => {
+  const { fx, goalId, lock, ship, request } = atShip(t, 'merged');
+  ship();
+  rmSync(lock);
+  const queue = new (class extends ReviewQueue { override get(): never { throw new Error('read failed'); } })(fx.paths.reviewQueue);
+  const ops = new (class extends OperationLedger { override list(): never { throw new Error('read failed'); } })(fx.paths.operations);
+  const run = () => fx.store.getCardRun(goalId, CARD)!;
+  assert.equal(new CardRunner({ ...fx.deps, queue }).next(fx.goal(goalId), fx.card(CARD), run()).directive.kind, 'close');
+  assert.equal(new CardRunner({ ...fx.deps, ops }).markClosure(fx.goal(goalId), fx.card(CARD), run(), { docSync: true }).closure.docSync, true);
+  assert.equal(request().state, 'running');
+});
+
+test('T0-SHIP-POOL-SETTLE acceptance 7: a request with no slotOwner and an operation with no OPERATION_ISSUED event get no release call [R2]', (t) => {
+  const { fx, goalId, lock, ship, request } = atShip(t, 'merged');
+  ship();
+  rmSync(lock);
+  writeFileSync(path.join(fx.paths.reviewQueue, `${shortKey(request().key)}.json`), JSON.stringify({ ...request(), slotOwner: undefined }));
+  let releases = 0;
+  const queue = new (class extends ReviewQueue { override release(...args: Parameters<ReviewQueue['release']>) { releases += 1; return super.release(...args); } })(fx.paths.reviewQueue);
+  settleShipRequest({ journal: () => ({ filter: () => [] }), ops: fx.ops, queue, config: fx.config, clock: fx.now } as unknown as ClosureDeps, fx.goal(goalId), fx.card(CARD));
+  assert.equal(new CardRunner({ ...fx.deps, queue }).next(fx.goal(goalId), fx.card(CARD), fx.store.getCardRun(goalId, CARD)!).directive.kind, 'close');
+  assert.deepEqual([releases, request().state], [0, 'running']);
 });
