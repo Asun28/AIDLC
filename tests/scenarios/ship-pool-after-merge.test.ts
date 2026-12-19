@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test';
 import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { candidateShaFor, goalForCards, makeFixture, writeCard, T0 } from './_harness.ts';
-import { addMs } from '../../src/core/types.ts';
+import { addMs, type JournalEvent } from '../../src/core/types.ts';
 import { OperationLedger } from '../../src/coordination/reconcile.ts';
 import { cleanup } from '../infra/helpers.ts';
 import { deadPid } from '../infra/dead-pid.ts';
@@ -144,6 +144,25 @@ test('T0-SHIP-POOL-SETTLE acceptance 5: a request admitted again by another proc
   })(fx.paths.reviewQueue);
   assert.equal(new CardRunner({ ...fx.deps, queue }).next(fx.goal(goalId), fx.card(CARD), fx.store.getCardRun(goalId, CARD)!).directive.kind, 'close');
   assert.deepEqual([request().state, request().slotOwner], ['running', OTHER]);
+});
+
+test('T0-SHIP-POOL-SETTLE acceptance 4 and 5: a request of this host is left running when the OPERATION_ISSUED process differs by host alone, at the read or in the release section [R2]', (t) => {
+  for (const inSection of [false, true]) {
+    const { fx, goalId, lock, ship, request } = atShip(t, 'merged');
+    ship();
+    rmSync(lock);
+    const { key, startedAt, slotOwner } = request();
+    const journal = { filter: (p: (e: JournalEvent) => boolean) => fx.events(goalId).map((e) => ({ ...e, actor: { ...e.actor, host: 'elsewhere' } })).filter(p) };
+    if (inSection) writeFileSync(path.join(fx.paths.reviewQueue, `${shortKey(key)}.json`), JSON.stringify({ ...request(), slotOwner: { ...slotOwner, host: 'elsewhere' } }));
+    const queue = new (class extends ReviewQueue {
+      override release(k: string, reason: string, options?: ReleaseOptions) {
+        if (inSection) [this.cancel(k, 'moved'), this.requeue(k, startedAt!), this.admit('default', slotOwner!, startedAt!, k)];
+        return super.release(k, reason, options);
+      }
+    })(fx.paths.reviewQueue);
+    settleShipRequest({ journal: () => journal, ops: fx.ops, queue, config: fx.config, clock: fx.now } as unknown as ClosureDeps, fx.goal(goalId), fx.card(CARD));
+    assert.deepEqual([request().state, request().slotOwner], ['running', slotOwner]);
+  }
 });
 
 test('T0-SHIP-POOL-SETTLE acceptance 6: a queue or ledger read that throws fails neither card next nor card close [R3]', (t) => {

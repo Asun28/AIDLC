@@ -84,8 +84,8 @@ RED: commit c56283cb, `node --test tests/scenarios/ship-pool-after-merge.test.ts
 | 1 | ship-pool-after-merge.test.ts, T0-SHIP-POOL-SETTLE acceptance 1 | pass |
 | 2 | Same file, acceptance 2 | pass |
 | 3 | Same file, acceptance 3 | pass |
-| 4 | Same file, acceptance 4: another process by start time, another process by pid, the ship process 60 s later | pass |
-| 5 | Same file, acceptance 5 | pass |
+| 4 | Same file, acceptance 4: another process by start time, another process by pid, the ship process 60 s later; acceptance 4 and 5: an `OPERATION_ISSUED` process on another host, at the read | pass |
+| 5 | Same file, acceptance 5; acceptance 4 and 5: the same host mismatch made inside the release section | pass |
 | 6 | Same file, acceptance 6 | pass |
 | 7 | Same file, acceptance 7 | pass |
 | 8 | T0-SHIP-POOL-AFTER-MERGE acceptance 1 with two lines swapped; the other DoD files unchanged and green | pass |
@@ -102,7 +102,7 @@ Guard sweep (each guard loosened in turn, the test file run, then restored):
 | `before` check in the release section | removed | acceptance 5 fails |
 | `catch` | rethrow | acceptance 2, 3, 5 and 6 fail |
 | call in `markClosure`, at CLOSE, at DONE | removed | acceptance 2; 1 and 5; 3 fail |
-| `slotOwner.host === by.host` | `true` | not caught: the only telling input is an `OPERATION_ISSUED` from another host with the pid and start time of a dead owner on this host; `release` refuses a request held on another host |
+| `slotOwner.host === by.host` | `true` | acceptance 4 and 5 fails (added after R3 decision 1) |
 | `r.state === 'running'` | `true` | equivalent: `release` refuses a request that is not `running` and writes nothing |
 | `by !== undefined`, `r.slotOwner !== undefined` | removed | equivalent for one operation: the property read throws inside the `try`, and nothing is released |
 | `op.issuedAt !== undefined` | removed | equivalent: `admit` sets `startedAt` on every `running` request |
@@ -134,8 +134,8 @@ Secrets and personal data: Not applicable: the reason text holds a card id and a
 Dependency changes: Not applicable: no package changes.
 
 ### Tests and review
-Seven tests in `tests/scenarios/ship-pool-after-merge.test.ts` cover CLOSE, DONE and `card close`, readmission by another process or later, a readmission inside the section, failed reads, and a request with no owner.
-Failure cases: a held queue lock, a throwing queue read, a throwing ledger read, and three kinds of readmission.
+Eight tests in `tests/scenarios/ship-pool-after-merge.test.ts` cover CLOSE, DONE and `card close`, readmission by another process or later, a readmission inside the section, failed reads, and a request with no owner.
+Failure cases: a held queue lock, a throwing queue read, a throwing ledger read, and readmission by start time, pid, host or a later admission.
 Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
 
 ### Risk
