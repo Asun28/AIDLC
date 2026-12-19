@@ -941,3 +941,36 @@ test('T0-EVAL-CASE-REPLAY acceptance 2: an id that matches no case or two cases,
   await assert.rejects(runTrials(cases, provider, { cwd, trials: 3, runner, caseId: 'two', variant: 'HEAD' }), (err: Error) => err.message === '--case cannot be used with --variant');
   assert.equal(provider.calls.length, 0, 'no provider call');
 });
+
+// Card T0-EVAL-REPLAY-CHECK-COUNTS (issue 1206): a replay counts, per check of its case, the runs in which the check ran and failed.
+const redBlue = EvalCase.parse({ id: 'rb', prompt: 'do it', checks: [{ type: 'output-matches', pattern: 'red' }, { type: 'output-matches', pattern: 'blue' }] });
+const twoKinds = EvalCase.parse({ id: 'kinds', prompt: 'do it', checks: [{ type: 'command', command: ['node', '-e', 'fail'] }, { type: 'contains', file: 'missing.txt', text: 'x' }] });
+/** [check number, type, failed runs] as `checkFailures` entries and as the line `formatTrials` prints after the total line. */
+const failures = (counts: Array<[number, string, number]>) => ({ json: counts.map(([check, type, failed]) => ({ check, type, failed })), lines: counts.length ? [`check failures: ${counts.map(([n, type, k]) => `check ${n} (${type}) ${k}`).join(', ')}`] : [] });
+
+test('T0-EVAL-REPLAY-CHECK-COUNTS acceptance 1: a replay gives the runs each check failed, by one-based number and type, in checkFailures and on a line after the total; a model error or a quota hold adds no count, and a passing replay has neither [R1] [R2] [R3] [R4] [R5]', async () => {
+  const { cwd } = setup();
+  const rows: Array<[string, Array<string | Partial<CompletionResult>>, Array<[number, string, number]>, number?]> = [
+    ['rb', ['red', 'red', 'red'], [[2, 'output-matches', 3]]],
+    ['rb', ['red', 'blue', 'red'], [[1, 'output-matches', 1], [2, 'output-matches', 2]]],
+    ['rb', ['blue', 'blue', 'blue'], [[1, 'output-matches', 3]]],
+    ['kinds', ['done'], [[1, 'command', 1], [2, 'contains', 1]], 1],
+    ['rb', [{ outcome: 'error', error: 'provider text' }, 'red', 'red'], [[2, 'output-matches', 2]]],
+    ['rb', ['red', { outcome: 'quota', error: 'held' }], [[2, 'output-matches', 1]]],
+    ['rb', ['red and blue'], []],
+  ];
+  for (const [caseId, replies, counts, trials = 3] of rows) {
+    const report = await runTrials([redBlue, twoKinds], new MockProvider({ implementer: replies }), { cwd, trials, runner, caseId });
+    const [first, , total, ...after] = formatTrials(report).split('\n');
+    const want = failures(counts);
+    assert.deepEqual({ json: report.checkFailures, first, total: total?.startsWith('total over'), after }, { json: counts.length ? want.json : undefined, first: `replay of case ${caseId}: not a suite result, no gate`, total: true, after: want.lines }, JSON.stringify(replies));
+  }
+});
+
+test('T0-EVAL-REPLAY-CHECK-COUNTS acceptance 2: a skip-model replay counts the checks it ran; a --trials run without --case has no counts [R1] [R3] [R5]', async () => {
+  const { cwd } = setup();
+  const skipped = await runTrials([redBlue], new MockProvider(), { cwd, trials: 2, runner, caseId: 'rb', skipModel: true });
+  assert.deepEqual(skipped.checkFailures, failures([[1, 'output-matches', 2], [2, 'output-matches', 2]]).json);
+  const all = await runTrials([redBlue], new MockProvider({ implementer: ['red'] }), { cwd, trials: 3, runner });
+  assert.deepEqual(['checkFailures' in all, formatTrials(all).split('\n').length], [false, 2]);
+});

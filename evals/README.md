@@ -103,6 +103,8 @@ checks that exit 0/1. No model-graded opinions.
   checkout cannot be created. `--case` without `--trials` or with
   `--variant` is refused. A replay never stands in for the suite gate or
   the variant keep decision.
+  When a check of the case fails, the report gives its failed runs by
+  check number and type, in `checkFailures` and on a `check failures:` line.
 - A change to `.claude/**`, CLAUDE.md or REVIEW.md is kept when the
   variant run on the agent cases gives `better` or
   `no-measurable-difference`. This is a documented practice, not a gate:
