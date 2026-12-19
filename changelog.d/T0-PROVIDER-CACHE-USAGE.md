@@ -1,0 +1,1 @@
+- T0-PROVIDER-CACHE-USAGE: the `claude-api` and `claude-code` providers report the prompt-cache reads and writes of a completion as `usage.cacheReadTokens` and `usage.cacheWriteTokens` (issue 1200).

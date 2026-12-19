@@ -289,6 +289,29 @@ test('T1-EVAL-TRANSCRIPT-2 acceptance 1: a stream whose result event is is_error
   assert.equal(noResult.error, 'no result event in the stream');
 });
 
+test('T0-PROVIDER-CACHE-USAGE acceptance 1: the API, JSON and stream-json results keep each cache counter that is a nonnegative safe integer, apart from the other, and the other usage fields [R1] [R2]', async () => {
+  const rows: Array<[Record<string, unknown>, Record<string, number>]> = [
+    [{ cache_read_input_tokens: 1200, cache_creation_input_tokens: 300 }, { cacheReadTokens: 1200, cacheWriteTokens: 300 }],
+    [{ cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, { cacheReadTokens: 0, cacheWriteTokens: 0 }],
+    [{}, {}],
+    [{ cache_read_input_tokens: null, cache_creation_input_tokens: 300 }, { cacheWriteTokens: 300 }],
+    [{ cache_read_input_tokens: 1200, cache_creation_input_tokens: -1 }, { cacheReadTokens: 1200 }],
+    [{ cache_read_input_tokens: 1.5, cache_creation_input_tokens: '300' }, {}],
+    [{ cache_read_input_tokens: 2 ** 53, cache_creation_input_tokens: true }, {}],
+  ];
+  for (const [cache, counters] of rows) {
+    const usage = { input_tokens: 10, output_tokens: 5, ...cache };
+    const api = await new ClaudeApiProvider({ client: fakeClaudeClient({ ...claudeMessage([{ type: 'text', text: 'ok' }]), usage }).client }).complete(REQUEST);
+    assert.deepEqual(api.usage, { inputTokens: 10, outputTokens: 5, ...counters }, `claude-api ${JSON.stringify(cache)}`);
+    const result = { type: 'result', is_error: false, result: 'done', usage, total_cost_usd: 0.02 };
+    for (const recordToolCalls of [false, true]) {
+      const stdout = recordToolCalls ? streamOf([STREAM_LINES[0]!, result]) : JSON.stringify(result);
+      const code = await new ClaudeCodeProvider({ runner: scripted(() => ({ stdout })).runner }).complete({ role: 'implementer', system: '', prompt: 'p', effort: 'low', recordToolCalls });
+      assert.deepEqual(code.usage, { inputTokens: 10, outputTokens: 5, costUsd: 0.02, ...counters }, `claude-code recordToolCalls ${recordToolCalls} ${JSON.stringify(cache)}`);
+    }
+  }
+});
+
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 const JSON_ARGV = ['claude', '-p', 'p', '--output-format', 'json'];
 const STREAM_ARGV = ['claude', '-p', 'p', '--output-format', 'stream-json', '--verbose'];

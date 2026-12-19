@@ -18,7 +18,7 @@
  */
 import { detectQuotaHold } from '../core/parse-guard.ts';
 import type { CompletionRequest, CompletionResult, ModelProvider } from './types.ts';
-import { extractJson, newInvocationId } from './types.ts';
+import { cacheUsage, extractJson, newInvocationId } from './types.ts';
 
 export interface ClaudeApiOptions {
   apiKey?: string;
@@ -110,7 +110,7 @@ export class ClaudeApiProvider implements ModelProvider {
       const usage = {
         inputTokens: message.usage.input_tokens,
         outputTokens: message.usage.output_tokens,
-        cacheReadTokens: message.usage.cache_read_input_tokens ?? undefined,
+        ...cacheUsage(message.usage),
       };
       const durationMs = Date.now() - started;
       if (message.stop_reason === 'refusal') {
