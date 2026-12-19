@@ -79,6 +79,7 @@ test('T1-CI-SHARD acceptance 3 - one concurrency group per pull request cancels 
   assert.deepEqual(wf.on, {
     push: { branches: ['main', 'master'], 'paths-ignore': ['docs/**', 'intent/**', 'plans/**', 'specs/**', 'CHANGELOG.md', 'README.md'] },
     pull_request: null,
+    merge_group: { types: ['checks_requested'] },
   });
   assert.deepEqual(wf.permissions, { contents: 'read' });
 });
