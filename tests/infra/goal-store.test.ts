@@ -76,19 +76,33 @@ describe('state/goal-store', () => {
     assert.equal(store.listReleases().length, 1);
   });
 
-  it('recover() removes interrupted temporary writes across the state tree', () => {
+  it('recover() removes interrupted temporary writes across the state tree', (t) => {
+    const dir = tmpDir();
+    t.after(() => cleanup(dir));
+    const paths = ensureStatePaths(statePathsFromRoot(path.join(dir, '.aidlc')));
+    const store = new GoalStore(paths);
+    store.saveGoal(makeGoal('goal-a'));
+    store.saveCardRun(makeCardRun('goal-a', 'T1-ALPHA'));
+    store.saveRelease(ReleaseAttempt.parse({ id: 'rel-1', goalId: 'goal-a', generation: 0, target: 'staging', state: 'PREPARE', startedAt: iso(), deadline: iso(3 * 60 * 60 * 1000), updatedAt: iso() }));
+    const durable = [store.goalFile('goal-a'), store.cardFile('goal-a', 'T1-ALPHA'), store.releaseFile('rel-1')];
+    const bytes = durable.map((f) => readFileSync(f));
     const leftovers = [
       path.join(paths.goals, 'goal-a.json.tmp-1-0123abcd'),
       path.join(paths.cards, 'goal-a', 'T1-ALPHA.json.tmp-2-0123abcd'),
       path.join(paths.releases, 'rel-1.json.tmp-3-0123abcd'),
+      path.join(paths.operations, 'op-1.json.tmp-4-0123abcd'),
+      path.join(paths.leases, 'T1-ALPHA.json.tmp-5-0123abcd'),
+      path.join(paths.reviewQueue, 'T1-ALPHA.json.tmp-6-0123abcd'),
     ];
-    for (const f of leftovers) writeFileSync(f, '{', 'utf8');
+    // A durable record's sibling holds that record without its last newline: adopting it keeps the id and changes the bytes.
+    for (const [i, f] of leftovers.entries()) writeFileSync(f, bytes[i]?.subarray(0, -1) ?? '{');
     const { interrupted } = store.recover();
     assert.deepEqual(interrupted.sort(), leftovers.sort());
     for (const f of leftovers) assert.equal(existsSync(f), false);
     // durable records untouched
     assert.equal(store.getGoal('goal-a')?.id, 'goal-a');
     assert.equal(store.getCardRun('goal-a', 'T1-ALPHA')?.cardId, 'T1-ALPHA');
+    assert.deepEqual(durable.map((f) => readFileSync(f)), bytes);
     assert.deepEqual(store.recover().interrupted, []);
   });
 });
