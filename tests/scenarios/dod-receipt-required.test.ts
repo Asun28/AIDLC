@@ -427,9 +427,41 @@ describe('T0-DOD-RECEIPT-REQUIRED: stored receipts and not-counted attempts are 
   });
 });
 
+describe('T0-RED-RECEIPT-NONBLANK: a tdd success checks the RED receipt it would record [R1] [R2] [R3]', () => {
+  const ok = { outcome: 'success', dodReceipt: 'dod:1', candidateSha: 'sha-1' } as const;
+  const redMsg = 'a successful attempt on tdd card T0-DR needs a RED receipt: the one it would record, the attempt\'s or else the run\'s, is missing or blank, and nothing was recorded; record it again with --red-receipt "<sha>:<test>"';
+  const ROWS: [string, string | undefined, string | undefined, string | undefined, string][] = [
+    ['none stored, two spaces given', undefined, '  ', ' red:2 ', ' red:2 '],
+    ['red:1 stored, an empty string given', 'red:1', '', undefined, 'red:1'],
+    ['a space and U+00A0 stored, none given', ' \u00a0', undefined, 'red:2', 'red:2'],
+  ];
+  for (const [name, stored, given, retry, kept] of ROWS) {
+    it(`${name}: refused with nothing recorded, then a corrected retry closes [acceptance 1] [acceptance 2]`, (t) => {
+      const c = atBuild(t);
+      if (stored !== undefined) c.patch((run) => ({ ...run, redReceipt: stored }));
+      refused(c, () => c.attempt({ ...ok, redReceipt: given }), redMsg, name);
+      assert.equal(c.attempt({ ...ok, redReceipt: retry }).redReceipt, kept, name);
+      assert.equal(c.next().directive.kind, 'close', name);
+    });
+  }
+  it('an event an earlier command owes is journaled before the refusal [acceptance 3]', (t) => {
+    const c = atBuild(t);
+    assert.match(String(failingAppend('ATTEMPT_FINISHED', () => c.attempt({ outcome: 'fail', cause: 'red' }))), /EIO: injected/);
+    const before = c.bytes();
+    assert.throws(() => c.attempt({ ...ok, redReceipt: ' ' }), (e: Error) => e.message === redMsg);
+    assert.equal(c.bytes(), before, 'the delivery writes nothing to the run');
+    assert.deepEqual(c.ofType('ATTEMPT_FINISHED').map((e) => e.data['outcome']), ['fail']);
+    assert.equal(c.attempt({ ...ok, redReceipt: 'red:1' }).effort?.terminal, 'succeeded');
+  });
+  it('non-tdd, failed and not-counted attempts store a blank RED receipt as before [acceptance 4]', (t) => {
+    assert.equal(atBuild(t, 'T0-DRN').attempt({ ...ok, redReceipt: '  ' }).redReceipt, '  ');
+    for (const input of [{ outcome: 'fail', cause: 'red', redReceipt: '' }, { outcome: 'not-counted', notCountedReason: 'expected-red', redReceipt: ' ' }] as const) assert.equal(atBuild(t).attempt(input).redReceipt, input.redReceipt);
+  });
+});
+
 describe('T0-DOD-RECEIPT-REQUIRED: the documents and both card-loop copies [R7] [R8]', () => {
   const lf = (file: string) => readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
-  const RED = 'A success attempt on a `tdd: true` card is refused when neither the stored run nor the attempt carries a RED receipt: `aidlc card attempt` names the missing RED receipt and records nothing (no attempt, no effort change, no candidate), so record the success again with `--red-receipt`.';
+  const RED = 'A success attempt on a `tdd: true` card is refused when the RED receipt it would record is missing, empty or only white space (card T0-RED-RECEIPT-NONBLANK, issue 1189). That receipt is the attempt\'s `--red-receipt`, else the stored run\'s. `aidlc card attempt` names the missing RED receipt and records nothing (no attempt, no effort change, no candidate), so record the success again with `--red-receipt`. A non-blank RED receipt is stored as given.';
   const STOP = 'A repair attempt that a review fix opened and that is still running when such a failure stops the ladder stays in the stopped episode, and `aidlc card attempt` refuses to finish it with any outcome, naming the stop (card T0-RUNNING-REPAIR-STOP): a success recorded after the stop would otherwise turn the stopped episode back into a succeeded one.';
   const D = "A success attempt is also refused when it carries no DoD receipt, or one that is empty or only white space, whatever receipt the stored run holds (card T0-DOD-RECEIPT-REQUIRED): `aidlc card attempt` names the missing DoD receipt and records no attempt or attempt evidence, so record the success again with `--dod-receipt`, the DoD command with its exit code and counts; this refusal comes after every other check the attempt makes before it is recorded (the missing RED receipt, a stopped or succeeded episode, a dirty worktree and a withdrawn candidate among them, each with its own message), and on a card with no run yet the command still creates the run first. The receipt is the session's statement of the DoD result. A successful attempt requires a string that is non-blank under `String.prototype.trim`; the original string is stored without verifying its reported result. SHIP readiness continues to use the stored receipt's truthiness.";
   const ENTRY = '- T0-DOD-RECEIPT-REQUIRED (bugfix, audit item F15): a successful attempt is refused when it carries no DoD receipt, or one that is empty or only white space, whatever receipt the stored run holds: `aidlc card attempt --outcome success` without `--dod-receipt`, and every call of `CardRunner.recordAttempt` with the outcome `success`. The refusal records no attempt or attempt evidence (no attempt, neither the running one nor an implicit one, no effort change, candidate, DoD or RED receipt, `ATTEMPT_STARTED` or `ATTEMPT_FINISHED`); an event an earlier command owes is still delivered first, and on a card with no run yet `aidlc card attempt` still creates the run and its `CARD_DISPATCHED` event before the check. It comes after every existing refusal of the attempt, which keep their messages, and before the attempt is written. Before this card, when the other checks of the attempt passed, such a success was recorded with the generated receipt `dod:<timestamp>`, or with the empty or white-space text as given: a generated receipt or one of white space counted as present for the SHIP readiness although no DoD result was stated, and an empty one counted as absent, so the card stayed in BUILD with a succeeded episode and the next success was refused. A non-blank receipt is stored as given, and failed and not-counted attempts need none, as before; stored runs keep their receipts and are read as before. The build directives name `--dod-receipt "<command: exit code and counts>"`, both `card-loop.md` copies show it on the success command, and the help of `aidlc card attempt` says the option is required on success. The heartbeat comment of `CardRunner.next` no longer says that the controller renews the goal lease.';
