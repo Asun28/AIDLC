@@ -473,6 +473,12 @@ export interface EvalTrialsReport {
 const variantNames = (ref: string): TrialNames => ({ before: JSON.stringify(ref), after: 'HEAD', first: 'pass rate', noVerdict: 'quota holds', errors: 'model errors' });
 const DIFFERS_NOTE = 'the prompt or checks differ at the ref; both sides ran the HEAD copy';
 
+/** The warning (card T0-EVAL-LOST-CASE-WARNING) naming the count and at most three ids, in case order, of the `cases` of a complete comparison that passed every ref trial and failed every HEAD trial; empty with none. */
+export function lostCaseWarning(cases: EvalTrialsReport['cases'], ref: string): string {
+  const lost = cases.filter((c) => !!c.variant && c.variant.passed === c.variant.trials && c.head.passed === 0).map((c) => JSON.stringify(c.id));
+  return lost.length ? `; warning: ${lost.length} case${lost.length > 1 ? 's' : ''} passed every ${JSON.stringify(ref)} trial and failed every HEAD trial: ${lost.slice(0, 3).join(', ')}${lost.length > 3 ? ` and ${lost.length - 3} more` : ''}` : '';
+}
+
 /** The commit `ref` names in `cwd`, or undefined when it names none. */
 function commitOf(ref: string, cwd: string): string | undefined {
   const r = git(['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], cwd);
@@ -585,6 +591,8 @@ export async function runTrials(cases: EvalCase[], provider: ModelProvider, opti
     Object.assign(report, compareTrials(side(other.total), side(head!.total), variantNames(named!.ref)));
     // A stop at a checkout leaves the last trial incomplete, so no verdict stands (card T0-EVAL-PARTIAL-TRIAL).
     if (checkoutError !== undefined) Object.assign(report, { verdict: 'inconclusive', reason: 'a temporary checkout could not be created, so the run stopped before its trials were complete' });
+    // Card T0-EVAL-LOST-CASE-WARNING: a better or flat verdict still names the cases HEAD lost.
+    if (report.verdict === 'better' || report.verdict === 'no-measurable-difference') report.reason += lostCaseWarning(report.cases, named!.ref);
   }
   if (checkoutError !== undefined) report.checkoutError = checkoutError;
   if (left.length) report.left = left;

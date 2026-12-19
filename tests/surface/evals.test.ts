@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EvalCase, formatTrials, loadEvals, realPathRule, removeDir, runEval, runSuite, runTrials, type EvalTrialsReport, type TrialFigures } from '../../src/evals/runner.ts';
+import { EvalCase, formatTrials, loadEvals, lostCaseWarning, realPathRule, removeDir, runEval, runSuite, runTrials, type EvalTrialsReport, type TrialFigures } from '../../src/evals/runner.ts';
 import { MockProvider } from '../../src/providers/mock.ts';
 import { ClaudeApiProvider, type ClaudeMessagesClient } from '../../src/providers/claude-api.ts';
 import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
@@ -850,6 +850,39 @@ test('T0-EVAL-PARTIAL-TRIAL acceptance 1: a variant run stopped by a temporary c
       }
     });
   }
+});
+
+type Row = [string, string, string];
+/** Cases checked by `^ok$`; a row holds a case id and its HEAD and HEAD~1 answers per trial (`1` is `ok`), and call `err` (0-based) errs. */
+function lostRun(cwd: string, rows: Row[], options: { trials?: number; err?: number; caseId?: string } = {}) {
+  const { trials = 3, err, caseId } = options;
+  const replies = Array.from({ length: trials }, (_, t) => rows.flatMap(([, h, r]) => [h[t], r[t]])).flat().map((p, k) => (k === err ? { outcome: 'error' as const, error: 'x' } : p === '1' ? 'ok' : 'no'));
+  const cases = rows.map(([id]) => EvalCase.parse({ id, prompt: 'do it', checks: [{ type: 'output-matches', pattern: '^ok$' }] }));
+  return runTrials(cases, new MockProvider({ implementer: replies }), { cwd, trials, runner, ...(caseId ? { caseId } : { variant: 'HEAD~1' }) });
+}
+
+test('T0-EVAL-LOST-CASE-WARNING acceptance 1: a variant run that gives better or no-measurable-difference appends the warning to its reason; an incomplete run or a replay adds none [R1] [R4]', async () => {
+  const { cwd } = twoCommits();
+  const warn = '; warning: 1 case passed every "HEAD~1" trial and failed every HEAD trial: "retained"';
+  const rows: Array<{ cases: Row[]; verdict: string; reason: string; trials?: number; err?: number }> = [
+    { cases: [['retained', '000', '111'], ['extra1', '111', '000'], ['extra2', '111', '000']], verdict: 'better', reason: `pass rate 0.67 to 0.67 HEAD, 0.33 to 0.33 "HEAD~1": the ranges do not overlap${warn}` },
+    { cases: [['retained', '000', '111'], ['extra1', '111', '000']], verdict: 'no-measurable-difference', reason: `the pass rate ranges overlap or are not scored on both sides${warn}` },
+    { cases: [['retained', '000', '111']], err: 0, verdict: 'inconclusive', reason: 'HEAD has 0 quota holds and 1 model errors over its trials' },
+    { cases: [['retained', '00', '11']], trials: 2, verdict: 'inconclusive', reason: '"HEAD~1" has 2 trials, fewer than the 3 a verdict needs; HEAD has 2 trials, fewer than the 3 a verdict needs' },
+  ];
+  for (const { cases, verdict, reason, ...options } of rows) {
+    const report = await lostRun(cwd, cases, options);
+    assert.deepEqual([report.verdict, report.reason, formatTrials(report).endsWith(`: ${verdict}: ${reason}`)], [verdict, reason, true], cases.map((c) => c[0]).join());
+  }
+  const replay = await lostRun(cwd, [['retained', '000', '000']], { caseId: 'retained' });
+  assert.deepEqual(['verdict', 'reason'].filter((k) => k in replay), []);
+});
+
+test('T0-EVAL-LOST-CASE-WARNING acceptance 2: the warning gives the count and the first three ids in case order of the cases that passed every ref trial and failed every HEAD trial [R2] [R3]', () => {
+  const row = (id: string, h: number, r: number) => ({ id, head: side(h, 3, h / 3), variant: side(r, 3, r / 3) });
+  const partial = [row('p', 1, 3), row('q', 0, 2), row('g', 3, 0), { id: 'h', head: side(0, 3, 0) }];
+  assert.equal(lostCaseWarning([row('b', 0, 3), ...partial, row('a', 0, 3), row('d', 0, 3), row('c', 0, 3)], 'main'), '; warning: 4 cases passed every "main" trial and failed every HEAD trial: "b", "a", "d" and 1 more');
+  assert.equal(lostCaseWarning(partial, 'main'), '');
 });
 
 /** Ten cases e0 to e9, each passing on the answer `ok`. */

@@ -1,0 +1,1 @@
+- T0-EVAL-LOST-CASE-WARNING (issue 1205): an `aidlc evals run --variant` verdict of `better` or `no-measurable-difference` warns in its reason of each case that passed every ref trial and failed every HEAD trial.
