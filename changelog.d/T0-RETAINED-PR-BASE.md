@@ -1,0 +1,1 @@
+- T0-RETAINED-PR-BASE: A CI resume refuses a retained pull request that GitHub reports MERGED into another base or none, so the card stops instead of closing on a merge into the wrong branch (issue 1211).
