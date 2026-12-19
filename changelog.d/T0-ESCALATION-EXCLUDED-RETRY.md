@@ -1,0 +1,1 @@
+- T0-ESCALATION-EXCLUDED-RETRY (issue 1225): an escalated attempt that a quota wait or a tool outage ends as not counted no longer ends the effort episode as `escalation-failed`; the next step offers the escalation again at the same effort and ladder number.

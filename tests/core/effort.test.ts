@@ -148,6 +148,26 @@ describe('effort episodes (MA2 / Q25)', () => {
     assert.equal(ep.escalationUsed, false);
   });
 
+  test('T0-ESCALATION-EXCLUDED-RETRY: an escalation ended by a quota wait or a tool outage runs again; a failed one ends the episode', () => {
+    let ep = fail(fail(fail(createEpisode('t', 'implementer', 'medium', GPT), 1, 'a', true), 2, 'b', true), 3, 'c', true);
+    const escalation = { action: 'attempt', effort: 'high', n: 4, escalated: true };
+    for (const [i, reason] of (['quota', 'tool-outage'] as const).entries()) {
+      assert.deepEqual(nextEffortAction(ep, JUSTIFIED), escalation, `before ${reason}`);
+      const running = startAttempt(ep, 'high', addMs(T0, (4 + i) * 60_000));
+      ep = finishAttempt(running, { finishedAt: addMs(T0, (4 + i) * 60_000 + 30_000), outcome: 'not-counted', notCountedReason: reason });
+      assert.equal(countedAttempts(ep).length, 3, `counted after ${reason}`);
+      assert.deepEqual(nextEffortAction(ep, JUSTIFIED), escalation, `after ${reason}`);
+      assert.equal(nextEffortAction(ep, { harderProblem: true, limitsPermit: false }).action, 'stop', `limits after ${reason}`);
+      const shipStep = afterShipFailure(running, 'ship dod-failed: x', JUSTIFIED);
+      assert.deepEqual([running.escalationUsed, repairAction(running, JUSTIFIED), shipStep.action, shipStep.episode.terminal], [true, escalation, escalation, undefined], `running (${reason})`);
+    }
+    ep = fail(ep, 6, 'd', true, 'high');
+    assert.equal(countedAttempts(ep).length, 4);
+    assert.equal(ep.terminal, 'escalation-failed');
+    const next = nextEffortAction(ep, JUSTIFIED);
+    assert.equal(next.action === 'stop' && next.reason, 'escalation-failed');
+  });
+
   test('R12: only DoD failures count toward the ladder; a review-blocked success reopens the episode without spending an attempt', () => {
     let ep = createEpisode('t', 'implementer', 'medium', GPT);
     for (let i = 0; i < 4; i++) {
