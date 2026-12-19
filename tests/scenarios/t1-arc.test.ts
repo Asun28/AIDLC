@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFixture, writeCard, driveCardToDone, goalForCards, T0 } from './_harness.ts';
@@ -190,5 +190,43 @@ test('a prerequisite the registry no longer records is a required gap, never clo
     assert.match(fx.goal(goal.id).stop?.detail ?? '', /required gaps remain/, 'an id the registry does not record is an open gap, not a closed prerequisite');
   } finally {
     fx.cleanup();
+  }
+});
+
+test('a projected card missing from the registry waits by name and resumes its step once restored, never closed by its absence (issue 1201)', () => {
+  for (const build of [false, true]) {
+    const fx = makeFixture();
+    try {
+      const a = writeCard(fx, { id: 'T1-A', title: 'a', allowPaths: ['src/a.ts'] });
+      const b = writeCard(fx, { id: 'T1-B', title: 'b', allowPaths: ['src/b.ts'] });
+      writeCard(fx, { id: 'T1-M', title: 'm', allowPaths: ['src/m.ts'] });
+      const valid = readFileSync(a, 'utf8');
+      const incomplete = () => writeFileSync(a, '---\nid: T1-A\n---\n');
+      const goal = goalForCards(fx, ['T1-A', 'T1-B', 'T1-M'], { size: 'T1' });
+      writeCard(fx, { id: 'T1-M', title: 'm, merged elsewhere', status: 'merged', allowPaths: ['src/m.ts'] });
+      incomplete();
+      const other = fx.controller.next(goal.id);
+      assert.equal(other.kind === 'run-card' && other.cardId, 'T1-B', `other ready work stays eligible: ${other.narration}`);
+      driveCardToDone(fx, goal.id, 'T1-B');
+      rmSync(b);
+      writeFileSync(a, valid);
+      if (build) [1, 2].reduce((run) => fx.runner().next(fx.goal(goal.id), fx.card('T1-A'), run).run, fx.controller.ensureCardRun(fx.goal(goal.id), 'T1-A'));
+      const before = fx.controller.next(goal.id);
+      assert.equal(before.kind === 'wait' ? before.on : before.kind, build ? 'T1-A:BUILD' : 'run-card', 'the row of the issue table');
+      const saved = () => [readFileSync(fx.store.goalFile(goal.id), 'utf8'), fx.events(goal.id).length];
+      const was = saved();
+      incomplete();
+      const held = fx.controller.next(goal.id);
+      assert.deepEqual(saved(), was, 'the wait writes no goal record and journals nothing');
+      assert.equal(held.kind === 'wait' && held.on, 'registry:T1-A', `T1-A only: T1-B merged in this goal, T1-M in the registry: ${held.narration}`);
+      assert.match(held.narration, /restore each card file in specs\/tasks.*aidlc goal amend/);
+      writeFileSync(a, valid);
+      assert.deepEqual(fx.controller.next(goal.id), before, 'restoring the file resumes the step');
+      incomplete();
+      fx.store.saveGoal({ ...fx.goal(goal.id), cards: ['T1-B', 'T1-M'] });
+      assert.equal(fx.controller.next(goal.id).kind, 'verify-arc', 'a card removed from the projection is not waited on');
+    } finally {
+      fx.cleanup();
+    }
   }
 });
