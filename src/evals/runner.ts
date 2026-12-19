@@ -591,6 +591,8 @@ export async function runTrials(cases: EvalCase[], provider: ModelProvider, opti
     Object.assign(report, compareTrials(side(other.total), side(head!.total), variantNames(named!.ref)));
     // A stop at a checkout leaves the last trial incomplete, so no verdict stands (card T0-EVAL-PARTIAL-TRIAL).
     if (checkoutError !== undefined) Object.assign(report, { verdict: 'inconclusive', reason: 'a temporary checkout could not be created, so the run stopped before its trials were complete' });
+    // Card T0-EVAL-LOST-CASE-WARNING: a better or flat verdict still names the cases HEAD lost.
+    if (report.verdict === 'better' || report.verdict === 'no-measurable-difference') report.reason += lostCaseWarning(report.cases, named!.ref);
   }
   if (checkoutError !== undefined) report.checkoutError = checkoutError;
   if (left.length) report.left = left;
