@@ -73,3 +73,44 @@ npm run typecheck && node --test tests/infra/git.test.ts tests/surface/test-git-
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1227/`, Windows, Node 22.23.1. Prototype: 43 lines (helpers.ts 9, git.test.ts 34); budget 55 is 128% of it. RED: 3 of 3 new tests fail (`red.txt`). DoD exit 0 in 92 s: check:tree 470 of 470, the three files 60 of 60 (`dod.txt`). M1 to M5 fail as item 5 states (`mutants.txt`). The 19 importers of `git`: 462 tests on the base, 465 on the prototype, 11 skipped and 0 failed in each. All 213 importers of helpers.ts: 4658 and 4661 tests, 49 skipped and 0 failed in each. Only the new tests differ by name (`importers-compare.txt`).
+
+## PR summary
+### What
+The shared test `git` helper starts git without any inherited `GIT_` variable. A parent's `GIT_DIR` or `GIT_INDEX_FILE` no longer moves it out of its fixture repository.
+### Why / Intent
+Issue 1227: a git hook exports `GIT_INDEX_FILE` and `GIT_AUTHOR_*`, so tests run from a hook staged into the outer index. A list of three names was not taken: `GIT_AUTHOR_NAME` also replaces the fixed author.
+### How / Behaviour
+`git` in `tests/infra/helpers.ts` passes a copy of `process.env` without each name that starts with `GIT_` in any letter case. Windows git reads the names in any case.
+### System impact
+Only test code changes. Production git under `src/` keeps its environment.
+CLI/API/state compatibility: Not applicable: the helper keeps its signature, arguments and options.
+Performance and resource lifetime: one environment copy for each helper call.
+Concurrency and locking: Not applicable: `process.env` does not change.
+### Security
+Permissions and trust boundaries: Not applicable. Untrusted input: Not applicable.
+Secrets and personal data: none. Dependency changes: none.
+### Tests and review
+A new describe in `tests/infra/git.test.ts` sets three rows of `GIT_` names to an outer repository. Each row checks the repository, the index, the author and `process.env`.
+Failure cases: mutants M1 to M5 of acceptance 5 each fail a row.
+Evidence and verification limits: see the Attempt evidence. Row (c) fails on the base only on Windows.
+### Risk
+Low: a test relying on an inherited `GIT_` name would now fail; none of the 213 helper importers does.
+Failure and detection: such a test fails with the git error in its assertion message.
+Rollback and state recovery: revert the commit; no state.
+### Ownership
+Card T0-TEST-GIT-ENV-ISOLATION, goal g-20261219141625-86590f, issue 1227.
+### Docs
+Not applicable: no document states the helper's environment.
+
+## Attempt evidence
+Windows 11, base 7adc993c. RED on dcd75dbc: 3 of 3 rows fail as item 2 states. Files: `_local/lanes/T0-TEST-GIT-ENV-ISOLATION/`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1-4 | describe `T0-TEST-GIT-ENV-ISOLATION`, rows (a) to (c) | 3 pass |
+| 5 | M1 and M3 fail rows (a) to (c) at item 2; M2 fails row (c) at item 2; M4 fails each row at item 4; M5 fails row (a) at item 3 (`mutants.txt`) | 5 of 5 killed |
+| 6 | 19 importers: 462 tests, 451 pass, 11 skip on the base; 465, 454, 11 on the candidate; 0 fail in each. All 213: 4659 and 4662 tests, 49 skip, 0 fail. Only the new tests differ (`git19-compare.txt`, `importers-compare.txt`) | pass |
+| 7 | reviewer, R3 | pending |
+| 8 | DoD exit 0: check:tree 470 of 470, then the three files 60 of 60 (`dod-1.log`) | pass |
+
+Guard sweep: the one guard is the `GIT_` filter. Its loosened forms are M2, M3 and M5, each killed as item 5 states.
