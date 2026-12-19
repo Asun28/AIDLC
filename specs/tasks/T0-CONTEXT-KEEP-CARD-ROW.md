@@ -56,3 +56,33 @@ npm run typecheck && node --test tests/core/context-pack.test.ts tests/scenarios
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 and 7 pass; on abc7afb2 item 1 fails.
+
+## PR summary
+### What
+A context pack that shortens an Order of work plan section keeps the card's own row whole.
+### Why / Intent
+Issue 1199: the code-point prefix cut a late card row, so the agent lost its own step.
+### How / Behaviour
+With anchor `order-of-work` and one unfenced `<n>. <card id>:` row the prefix would cut, the section is the heading, the lines that fit, `[...]` and the row. Otherwise the prefix stays.
+### System impact
+Only `contextPack` changes. `loadContextPack` shares one fence regex and close rule with the row search.
+### Security
+No new input, file read or command. Plan text stays JSON data.
+### Tests and review
+Two new tests in tests/core/context-pack.test.ts. Eight mutants each fail a test. R3 reviews the candidate.
+### Risk
+Low. Other anchors and packs that fit are byte-identical.
+### Ownership
+The aidlc loop, card T0-CONTEXT-KEEP-CARD-ROW.
+### Docs
+docs/OPERATIONS.md gains one paragraph. One changelog fragment.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | acceptance 1 test; RED on f3dc3fa0 (planSection prefix, not the row) | pass |
+| 2, 3 | acceptance 1 and 2 tests | pass |
+| 4 | tests/scenarios/context-pack.test.ts fenced-heading test; diff | pass |
+| 5 | Guard sweep: M1 anchor, M2 one row, M3 fence, M4 literal id, M5 cut, M6 fit of heading+marker+row, M7 kept lines, M8 fence close; each KILLED | 8/8 |
+| 6 | docs/OPERATIONS.md paragraph after the budget paragraph; fragment | done |
+| 7 | `npm run typecheck` (DoD arm 1) | pass |
