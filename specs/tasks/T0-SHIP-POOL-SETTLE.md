@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-POOL-SETTLE
 title: "aidlc card close and aidlc card next at CLOSE or DONE release the review-pool request that a merged ship left running (issue 1033)"
-status: todo
+status: merged
 branch: T0-SHIP-POOL-SETTLE
 worktree: D:\wt\AIDLC\T0-SHIP-POOL-SETTLE
 allow_paths:
