@@ -308,7 +308,7 @@ export class ReleaseRunner {
 
     // Environment ownership for external mutation states.
     if (['STAGE', 'APPLY', 'RECOVER'].includes(attempt.state) && attempt.environment) {
-      const claim = this.leases.claim(resourceKeys.environment(attempt.environment), { operation: `release:${attempt.id}`, now });
+      const claim = this.leases.claim(resourceKeys.environment(attempt.environment), { operation: `release:${attempt.id}`, sameOperation: true, now });
       if (claim.status === 'held') return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `environment:${attempt.environment}`, until: claim.lease.expiresAt, narration: `Environment ${attempt.environment} is owned by ${claim.lease.owner.session}; deployment serialises by environment.` } };
       if (claim.status === 'expired') {
         return this.saveStop(attempt, makeStop('ownership', `environment ${attempt.environment} has an expired lease from ${claim.lease.owner.session}`, 'reconcile the previous controller before taking over', { at: now, global: false }), attempt.disposition);

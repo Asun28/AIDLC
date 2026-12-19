@@ -69,8 +69,8 @@ export class LeaseStore {
     return readJson(this.file(resourceKey), Lease) ?? readJson(this.releasedFile(resourceKey), Lease);
   }
 
-  /** Try to claim or renew. Never takes over silently. */
-  claim(resourceKey: string, options: { ttlMs?: number; operation?: string; actor?: ActorIdentity; now?: string } = {}): ClaimResult {
+  /** Try to claim or renew. Never takes over silently. With `sameOperation`, a lease of the same owner for another operation is held or expired as another owner's is. */
+  claim(resourceKey: string, options: { ttlMs?: number; operation?: string; sameOperation?: boolean; actor?: ActorIdentity; now?: string } = {}): ClaimResult {
     const actor = options.actor ?? currentActor();
     const now = options.now ?? nowIso();
     const ttl = options.ttlMs ?? DEFAULT_LEASE_TTL_MS;
@@ -78,7 +78,7 @@ export class LeaseStore {
     this.update(resourceKey, (existing) => {
       if (!existing || existing.released) {
         result = { status: 'acquired', lease: { resourceKey, generation: existing ? existing.generation + 1 : 0, owner: actor, operation: options.operation, acquiredAt: now, heartbeatAt: now, expiresAt: addMs(now, ttl), released: false } };
-      } else if (sameLeaseOwner(existing.owner, actor)) {
+      } else if (sameLeaseOwner(existing.owner, actor) && (!options.sameOperation || existing.operation === options.operation)) {
         result = { status: 'renewed', lease: { ...existing, operation: options.operation ?? existing.operation, heartbeatAt: now, expiresAt: addMs(now, ttl) } };
       } else {
         result = Date.parse(existing.expiresAt) < Date.parse(now) ? { status: 'expired', lease: existing, expired: true } : { status: 'held', lease: existing, expired: false };

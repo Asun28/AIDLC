@@ -1,0 +1,1 @@
+- T0-RELEASE-ATTEMPT-LEASE: `aidlc release next` makes a release attempt wait on an environment whose live lease another attempt of the same session holds, and stop with STOP/ownership when that lease has expired (issue 1210).
