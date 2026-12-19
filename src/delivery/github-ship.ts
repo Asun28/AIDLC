@@ -540,7 +540,8 @@ export class GitHubShipPath implements ShipPath {
       if (!viewed.success) return refused(`view does not parse: ${viewed.error.issues.map((i) => `${i.path.join('.') || 'view'} ${i.message}`).join('; ')}`);
       const pr = viewed.data;
       if (pr.number !== resumePr) return refused(`view names PR #${pr.number}`);
-      if (pr.state === 'MERGED') {
+      // A MERGED view counts only into the normalised base; another base or none is refused below (card T0-RETAINED-PR-BASE).
+      if (pr.state === 'MERGED' && pr.baseRefName === base) {
         log.push(`PR #${resumePr} already MERGED`, '[SAGA-DONE]');
         return { ...classifyShipOutput(this.receipt(log, 0, started)), resumeCommand: undefined, prNumber: resumePr };
       }
