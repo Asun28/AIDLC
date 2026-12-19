@@ -62,3 +62,11 @@ npm run typecheck && node --test tests/surface/pilot-boundary.test.ts tests/surf
 ```
 - Expected exit code: 0
 - Assertion: the 15 tests of arm 2 pass, and the probe prints the frozen expected lines.
+
+## Attempt evidence
+| Check | Result |
+|---|---|
+| RED: expected line and probe line added, `http.server` stand-in kept | `reset 200/404 0`, exit 1 |
+| GREEN: inline `socketserver` stand-in | `reset 200/000 52`, exit 0; every other line equals the base run |
+| Guard sweep E10: `except` body of `pipe` set to `pass` | `reset 200/000 28`, exit 1 after 30 s |
+| Guard: the `GET /reset ` prefix test, loosened to always reset | equivalent in effect: the `egress` 200/200 line would fail; not run |
