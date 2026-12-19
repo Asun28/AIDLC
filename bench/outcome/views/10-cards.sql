@@ -29,7 +29,7 @@ SELECT id, arg_max(last_card, steps) AS last_card, max(steps) AS steps FROM chai
 -- Failed card attempts over card attempts.
 CREATE OR REPLACE VIEW summary_successor_rate AS
 SELECT count(*) AS card_attempts, count(*) FILTER (WHERE failed) AS failed, count(*) FILTER (WHERE merged) AS merged,
-  count(*) FILTER (WHERE failed) / count(*) AS successor_rate
+  count(*) FILTER (WHERE failed) / nullif(count(*), 0) AS successor_rate
 FROM card_attempts;
 
 -- Card T0-OUTCOME-WEEKLY. An entry is a formal pass or block whose requestedAt reads as a timestamp; a run is one goalId

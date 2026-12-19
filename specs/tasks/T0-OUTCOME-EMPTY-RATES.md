@@ -73,3 +73,44 @@ npm run typecheck && node --test tests/surface/outcome-github.test.ts tests/surf
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass with DuckDB present and `skipped 0`, and so does the fragment test of item 6.
+
+## PR summary
+### What
+`bench/outcome` gives null `successor_rate`, `pr_success_rate` and `pr_success_rate_strict` when no card has run. `run.ts` on an empty state now exits 0 and writes its summary.
+### Why / Intent
+Issue 1208: each rate divided 0 by 0, DuckDB printed `NaN`, and the strict JSON parse failed the run with exit 1.
+### How / Behaviour
+Each of the three denominators is `nullif(count(*), 0)`. A null rate means no sample; 0 still means a measured rate of 0. The JSON parse stays strict.
+### System impact
+Only `bench/outcome/views/10-cards.sql` and `30-github.sql` change; no view gains or loses a column.
+CLI/API/state compatibility: a rate over no card attempt is null, where the run failed before. No other value changes.
+Performance and resource lifetime: Not applicable: three divisions change; no new process or file.
+Concurrency and locking: Not applicable: the views are read-only.
+### Security
+Permissions and trust boundaries: Not applicable: no new path. Untrusted input: Not applicable: no new input.
+Secrets and personal data: the tests use hand-written records. Dependency changes: none.
+### Tests and review
+`outcome-github.test.ts` adds acceptance 1: an empty state, with and without the stand-in gh, gives null rates and zero counts.
+T1-OUTCOME-SUMMARY acceptance 2 now fails a run with a month-13 `requestedAt`, and checks a measured `successor_rate` of 0.
+Evidence and verification limits: DoD exit 0 with DuckDB 1.5.6 on Windows, skipped 0. R3 reviews the candidate; CI runs the full suite.
+### Risk
+Low. A reader that expected a number for an empty sample now gets null.
+Failure and detection: a NaN from any other view still fails the run with exit 1.
+Rollback and state recovery: revert the commit; the views hold no state.
+### Ownership
+Card T0-OUTCOME-EMPTY-RATES, goal g-20261219124459-ea9095, issue 1208.
+### Docs
+`bench/outcome/README.md` lines 64 and 174 state the null rates. A changelog fragment states the change.
+
+## Attempt evidence
+RED on 2533a483: acceptance 1 exits 1, `JSON.parse` rejects `"successor_rate":NaN`; item 3 passes on the base SQL.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | outcome-github.test.ts `T0-OUTCOME-EMPTY-RATES acceptance 1` | pass |
+| 2 | T1-OUTCOME-INGEST 5, T1-OUTCOME-GITHUB and -2 tests, T1-OUTCOME-SUMMARY 2 (rate 0) | pass |
+| 3 | T1-OUTCOME-SUMMARY acceptance 2, failed run part | pass |
+| 4 | DoD TAP: pass 38, skipped 0, DuckDB 1.5.6 | pass |
+| 5 | Mutant sweep: E1-E3, C1, C2 fail item 1; Z1 fails T1-OUTCOME-SUMMARY 2; Z2, Z3 fail T1-OUTCOME-GITHUB-2 14, 13; W1 fails item 3 | 9 of 9 killed |
+| 6 | README :64 and :174, fragment test | for R3 |
+| 7 | `npm run typecheck` exit 0, check:tree 470 of 470 | pass |
