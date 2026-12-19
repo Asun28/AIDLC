@@ -522,8 +522,8 @@ export class GitHubShipPath implements ShipPath {
     // The base name, normalised exactly once: the branch the PR targets and the ref the sync fetches and tests.
     const base = req.base.replace(/^origin\//, '');
     // GitHub can merge a PR between an OPEN view and a queue read that is not true, so that read gets one fresh view. It
-    // counts only as PR n at the head; a failed one counts as none (card T0-QUEUE-MERGE-RECHECK).
-    const fresh = (n: number): PrInfo | undefined => { try { const v = views.prView(this.options.repository, n, wt); return v.number === n && v.headRefOid === head ? v : undefined; } catch { return undefined; } };
+    // counts only as PR n at the head; a failed one, not retried, counts as none (card T0-QUEUE-MERGE-RECHECK).
+    const fresh = (n: number): PrInfo | undefined => { try { const v = this.checked.prView(this.options.repository, n, wt); return v.number === n && v.headRefOid === head ? v : undefined; } catch { return undefined; } };
     // Read-only PR reconciliation before the sync: a branch whose PR is already merged ends here (the runner verifies
     // the merge against the PR head), so a retried candidate never starts a merge against a base that moved since.
     let prNumber: number | undefined;

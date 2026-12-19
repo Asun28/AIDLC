@@ -2036,11 +2036,12 @@ describe('GitHubShipPath.resumeCi waits on the checks of a retained PR and merge
       ['merged into release', resume({ [VIEW]: [view({}), view({ state: 'MERGED', baseRefName: 'release' })] }), ['merge-failed', `[SHIP-MERGE-FAIL] PR #42 is MERGED at ${HEAD} into release, not ${HEAD} into main`]],
       ['merged into no base', resume({ [VIEW]: [view({}), view({ state: 'MERGED', baseRefName: undefined })] }), ['merge-failed', `[SHIP-MERGE-FAIL] PR #42 is MERGED at ${HEAD} into no base, not ${HEAD} into main`]],
       ['fresh view of PR 43', resume({ [VIEW]: [view({}), view({}), view({ state: 'MERGED', number: 43 })], 'gh api graphql': [{ exitCode: 0, stdout: '{"data":{"repository":{"pullRequest":{"isInMergeQueue":false}}}}' }] }), ['merge-failed', '[SHIP-MERGE-FAIL] PR #42 state OPEN after merge']],
-      ['fresh view fails', resume({ [VIEW]: [view({}), view({}), FAIL], 'gh api graphql': [{ exitCode: 0, stdout: '{"data":{"repository":{"pullRequest":{"isInMergeQueue":false}}}}' }] }), ['merge-failed', '[SHIP-MERGE-FAIL] PR #42 state OPEN after merge']],
+      ['fresh view fails', resume({ [VIEW]: [view({}), view({}), FAIL, MERGED], 'gh api graphql': [{ exitCode: 0, stdout: '{"data":{"repository":{"pullRequest":{"isInMergeQueue":false}}}}' }] }), ['merge-failed', '[SHIP-MERGE-FAIL] PR #42 state OPEN after merge']],
     ];
     for (const [what, s, expected] of rows) assert.deepEqual([end(s), r7(s.calls)], [expected, []], what);
     assert.ok(!rows[2]![1].calls.some((c) => c.startsWith('gh pr merge')), 'a red check merges nothing');
     assert.deepEqual(rows[5]![1].calls.slice(-3), [VIEW, VIEW, VIEW], 'the view after the merge is made three times');
+    assert.equal(rows[9]![1].calls.filter((c) => c === VIEW).length, 3, 'a failed fresh view is not retried');
   });
 
   test('acceptance 3: staged changes, mode local and a missing or other candidate refuse the resume with no commit and no later call [R3] [R10]', () => {
