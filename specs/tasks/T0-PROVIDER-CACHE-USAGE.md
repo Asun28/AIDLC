@@ -1,7 +1,7 @@
 ---
 id: T0-PROVIDER-CACHE-USAGE
 title: "The `claude-api` and `claude-code` providers return the prompt-cache reads and writes of a completion as `usage.cacheReadTokens` and `usage.cacheWriteTokens` (issue 1200)"
-status: todo
+status: merged
 branch: T0-PROVIDER-CACHE-USAGE
 worktree: D:\wt\AIDLC\T0-PROVIDER-CACHE-USAGE
 allow_paths:
@@ -72,42 +72,3 @@ The issue caps the fix below 100 lines by `git diff --numstat`. This card counts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1200/`: RED, 1 of 1 fails (`red.txt`). M1 to M14 each fail item 1 (`mutants.txt`). Merge with the T0-CLAUDE-TRUNCATED-COMPLETION prototype: clean, 140 tests pass (`merge.txt`). DoD exit 0: `check:tree` 470 tests, the DoD files 187 (`dod.txt`). The tests that read the Evals section pass (`wider.txt`).
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `providers.test.ts` `T0-PROVIDER-CACHE-USAGE acceptance 1`; RED on 04e21d9b: no `cacheWriteTokens` | pass |
-| 2 | DoD files with no existing line changed: 198 tests | pass |
-| 3 | Guard sweep: M1 to M14 of `hygiene`, each alone on this candidate, fail item 1 (M8 also fails `T1-EVAL-TRANSCRIPT-2 acceptance 1`) | pass |
-| 4 | OPERATIONS.md paragraph and fragment, for R3 | review |
-| 5 | `npm run typecheck`, `check:tree` 470 tests, `public-surface.test.ts` with `cacheUsage` | pass |
-
-## PR summary
-### What
-Both Claude providers now return prompt-cache reads and writes as `usage.cacheReadTokens` and `usage.cacheWriteTokens`.
-### Why / Intent
-Issue 1200: the writes were lost, and the API path copied any read value without a check. A summed or priced counter was not taken: it would change existing fields.
-### How / Behaviour
-`cacheUsage` in `src/providers/types.ts` keeps each counter that is a nonnegative safe integer. `claude-api.ts` and `claude-code.ts` spread its result into `usage`.
-### System impact
-A caller gets two optional usage keys. No other field changes.
-CLI/API/state compatibility: `cacheUsage` is a new library export; no command, option, configuration key or stored record changes.
-Performance and resource lifetime: Not applicable: no process, file or lock is added.
-Concurrency and locking: Not applicable: the helper is a pure function.
-### Security
-Permissions and trust boundaries: Not applicable: no new path to run or reach.
-Untrusted input: the usage object from the model is read; a value that is not a nonnegative safe integer is left out.
-Secrets and personal data: Not applicable: token counts only.
-Dependency changes: Not applicable: none.
-### Tests and review
-One test sends seven usage rows through the fake SDK client and scripted `json` and `stream-json` runs.
-Failure cases: null, -1, 1.5, a string, 2^53 and a boolean counter are each left out alone.
-Evidence and verification limits: the DoD passed on Windows; the full suite and build run in CI.
-### Risk
-Low: two optional keys, and existing fields keep their values.
-Failure and detection: a wrong counter fails `T0-PROVIDER-CACHE-USAGE acceptance 1`.
-Rollback and state recovery: revert the merge commit; no state is written.
-### Ownership
-Card T0-PROVIDER-CACHE-USAGE, goal g-20261219204241-3fa41e, issue 1200.
-### Docs
-`docs/OPERATIONS.md`, Evals, and `changelog.d/T0-PROVIDER-CACHE-USAGE.md`.
