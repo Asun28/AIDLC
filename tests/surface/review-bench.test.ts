@@ -1374,3 +1374,25 @@ test('T0-BENCH-COMPARE-INPUTS acceptance 2: changed case file hashes are appende
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('T0-BENCH-CASE-KIND-COMPARE acceptance 1: a case id that is a bug case in one report and a clean case in the other makes the comparison inconclusive', () => {
+  const dir = tmpDir('aidlc-rbench-kind-');
+  try {
+    const before = writeSaved(dir, 'before.json', { a: true, b: false }, { c: false });
+    const after = writeSaved(dir, 'after.json', { a: true }, { b: true, c: false });
+    const kindB = { verdict: 'inconclusive', reason: 'the case kinds differ for 1 case: "b"' };
+    assert.deepEqual([compareBenchReports(before, after), compareBenchReports(after, before)], [kindB, kindB], 'bug to clean and back');
+    const abc = (sha: string) => ['a', 'b', 'c'].map((id) => ({ id, sha256: H(id === 'a' ? '1' : sha) }));
+    assert.deepEqual(compareBenchReports(writeSaved(dir, 'hashed.json', { a: true, b: false }, { c: false }, abc('1')), writeSaved(dir, 'swap.json', { a: true, c: true }, { b: false }, abc('2'))), { verdict: 'inconclusive', reason: 'the case kinds differ for 2 cases: "b", "c"; the case file hashes differ for 2 cases: "b", "c"' }, 'a swap that keeps the counts, with hashes');
+    const report = JSON.parse(readFileSync(before, 'utf8'));
+    for (const cases of [report.cases, ...report.trialResults.map((t: { cases: unknown[] }) => t.cases)]) cases.reverse();
+    const reversed = path.join(dir, 'reversed.json');
+    writeFileSync(reversed, JSON.stringify(report));
+    assert.deepEqual([compareBenchReports(before, reversed), compareBenchReports(reversed, after)], [{ verdict: 'no-measurable-difference', reason: 'the recall ranges and the false-block rate ranges each overlap or are not scored on both sides' }, kindB], 'case order alone');
+    assert.deepEqual(compareBenchReports(writeSaved(dir, 'x.json', { a: true, b: false, x: true }, { c: false }), after), { verdict: 'inconclusive', reason: `the case ids differ: only before "x"; ${kindB.reason}` }, 'other causes stay');
+    const five = Object.fromEntries(['e', 'd', 'c', 'b"q', 'a'].map((id) => [id, false]));
+    assert.deepEqual(compareBenchReports(writeSaved(dir, 'bugs.json', five), writeSaved(dir, 'cleans.json', {}, five)), { verdict: 'inconclusive', reason: 'the case kinds differ for 5 cases: "a", "b\\"q", "c" and 2 more' }, 'the bound of three ids');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
