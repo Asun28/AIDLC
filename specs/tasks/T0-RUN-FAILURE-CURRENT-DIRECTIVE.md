@@ -1,7 +1,7 @@
 ---
 id: T0-RUN-FAILURE-CURRENT-DIRECTIVE
 title: "aidlc run returns the directive the controller derives after a failed provider call, so a report the worker made before the failure counts (issue 1203)"
-status: todo
+status: merged
 branch: T0-RUN-FAILURE-CURRENT-DIRECTIVE
 worktree: D:\wt\AIDLC\T0-RUN-FAILURE-CURRENT-DIRECTIVE
 allow_paths:
@@ -64,41 +64,3 @@ npm run typecheck && node --test tests/scenarios/run-driver.test.ts tests/surfac
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on eb96133a they fail as each states. Every other test of the DoD files passes.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2 | RED at 1e2ef95c (base 6881efad): the two new tests | row `plan/error` gives `plan`; `Missing expected rejection.` |
-| 1 to 3, 6, 7 | the DoD after the fix | exit 0; 47 tests, 47 pass |
-| 4, 6 | the diff of `src/cli/main.ts`, `docs/OPERATIONS.md` and the fragment | for R3 |
-| 5 | M1 to M6, each applied alone, then restored | M1, M2 fail items 1 and 2; M3, M4 fail item 1; M5, M6 fail item 2 |
-| sweep | the other `runGoal` test files, `cli-cwd-paths`, `providers` | 136 tests, 0 fail, 3 skipped |
-
-## PR summary
-### What
-After a failed provider call, `aidlc run` prints the directive the controller derives after the call, not the one it dispatched.
-### Why / Intent
-Issue 1203. A worker that reported a transition and then failed had moved the goal on, but the driver printed the old directive.
-### How / Behaviour
-Both failure exits of `runGoal` call `onFailure`, then return `controller.next`. The `aidlc run` callback writes the stderr reason and exit status 1 at once.
-### System impact
-CLI/API/state compatibility: only the printed directive after a failure changes. Exit status and stderr text stay.
-Performance and resource lifetime: one more controller read on a failure.
-Concurrency and locking: Not applicable: no new lock or write.
-### Security
-Permissions and trust boundaries: Not applicable: no new path.
-Untrusted input: Not applicable: no new input.
-Secrets and personal data: Not applicable: none.
-Dependency changes: Not applicable: none.
-### Tests and review
-Two new tests in `run-driver.test.ts` cover nine failure rows and a directive read that throws.
-Failure cases: an `error` outcome, a throw and a `null` result, each after a report, a new generation or no change.
-Evidence and verification limits: the DoD passed on Windows. Not verified: the CLI callback by test, because it would start `claude`.
-### Risk
-Low: two return values and one callback change.
-Failure and detection: a failed read after a failure rejects; the stderr reason is already written.
-Rollback and state recovery: revert the commit; no state is left behind.
-### Ownership
-Card T0-RUN-FAILURE-CURRENT-DIRECTIVE, goal g-20261219081312-331e2b, issue 1203.
-### Docs
-`docs/OPERATIONS.md` (`aidlc run` paragraph) and `changelog.d/T0-RUN-FAILURE-CURRENT-DIRECTIVE.md`.
