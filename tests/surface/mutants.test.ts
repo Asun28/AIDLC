@@ -359,6 +359,21 @@ describe('runMutants (card T1-VERIFY-MUTANTS)', () => {
     assert.equal(dod.calls.length, 2, 'the run stops at the throw');
   }));
 
+  test('T0-MUTANT-NULL-EXIT acceptance 1: a mutant DoD with no exit code and no timeout stops the sweep naming the mutant, restored, no marker, no new report', async () => {
+    for (const [at, mutant, signal, earlier] of [[1, 'src/m.ts:5:7 force-true', 'SIGTERM', undefined], [3, 'src/m.ts:6:14 boundary', null, 'earlier report\n']] as const) {
+      await withRepo(async (r) => {
+        if (earlier) write(r.worktree, `.review/${CARD}.mutants.json`, earlier);
+        const lines: string[] = [];
+        const dod = scriptedDod(r, (call) => (call === at ? { exitCode: null, signal } : { exitCode: call === 0 ? 0 : 1 }));
+        await assert.rejects(runMutants(input(r), deps(dod, (line) => lines.push(line))), { message: `the DoD on mutant ${mutant} ended with no exit code and no timeout, so it shows no kill; the sweep stops with no report` });
+        assert.deepEqual([dod.calls.length, lines.length], [at + 1, at - 1], 'no later DoD run and no progress line for it');
+        assertCommitted(r);
+        assert.equal(existsSync(r.marker), false, 'the marker is gone');
+        assert.equal(existsSync(r.report) ? readFileSync(r.report, 'utf8') : undefined, earlier, 'no new report; an earlier one stays');
+      })();
+    }
+  });
+
   test('acceptance 7: a DoD that rewrites the mutated file stops the run naming it; the file and the marker stay [R7]', withRepo(async (r) => {
     const dod = scriptedDod(r, (call) => {
       if (call === 1) writeFileSync(path.join(r.worktree, 'src/m.ts'), 'rewritten\n');

@@ -231,6 +231,8 @@ export async function runMutants(input: RunMutantsInput, deps: MutantsDeps): Pro
       writeFileSync(full, bytes);
       applied = false;
       if (!receipt) throw failure?.error;
+      // No exit code and no timeout, as when a signal ends the run, shows no kill: the sweep stops (card T0-MUTANT-NULL-EXIT).
+      if (!receipt.timedOut && receipt.exitCode === null) throw new Error(`the DoD on mutant ${file}:${mutant.line}:${mutant.column} ${mutant.operator} ended with no exit code and no timeout, so it shows no kill; the sweep stops with no report`);
       atomicWriteJson(contained(worktree, marker), idle);
       const outcome = outcomeOf(receipt, card.dod_exit);
       const { line, column, operator, original, mutated } = mutant;
