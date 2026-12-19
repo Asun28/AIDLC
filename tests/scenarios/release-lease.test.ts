@@ -67,10 +67,10 @@ function toCheckpoint(fx: Fx, release: ReleaseRunner, goalId: string, attemptId:
 const approveProduction = (fx: Fx, goalId: string) => fx.controller.report({ goalId, generation: 0, result: 'approved', data: { kind: 'production', by: 'release-manager', candidateDigest: 'c1', environment: 'production', operations: ['deploy'] } });
 
 /** An attempt of a fresh goal saved directly in `state` (STOP carries a stop record, DONE the delivered disposition). */
-function stored(fx: Fx, state: ReleaseState, overrides: Partial<ReleaseAttempt> = {}): ReleaseAttempt {
+function stored(fx: Fx, state: ReleaseState, overrides: Partial<ReleaseAttempt> = {}, card = 'T1-HELLO'): ReleaseAttempt {
   const target = overrides.target ?? 'staging';
-  writeCard(fx, { id: 'T1-HELLO', title: 'print hello' });
-  const goalId = goalForCards(fx, ['T1-HELLO'], { target: target === 'production' ? 'production' : 'staging' }).id;
+  writeCard(fx, { id: card, title: 'print hello' });
+  const goalId = goalForCards(fx, [card], { target: target === 'production' ? 'production' : 'staging' }).id;
   const terminal = state === 'STOP' ? { stop: makeStop('release-health', 'staging deployment failed', 'diagnose', { at: T0, global: false }), disposition: 'failed' as const } : state === 'DONE' ? { disposition: 'delivered' as const } : {};
   const attempt = ReleaseAttempt.parse({ id: `rel-${goalId}-1`, goalId, generation: 0, target, environment: target, state, candidateDigest: 'c1', sourceSha: 's1', startedAt: T0, deadline: addMs(T0, 12 * HOUR_MS), updatedAt: T0, ...terminal, ...overrides });
   fx.store.saveRelease(attempt);
@@ -134,6 +134,27 @@ test('a delivered production attempt releases the staging and the production lea
     r = step(fx, release, goalId, attemptId);
     assert.equal(r.attempt.disposition, 'delivered', r.directive.narration);
     assert.deepEqual({ staging: released(fx, STAGING), production: released(fx, PRODUCTION) }, { staging: true, production: true });
+  });
+});
+
+test('T0-RELEASE-ATTEMPT-LEASE: a second attempt of this session waits on the environment until the first releases it', (t) => {
+  inFixture(t, (fx) => {
+    let [deploys, status] = [0, 'pending'];
+    const runner = scriptedRunner({ 'deploy-cmd': () => ({ stdout: `ok id=dep${++deploys}`, exitCode: 0 }), 'status-cmd': () => ({ stdout: status, exitCode: 0 }) });
+    const release = releaseRunner(fx, { runner, opsLoad: opsConfigured({ asyncDeploy: true }) });
+    const [a, b, c] = [stored(fx, 'STAGE'), stored(fx, 'STAGE', { candidateDigest: 'c2' }, 'T1-B'), stored(fx, 'STAGE', { environment: 'production' }, 'T1-C')];
+    const ops = (id: string) => fx.ops.list().filter((o) => o.releaseAttempt === id).map((o) => [o.providerOperationId, o.status]);
+    step(fx, release, a.goalId, a.id);
+    const lease = fx.leases.read(STAGING);
+    const waited = step(fx, release, b.goalId, b.id).directive;
+    step(fx, release, c.goalId, c.id);
+    assert.deepEqual({ on: waited.kind === 'wait' && waited.on, deploys, b: ops(b.id), c: ops(c.id), lease: fx.leases.read(STAGING) }, { on: 'environment:staging', deploys: 2, b: [], c: [['dep2', 'running']], lease });
+    status = 'succeeded';
+    const r = step(fx, release, a.goalId, a.id);
+    assert.equal(r.directive.kind, 'stage', `A re-enters: ${r.directive.narration}`);
+    assert.equal(release.next(fx.goal(a.goalId), release.reportStep(fx.goal(a.goalId), r.attempt, 'stage-verify', 'succeeded')).attempt.state, 'DONE');
+    step(fx, release, b.goalId, b.id);
+    assert.deepEqual({ deploys, a: ops(a.id), b: ops(b.id) }, { deploys: 3, a: [['dep1', 'succeeded']], b: [['dep3', 'running']] });
   });
 });
 
@@ -664,10 +685,10 @@ test("another attempt's unresolved operation on the environment keeps its lease"
   ];
   for (const c of cases) {
     inFixture(t, (fx) => {
-      // Attempt A of this session holds env:staging with an operation still open there; attempt B renews the lease, then fails.
+      // Attempt A of this session has an operation still open on env:staging; attempt B renews its own lease there, then fails.
       const b = stored(fx, 'STAGE');
       const aId = `${b.id}-A`;
-      hold(fx, 'staging', `release:${aId}`);
+      hold(fx, 'staging', `release:${b.id}`);
       const opA = record(fx, 1, { goalId: c.otherGoal ? 'g-20260911000000-other' : b.goalId, releaseAttempt: aId, target: c.target, status: c.status });
       const r = releaseRunner(fx, { runner: failing }).next(fx.goal(b.goalId), b);
       assert.equal(r.attempt.stop?.reason, 'release-health', r.directive.narration);
@@ -687,7 +708,7 @@ test("another attempt's unresolved operation on the environment keeps its lease"
   }
   inFixture(t, (fx) => {
     const b = stored(fx, 'STAGE');
-    hold(fx, 'staging', `release:${b.id}-A`);
+    hold(fx, 'staging', `release:${b.id}`);
     record(fx, 1, { goalId: b.goalId, releaseAttempt: `${b.id}-A`, target: 'production', status: 'running' });
     releaseRunner(fx, { runner: failing }).next(fx.goal(b.goalId), b);
     assert.equal(released(fx, STAGING), true, "another attempt's open operation on another environment does not keep env:staging");
@@ -821,7 +842,7 @@ test('two spellings of one environment are one lease', (t) => {
   inFixture(t, (fx) => {
     const b = stored(fx, 'STAGE', { environment: 'ops/prod' });
     const aId = `${b.id}-A`;
-    hold(fx, 'ops\\prod', `release:${aId}`);
+    hold(fx, 'ops\\prod', `release:${b.id}`);
     record(fx, 1, { goalId: b.goalId, releaseAttempt: aId, target: 'ops\\prod', status: 'running' });
     const r = releaseRunner(fx, { runner: scriptedRunner({ 'deploy-cmd': { stdout: 'FAILED', exitCode: 1 } }) }).next(fx.goal(b.goalId), b);
     assert.equal(r.attempt.stop?.reason, 'release-health', r.directive.narration);
@@ -915,6 +936,7 @@ const STOP_ROWS: ((fx: Fx) => StopRow)[] = [
     hold(fx, 'staging', undefined, { actor: actorB, at: addMs(T0, -20 * MINUTE_MS) });
     return { attempt, disposition: 'pending', stop: stopOf('ownership', 'environment staging has an expired lease from win-B', 'reconcile the previous controller before taking over') };
   },
+  (fx) => (hold(fx, 'staging', 'release:rel-other', { at: addMs(T0, -20 * MINUTE_MS) }), { attempt: stored(fx, 'STAGE'), disposition: 'pending', stop: stopOf('ownership', 'environment staging has an expired lease from win-A', 'reconcile the previous controller before taking over') }),
   (fx) => {
     const { environment: _, ...attempt } = stored(fx, 'PREPARE', { target: 'package', environment: undefined, steps: [{ name: 'package-run-proof', status: 'failed' }] });
     return { attempt, disposition: 'failed', stop: stopOf('release-health', 'package install/run proof failed', REPAIR) };
