@@ -71,3 +71,35 @@ npm run typecheck && node --test tests/infra/github-ship.test.ts tests/infra/gh.
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1233/` on 7e555247, Windows 11: DoD exit 0 (`dod.txt`). The sweep matches the table on main and on the three earlier prototypes stacked (`mutants.txt`). The four prototypes apply in order by `git apply --3way`, and the DoD then passes (`merge.txt`).
+
+## PR summary
+### What
+Two ship tests pin the CI gate guard for empty check-run pages when no check names are required.
+### Why / Intent
+Issue 1233: main's tests pass when the gate drops `runs.length > 0`, so empty pages could merge.
+### How / Behaviour
+Test 1 serves empty pages until the deadline and expects a timeout. Test 2 serves an empty page, then one green check, and expects one merge.
+### System impact
+None. No file under `src/` changes.
+### Security
+No change. The tests use a scripted runner and reach no network.
+### Tests and review
+The DoD passes. Mutants M1 to M4 of the guard each fail a new test. R3 reviews the diff.
+### Risk
+Low. The change only adds tests.
+### Ownership
+The aidlc maintainers own `tests/infra/github-ship.test.ts`.
+### Docs
+Not applicable: behaviour does not change.
+
+## Attempt evidence
+Candidate 6f082bfa on main 82d50e69. The guard is at `src/delivery/github-ship.ts:672`, as Mutants predicts.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | DoD: `T0-EMPTY-CHECK-GATE-TESTS acceptance 1` and `acceptance 2` | pass |
+| 2 | Mutant sweep in a detached worktree of 6f082bfa: M1, M2, M3 fail both new tests; M4 fails acceptance 2 (only new tests run) | as the table |
+| 3 | DoD: github-ship.test.ts and gh.test.ts, 167 tests | 167 pass, 0 fail |
+| 4 | DoD: `npm run typecheck` with `check:tree` | exit 0 |
+
+Guard sweep: the card adds no guard. Control M0 passes; M5 (`!pending.length &&` removed, a non-goal) fails 20 of main's tests.
