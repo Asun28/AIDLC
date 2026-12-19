@@ -87,9 +87,9 @@ test('T0-CI-FACTS-TEST acceptance 3 - a job produces one check for each combinat
   assert.deepEqual(checkNames('j', { strategy: { matrix: { os: ['a', 'b'], node: [1, 2] } } }), ['j (a, 1)', 'j (a, 2)', 'j (b, 1)', 'j (b, 2)']);
 });
 
-test('T0-CI-MERGE-GROUP acceptance 1 - a copy with the merge_group trigger removed from one producer of a required check gives exactly that problem [R3]', () => {
-  for (const file of ['ci.yml', 'aidlc-ci.yml', 'security-scanners.yml']) {
-    const problems = ciFactProblems(mutated(file, '  merge_group:\n    types: [checks_requested]\n', ''));
+test('T0-CI-MERGE-GROUP acceptance 1 - a copy with the merge_group trigger removed, or its types emptied, in one producer of a required check gives exactly that problem [R3]', () => {
+  for (const file of ['ci.yml', 'aidlc-ci.yml', 'security-scanners.yml']) for (const [from, to] of [['  merge_group:\n    types: [checks_requested]\n', ''], ['[checks_requested]', '[]']] as const) {
+    const problems = ciFactProblems(mutated(file, from, to));
     assert.deepEqual(problems, [`${file} produces a required check and does not run on merge_group`], file);
   }
 });
