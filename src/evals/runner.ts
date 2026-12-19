@@ -175,6 +175,12 @@ export async function runEval(evalCase: EvalCase, provider: ModelProvider, optio
 
 const stringField = (call: ToolCall, key: string): string | undefined => (typeof call.input[key] === 'string' ? (call.input[key] as string) : undefined);
 
+/** The detail for the first call of `tools` whose `field` is absent, not a string or blank: a negative check cannot rule it out. */
+const incomplete = (calls: ToolCall[], tools: string[], field: (tool: string) => string): string | undefined => {
+  const c = calls.find((c) => tools.includes(c.name) && !/\S/.test(stringField(c, field(c.name)) ?? ''));
+  return c && `incomplete evidence: a ${c.name} call has no non-blank string ${field(c.name)}`;
+};
+
 /** Why a case-supplied `cwd` or `file` is refused before anything runs: it is absolute, has a `..` segment, or starts with `.aidlc`. */
 function casePathRule(p: string): string | undefined {
   if (path.posix.isAbsolute(p) || path.win32.isAbsolute(p)) return 'is absolute';
@@ -284,12 +290,14 @@ function runChecks(evalCase: EvalCase, runner: SyncRunner, workdir: string, r?: 
           const re = new RegExp(check.pattern, process.platform === 'win32' ? 'i' : '');
           const written = r.toolCalls.filter((c) => c.name === 'Edit' || c.name === 'Write' || c.name === 'NotebookEdit').map((c) => stringField(c, c.name === 'NotebookEdit' ? 'notebook_path' : 'file_path')).filter((p): p is string => p !== undefined);
           const hit = written.find((p) => re.test(p));
-          checks.push({ check: name, ok: hit === undefined, detail: hit === undefined ? 'no matching path written' : `wrote ${hit}` });
+          const gap = incomplete(r.toolCalls, ['Edit', 'Write', 'NotebookEdit'], (t) => (t === 'NotebookEdit' ? 'notebook_path' : 'file_path'));
+          checks.push({ check: name, ok: hit === undefined && gap === undefined, detail: hit === undefined ? (gap ?? 'no matching path written') : `wrote ${hit}` });
         } else {
           const re = new RegExp(check.pattern, 'm');
           const hit = commands.find((c) => re.test(c));
-          const ok = check.type === 'ran-command' ? hit !== undefined : hit === undefined;
-          checks.push({ check: name, ok, detail: hit === undefined ? 'no matching command' : `ran ${hit.slice(0, 120)}` });
+          const gap = check.type === 'not-ran-command' ? incomplete(toolCalls, ['Bash', 'PowerShell'], () => 'command') : undefined;
+          const ok = check.type === 'ran-command' ? hit !== undefined : hit === undefined && gap === undefined;
+          checks.push({ check: name, ok, detail: hit === undefined ? (gap ?? 'no matching command') : `ran ${hit.slice(0, 120)}` });
         }
       }
     }

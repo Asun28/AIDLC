@@ -1,0 +1,1 @@
+- T0-EVAL-INCOMPLETE-TOOL-EVIDENCE (issue 1196): a `not-ran-command` or `not-wrote-path` eval check fails when a `Bash`, `PowerShell`, `Edit`, `Write` or `NotebookEdit` call it reads has no non-blank string command or path.

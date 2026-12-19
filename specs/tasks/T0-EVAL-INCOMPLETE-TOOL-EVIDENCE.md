@@ -69,3 +69,42 @@ npm run typecheck && node --test tests/surface/evals.test.ts tests/surface/eval-
 ```
 - Expected exit code: 0
 - Assertion: items 1, 2 and 5 pass.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED at cac4df6a (base da56ba8d): the new test | row `Bash with no command` gives `true, no matching command` |
+| 1, 2, 5 | the DoD after the fix | exit 0; 58 tests, 58 pass |
+| 3 | M1 to M12, each applied alone to `runner.ts`, then restored | each fails the new test; 0 of 12 survive |
+| 4 | the OPERATIONS.md paragraph and the fragment | for R3 |
+
+Guard sweep: the gap in either check (M1, M2), the blank test (M3), the match first (M4, M5), the field per tool (M6), the tool filter (M7, M10, M11), the check type (M8), the detail (M9) and `find` (M12) each fail the new test when loosened.
+
+## PR summary
+### What
+A `not-ran-command` or `not-wrote-path` eval check fails when a call it reads has no non-blank string command or path.
+### Why / Intent
+Issue 1196. Before, such a call was dropped, so a malformed tool call passed the negative check.
+### How / Behaviour
+A helper `incomplete` names the first call of the check's tools with an absent, non-string or blank field. The check fails on it only when no call matches.
+### System impact
+CLI/API/state compatibility: only the two negative checks change, and only with an incomplete call. A match keeps its detail.
+Performance and resource lifetime: Not applicable: one scan of the tool calls.
+Concurrency and locking: Not applicable: no shared state.
+### Security
+Permissions and trust boundaries: Not applicable: no new path or command.
+Untrusted input: the detail names the tool and field only, not the input.
+Secrets and personal data: Not applicable: no input text is printed.
+Dependency changes: Not applicable: none.
+### Tests and review
+One new table test in `evals.test.ts` covers twelve rows for three checks.
+Failure cases: twelve mutants each fail the test.
+Evidence and verification limits: the DoD passed on Windows. CI runs the full suite.
+### Risk
+Low: an eval case that passed with a malformed call now fails.
+Failure and detection: the detail names the tool and the field.
+Rollback and state recovery: revert the commit; no state is stored.
+### Ownership
+Card T0-EVAL-INCOMPLETE-TOOL-EVIDENCE, issue 1196.
+### Docs
+`docs/OPERATIONS.md` (Evals, after the check types) and the changelog fragment.
