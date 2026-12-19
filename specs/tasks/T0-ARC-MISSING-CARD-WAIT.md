@@ -73,3 +73,42 @@ npm run typecheck && node --test tests/scenarios/t1-arc.test.ts tests/scenarios/
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 5 pass; on afabe663 the new test fails at item 1.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED at 8c071b85 (base c5608e6d): the new test | the goal record changed: it moved to VERIFY_ARC |
+| 1 to 5, 8 | the DoD after the fix | exit 0; 18 tests, 18 pass |
+| 6 | M1 to M6, each applied alone to `controller.ts`, then restored | each fails the new test |
+| 7 | the diff of both docs and the fragment | for R3 |
+
+Guard sweep: the registry check (M1), the `mergeVerified` check (M2), the `done` scope (M3) and the `goal.cards` source (M5) each fail the new test when loosened.
+
+## PR summary
+### What
+`aidlc next` returns a `wait` on `registry:<ids>` when a listed card is missing from the card registry. Before, the goal moved to VERIFY_ARC.
+### Why / Intent
+Issue 1201. A card file that failed to parse closed the arc by its absence. A missing card with a listed dependent is issue 1218.
+### How / Behaviour
+`nextInRun` checks the listed ids when the arc verdict is `done`. An id with no registry entry and no `mergeVerified` run of this goal is named in the wait.
+### System impact
+CLI/API/state compatibility: only the `done` arc with a missing card changes; the wait writes no goal record and no journal event.
+Performance and resource lifetime: Not applicable: one filter over the listed ids.
+Concurrency and locking: Not applicable: no new lock or write.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: the ids come from the goal record.
+Secrets and personal data: Not applicable: the narration names card ids only.
+Dependency changes: Not applicable: none.
+### Tests and review
+One new test in `t1-arc.test.ts` covers the run-card and BUILD rows, the restore and a removed card.
+Failure cases: a card merged in this goal, a card merged elsewhere and other ready work; six mutants each fail the test.
+Evidence and verification limits: the DoD passed on Windows. CI runs the full suite.
+### Risk
+Low: one early return before the VERIFY_ARC transition.
+Failure and detection: a wrong id list shows in the wait narration and in `aidlc next`.
+Rollback and state recovery: revert the commit; no state is stored.
+### Ownership
+Card T0-ARC-MISSING-CARD-WAIT, issue 1201.
+### Docs
+`docs/ARCHITECTURE.md` (VERIFY_ARC guard), `docs/OPERATIONS.md` (before the T0-CARDS-PROJECTED-REENTRY paragraph) and the changelog fragment.
