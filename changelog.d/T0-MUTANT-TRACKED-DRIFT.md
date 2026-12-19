@@ -1,0 +1,1 @@
+- T0-MUTANT-TRACKED-DRIFT: `aidlc card mutants` writes no report when a tracked change is still there after the sweep or the final `git status` fails (issue 1194).
