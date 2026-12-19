@@ -1,7 +1,7 @@
 ---
 id: T0-RELEASE-ATTEMPT-LEASE
 title: "`aidlc release next` makes a release attempt wait while another attempt of the same session holds the environment lease (issue 1210)"
-status: todo
+status: merged
 branch: T0-RELEASE-ATTEMPT-LEASE
 worktree: D:\wt\AIDLC\T0-RELEASE-ATTEMPT-LEASE
 allow_paths:
@@ -81,45 +81,3 @@ npm run typecheck && node --test tests/scenarios/release-lease.test.ts tests/sce
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 5 pass; on d57eb72e items 1 and 3 fail.
-
-## PR summary
-### What
-Two release attempts of one session no longer deploy to one environment at once. The second attempt waits until the first releases the environment lease.
-### Why / Intent
-Issue 1210: `LeaseStore.claim` renewed any lease of the same session, so attempt B renewed attempt A's lease and deployed. A takeover of an expired lease of an ended attempt stays out of scope.
-### How / Behaviour
-`LeaseStore.claim` takes an optional `sameOperation` flag and then renews a same-owner lease only for the same operation. Only the environment claim of `release next` passes it.
-### System impact
-CLI/API/state compatibility: no command, option, exit code or record changes; other lease claims renew as before.
-Performance and resource lifetime: the claim adds no lease read and no process.
-Concurrency and locking: the check runs inside the existing locked lease update.
-### Security
-Permissions and trust boundaries: Not applicable: no new path or permission.
-Untrusted input: Not applicable: no new input.
-Secrets and personal data: Not applicable: no new output.
-Dependency changes: Not applicable: none.
-### Tests and review
-A new test in `release-lease.test.ts` runs attempts A and B on staging and C on another environment. A new stop row covers an expired same-session lease. Three existing tests change setup only.
-Failure cases: B waits on the live lease, and stops with STOP/ownership on the expired lease.
-Evidence and verification limits: the DoD ran on Windows with scripted runners; CI runs the full suite.
-### Risk
-Low: one condition on an opt-in flag with one caller.
-Failure and detection: a wrong wait shows as a `wait` directive on `environment:<name>`.
-Rollback and state recovery: revert the commit; no stored state changes.
-### Ownership
-Card T0-RELEASE-ATTEMPT-LEASE, goal g-20261219211124-5a30b3, issue 1210.
-### Docs
-docs/OPERATIONS.md and docs/ARCHITECTURE.md, and a changelog fragment.
-
-## Attempt evidence
-RED: fb868a4e, items 1 and 3 fail (B runs dep2; the expired row renews the lease).
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2 | `T0-RELEASE-ATTEMPT-LEASE: a second attempt of this session waits ...` | pass |
-| 3 | `T0-RELEASE-STOP-ONE acceptance 1`, row 2 | pass |
-| 4 | `tests/infra/lease.test.ts` Q23, unchanged | pass |
-| 5 | the DoD command | exit 0 |
-| 6 | guard sweep below | each mutant fails as named |
-| 7 | the diff: no new lease read; R9 to R11 text | for R3 |
-| 8 | `npm run typecheck` in the DoD | clean |
-Guard sweep (`sameOperation` clause): clause removed and runner option removed fail items 1 and 3. Expired lease renews fails 3. Match on every claim fails Q23 (4). No renewal under the option fails the test of items 1 and 2 and 20 other tests.
