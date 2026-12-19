@@ -7,6 +7,8 @@ import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import { tmpDir } from '../infra/helpers.ts';
 import { makeFixture, writeCard } from '../scenarios/_harness.ts';
 import { loadCardRegistry, renderCard, validateRegistry } from '../../src/artifacts/card.ts';
+import { contextPack } from '../../src/loop/context-pack.ts';
+import { card } from '../core/_fixtures.ts';
 
 // T0-PLAN-REF-VALIDATE: validateRegistry reports [CARD-PLAN-REF] for a plan_ref the context pack refuses (R2, R3);
 // `cards validate` and the goal controller pass the root and plansDir (R4).
@@ -82,4 +84,25 @@ test('acceptance 4: a goal whose card has a refused plan_ref stays in project-ca
       assert.ok(d.narration.startsWith('Projection invalid: T0-PACK: [CARD-PLAN-REF]'), d.narration);
     }
   } finally { fx.cleanup(); }
+});
+
+// T0-CARD-CONTEXT-MINIMUM (issue 1198): with one empty acceptance item, the smallest pack of this card takes 194 bytes.
+const packCard = (item: string, extra: Record<string, unknown> = {}) => card('T0-PACK', { plan_ref: 'plans/test.md', allow_paths: ['src/x.ts'], acceptance: [item], ...extra });
+const sizeFindings = (c: ReturnType<typeof card>, archived?: boolean) => (validateRegistry({ dir: 'specs/tasks', cards: [{ card: c, findings: [], body: '', archived }], errors: [] }).get('T0-PACK') ?? []).filter((f) => f.sentinel === '[CARD-CONTEXT-SIZE]');
+const over = (bytes: number, severity = 'block') => [{ sentinel: '[CARD-CONTEXT-SIZE]', severity, message: `the context pack of T0-PACK takes at least ${bytes} bytes, over the limit of 8192; move case detail from acceptance and non_goals into a Test cases section of the card body` }];
+
+test('T0-CARD-CONTEXT-MINIMUM acceptance 1: a card whose smallest context pack is over 8192 bytes blocks, or warns once merged or superseded', () => {
+  assert.deepEqual(sizeFindings(packCard(`1. ${'界'.repeat(2800)} [dod arm 1]`)), over(8609), 'the issue card');
+  for (const item of ['a'.repeat(7998), '界'.repeat(2666), `${'a'.repeat(7996)}"`]) assert.deepEqual(sizeFindings(packCard(item)), [], `at the limit: ${item.slice(-1)}`);
+  const oneOver: Array<[string, Record<string, unknown>, string?]> = [['a'.repeat(7999), {}], [`${'a'.repeat(7996)}界`, {}], [`${'a'.repeat(7997)}"`, {}], ['a'.repeat(7996), { non_goals: ['x'] }], ['a'.repeat(7999), { status: 'in-progress' }], ['a'.repeat(7999), { status: 'merged' }, 'warn'], ['a'.repeat(7999), { superseded_by: 'T0-OTHER' }, 'warn']];
+  for (const [item, extra, severity] of oneOver) assert.deepEqual(sizeFindings(packCard(item, extra)), over(8193, severity), `one byte over: ${item.slice(-1)} ${JSON.stringify(extra)}`);
+  assert.deepEqual(sizeFindings(packCard('a'.repeat(7999)), true), [], 'archived');
+});
+
+test('T0-CARD-CONTEXT-MINIMUM acceptance 2: a card at the limit packs at its smallest form; sources and a custom budget still throw', () => {
+  const at = packCard('a'.repeat(7998));
+  const pack = contextPack(at, { planSection: 'Plan text.', lessons: '- src/x.ts: one lesson' });
+  assert.deepEqual([Buffer.byteLength(pack), JSON.parse(pack).truncated], [8192, { lessons: 1, plan: true }]);
+  const throwing = [[{ planSection: '', lessons: '' }, 8192], [{ planSection: 'x', lessons: '', missingSources: ['plans/test.md'] }, 8192], [{ planSection: 'x', lessons: '' }, 8191]] satisfies Array<[Parameters<typeof contextPack>[1], number]>;
+  for (const [sources, budget] of throwing) assert.throws(() => contextPack(at, sources, budget), /mandatory/, `${JSON.stringify(sources)} ${budget}`);
 });
