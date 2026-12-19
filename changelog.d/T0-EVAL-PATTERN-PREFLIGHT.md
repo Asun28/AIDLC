@@ -1,0 +1,1 @@
+- T0-EVAL-PATTERN-PREFLIGHT (issue 1197): `aidlc evals run` refuses an invalid check `pattern` when the cases load, before any checkout, model call or check.
