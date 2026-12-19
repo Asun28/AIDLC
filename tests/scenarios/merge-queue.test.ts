@@ -21,7 +21,7 @@ function rig(t: TestContext) {
   const r = fx.runner().next(g(), card, fx.controller.ensureCardRun(g(), 'T1-QUEUE'));
   fx.runner().recordAttempt(g(), card, fx.runner().next(g(), card, r.run).run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: HEAD });
   mkdirSync(path.join(fx.config.worktreeRoot, 'T1-QUEUE', '.review'), { recursive: true });
-  const state = { pr: 'OPEN', head: HEAD, base: 'main' as string | undefined, check: 'completed', queued: true as unknown, merges: 0, pushes: 0, checks: 0, asked: [] as string[][] };
+  const state = { pr: 'OPEN', head: HEAD, base: 'main' as string | undefined, check: 'completed', queued: true as unknown, race: {}, views: 0, merges: 0, pushes: 0, checks: 0, asked: [] as string[][] };
   const script = scriptedRunner({
     'gh api user -q .login': { stdout: 'alice\n' },
     'git add -A': {}, 'git diff --cached --quiet': {}, 'git rev-parse --verify HEAD': { stdout: `${HEAD}\n` },
@@ -29,8 +29,8 @@ function rig(t: TestContext) {
     'git merge-tree --write-tree HEAD': { stdout: `${'f'.repeat(40)}\n` }, 'git push': () => ((state.pushes += 1), {}),
     'gh pr list': { stdout: '[]' }, 'gh pr create': { stdout: 'https://github.com/o/r/pull/42\n' },
     'gh api repos/o/r/commits': () => ((state.checks += 1), { stdout: JSON.stringify({ check_runs: [{ name: 'check', status: state.check, conclusion: state.check === 'completed' ? 'success' : null }] }) }),
-    'gh pr merge': () => ((state.merges += 1), {}), 'gh api graphql': (args) => (state.asked.push(args), state.queued === 'unreadable' ? { exitCode: 1 } : { stdout: JSON.stringify({ data: { repository: { pullRequest: { isInMergeQueue: state.queued } } } }) }),
-    'gh pr view 42 --repo o/r --json': () => ({ stdout: JSON.stringify({ number: 42, state: state.pr, headRefOid: state.head, baseRefName: state.base, mergeCommit: state.pr === 'MERGED' ? { oid: MERGE } : null, isDraft: false }) }),
+    'gh pr merge': () => ((state.merges += 1), {}), 'gh api graphql': (args) => (state.asked.push(args), Object.assign(state, state.race), state.queued === 'unreadable' ? { exitCode: 1 } : { stdout: JSON.stringify({ data: { repository: { pullRequest: { isInMergeQueue: state.queued } } } }) }),
+    'gh pr view 42 --repo o/r --json': () => ((state.views += 1), { stdout: JSON.stringify({ number: 42, state: state.pr, headRefOid: state.head, baseRefName: state.base, mergeCommit: state.pr === 'MERGED' ? { oid: MERGE } : null, isDraft: false }) }),
     [`git rev-parse ${MERGE}^{tree}`]: { stdout: `${TREE}\n` },
   });
   const github = { requiredChecks: ['check'], requireVerdict: false, ciTimeoutMs: 0, ciPollMs: 1 };
@@ -96,5 +96,19 @@ test('T0-RETAINED-PR-BASE: PR 42 merged during a CI wait into another base or no
     const merged = r.fx.ops.list({ cardId: 'T1-QUEUE' }).filter((o) => o.status === 'succeeded').length;
     assert.deepEqual([out.directive.kind, r.run().mergeVerified ?? false, r.counts(), merged], [kind, kind === 'close', before, kind === 'close' ? 1 : 0], out.directive.narration);
     if (kind === 'stop') assert.match(out.directive.narration, new RegExp(`PR #42 is MERGED at a{40} into ${base ?? 'no base'}, not a{40} into main`));
+  }
+});
+
+test('T0-QUEUE-MERGE-RECHECK: PR 42 MERGED at the candidate into main between the OPEN view and a negative queue read closes on one fresh view; OPEN or another merge stops', (t) => {
+  for (const [race, kind, queued] of [[{ pr: 'MERGED' }, 'close', false], [{}, 'stop', false], [{ pr: 'MERGED', base: 'release' }, 'stop', false], [{ pr: 'MERGED', head: 'e'.repeat(40) }, 'stop', false], [{ pr: 'MERGED' }, 'stop', 'unreadable']] as const) {
+    for (const resume of queued ? [false] : [false, true]) {
+      const r = rig(t);
+      if (resume) assert.deepEqual([r.next().directive.kind, r.next().directive.kind, r.state.views], ['wait', 'wait', 2], 'a positive queue read adds no view');
+      const seen = r.state.views;
+      Object.assign(r.state, { queued, race });
+      const out = r.next();
+      // Views: the one before the queue read, the fresh one after a negative read, and the runner's check of a merged result.
+      assert.deepEqual([out.directive.kind, r.run().mergeVerified ?? false, r.counts(), r.state.views - seen], [kind, kind === 'close', [1, 1, 1], (kind === 'close' ? 3 : 2) - (queued ? 1 : 0)], `${JSON.stringify(race)} ${queued} resume ${resume}: ${out.directive.narration}`);
+    }
   }
 });

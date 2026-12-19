@@ -1118,6 +1118,7 @@ describe('GitHubShipPath base sync (T0-SHIP-BASE-SYNC)', () => {
     const remote = recording({
       'git fetch --quiet --no-tags origin +refs/heads/origin/main:refs/remotes/origin/origin/main': {},
       'git rev-parse --verify --quiet refs/remotes/origin/origin/main^{commit}': { stdout: BASE_OID + '\n' },
+      'gh pr view': { stdout: JSON.stringify({ number: 42, state: 'MERGED', headRefOid: HEAD, baseRefName: 'origin/main' }) },
     });
     const r = pathFor(f, remote.runner).ship({ cardId: 'T1-A', base: 'origin/origin/main', mode: 'remote' });
     assert.equal(r.outcome, 'merged', r.receipt.stdout);
@@ -2032,6 +2033,10 @@ describe('GitHubShipPath.resumeCi waits on the checks of a retained PR and merge
       ['merge timeout', resume({ 'gh pr merge': [{ exitCode: null, timedOut: true }] }), ['effect-unknown', '[SHIP-EFFECT-UNKNOWN] gh pr merge 42 --squash timed out after 120000 ms; it may have taken effect (PR #42)']],
       ['open after merge', resume({ [VIEW]: [view({}), view({})] }), ['merge-failed', '[SHIP-MERGE-FAIL] PR #42 state OPEN after merge']],
       ['view after merge fails', resume({ [VIEW]: [view({}), FAIL] }), `GhProbeError: ${VIEW} failed (exit 1): fail`],
+      ['merged into release', resume({ [VIEW]: [view({}), view({ state: 'MERGED', baseRefName: 'release' })] }), ['merge-failed', `[SHIP-MERGE-FAIL] PR #42 is MERGED at ${HEAD} into release, not ${HEAD} into main`]],
+      ['merged into no base', resume({ [VIEW]: [view({}), view({ state: 'MERGED', baseRefName: undefined })] }), ['merge-failed', `[SHIP-MERGE-FAIL] PR #42 is MERGED at ${HEAD} into no base, not ${HEAD} into main`]],
+      ['fresh view of PR 43', resume({ [VIEW]: [view({}), view({}), view({ state: 'MERGED', number: 43 })], 'gh api graphql': [{ exitCode: 0, stdout: '{"data":{"repository":{"pullRequest":{"isInMergeQueue":false}}}}' }] }), ['merge-failed', '[SHIP-MERGE-FAIL] PR #42 state OPEN after merge']],
+      ['fresh view fails', resume({ [VIEW]: [view({}), view({}), FAIL], 'gh api graphql': [{ exitCode: 0, stdout: '{"data":{"repository":{"pullRequest":{"isInMergeQueue":false}}}}' }] }), ['merge-failed', '[SHIP-MERGE-FAIL] PR #42 state OPEN after merge']],
     ];
     for (const [what, s, expected] of rows) assert.deepEqual([end(s), r7(s.calls)], [expected, []], what);
     assert.ok(!rows[2]![1].calls.some((c) => c.startsWith('gh pr merge')), 'a red check merges nothing');
@@ -2081,7 +2086,7 @@ describe('GitHubShipPath.resumeCi waits on the checks of a retained PR and merge
     const once = resume({ [VIEW]: [FAIL, view({}), MERGED] });
     assert.deepEqual([once.r?.outcome, once.waits], ['merged', [5000]]);
     assert.equal(resume({}, { base: 'origin/main' }).r?.outcome, 'merged');
-    assert.equal(resume({ [VIEW]: [view({ baseRefName: 'origin/main' }), MERGED] }, { base: 'origin/origin/main' }).r?.outcome, 'merged');
+    assert.equal(resume({ [VIEW]: [view({ baseRefName: 'origin/main' }), view({ state: 'MERGED', baseRefName: 'origin/main' })] }, { base: 'origin/origin/main' }).r?.outcome, 'merged');
   });
 
   test('acceptance 6: a MERGED retained PR ends the resume as merged with no check read and no merge [R6]', () => {

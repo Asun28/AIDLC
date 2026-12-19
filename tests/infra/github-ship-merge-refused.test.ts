@@ -70,7 +70,7 @@ function refusedShip(
       if (merged >= 4) throw new Error('the ship tried the merge a fifth time');
       return opts.merges?.[Math.min(merged++, opts.merges.length - 1)] ?? { exitCode: 1, stderr: REFUSAL };
     },
-    'gh pr view 42 --repo o/r --json number,state': { stdout: JSON.stringify({ number: 42, state: 'MERGED' }) },
+    'gh pr view 42 --repo o/r --json number,state': { stdout: JSON.stringify({ number: 42, state: 'MERGED', baseRefName: 'main' }) },
     [MERGE_STATE]: () => {
       const s = opts.states[Math.min(reads++, opts.states.length - 1)];
       return typeof s === 'string' ? { stdout: s } : (s ?? { exitCode: 1, stderr: 'no state scripted' });
