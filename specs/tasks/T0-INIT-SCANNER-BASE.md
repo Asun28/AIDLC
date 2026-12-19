@@ -68,3 +68,42 @@ npm run typecheck && node --test tests/surface/init-base-ci.test.ts tests/surfac
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass; on 65f2ddb4 item 1 fails.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED at 68d09eac (base 92cc0a85): acceptance 1 | lists hold `main` alone |
+| 1 to 4 | the DoD after the fix | exit 0; `check:tree` 470 pass; the DoD tests 88 pass |
+| 5 | M1 to M6 of item 5, each applied alone to `init.ts`, then restored | each fails test 1, 2 or 3 |
+| 6 | the diff of `init.ts`, the doc and the fragment | for R3 |
+
+Guard sweep: the `main` check (M1), the base check (M2), the quoting (M3), `replaceAll` (M4), the create mode (M5) and the name check (M6) each fail a new test when loosened.
+
+## PR summary
+### What
+`aidlc init` lists a base other than `main`, quoted, beside `main` in both branch lists of `security-scanners.yml`. On `main` or with no base, the file keeps the template's bytes.
+### Why / Intent
+Issue 1214. A pull request to a `master` or `develop` base got no scanner check, so a GitHub ship could wait for a check that never came. The template stays unchanged.
+### How / Behaviour
+`initProject` reads the base once, before its first write. `copyTree` rewrites each `branches: [main]` line of the scanner workflow and writes it in create mode.
+### System impact
+CLI/API/state compatibility: Not applicable: no option, exit code, key or record changes.
+Performance and resource lifetime: Not applicable: the same ref reads, now made earlier.
+Concurrency and locking: Not applicable: no new lock or write.
+### Security
+Permissions and trust boundaries: Not applicable: init writes only its own template paths.
+Untrusted input: the base comes from validated ref names and is written as a JSON string.
+Secrets and personal data: Not applicable: none.
+Dependency changes: Not applicable: none.
+### Tests and review
+A new describe in `init-base-ci.test.ts` parses the workflow for four bases, `main`, no repository, a held file and a dry run.
+Failure cases: six mutants each fail a new test.
+Evidence and verification limits: the DoD passed on Windows. CI runs the full suite.
+### Risk
+Low: one rewrite of two template lines.
+Failure and detection: a wrong list shows in the written workflow and in its pull request checks.
+Rollback and state recovery: revert the commit; init stores no state.
+### Ownership
+Card T0-INIT-SCANNER-BASE, issue 1214.
+### Docs
+`docs/OPERATIONS.md` (Setup) and the changelog fragment.

@@ -42,6 +42,8 @@ export function templatesDir(): string {
 const MARKER = '## AI-native SDLC (aidlc)';
 /** Workflows that run `npm ci`, so they fail on every push of a repository with no `package.json`. */
 const NODE_WORKFLOWS = new Set(['.github/workflows/aidlc-ci.yml', '.github/workflows/agent-evals.yml']);
+/** The workflow whose two branch lists hold `main` alone; init adds another base beside it (card T0-INIT-SCANNER-BASE). */
+const SCANNER_WORKFLOW = '.github/workflows/security-scanners.yml';
 
 /** Whether the target holds an entry other than `.git`. A target that does not exist yet holds none; any other listing failure stops init. */
 function holdsContent(target: string): boolean {
@@ -161,6 +163,8 @@ export function initProject(options: InitOptions): InitReport {
   const report: InitReport = { created: [], skipped: [], merged: [], templatesDir: tpl };
   const target = path.resolve(options.target);
   const cardsDir = options.cardsDir ?? DEFAULT_CARDS_DIR;
+  // Read once: the config names this base, and the scanner workflow covers it.
+  const base = defaultBranch(target);
   // Read before the first write, since init itself creates entries.
   const nodeSkip = !holdsContent(target) ? undefined : existsSync(path.join(target, 'package.json')) ? nodeWorkflowGap(target) : 'no package.json';
   // `loadEvals` reads each top-level `.json` of `evals/` as a case, so a sample case can change the verdict of a suite there.
@@ -185,6 +189,7 @@ export function initProject(options: InitOptions): InitReport {
       const src = path.join(from, name);
       const rel = path.join(toRel, name).replace(/\\/g, '/');
       if (statSync(src).isDirectory()) copyTree(path.join(fromRel, name), path.join(toRel, name));
+      else if (rel === SCANNER_WORKFLOW && base && base !== 'main') write(rel, readFileSync(src, 'utf8').replaceAll('branches: [main]', `branches: [main, ${JSON.stringify(base)}]`));
       else if (nodeSkip && NODE_WORKFLOWS.has(rel)) report.skipped.push(`${rel} (${nodeSkip})`);
       else if (evalSuite && rel === 'evals/example-regression.json') report.skipped.push(`${rel} (an eval suite exists)`);
       else if (rel !== '.claude/settings.json') write(rel, readFileSync(src));
@@ -231,7 +236,6 @@ export function initProject(options: InitOptions): InitReport {
     const parsed = JSON.parse(readFileSync(cfgSrc, 'utf8')) as Record<string, unknown>;
     const cfg = profile ? overlay(parsed, profile) : parsed;
     cfg['cardsDir'] = cardsDir;
-    const base = defaultBranch(target);
     if (base) cfg['base'] = base;
     if (options.shipPath) cfg['shipPath'] = options.shipPath;
     write('aidlc.config.json', JSON.stringify(cfg, null, 2) + '\n');
