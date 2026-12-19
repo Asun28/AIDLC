@@ -66,3 +66,42 @@ npm run typecheck && node --test tests/core/review-policy.test.ts tests/scenario
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1230/`, on 7e812526: `red-7e81.txt`, `dod-7e81.txt`, `mutants-7e81.txt`, `regress-7e81.txt` (96 files, 1913 tests, 0 fail, 7 skipped).
+
+## PR summary
+### What
+A review replay that conflicts with its record now gets `stop-review` and changes nothing. A stored block never becomes `proceed-merge`.
+### Why / Intent
+Issue 1230: `recordReviewOutcome` decided a replay with the replay's verdict, so a pass replayed over a recorded block merged.
+### How / Behaviour
+The replay branch moves below the record build. A recorded stop comes first. A different outcome, or a different recorded `mergeBlocking`, gets `stop-review` naming both.
+### System impact
+Only the replay branch of `recordReviewOutcome` changes. A record without `mergeBlocking` is compared on its outcome alone.
+CLI/API/state compatibility: Not applicable: no command, option, key or record changes.
+Performance and resource lifetime: Not applicable: one more comparison.
+Concurrency and locking: Not applicable: no lock changes.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: the reviewer verdict is still classified first; a conflict now fails closed.
+Secrets and personal data: the detail names the invocation id and outcomes only.
+Dependency changes: Not applicable: none.
+### Tests and review
+review-policy.test.ts test `T0-REVIEW-REPLAY-CONFLICT` and the Q6 test cover items 1 to 3.
+Failure cases: a block, a no-verdict and a merge-blocking block replayed as a pass or advisory.
+Evidence and verification limits: the DoD passes on Windows, Node 22; CI runs the full suite.
+### Risk
+Low. A conflicting replay now stops the card for review instead of merging.
+Failure and detection: the stop detail starts `conflicting replay of review invocation`.
+Rollback and state recovery: revert the commit; no state is written.
+### Ownership
+Card T0-REVIEW-REPLAY-CONFLICT, issue 1230.
+### Docs
+docs/OPERATIONS.md, docs/ARCHITECTURE.md and the changelog fragment.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | review-policy.test.ts `T0-REVIEW-REPLAY-CONFLICT` | pass; RED e9c49a6d: `proceed-merge` |
+| 3 | review-policy.test.ts `Q6: duplicate invocation identity is idempotent` | pass |
+| 4 | ship-replay-decision.test.ts unchanged; `npm run typecheck` exit 0 | pass |
+| 5 | Guard sweep: M1-M3, M5 fail item 1 (M5 at the item 2 control); M4, M6 fail item 3 | pass |
+| 6 | R3, R4: OPERATIONS.md, ARCHITECTURE.md, changelog fragment | for R3 |
