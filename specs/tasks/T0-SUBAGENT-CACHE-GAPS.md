@@ -1,7 +1,7 @@
 ---
 id: T0-SUBAGENT-CACHE-GAPS
 title: "`bench/outcome` adds the view `summary_subagent_cache_gaps`: Claude Code subagent requests and their cache-read, cache-write and one-hour write tokens per model and gap band, the gap being the seconds since the request before it of the same session, agent and model (issue 1144)"
-status: todo
+status: merged
 branch: T0-SUBAGENT-CACHE-GAPS
 worktree: D:\wt\AIDLC\T0-SUBAGENT-CACHE-GAPS
 allow_paths:
