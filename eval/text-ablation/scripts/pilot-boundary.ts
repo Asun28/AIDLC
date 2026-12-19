@@ -48,11 +48,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     + 'echo "root" $(ls /); echo "env" $(env | cut -d= -f1 | sort); : > /tmp/u; chmod 000 /tmp/u; echo "fixture $(u /tmp)"\n'
     + 'echo "proxy $([ "$HTTPS_PROXY" = http://127.0.0.1:3128 ] && echo fixed || echo other) $(curl -s -o /dev/null -w "%{http_connect}" -m 10 https://127.0.0.1:$3/)"\n'  // the environment value, used without -x
     + 'q() { curl -s -o /dev/null -w "%{http_connect}/%{http_code}" -m 10 -p -x "$HTTPS_PROXY" "$1"; }; echo "egress $(q http://127.0.0.1:$3/) $(q http://localhost:$3/) $(q http://127.0.0.1:$4/) $(q https://github.com/)"\n'
+    + 'echo "reset $(q http://127.0.0.1:$3/reset; echo " $?")"\n'  // the stand-in resets this tunnel: curl exit 52 is an end of stream within the 10 s of q, 28 is no end of stream
     + 'echo "direct $(r nc -z -w 5 1.1.1.1 443) $(r getent hosts github.com) $(r curl -s -m 10 --noproxy "*" https://github.com/) $(r curl -s -m 5 --noproxy "*" http://127.0.0.1:$3/)"\n'
     + 'echo "trace" $(for p in /proc/[0-9]*; do grep -qx python3 $p/comm 2>/dev/null && r cat $p/environ; done)';
   const EXPECTED = 'run open\nsibling shut shut\ncheckout shut\nshadow shut\ninterop shut\ntools shut\nremount shut\nnested shut\nid 1000 pid1 sh\nowned 0 unread 0\netc /etc: alternatives ca-certificates group hosts ld.so.cache ld.so.conf ld.so.conf.d nsswitch.conf passwd resolv.conf ssl /etc/ssl: certs /usr/local:\n'
     + 'mnt /mnt: wsl /mnt/wsl: resolv.conf\nfresh /dev/shm: /tmp:\nshm private\nroot bin dev egress etc lib lib64 mnt proc sbin tmp tools usr work\nenv HOME HTTPS_PROXY PILOT_CHECK PWD\nfixture 1\n'
-    + 'proxy fixed 200\negress 200/200 403/000 403/000 403/000\ndirect shut shut shut shut\ntrace shut shut\n';
+    + 'proxy fixed 200\negress 200/200 403/000 403/000 403/000\nreset 200/000 52\ndirect shut shut shut shut\ntrace shut shut\n';
+  // The stand-in for the allowlisted host, in the distro: 200 to each request, and a TCP reset (linger 0, no FIN) for `GET /reset`.
+  const STAND_IN = 'import socket, socketserver, struct, sys\nclass H(socketserver.BaseRequestHandler):\n  def handle(s):\n'
+    + '    d = b""\n    while len(d) < 11 and (x := s.request.recv(4096)): d += x\n'
+    + '    if not d.startswith(b"GET /reset "): return s.request.sendall(b"HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\n\\r\\n")\n'
+    + '    s.request.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)); s.request.close()\n'
+    + 'socketserver.ThreadingTCPServer.allow_reuse_address = True; socketserver.ThreadingTCPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()';
   const [P, Q] = [47613, 47614];  // the stand-in for the allowlisted host listens on P in the distro; nothing listens on Q
   const root = path.resolve(import.meta.dirname, '..', '..', '..');
   const dir = mkdtempSync(path.join(os.tmpdir(), 'pilot-boundary-'));
@@ -68,8 +75,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       distro, root, run: path.join(dir, 'run'), tools, egress: `127.0.0.1:${P}`, env: { HOME: '/work/home' }, pass: ['PILOT_CHECK'],
       argv: ['/bin/sh', '-c', PROBE, 'probe', wslPath(path.join(dir, 'sibling')), `${wslPath(root)}/package.json`, `${P}`, `${Q}`], host: { ...process.env, PILOT_CHECK: '1', PILOT_TOKEN_CANARY: 'synthetic' },
     });
-    const listen = `timeout 100 python3 -I -m http.server -b 127.0.0.1 -d ${tools} ${P} >/dev/null 2>&1 & s=$!; until nc -z 127.0.0.1 ${P} 2>/dev/null; do sleep 0.1; done; "$@"; e=$?; kill $s; wait $s 2>/dev/null; exit $e`;
-    const r = runSync(c.command, [...c.args.slice(0, 3), '/bin/sh', '-c', listen, 'listen', ...c.args.slice(3)], { env: c.env, timeoutMs: 120_000 });
+    const listen = `timeout 100 python3 -I -c "$0" ${P} >/dev/null 2>&1 & s=$!; until nc -z 127.0.0.1 ${P} 2>/dev/null; do sleep 0.1; done; "$@"; e=$?; kill $s; wait $s 2>/dev/null; exit $e`;
+    const r = runSync(c.command, [...c.args.slice(0, 3), '/bin/sh', '-c', listen, STAND_IN, ...c.args.slice(3)], { env: c.env, timeoutMs: 120_000 });
     process.stdout.write(`${r.stdout}${r.stderr}`);
     if (r.exitCode !== 0 || r.stdout !== EXPECTED) {
       process.stderr.write(`pilot-boundary: exit ${r.exitCode}; the probe output must be\n${EXPECTED}`);

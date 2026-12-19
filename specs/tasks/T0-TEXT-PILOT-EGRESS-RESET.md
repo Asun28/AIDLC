@@ -62,3 +62,51 @@ npm run typecheck && node --test tests/surface/pilot-boundary.test.ts tests/surf
 ```
 - Expected exit code: 0
 - Assertion: the 15 tests of arm 2 pass, and the probe prints the frozen expected lines.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | DoD arm 3, `node eval/text-ablation/scripts/pilot-boundary.ts Ubuntu` | `reset 200/000 52`, exit 0. RED with the `http.server` stand-in: `reset 200/404 0`, exit 1 |
+| 2 | DoD arm 3 output compared with the base run at eb96133a | every other line is equal |
+| 3 | E10: `except` body of `pipe` set to `pass`, then restored | `reset 200/000 28`, exit 1 after 30 s |
+| 4 | `git diff --stat origin/main`; DoD arms 1 and 2 | 2 files, both in allow_paths; typecheck exit 0; 15 of 15 tests pass |
+
+Guard sweep: the `GET /reset ` prefix test is the only new guard. Not run as a mutant. A stand-in that always resets would change the `egress` line from 200/200.
+
+## PR summary
+### What
+DoD arm 3 of the pilot boundary now sends `GET /reset` through the proxy and expects `reset 200/000 52`. Before, arm 3 had no reset line.
+
+### Why / Intent
+Issue 1102. The old stand-in, `python3 -m http.server`, closed with FIN, so the DoD could not show finding F3. A Node stand-in was not taken: the distro has no node.
+
+### How / Behaviour
+An inline Python `socketserver` stand-in answers 200 to each request. For `GET /reset` it sets `SO_LINGER` 0 and closes, so the kernel sends a reset.
+CLI/API/state compatibility: Not applicable: only a DoD probe script changes.
+Performance and resource lifetime: the stand-in runs under `timeout 100` and the listen shell kills it after the probe.
+Concurrency and locking: Not applicable: no lock; port 47613 must be free in the distro, as before.
+
+### System impact
+The boundary, the proxy and stored state do not change. Arm 3 runs about 1 s longer.
+
+### Security
+Permissions and trust boundaries: the stand-in listens on 127.0.0.1 inside the distro only.
+Untrusted input: the stand-in reads only the probe's own request.
+Secrets and personal data: Not applicable: none are read or printed.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+Arm 3 holds the new expected line. The existing 15 tests of arm 2 are unchanged.
+Failure cases: RED with the old stand-in gave `reset 200/404 0`. The proxy mutant with `pass` in `pipe` gave `reset 200/000 28`, exit 1.
+Evidence and verification limits: the DoD exited 0 on Windows 11 with WSL2 Ubuntu. CI does not run arm 3, because it needs WSL2.
+
+### Risk
+Low: only a probe changes.
+Failure and detection: a failure prints `pilot-boundary: exit <n>` and the expected lines, and exits 1.
+Rollback and state recovery: revert the commit; no state remains.
+
+### Ownership
+Card T0-TEXT-PILOT-EGRESS-RESET, goal g-20261219070716-85278d, issue 1102.
+
+### Docs
+Not applicable: no command, flag or file name changes.
