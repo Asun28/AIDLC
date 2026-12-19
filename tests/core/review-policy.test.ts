@@ -333,10 +333,33 @@ describe('recordReviewOutcome ledger (Q6 / Q24)', () => {
   test('Q6: duplicate invocation identity is idempotent (dedupe by invocation, not file count)', () => {
     const c = classifyVerdict(specBlock, { candidateSha: SHA, tier: 'S' });
     const first = recordReviewOutcome(ReviewLedger.parse({}), inv('same'), c, specBlock);
+    const before = structuredClone(first.ledger);
     const replay = recordReviewOutcome(first.ledger, inv('same'), c, specBlock);
-    assert.deepEqual(replay.ledger, first.ledger);
-    assert.deepEqual(replay.decision, first.decision);
-    assert.equal(replay.ledger.invocations.length, 1);
+    assert.deepEqual(replay.ledger, before);
+    assert.deepEqual(first.ledger, before, 'the input ledger is unchanged');
+    assert.deepEqual(replay.decision, { action: 'review-fix', remainingDecisions: 1 });
+    assert.deepEqual([replay.ledger.invocations.length, replay.ledger.substantiveBlocks], [1, 1]);
+  });
+
+  test('T0-REVIEW-REPLAY-CONFLICT: a replay that conflicts with its record is refused and changes nothing; a recorded stop is returned as recorded', () => {
+    const block = classifyVerdict(specBlock, { candidateSha: SHA, tier: 'S' });
+    const passed = classifyVerdict(pass, { candidateSha: SHA, tier: 'S' });
+    const advisory = classifyVerdict(standardsBlock, { candidateSha: SHA, tier: 'S' });
+    const cases: [Parameters<typeof recordReviewOutcome>[1], policy.ClassifiedVerdict, policy.ClassifiedVerdict, string][] = [
+      [inv('same'), block, passed, 'reports pass; its record holds block'],
+      [inv('same'), classifyVerdict(undefined), passed, 'reports pass; its record holds no-verdict'],
+      [{ ...inv('same'), mergeBlocking: true }, block, advisory, 'reports block-advisory; its record holds block (merge-blocking)'],
+    ];
+    for (const [invocation, recorded, replayed, detail] of cases) {
+      const first = recordReviewOutcome(ReviewLedger.parse({}), invocation, recorded, undefined);
+      const before = structuredClone(first.ledger);
+      const replay = recordReviewOutcome(first.ledger, invocation, replayed, undefined);
+      assert.deepEqual(replay.decision, { action: 'stop-review', detail: `conflicting replay of review invocation same: it ${detail}` });
+      assert.deepEqual([replay.ledger, first.ledger], [before, before], 'no counter, invocation or verdict changes');
+    }
+    const second = recordReviewOutcome(recordReviewOutcome(ReviewLedger.parse({}), inv('i1'), block, specBlock).ledger, inv('i2'), block, specBlock);
+    const stopped = recordReviewOutcome(second.ledger, inv('i2'), passed, pass);
+    assert.deepEqual(stopped.decision, { action: 'stop-review', detail: 'second substantive block' }, 'control: a recorded stop is returned as recorded');
   });
 
   test('Q24: quota hold waits and consumes no substantive round', () => {
