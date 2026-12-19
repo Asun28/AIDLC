@@ -63,8 +63,8 @@ FROM parts;
 -- Accepted and strictly accepted changes over card attempts, the card attempts for which each boolean is false, and
 -- the card attempts with a merged pull request whose noHumanCommit is null.
 CREATE OR REPLACE VIEW summary_pr_success AS
-SELECT count(*) AS card_attempts, count(*) FILTER (WHERE accepted) AS accepted, count(*) FILTER (WHERE accepted) / count(*) AS pr_success_rate,
-  count(*) FILTER (WHERE acceptedStrict) AS accepted_strict, count(*) FILTER (WHERE acceptedStrict) / count(*) AS pr_success_rate_strict,
+SELECT count(*) AS card_attempts, count(*) FILTER (WHERE accepted) AS accepted, count(*) FILTER (WHERE accepted) / nullif(count(*), 0) AS pr_success_rate,
+  count(*) FILTER (WHERE acceptedStrict) AS accepted_strict, count(*) FILTER (WHERE acceptedStrict) / nullif(count(*), 0) AS pr_success_rate_strict,
   count(*) FILTER (WHERE NOT merged) AS failing_merged, count(*) FILTER (WHERE NOT checksGreen) AS failing_checksGreen,
   count(*) FILTER (WHERE NOT notReverted) AS failing_notReverted, count(*) FILTER (WHERE NOT noHumanCommit) AS failing_noHumanCommit,
   count(*) FILTER (WHERE NOT noRuling) AS failing_noRuling, count(*) FILTER (WHERE merged AND noHumanCommit IS NULL) AS unknown_noHumanCommit

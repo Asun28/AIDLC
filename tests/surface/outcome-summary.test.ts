@@ -101,19 +101,20 @@ test('T1-OUTCOME-SUMMARY acceptance 2: run.ts --summary writes the document afte
   const printed = r.stdout.trim().split('\n').map((line) => JSON.parse(line) as { view: string; rows: unknown[] }).map((v) => [v.view, v.rows]);
   assert.deepEqual(printed.map(([view]) => view), ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons', 'summary_successor_rate']);
   assert.deepEqual(Object.entries(doc.views), printed);
+  assert.deepEqual(doc.views['summary_successor_rate'], [{ card_attempts: 1, failed: 0, merged: 0, successor_rate: 0 }]);
   const head = spawnSync('git', ['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: resolveRepoIdentity(root).mainRoot, encoding: 'utf8', windowsHide: true });
   assert.equal(head.status, 0, head.stderr);
   assert.equal(doc.commit, head.stdout.trim());
   assert.match(doc.ranAt, RAN_AT);
 
-  // A state with no card run: summary_successor_rate divides 0 by 0 and fails after four views have printed.
+  // A formal entry whose requestedAt (month 13) neither Date nor DuckDB reads: summary_review_convergence casts it and fails after two views have printed.
   const dir = tempDir();
   const keep = put(path.join(dir, 'keep.json'), 'old\n');
-  mkdirSync(path.join(dir, 'state'));
-  mkdirSync(path.join(dir, 'tasks'));
-  const failed = runOutcome(['--state', path.join(dir, 'state'), '--cards', path.join(dir, 'tasks'), '--out', path.join(dir, 'out'), '--duckdb', duckdb!, '--summary', keep]);
+  put(path.join(f.state, 'cards', 'g-a', 'T1-A.json'), JSON.stringify({ ...run('g-a', 'T1-A', 'BUILD', '2026-01-01T00:00:00Z'), review: { substantiveDecisions: 1, invocations: [{ invocationId: 'i1', candidateDigest: 'd1', base: 'main', policyVersion: '1', reviewer: 'codex', requestedAt: '2026-13-01T00:00:00Z', outcome: 'pass' }] } }));
+  const failed = runOutcome(['--state', f.state, '--cards', f.cards, '--out', path.join(dir, 'out'), '--duckdb', duckdb!, '--summary', keep]);
   assert.equal(failed.status, 1, failed.stderr);
-  assert.deepEqual(failed.stdout.trim().split('\n').map((line) => (JSON.parse(line) as { view: string }).view), ['summary_lead_time', 'summary_review_by_week', 'summary_review_convergence', 'summary_stop_reasons']);
+  assert.match(failed.stderr, /failed on "SELECT \* FROM "summary_review_convergence";"/);
+  assert.deepEqual(failed.stdout.trim().split('\n').map((line) => (JSON.parse(line) as { view: string }).view), ['summary_lead_time', 'summary_review_by_week']);
   assert.deepEqual((JSON.parse(failed.stdout.trim().split('\n')[1]!) as { rows: unknown[] }).rows, [], 'summary_review_by_week has no row');
   assert.equal(readFileSync(keep, 'utf8'), 'old\n');
 });

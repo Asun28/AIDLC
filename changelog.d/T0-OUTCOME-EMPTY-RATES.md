@@ -1,0 +1,1 @@
+- T0-OUTCOME-EMPTY-RATES (issue 1208): `bench/outcome` gives a null `successor_rate`, `pr_success_rate` and `pr_success_rate_strict` when no card has run, so `run.ts` on an empty state exits 0 and writes its summary.
