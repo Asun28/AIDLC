@@ -372,3 +372,37 @@ describe('GitProbe.fileAtMergeBase (card T1-REVIEW-POLICY-PIN)', () => {
     assert.deepEqual([recording.fileAtMergeBase(repo, 'main', 'card', 'REVIEW.md'), offline], ['base\n', [['1', ''], ['1', ''], ['1', '']]], 'each read takes no lazy fetch and no transport');
   });
 });
+
+describe('T0-TEST-GIT-ENV-ISOLATION: the shared git helper works in the repository of its cwd, whatever GIT_ name the parent holds (issue 1227)', () => {
+  const index = (repo: string) => path.join(repo, '.git', 'index');
+  const rows: Array<[string, (outer: string) => Record<string, string>]> = [
+    ['(a) GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and GIT_AUTHOR_NAME', (outer) => ({ GIT_DIR: path.join(outer, '.git'), GIT_WORK_TREE: outer, GIT_INDEX_FILE: index(outer), GIT_AUTHOR_NAME: 'hook' })],
+    ['(b) GIT_INDEX_FILE alone', (outer) => ({ GIT_INDEX_FILE: index(outer) })],
+    ['(c) git_dir and Git_Index_File (git for Windows reads them)', (outer) => ({ git_dir: path.join(outer, '.git'), Git_Index_File: index(outer) })],
+  ];
+  for (const [label, names] of rows) {
+    it(`acceptance 2 to 4, row ${label}: git stages and commits as t in the repository of its cwd; process.env and the outer index stay unchanged [R1] [R2]`, (t) => {
+      const dir = tmpDir('aidlc-git-env-'), outer = path.join(dir, 'outer'), inner = path.join(dir, 'inner');
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      for (const repo of [outer, inner]) {
+        git(dir, ['init', '-q', repo]);
+        writeFileSync(path.join(repo, 'fixture.txt'), repo);
+      }
+      writeFileSync(path.join(outer, 'outer.txt'), 'outer');
+      git(outer, ['add', 'outer.txt']);
+      const staged = git(outer, ['ls-files', '--stage']), set = names(outer);
+      const saved = Object.keys(set).map((name) => [name, process.env[name]] as const);
+      try {
+        Object.assign(process.env, set);
+        git(inner, ['add', 'fixture.txt']);
+        assert.deepEqual([path.resolve(git(inner, ['rev-parse', '--show-toplevel'])), git(inner, ['ls-files'])], [inner, 'fixture.txt']);
+        git(inner, ['commit', '-qm', 'inner']);
+        assert.equal(git(inner, ['log', '-1', '--format=%an']), 't', 'the commit has the fixed author');
+        assert.deepEqual(Object.keys(set).map((name) => process.env[name]), Object.values(set), 'process.env still holds each name');
+      } finally {
+        for (const [name, value] of saved) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+      }
+      assert.equal(git(outer, ['ls-files', '--stage']), staged, 'the outer index is unchanged');
+    });
+  }
+});
