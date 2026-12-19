@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import YAML from 'yaml';
 import { initProject, type InitOptions } from '../../src/scaffold/init.ts';
 import { tmpDir } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
@@ -414,4 +415,43 @@ test('T1-INIT-BASE-CI acceptance 6: OPERATIONS and the CHANGELOG hold the exact 
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
   const unreleased = changelogSince010(changelog);
   assert.ok(unreleased.split(/\r?\n/).includes(entry), `CHANGELOG Unreleased states: ${entry}`);
+});
+
+// Card T0-INIT-SCANNER-BASE: the scanner workflow init writes runs on pull requests to, and pushes of, the base its config names.
+describe('T0-INIT-SCANNER-BASE: the scanner workflow covers the configured base', () => {
+  const template = readFileSync(path.join(root, 'templates', 'github', 'workflows', 'security-scanners.yml'), 'utf8');
+  const scanner = (target: string): string => readFileSync(path.join(target, SCANNERS), 'utf8');
+
+  test('acceptance 1: on another base each branch list holds main and the configured base, and nothing else changes [R1]', () => {
+    // 1.10 reads as a number unless quoted; the clone stands on work, so release/2.0 comes from the remote default.
+    const numeric = tempDir();
+    put(path.join(numeric, '.git', 'HEAD'), 'ref: refs/heads/1.10\n');
+    const cases: Array<[string, string]> = [[repository('master'), 'master'], [repository('develop'), 'develop'], [cloneOf('release/2.0'), 'release/2.0'], [numeric, '1.10']];
+    for (const [target, base] of cases) {
+      writeFileSync(path.join(target, 'build.gradle'), '');
+      const report = initProject({ target, profile: 'claude-github', reviewerModel: 'fixture' });
+      assert.deepEqual(report.created.filter((rel) => rel.startsWith('.github/workflows/')), [SCANNERS], base);
+      assert.equal((JSON.parse(readFileSync(path.join(target, 'aidlc.config.json'), 'utf8')) as { base: unknown }).base, base);
+      const expected = YAML.parse(template) as { on: Record<string, { branches: string[] }> };
+      expected.on['pull_request']!.branches = expected.on['push']!.branches = ['main', base];
+      assert.deepEqual(YAML.parse(scanner(target)), expected, base);
+    }
+  });
+
+  test('acceptance 2: on main, and where no base is read, the workflow keeps the template bytes [R2]', () => {
+    for (const target of [repository('main'), tempDir()]) {
+      initProject({ target });
+      assert.equal(scanner(target), template);
+    }
+  });
+
+  test('acceptance 3: without force an existing workflow keeps its bytes, and a dry run writes none [R3] [R4]', () => {
+    const target = repository('master');
+    put(path.join(target, SCANNERS), 'held\n');
+    assert.ok(initProject({ target }).skipped.includes(SCANNERS));
+    assert.equal(scanner(target), 'held\n');
+    const dry = repository('develop');
+    assert.ok(initProject({ target: dry, dryRun: true }).created.includes(SCANNERS));
+    assert.equal(existsSync(path.join(dry, SCANNERS)), false);
+  });
 });
