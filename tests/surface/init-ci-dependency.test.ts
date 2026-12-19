@@ -1,9 +1,12 @@
 // Card T0-INIT-CI-DEPENDENCY: the two Node workflows are written only into a package that lists aidlc and holds an npm lockfile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { initProject, type InitOptions } from '../../src/scaffold/init.ts';
+import { loadEvals, runSuite } from '../../src/evals/runner.ts';
+import { MockProvider } from '../../src/providers/mock.ts';
+import { scriptedRunner } from '../../src/probes/exec.ts';
 import { tmpDir } from '../infra/helpers.ts';
 
 const CI = '.github/workflows/aidlc-ci.yml';
@@ -82,4 +85,43 @@ test('acceptance 4: an existing Node workflow stays as it is, reported in its on
       assert.ok(!report.skipped.includes(rel), `force ${force}: bare ${rel}`);
     }
   }
+});
+
+// Card T0-INIT-PRESERVE-EVAL-SUITE: init adds no sample case to a target whose evals/ holds a top-level .json case file.
+const SAMPLE = 'evals/example-regression.json';
+const SUITE_SKIP = `${SAMPLE} (an eval suite exists)`;
+const contains = (id: string, text: string) => JSON.stringify({ id, prompt: 'Check green.', checks: [{ type: 'contains', file: 'package.json', text }] });
+
+/** What `aidlc evals run --skip-model --threshold 0.9` decides on `dir`, with `npm test` exiting `npmExit`. */
+async function verdict(dir: string, npmExit: number) {
+  const suite = await runSuite(loadEvals(path.join(dir, 'evals'), { protectedDirs: [] }), new MockProvider(), { cwd: dir, threshold: 0.9, skipModel: true, runner: scriptedRunner({ 'npm test': { exitCode: npmExit } }) });
+  return { ids: suite.results.map((r) => r.id), failed: suite.results.filter((r) => !r.passed).map((r) => r.id), gate: suite.gate };
+}
+
+test('T0-INIT-PRESERVE-EVAL-SUITE 1: init keeps the case ids, failed ids and gate of a suite and reports the skipped sample, with each option', async () => {
+  // c1 fails, c2-c9 pass: 8/9 fails the gate, and a passing sample would pass 9/10. With no test script a failing sample would fail 1/2.
+  const nine = Object.fromEntries(['absent-marker', ...Array<string>(8).fill('myapp')].map((text, i) => [`evals/c${i + 1}.json`, contains(`c${i + 1}`, text)]));
+  for (const [files, npmExit] of [[{ 'package.json': '{"name":"myapp","scripts":{"test":"node -e 0"}}', ...nine }, 0], [{ 'package.json': '{"name":"myapp"}', 'evals/custom.json': contains('custom', 'myapp') }, 1]] as const) {
+    for (const { name, options } of OPTIONS) {
+      const dir = target(files);
+      const before = await verdict(dir, npmExit);
+      const report = initProject({ target: dir, ...options });
+      assert.deepEqual(await verdict(dir, npmExit), before, `${name}: verdict`);
+      assert.ok(report.skipped.includes(SUITE_SKIP) && !report.created.includes(SAMPLE) && report.created.includes('evals/README.md'), `${name}: report`);
+    }
+  }
+});
+
+test('T0-INIT-PRESERVE-EVAL-SUITE 2: a customized sample stays, with force too; with no top-level .json in evals/ init writes the sample; an evals/ linked to itself stops init before its first write', () => {
+  for (const force of [false, true]) {
+    const dir = target({ [SAMPLE]: 'held\n' });
+    assert.ok(initProject({ target: dir, force }).skipped.includes(SUITE_SKIP), `force ${force}`);
+    assert.equal(readFileSync(path.join(dir, SAMPLE), 'utf8'), 'held\n', `force ${force}`);
+  }
+  for (const dir of [target({}), target({ 'evals/README.md': 'notes\n', 'evals/review/a.json': '{}' })]) assert.ok(initProject({ target: dir }).created.includes(SAMPLE) && existsSync(path.join(dir, SAMPLE)), dir);
+  assert.ok(initProject({ target: target({ evals: 'a file\n' }), dryRun: true }).created.includes(SAMPLE), 'an evals file, dry run');
+  const loop = target({});
+  symlinkSync(path.join(loop, 'evals'), path.join(loop, 'evals'), 'junction');
+  assert.throws(() => initProject({ target: loop }), { code: 'ELOOP' });
+  assert.deepEqual(readdirSync(loop), ['evals'], 'a write before the stat');
 });

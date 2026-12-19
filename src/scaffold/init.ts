@@ -163,6 +163,9 @@ export function initProject(options: InitOptions): InitReport {
   const cardsDir = options.cardsDir ?? DEFAULT_CARDS_DIR;
   // Read before the first write, since init itself creates entries.
   const nodeSkip = !holdsContent(target) ? undefined : existsSync(path.join(target, 'package.json')) ? nodeWorkflowGap(target) : 'no package.json';
+  // `loadEvals` reads each top-level `.json` of `evals/` as a case, so a sample case can change the verdict of a suite there.
+  const evalsDir = path.join(target, 'evals');
+  const evalSuite = statSync(evalsDir, { throwIfNoEntry: false })?.isDirectory() === true && readdirSync(evalsDir).some((name) => name.endsWith('.json'));
   const write = (rel: string, content: string | Buffer, mode: 'create' | 'force' = 'create') => {
     const dest = path.join(target, rel);
     if (existsSync(dest) && !(options.force || mode === 'force')) {
@@ -183,6 +186,7 @@ export function initProject(options: InitOptions): InitReport {
       const rel = path.join(toRel, name).replace(/\\/g, '/');
       if (statSync(src).isDirectory()) copyTree(path.join(fromRel, name), path.join(toRel, name));
       else if (nodeSkip && NODE_WORKFLOWS.has(rel)) report.skipped.push(`${rel} (${nodeSkip})`);
+      else if (evalSuite && rel === 'evals/example-regression.json') report.skipped.push(`${rel} (an eval suite exists)`);
       else if (rel !== '.claude/settings.json') write(rel, readFileSync(src));
     }
   };

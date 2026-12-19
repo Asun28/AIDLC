@@ -1,0 +1,1 @@
+- T0-INIT-PRESERVE-EVAL-SUITE (issue 1213): `aidlc init` adds no `evals/example-regression.json` to a target whose `evals/` holds a top-level `.json` case file, so an existing suite keeps its cases and its verdict.
