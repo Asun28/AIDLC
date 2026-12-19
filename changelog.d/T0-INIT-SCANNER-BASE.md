@@ -1,0 +1,1 @@
+- T0-INIT-SCANNER-BASE (issue 1214): `aidlc init` adds a base other than `main` to the pull request and push branch lists of `security-scanners.yml`, so the first pull request to a `master` or `develop` base gets a check.
