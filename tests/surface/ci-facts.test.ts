@@ -12,10 +12,12 @@ import { tmpDir } from '../infra/helpers.ts';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 type Job = { name?: string; strategy?: { matrix?: Record<string, unknown[]> }; steps?: Array<{ run?: string }> };
-type Workflow = { on?: { push?: { paths?: string[]; 'paths-ignore'?: string[] } }; jobs?: Record<string, Job> };
+type Workflow = { on?: { push?: { paths?: string[]; 'paths-ignore'?: string[] }; merge_group?: unknown }; jobs?: Record<string, Job> };
 
 const workflow = (dir: string, file: string): Workflow => YAML.parse(readFileSync(path.join(dir, '.github', 'workflows', file), 'utf8')) as Workflow;
 const sorted = (list: string[] | undefined): string => JSON.stringify([...(list ?? [])].sort());
+/** Whether a workflow runs on the merge group a merge queue builds, the event that reports its checks there (card T0-CI-MERGE-GROUP). */
+const runsOnMergeGroup = (wf: Workflow): boolean => JSON.stringify(wf.on?.merge_group) === '{"types":["checks_requested"]}';
 
 /** The check names a job produces: its `name`, else its id, followed by each matrix combination in parentheses. */
 function checkNames(id: string, job: Job): string[] {
@@ -34,8 +36,14 @@ function docsTests(dir: string): string[] {
 function ciFactProblems(dir: string): string[] {
   const problems: string[] = [];
   const files = readdirSync(path.join(dir, '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f));
-  const produced = new Set(files.flatMap((f) => Object.entries(workflow(dir, f).jobs ?? {}).flatMap(([id, job]) => checkNames(id, job))));
   const config = ProjectConfig.parse(JSON.parse(readFileSync(path.join(dir, 'aidlc.config.json'), 'utf8')));
+  const produced = new Set<string>();
+  for (const f of files) {
+    const wf = workflow(dir, f);
+    const names = Object.entries(wf.jobs ?? {}).flatMap(([id, job]) => checkNames(id, job));
+    for (const name of names) produced.add(name);
+    if (names.some((n) => config.github.requiredChecks.includes(n)) && !runsOnMergeGroup(wf)) problems.push(`${f} produces a required check and does not run on merge_group`);
+  }
   for (const name of config.github.requiredChecks) if (!produced.has(name)) problems.push(`required check "${name}" is produced by no job`);
   const ignored = sorted(workflow(dir, 'ci.yml').on?.push?.['paths-ignore']);
   for (const [file, key] of [['aidlc-ci.yml', 'paths-ignore'], ['docs-check.yml', 'paths']] as const) {
@@ -77,4 +85,18 @@ test('T0-CI-FACTS-TEST acceptance 2 - each fixture copy with one fact broken giv
 
 test('T0-CI-FACTS-TEST acceptance 3 - a job produces one check for each combination of its matrix values, in key order [R1]', () => {
   assert.deepEqual(checkNames('j', { strategy: { matrix: { os: ['a', 'b'], node: [1, 2] } } }), ['j (a, 1)', 'j (a, 2)', 'j (b, 1)', 'j (b, 2)']);
+});
+
+test('T0-CI-MERGE-GROUP acceptance 1 - a copy with the merge_group trigger removed, or its types emptied, in one producer of a required check gives exactly that problem [R3]', () => {
+  for (const file of ['ci.yml', 'aidlc-ci.yml', 'security-scanners.yml']) for (const [from, to] of [['  merge_group:\n    types: [checks_requested]\n', ''], ['[checks_requested]', '[]']] as const) {
+    const problems = ciFactProblems(mutated(file, from, to));
+    assert.deepEqual(problems, [`${file} produces a required check and does not run on merge_group`], file);
+  }
+});
+
+test('T0-CI-MERGE-GROUP acceptance 2 - both template workflows that aidlc init installs as check producers run on merge_group [R1]', () => {
+  for (const file of ['aidlc-ci.yml', 'security-scanners.yml']) {
+    const template = YAML.parse(readFileSync(path.join(root, 'templates', 'github', 'workflows', file), 'utf8')) as Workflow;
+    assert.ok(runsOnMergeGroup(template), `templates/github/workflows/${file} runs on merge_group checks_requested`);
+  }
 });

@@ -73,3 +73,42 @@ npm run typecheck && node --test tests/surface/ci-facts.test.ts tests/surface/ci
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on fda8fbbc items 1 and 2 fail.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | RED at 875d3bb5 (base ac3b46fe): the three ci-facts tests and T1-CI-SHARD acceptance 3 | trigger absent |
+| 1 to 3 | the DoD after the fix | exit 0; `check:tree` 470 pass; the DoD tests 207 pass |
+| 4 | M1 to M6, each applied alone and restored | M1 to M3 and M6 fail T0-CI-FACTS-TEST acceptance 1; M4 and M5 fail T0-CI-MERGE-GROUP acceptance 2 |
+| 5 | the diff | for R3 |
+
+Guard sweep: `runsOnMergeGroup` loosened to presence fails T0-CI-MERGE-GROUP acceptance 1 (its emptied-types copy); the required-check filter dropped fails T0-CI-FACTS-TEST acceptance 1.
+
+## PR summary
+### What
+The three workflows that produce the four required checks run on `merge_group` `checks_requested`. So do the two `aidlc init` templates of them.
+### Why / Intent
+Issue 1215. A merge queue that requires the checks waits for them on the merge group's commit, and no workflow reported them there. This change enables no queue.
+### How / Behaviour
+Each workflow gains two trigger lines. `ciFactProblems` in `ci-facts.test.ts` reports a required-check producer without the trigger.
+### System impact
+CLI/API/state compatibility: Not applicable: no command, key or record changes.
+Performance and resource lifetime: a merge group runs the workflows once more; push-only jobs of `ci.yml` are skipped.
+Concurrency and locking: `ci.yml` groups a merge group run by run id and `security-scanners.yml` by its unique ref; `aidlc-ci.yml` has no group.
+### Security
+Permissions and trust boundaries: no permission changes; a merge group runs with the workflow's read permissions.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none.
+Dependency changes: Not applicable: none.
+### Tests and review
+`ci-facts.test.ts` checks each live producer and both templates. `ci-shard.test.ts` pins the `on` block of `ci.yml`.
+Failure cases: six mutants each fail a named test.
+Evidence and verification limits: the DoD passed on Windows. No live merge queue run: no queue is enabled.
+### Risk
+Low: trigger lines only.
+Failure and detection: a queue that never gets its checks shows them pending on the merge group.
+Rollback and state recovery: revert the commit; no state is stored.
+### Ownership
+Card T0-CI-MERGE-GROUP, issue 1215.
+### Docs
+`docs/OPERATIONS.md` (Ship gates) and the changelog fragment.

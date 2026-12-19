@@ -1,0 +1,1 @@
+- T0-CI-MERGE-GROUP (issue 1215): the workflows that produce the required checks, and the two of them that `aidlc init` installs, run on GitHub merge groups, so a merge queue that requires those checks gets them.
