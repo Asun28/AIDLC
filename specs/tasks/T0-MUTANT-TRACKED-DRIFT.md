@@ -1,7 +1,7 @@
 ---
 id: T0-MUTANT-TRACKED-DRIFT
 title: "`aidlc card mutants` writes no report when a tracked file still differs from HEAD after the sweep or that status read fails (issue 1194)"
-status: todo
+status: merged
 branch: T0-MUTANT-TRACKED-DRIFT
 worktree: D:\wt\AIDLC\T0-MUTANT-TRACKED-DRIFT
 allow_paths:
@@ -78,33 +78,3 @@ npm run typecheck && node --test tests/surface/mutants.test.ts tests/surface/cha
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1194/`: RED, both new tests fail with `Missing expected rejection.` (`red.txt`). M1 to M8 each fail a named test (`mutants.txt`). DoD exit 0 (`dod.txt`). Three-way merge with the issue 1192 and 1193 prototypes (`merge.txt`).
-
-## PR summary
-### What
-`aidlc card mutants` writes no report when a tracked file still differs from HEAD after the sweep. It also writes none when that final `git status` read fails.
-### Why / Intent
-An edited test can change mutant outcomes. The report still named the unchanged candidate (issue 1194).
-### How / Behaviour
-After the HEAD check, `runMutants` reads `git status` once more with the read-only git runner. Untracked entries are left out. Any other entry, or a failed read, refuses the report.
-### System impact
-Only `runMutants` changes. No gate reads the mutant report, so ship behaviour is unchanged.
-### Security
-No new input, path or command. The read uses the existing read-only git runner.
-### Tests and review
-Two new tests in `tests/surface/mutants.test.ts` cover acceptance items 1 and 2. Eight guard mutants each fail one of them. R3 reviews the candidate.
-### Risk
-Low. A sweep with a tracked edit now refuses where it wrote a report before.
-### Ownership
-Card T0-MUTANT-TRACKED-DRIFT, issue 1194.
-### Docs
-`docs/OPERATIONS.md`, Running a sweep, and `changelog.d/T0-MUTANT-TRACKED-DRIFT.md`.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-MUTANT-TRACKED-DRIFT acceptance 1`; RED on 339910ce: `Missing expected rejection.` | pass |
-| 2 | `T0-MUTANT-TRACKED-DRIFT acceptance 2`; RED on 339910ce: `Missing expected rejection.` | pass |
-| 3 | DoD: every other test of `tests/surface/mutants.test.ts`, unchanged | pass |
-| 4 | Guard sweep: M1, M6 fail tests 1 and 2; M3, M4, M7, M8 fail test 1; M2, M5 fail test 2 | all 8 killed |
-| 5 | Docs and fragment in the diff, for R3 | R3 |
-| 6 | DoD: `npm run typecheck`, `check:tree` included | pass |
