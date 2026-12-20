@@ -1406,9 +1406,10 @@ test('T1-REVIEW-FINDINGS: a routed skip is not a decision on the findings: an op
       'git diff --name-only': { stdout: 'src/t1-skip.ts\u0000' },
       'git diff': { stdout: 'diff --git a/src/t1-skip.ts b/src/t1-skip.ts\n+export const skip = 1;\n' },
       'fake-r2': () => ({ stdout: PASS }),
-      'fake-r3': () => ({ stdout: r3.shift() ?? PASS }),
+      'fake-r3': () => ({ stdout: r3.shift() ?? assert.fail('an unexpected formal review') }),
     });
-    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: script });
+    const ship = new DryRunShipPath(['merged']);
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
     writeCard(fx, { id: 'T1-SKIP', title: 'routed skip' });
     const goal = fx.controller.createGoal({ text: 'implement T1-SKIP', source: 'card', ref: 'T1-SKIP', affectedSurfaces: [] }, { cards: ['T1-SKIP'] });
     fx.controller.next(goal.id);
@@ -1419,19 +1420,25 @@ test('T1-REVIEW-FINDINGS: a routed skip is not a decision on the findings: an op
     let run = runner.recordAttempt(g(), card, r.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'sha-1' });
     r = runner.next(g(), card, run);
     r = runner.next(g(), card, (await runner.preReview(g(), card, r.run)).run);
-    r3.push('{"verdict":"block","reasons":["[spec] 14 scope fidelity @ src/t1-skip.ts:3: helper the card does not ask for -> remove it"],"axes":{"spec":{"verdict":"block","reasons":["[spec] 14 scope fidelity @ src/t1-skip.ts:3: helper the card does not ask for -> remove it"]},"standards":{"verdict":"pass","reasons":[]}}}\n');
+    r3.push('{"verdict":"block","reasons":["[spec] 14 scope fidelity @ src/t1-skip.ts:3: helper the card does not ask for -> remove it"],"routed_skip":{"predicate":"AllPathsMatch","reason":"all 1 changed paths match src/t1-*.ts","changed_paths":["src/t1-skip.ts"]},"axes":{"spec":{"verdict":"block","reasons":["[spec] 14 scope fidelity @ src/t1-skip.ts:3: helper the card does not ask for -> remove it"]},"standards":{"verdict":"pass","reasons":[]}}}\n');
     let f = await runner.formalReview(g(), card, r.run);
-    assert.equal(f.run.findings.length, 1);
+    assert.deepEqual([f.classified.outcome, f.run.findings.length], ['block-defect', 1], 'a block with skip metadata stays a block');
     run = runner.disputeFinding(g(), card, f.run, 'F1', 'acceptance 1 names the helper');
     r = runner.next(g(), card, run);
     assert.equal(r.directive.kind, 'review');
-    r3.push('{"verdict":"pass","reasons":[],"routed_skip":{"predicate":"AllPathsMatch","reason":"docs only","changed_paths":["src/t1-skip.ts"]},"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n');
+    const before = r.run.review.substantiveDecisions;
+    r3.push('{"verdict":"pass","reasons":[],"routed_skip":{"predicate":"AllPathsMatch","reason":"all 1 changed paths match src/t1-*.ts","changed_paths":["src/t1-skip.ts"]},"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n');
     f = await runner.formalReview(g(), card, r.run);
     assert.equal(f.classified.outcome, 'routed-skip');
     assert.equal(f.run.findings[0]?.resolvedAt, undefined, 'a skip decides nothing about the finding');
     assert.equal(f.run.findings[0]?.disposition, 'disputed', 'the dispute stands');
     const decided = fx.events(goal.id).filter((e) => e.type === 'REVIEW_DECIDED').at(-1)!;
     assert.deepEqual({ findings: decided.data['findings'], reraised: decided.data['reraised'], resolved: decided.data['resolved'] }, { findings: [], reraised: [], resolved: [] });
+    assert.deepEqual([before, f.run.review.substantiveDecisions, f.run.review.invocations.at(-1)?.outcome], [1, 1, 'pass'], 'the skip records a pass and no decision');
+    r = runner.next(g(), card, f.run);
+    assert.equal(r.directive.kind, 'close', r.directive.narration);
+    assert.deepEqual(ship.requests.map((q) => [q.cardId, q.candidateSha]), [['T1-SKIP', 'sha-1']], 'the skip ships the candidate once');
+    assert.deepEqual([r.run.findings[0]?.disposition, r.run.findings[0]?.resolvedAt], ['disputed', undefined], 'the shipped run keeps the dispute');
   } finally {
     fx.cleanup();
   }
