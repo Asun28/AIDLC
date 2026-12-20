@@ -413,6 +413,9 @@ export class GoalController {
     // A prerequisite outside this projection is resolved first and the projected cards are written over it, so a listed
     // card always keeps its own run outcome.
     const outcomes: Record<string, CardOutcome> = prerequisitesClosedElsewhere(cards, (id) => registry.cards.find((r) => r.card.id === id)?.card.status);
+    // A listed card the registry does not hold is closed by its merge-verified run of this goal that is not stopped, so its
+    // dependents run; a card the registry holds is written over below (card T0-ARC-MISSING-MERGED-DEPENDENCY).
+    for (const r of runs) if (goal.cards.includes(r.cardId) && r.mergeVerified && r.state !== 'STOP') outcomes[r.cardId] = 'closed';
     for (const c of cards) outcomes[c.id] = outcomeOf(runs.find((r) => r.cardId === c.id), c);
     return { cards, runs, outcomes };
   }
@@ -1425,7 +1428,7 @@ export class GoalController {
     const registry = cards && outcomes ? undefined : this.cardRegistry();
     const cs = cards ?? goal.cards.map((id) => registry!.cards.find((c) => c.card.id === id)?.card).filter((c): c is Card => Boolean(c));
     const rs = runs ?? this.store.listCardRuns(goal.id);
-    const os = outcomes ?? prerequisitesClosedElsewhere(cs, (id) => registry!.cards.find((r) => r.card.id === id)?.card.status);
+    const os = outcomes ?? this.cardOutcomes(goal, registry!).outcomes;
     const now = this.clock();
     const text = renderBoard(goal, cs, rs, now, os, owners ?? this.liveOwners(goal, cs, rs, now));
     mkdirSync(this.paths.board, { recursive: true });
