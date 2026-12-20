@@ -261,6 +261,24 @@ describe('GitHubShipPath', () => {
     }
   });
 
+  test('T0-CHECK-RUN-LIST-COMPLETE acceptance 2: 50 full green pages or a nameless green row is an unreadable read; a later complete read merges', () => {
+    const row = { name: 'ci', status: 'completed', conclusion: 'success' };
+    const cases: Array<[unknown[], string]> = [[Array(100).fill(row), 'page=50: 50 pages in a row hold 100 check runs'], [[row, { status: 'completed', conclusion: 'success' }], 'page=1: check_runs index 1 is not a check-run object']];
+    for (const [[bad, cause], recovers] of cases.flatMap((c) => [[c, false], [c, true]] as const)) {
+      const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+      dirs.push(f.root);
+      let reads = 0;
+      let merges = 0;
+      const page = (args: string[]) => ((reads += args[1]!.endsWith('&page=1') ? 1 : 0), { stdout: JSON.stringify({ check_runs: recovers && reads > 1 ? [row] : bad }) });
+      const runner = runnerWith({ 'gh api repos/o/r/commits': page, 'gh pr merge': () => (merges += 1, {}) });
+      const ship = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', ciTimeoutMs: recovers ? undefined : 0, ciPollMs: 1, requiredChecks: ['ci'], runner, sleep: () => {} });
+      const r = ship.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+      const lines = r.receipt.stdout.split('\n');
+      assert.equal(lines.filter((l) => l.startsWith(`[CI-GATE-${recovers ? 'WAIT' : 'TIMEOUT'}] check runs unreadable: `) && l.includes(cause)).length, 1, cause);
+      assert.deepEqual([r.outcome, lines.includes('[CI-GATE-PASS]'), merges, ship.readMergeToken('T1-A')?.mergedPr], recovers ? ['merged', true, 1, 42] : ['ci-timeout', false, 0, undefined], cause);
+    }
+  });
+
   test('an already merged PR for the branch is not a new start', () => {
     const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
     dirs.push(f.root);
