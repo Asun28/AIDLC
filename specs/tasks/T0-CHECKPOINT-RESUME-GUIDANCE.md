@@ -96,3 +96,32 @@ npm run typecheck && node --test tests/scenarios/resume-gates.test.ts tests/scen
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1297/`, on the two prototypes over 4ef548d6: `red.txt`, `red-4ef548d6.txt`, `green.txt`, `dod.txt`, `mutants.txt` (M1 to M6, run by `mutants.sh`) and `proto.diff`.
+
+## PR summary
+### What
+A rejected plan checkpoint says the goal stays stopped unless the user authorizes a continuation. Its next action names `aidlc goal resume <goal id> --text "<revised request>"` with the goal's id.
+### Why / Intent
+Issue 1297: the old next action named `aidlc goal amend`, which the terminal guard refuses for a stopped goal.
+### How / Behaviour
+The `rejected` branch of `GoalController.report` passes the new text to `makeStop` for PLAN and CARDS. The `release-auth` branch is unchanged.
+### System impact
+Only the text of one stop's `nextAction` changes. No guard, authorization record, goal state or transition changes.
+### Security
+Not applicable: no new input, path, secret or dependency. A resumed goal still needs a `plan-checkpoint` authorization before RUN.
+### Tests and review
+New test `T0-CHECKPOINT-RESUME-GUIDANCE acceptance 1` in `tests/scenarios/resume-gates.test.ts`. Mutants M1 to M6 each fail it. DoD passed on Windows 11, Node 22.23.1; Linux runs in CI.
+### Risk
+Low: text only. Rollback: revert the commit; no state is left.
+### Ownership
+Card T0-CHECKPOINT-RESUME-GUIDANCE, goal g-20261220220747-5ed700, issue 1297.
+### Docs
+`docs/OPERATIONS.md`: the T2 system section and the `checkpoint` row of the STOP reasons table.
+
+## Attempt evidence
+RED ffde36b7: the new test fails at the R1 assertion (line 56) with the old next action. Guard sweep: the change adds no guard; M1 to M6 applied alone fail at lines 56, 56, 58, 59, 73, 61. DoD: 85 pass, 0 fail.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 to 4, 7 | DoD | pass |
+| 5 | M1 to M6 applied alone | pass |
+| 6 | Docs and fragment in the diff | for R3 |

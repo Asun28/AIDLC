@@ -1,0 +1,1 @@
+- T0-CHECKPOINT-RESUME-GUIDANCE: A rejected plan checkpoint says the goal stays stopped unless the user authorizes a continuation, and names `aidlc goal resume <goal id> --text "<revised request>"` with the actual goal id, not `aidlc goal amend`, which refuses a stopped goal (issue 1297).
