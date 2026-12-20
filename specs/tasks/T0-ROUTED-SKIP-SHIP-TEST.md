@@ -1,7 +1,7 @@
 ---
 id: T0-ROUTED-SKIP-SHIP-TEST
 title: "The routed-skip scenario of t0-flow.test.ts ships the skipped candidate and pins its review record (issue 1235)"
-status: todo
+status: merged
 branch: T0-ROUTED-SKIP-SHIP-TEST
 worktree: D:\wt\AIDLC\T0-ROUTED-SKIP-SHIP-TEST
 allow_paths:
@@ -70,41 +70,3 @@ npm run typecheck && node --test --test-name-pattern "routed skip is not a decis
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1235/`, Windows 11, Node 22.23.1, on 2501b4eb. The prototype adds 12 lines and deletes 5 (`proto.diff`). DoD exit 0 in 85 s: `check:tree` 470 of 470, the isolated run 1 of 1, then 175 of 175 (`dod.txt`). Main's test passes each of M1 to M4, and the changed test fails each at its row's assertion (`mutants.txt`). G2: without the pass-and-count assertion, M2 passes (`gaps.txt`). With the T0-REVIEW-REPLAY-CONFLICT prototype also applied, `git apply` has no conflict and the three files of both DoDs pass 180 of 180. There, M1 to M4 typecheck and fail as above (`merge.txt`, `mutants-1230.txt`).
-
-## PR summary
-### What
-The routed-skip scenario of `t0-flow.test.ts` now ships the skipped candidate and pins its review record. No source changes.
-### Why / Intent
-Issue 1235: the test promised a ship but stopped after the skip, so four review-policy mutants passed it.
-### How / Behaviour
-The first R3 block carries `routed_skip` and must stay `block-defect`. After the skip, the test asserts one decision, a `pass` record, `close`, one ship request and the standing dispute. A formal review with no scripted reply fails.
-### System impact
-Only the test changes.
-CLI/API/state compatibility: Not applicable: no command, option, key or record changes.
-Performance and resource lifetime: Not applicable: one test, same fixture.
-Concurrency and locking: Not applicable: no lock changes.
-### Security
-Permissions and trust boundaries: Not applicable: test only.
-Untrusted input: Not applicable: test only.
-Secrets and personal data: Not applicable: none.
-Dependency changes: Not applicable: none.
-### Tests and review
-The test keeps its name and every assertion, and only gets stricter.
-Failure cases: mutants M1 to M4 of `review-policy.ts` pass main's test and fail the changed test.
-Evidence and verification limits: the DoD passes on Windows, Node 22.23.1, main 33ce896d; CI runs the full suite.
-### Risk
-Low. Test only.
-Failure and detection: a later change to routed-skip handling fails this test.
-Rollback and state recovery: revert the commit; no state is written.
-### Ownership
-Card T0-ROUTED-SKIP-SHIP-TEST, issue 1235.
-### Docs
-Not applicable: no behaviour change.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1, 5 | DoD arms 1 and 2: typecheck and `check:tree` 470/470; the test alone 1/1 | pass |
-| 2 | DoD arm 3: review-policy.test.ts and t0-flow.test.ts 176/176 | pass |
-| 3 | Detached worktree at 33ce896d; anchors at lines 159, 186, 102, 228, once each. Main's test passes each mutant. M1: `no-verdict` and M2: 2 decisions, at the pass-and-count assertion; M3: `routed-skip` at the first block's outcome; M4: `close` assertion, narration `unclassified review outcome` | pass |
-| 4 | R1, R4: diff changes one test only | for R3 |
