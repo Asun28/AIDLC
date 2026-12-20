@@ -1,0 +1,1 @@
+- T0-CLI-LIMIT-HOURS-VALIDATION: `aidlc goal new` refuses an invalid `--limit-hours`, such as a blank, `0` or `oops`, before it writes a goal.
