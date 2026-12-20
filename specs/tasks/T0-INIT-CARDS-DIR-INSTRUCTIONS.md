@@ -1,7 +1,7 @@
 ---
 id: T0-INIT-CARDS-DIR-INSTRUCTIONS
 title: "`aidlc init --cards-dir <dir>` writes `<dir>/` for `specs/tasks/` in the six instruction files it installs, so they name the registry the config names (issue 1302)"
-status: todo
+status: merged
 branch: T0-INIT-CARDS-DIR-INSTRUCTIONS
 worktree: D:\wt\AIDLC\T0-INIT-CARDS-DIR-INSTRUCTIONS
 allow_paths:
@@ -96,33 +96,3 @@ npm run typecheck && node --test tests/infra/init.test.ts tests/surface/init-no-
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1302/`, on a73fe953 with the T0-INIT-SHIP-PATH-VALIDATION prototype committed in the scratch worktree: `repro.txt` (by `repro.sh`), `red.txt`, `green.txt`, `default-rows.txt` (by `default-rows.ts`), `dod.txt`, `mutants.txt` (by `mutants.mjs` over `mutants-list.mjs`), `validate.txt`, `impact.txt` and `proto.diff` (this card's change alone).
-
-## PR summary
-### What
-`aidlc init --cards-dir <dir>` now writes `<dir>/` for each `specs/tasks/` in the six instruction files it installs.
-### Why / Intent
-Issue 1302: the agents and READMEs named `specs/tasks/`, so a card a planner wrote there was not in the registry the config named.
-### How / Behaviour
-`src/scaffold/init.ts` renders the five files of `REGISTRY_FILES` in `write`, after its skip check, and the `CLAUDE.md` section where it is read. The default directory gives the template bytes.
-### System impact
-Templates and `.claude/**` are unchanged; skip, force and merge rules are unchanged.
-### Security
-No new input path; the directory text is written as given, as the config already is. A function replacement keeps `$&` literal.
-### Tests and review
-`tests/infra/init.test.ts` adds acceptance 1 (seven rows over the six files) and acceptance 2 (skip, `--force`, merge); 12 of 13 mutants fail, M13 equivalent.
-### Risk
-Low: a kept file or section keeps its text; rollback is a revert.
-### Ownership
-Card T0-INIT-CARDS-DIR-INSTRUCTIONS, goal g-20261220172903-88ae1a, issue 1302.
-### Docs
-docs/OPERATIONS.md, Setup, and `changelog.d/T0-INIT-CARDS-DIR-INSTRUCTIONS.md`.
-
-## Attempt evidence
-RED on 8cd48e67 (test only, base a158613b): acceptance 1 fails at its `equal` on row `docs/cards`, planner; acceptance 2 at the `--force` `deepEqual`. Not at load.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1-4, 7 | the DoD; `mirror`, `readme` and `prose` surface tests also pass | pass |
-| 5 | M1-M12 of the Mutants table, each alone, fail the item named; M13 survives | pass |
-
-Guard sweep: the file set (M1, M3, M13 equivalent), the section render (M2), the replacement (M4, M9, M12), trailing-separator strip (M5-M7), added slash (M8), skip order (M10, M11).
