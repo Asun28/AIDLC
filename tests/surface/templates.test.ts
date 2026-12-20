@@ -54,6 +54,16 @@ describe('templates (Q14 packaging)', () => {
     assert.match(read('migrate.md'), /UNKNOWN/);
   });
 
+  test('T0-LOOP-COMMAND-GUIDANCE acceptance 1: both copies ship and run Tier S cards through card next and name no task-loop or card ship [R1] [R2] [R3]', () => {
+    for (const dir of [path.join(tpl, 'claude'), path.join(root, '.claude')]) {
+      const read = (n: string) => readFileSync(path.join(dir, 'skills', 'aidlc-loop', n), 'utf8').replace(/\s+/g, ' ');
+      assert.ok(read('card-loop.md').includes('Ship: `aidlc card next <id>`; SHIP runs the configured adapter (scaffold: task.ps1 -Phase ship in the MAIN checkout).'), `${dir}: card-loop.md ship step`);
+      assert.ok(read('card-loop.md').includes('Tier S / scaffold-core: `card next`, same admission.'), `${dir}: card-loop.md Tier S`);
+      assert.ok(read('arc.md').includes('- Tier S / scaffold-core cards use `aidlc card next <id>` under the same shared admission; missing capabilities block.'), `${dir}: arc.md Tier S`);
+      for (const name of Object.keys(CAPS)) assert.deepEqual([...read(name).matchAll(/task-loop|aidlc card ship/g)].map((m) => m[0]), [], `${dir}: ${name}`);
+    }
+  });
+
   test('agents carry name/description/tools frontmatter and the reviewer is read-only', () => {
     for (const name of ['verifier', 'reviewer', 'planner', 'implementer', 'investigator', 'release-specialist']) {
       const text = readFileSync(path.join(tpl, 'claude', 'agents', `${name}.md`), 'utf8');
