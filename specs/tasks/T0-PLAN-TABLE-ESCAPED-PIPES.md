@@ -1,7 +1,7 @@
 ---
 id: T0-PLAN-TABLE-ESCAPED-PIPES
 title: "`parsePlanCards` keeps an escaped pipe in its task-table cell and reads the last cell of a row with no closing pipe, so `cards project` shifts no dependency and drops no freeze flag (issue 1306)"
-status: todo
+status: merged
 branch: T0-PLAN-TABLE-ESCAPED-PIPES
 worktree: D:\wt\AIDLC\T0-PLAN-TABLE-ESCAPED-PIPES
 allow_paths:
@@ -109,46 +109,3 @@ npm run typecheck && node --test tests/surface/plan.test.ts tests/infra/claims.t
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1306/`: `repro.txt` (the issue's rows on cb0f59e3), `red.txt`, `green.txt`, `dod.txt`, `project.txt` (the drafted T1-IMPL card on cb0f59e3 and on the prototype), `neighbours.txt`, `mutants.txt` (by `mutants.mjs` over `mutants-list.mjs`), `validate.txt` and `proto.diff`.
-
-## PR summary
-### What
-`parsePlanCards` split a task-table row at every pipe. Now the row `| T1-IMPL | MUST | Support A \| B | T1-CONTRACT | W1 | yes |` gives output `Support A | B`, `depends_on` `T1-CONTRACT`, window `W1` and freeze true.
-### Why / Intent
-Issue 1306: `aidlc cards project` drafted a wrong dependency and dropped the freeze flag. A full GFM table parser was not taken: the plan rows need only the pipe rule.
-### How / Behaviour
-A private `tableCells` in `src/artifacts/plan.ts` reads the row one character at a time. A pipe after an odd run of backslashes is text and loses one backslash. The text after the last unescaped pipe is a cell when it is not blank.
-### System impact
-CLI/API/state compatibility: no command, option, exit code or export changes. Rows without `\|` and with a closing pipe read as before.
-Performance and resource lifetime: one pass over each row. No new file, process or lock.
-Concurrency and locking: Not applicable: `tableCells` is a pure function.
-### Security
-Permissions and trust boundaries: unchanged.
-Untrusted input: plan text, read as before; only the cell boundaries change.
-Secrets and personal data: none.
-Dependency changes: none.
-### Tests and review
-`tests/surface/plan.test.ts` acceptance 1 checks five rows and the installed template rows. Mutants N1 to N9 ran alone; all but the equivalent N4 fail it.
-Failure cases: an even backslash run before a pipe ends the cell; a row ending in `\|` has no closing pipe.
-Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite.
-### Risk
-Low: one private helper with two callers, `cards project` and the claims reader.
-Failure and detection: a wrong split shows as wrong fields in a drafted card.
-Rollback and state recovery: revert the commit; no stored state changes.
-### Ownership
-Card T0-PLAN-TABLE-ESCAPED-PIPES, goal g-20261220121413-c111d4, issue 1306.
-### Docs
-`changelog.d/T0-PLAN-TABLE-ESCAPED-PIPES.md`. No other document describes the cell split.
-
-## Attempt evidence
-RED on e7b3b56f (tests only, base b0105919): acceptance 1 fails at its first `deepEqual`. `T1-CONTRACT` gets freeze false; `T1-IMPL` gets output `Support A \`, `depends_on` `B` and window `T1-CONTRACT`.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-PLAN-TABLE-ESCAPED-PIPES acceptance 1`, five rows | pass |
-| 2 | same test, `fields(installed)` | pass |
-| 3 | DoD; `git diff origin/main...HEAD -U0 -- tests/` adds lines only | pass |
-| 4 | N1-N3 and N5-N9 applied alone each fail acceptance 1; N4 survives | pass |
-| 5 | row selection and `evaluatePlanReadiness` unchanged; one changelog line | reviewer |
-| 6 | `npm run typecheck` in the DoD | pass |
-
-Guard sweep: the parity test `run % 2 === 0` (N1, N5, N6), the one-backslash removal (N2, N7, N8), the non-blank last segment (N3, N9). equivalent: N4 keeps a blank last segment, a seventh cell that `parsePlanCards` never reads.
