@@ -77,3 +77,43 @@ npm run typecheck && node --test tests/infra/github-ship-remote.test.ts tests/in
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1103/` on 66f19554 with `proto-A.diff` applied, Windows 11, Node 22.23.1, git 2.56.1: DoD exit 0 (`dod-b.txt`). The Mutants table is the sweep of `mutants-b.txt` (main's tests) and `mutants-b-new-r2.txt` (item 1 on the final test), run by `mutants-b.sh`. Prototype: `proto-B.diff`.
+
+## PR summary
+### What
+A new test ships a card in remote mode over real git, with only `gh` scripted. Its `gh pr merge` stub merges only while the bare origin holds the reviewed commit.
+### Why / Intent
+Issue 1103 item 2: no test pushed to a real origin. Two push mutants kept the argv prefix and the cwd, and every existing test passed.
+### How / Behaviour
+`tests/infra/github-ship-remote.test.ts` uses the `localRemote()` fixture. Its runner sends `git` to `runSync` and `gh` to a `scriptedRunner`.
+### System impact
+Test code only. No aidlc behaviour changes.
+CLI/API/state compatibility: Not applicable: no command, option or record changes.
+Performance and resource lifetime: one temporary root per run; the test removes it.
+Concurrency and locking: `resources: [ship-gh-script]` keeps cards that change the `gh` calls of a ship out of parallel runs.
+### Security
+Permissions and trust boundaries: Not applicable: the test writes only under its temporary root.
+Untrusted input: Not applicable: test code only.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+Mutants M1 and M3 to M7 of the push each fail the new test. M6 and M7 pass all existing GitHubShipPath tests.
+Failure cases: a push of the wrong commit, of no commit, or from a non-checkout fails the merge stub.
+Evidence and verification limits: DoD passed on Windows 11. Linux runs in CI only.
+### Risk
+Low: one new test file.
+Failure and detection: a new `gh` call in a ship gets exit 127 from the script, and the test fails.
+Rollback and state recovery: revert the commit. No state is left.
+### Ownership
+Card T0-SHIP-REVIEWED-REMOTE-SHA, goal g-20261220091417-5899da, issue 1103.
+### Docs
+Not applicable: no behaviour of aidlc changes.
+
+## Attempt evidence
+RED: exempt, `tdd: false`; the mutants stand in. Guard sweep: the stub's `=== f.sha` check, loosened to always merge, still fails M3 to M7 at `deepEqual(atMerge, [f.sha])`. Equivalent: the assertion repeats the guard.
+On c5a2d262, M3 to M5 fail main's `every subprocess call of the ship carries a timeout`, not `:1812`; M1 and M2 fail `acceptance 1 and 3`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | DoD: `github-ship-remote.test.ts` acceptance 1 | pass |
+| 2 | M1 `push-failed`, not a git repository; M3 to M7 `merge-failed`; M2 passes; M6 and M7 pass main's 453 tests | pass |
+| 3 | DoD: typecheck and `check:tree`; fixture self-check; R3 to R5 by diff | pass; reviewer |
