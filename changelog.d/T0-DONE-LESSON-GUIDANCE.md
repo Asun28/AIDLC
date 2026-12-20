@@ -1,0 +1,1 @@
+- T0-DONE-LESSON-GUIDANCE: A card command refused on a DONE goal names no re-admitting command and says that a late lesson goes to the closure of a later card (issue 592).
