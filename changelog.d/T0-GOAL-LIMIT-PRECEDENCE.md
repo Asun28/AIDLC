@@ -1,0 +1,1 @@
+- T0-GOAL-LIMIT-PRECEDENCE: a goal deadline now takes the shorter positive limit of `--limit-hours` and the project's `userLimitMs`, capped by the built-in limit; a longer `--limit-hours` used to override a shorter project limit (issue 1295).

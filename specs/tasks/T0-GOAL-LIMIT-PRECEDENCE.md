@@ -103,3 +103,33 @@ npm run typecheck && node --test tests/scenarios/goal-card-count.test.ts tests/c
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1295/` on c5a2d262: `red.txt`, `green.txt`, `dod.txt`, `rows.txt` (every row on c5a2d262 and on the prototype), `mutants.txt` (M1 to M6, run by `mutants.sh`) and `proto.diff`.
+
+## PR summary
+### What
+A goal deadline now takes the shorter positive limit of `--limit-hours` and the project's `userLimitMs`. The built-in card or arc limit still caps it.
+### Why / Intent
+Issue 1295: a longer `--limit-hours`, or one of 0, hid a shorter project limit. CLI validation of `--limit-hours` stays with issue 1298.
+### How / Behaviour
+`createGoal` keeps the positive values of the two limits and passes their minimum to `computeGoalDeadlines`. With no positive value it passes none.
+### System impact
+Only new goals change. A stored goal deadline stays; `aidlc goal extend` is still the only change to it.
+### Security
+Not applicable: no new input, permission or secret.
+### Tests and review
+`tests/scenarios/goal-card-count.test.ts` adds one acceptance 1 test per row of the Test cases table. Mutants M1-M6 each fail their row.
+### Risk
+Low: a goal can only get a shorter deadline than before. Rollback is a revert.
+### Ownership
+Card T0-GOAL-LIMIT-PRECEDENCE, goal g-20261220192048-a35dcc, issue 1295.
+### Docs
+docs/ARCHITECTURE.md, Goal state machine; docs/OPERATIONS.md, Deadline extensions; `changelog.d/T0-GOAL-LIMIT-PRECEDENCE.md`.
+
+## Attempt evidence
+RED on 3dfe83c7 (test only, base 2055cc61): rows project 1 h, request 2 h and project 1 h, request 0 fail at the `goalDeadline` assertion (2 h, 12 h). The other seven pass. Not at load.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 5 | the DoD: 31 tests, 31 pass, 0 fail | pass |
+| 3 | M1-M6 of the Mutants table, each alone, fail item 1 at the row named | pass |
+
+Guard sweep: the `ms > 0` filter (M3), `Math.min` (M4), `limits.length` (M6). `equivalent:` dropping `ms !== undefined`, since `undefined > 0` is false.
