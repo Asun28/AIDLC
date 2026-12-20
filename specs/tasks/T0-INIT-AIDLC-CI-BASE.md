@@ -62,3 +62,44 @@ npm run typecheck && node --test tests/surface/init-base-ci.test.ts tests/surfac
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 5 pass; on fc975abd item 1 fails.
+
+## PR summary
+### What
+`aidlc init` on a base such as `develop` now writes `aidlc-ci.yml` with `push: branches: [main, master, "develop"]`, so a push to that base runs aidlc CI.
+### Why / Intent
+Issue 1254: init rendered the base into `security-scanners.yml` only. A template change was not taken: the template stays generic.
+### How / Behaviour
+`BASE_WORKFLOWS` in `src/scaffold/init.ts` maps each workflow to the branches its lists hold. `copyTree` appends a base outside that list, quoted. The Node-workflow skip runs first.
+### System impact
+On `main` or `master`, or with no base read, the file keeps the template's bytes.
+CLI/API/state compatibility: Not applicable: no command, option, key or stored record changes.
+Performance and resource lifetime: Not applicable: the base is read once, as before.
+Concurrency and locking: Not applicable: no lock or shared state.
+### Security
+Permissions and trust boundaries: Not applicable: init writes the same files.
+Untrusted input: the branch name; `JSON.stringify` quotes it as a YAML string.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+A new describe in `tests/surface/init-base-ci.test.ts` checks the parsed workflow on three bases, the template bytes on main and master, a held file and a dry run.
+Failure cases: a numeric base `1.10`, no repository, and a target that cannot run Node workflows.
+Evidence and verification limits: the DoD passed on Windows 11, Node 22. CI runs the full suite.
+### Risk
+Low: one more workflow takes the existing text replacement.
+Failure and detection: a wrong list shows as a push that runs no aidlc CI.
+Rollback and state recovery: revert the commit. Written workflows can be edited by hand.
+### Ownership
+Card T0-INIT-AIDLC-CI-BASE, goal g-20261220022345-c89d7d, issue 1254.
+### Docs
+docs/OPERATIONS.md, Setup, one paragraph, and the changelog fragment.
+
+## Attempt evidence
+RED: commit 2c8bae73; acceptance 1 failed with ERR_ASSERTION on the base.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 4 | `init-base-ci.test.ts`, `T0-INIT-AIDLC-CI-BASE` acceptance 1, 2, 3 | pass |
+| 3 | same file, `T0-INIT-SCANNER-BASE` acceptance 1, unchanged | pass |
+| 5 | the DoD | pass |
+| 6 | guard sweep: m2, m4, m6, m8 fail item 1; m3, m5 item 2; m1 item 3; m7 item 4 | pass |
+| 7 | diff | reviewer |
