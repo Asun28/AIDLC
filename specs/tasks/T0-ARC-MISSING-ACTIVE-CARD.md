@@ -1,7 +1,7 @@
 ---
 id: T0-ARC-MISSING-ACTIVE-CARD
 title: "`aidlc next` waits on `registry:<ids>` instead of dispatching a card while a projected card missing from the registry has a started run that is neither merge-verified nor stopped (issue 1296)"
-status: todo
+status: merged
 branch: T0-ARC-MISSING-ACTIVE-CARD
 worktree: D:\wt\AIDLC\T0-ARC-MISSING-ACTIVE-CARD
 allow_paths:
@@ -106,33 +106,3 @@ npm run typecheck && node --test tests/scenarios/t1-arc.test.ts tests/scenarios/
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1296/`, on the T0-GOAL-LIMIT-PRECEDENCE prototype over c5a2d262: `red.txt`, `red-c5a2d262.txt`, `green.txt`, `dod.txt`, `rows.txt` (every row on c5a2d262, on that prototype and on this one), `mutants.txt` (M1 to M6, run by `mutants.sh`) and `proto.diff`.
-
-## PR summary
-### What
-`aidlc next` returns the `wait` on `registry:<ids>` instead of a dispatch while a projected card missing from the registry has a started run that is neither merge-verified nor stopped.
-### Why / Intent
-Issue 1296: a ready card took the worker slot of the missing card's active run, whose resources the registry cannot show.
-### How / Behaviour
-`nextInRun` sets `activeAbsent` for a run of an `absent` card that is not in STOP and is not PREPARE without a worktree. The registry wait also covers a `dispatch` verdict with `activeAbsent`.
-### System impact
-Only `aidlc next` of a goal with a missing card changes. The wait writes no goal record and no journal event.
-### Security
-Not applicable: no new input, permission or secret.
-### Tests and review
-`tests/scenarios/t1-arc.test.ts` adds acceptance 1 with one subtest per row of the Test cases table. Mutants M1-M6 each fail their row.
-### Risk
-Low: a goal waits where it dispatched before, only while a card file is missing. Rollback is a revert.
-### Ownership
-Card T0-ARC-MISSING-ACTIVE-CARD, goal g-20261220195807-625bad, issue 1296.
-### Docs
-docs/ARCHITECTURE.md, the VERIFY_ARC guard; docs/OPERATIONS.md, the T0-ARC-MISSING-CARD-WAIT paragraph; `changelog.d/T0-ARC-MISSING-ACTIVE-CARD.md`.
-
-## Attempt evidence
-RED on a9d83e8f (test only, base bf2f0d49): rows `build` and `worktree` get `T1-B workers=1`, not `registry:T1-A`, at the directive assertion. The other four rows pass. Not at load.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1-4, 7 | the DoD | pass |
-| 5 | M1-M6 of the Mutants table, each alone: M1 fails `build` and `worktree`, M2-M6 the row named | pass |
-
-Guard sweep: `absent.includes` (M4), `!== 'STOP'` (M3), the PREPARE term (M2, M6), `verdict === 'dispatch'` (M5), the `activeAbsent` term (M1).
