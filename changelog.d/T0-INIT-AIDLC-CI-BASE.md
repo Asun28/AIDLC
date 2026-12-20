@@ -1,0 +1,1 @@
+- T0-INIT-AIDLC-CI-BASE (issue 1254): `aidlc init` adds a base other than `main` or `master` to the push branch list of `aidlc-ci.yml`, so a push to a `develop` base runs aidlc CI.

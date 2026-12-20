@@ -42,8 +42,8 @@ export function templatesDir(): string {
 const MARKER = '## AI-native SDLC (aidlc)';
 /** Workflows that run `npm ci`, so they fail on every push of a repository with no `package.json`. */
 const NODE_WORKFLOWS = new Set(['.github/workflows/aidlc-ci.yml', '.github/workflows/agent-evals.yml']);
-/** The workflow whose two branch lists hold `main` alone; init adds another base beside it (card T0-INIT-SCANNER-BASE). */
-const SCANNER_WORKFLOW = '.github/workflows/security-scanners.yml';
+/** Each workflow whose branch lists init extends with another base, and the branches those lists hold (cards T0-INIT-SCANNER-BASE, T0-INIT-AIDLC-CI-BASE). */
+const BASE_WORKFLOWS = new Map([['.github/workflows/security-scanners.yml', ['main']], ['.github/workflows/aidlc-ci.yml', ['main', 'master']]]);
 
 /** Whether the target holds an entry other than `.git`. A target that does not exist yet holds none; any other listing failure stops init. */
 function holdsContent(target: string): boolean {
@@ -163,7 +163,7 @@ export function initProject(options: InitOptions): InitReport {
   const report: InitReport = { created: [], skipped: [], merged: [], templatesDir: tpl };
   const target = path.resolve(options.target);
   const cardsDir = options.cardsDir ?? DEFAULT_CARDS_DIR;
-  // Read once: the config names this base, and the scanner workflow covers it.
+  // Read once: the config names this base, and the workflows of `BASE_WORKFLOWS` cover it.
   const base = defaultBranch(target);
   // Read before the first write, since init itself creates entries.
   const nodeSkip = !holdsContent(target) ? undefined : existsSync(path.join(target, 'package.json')) ? nodeWorkflowGap(target) : 'no package.json';
@@ -188,9 +188,10 @@ export function initProject(options: InitOptions): InitReport {
     for (const name of readdirSync(from)) {
       const src = path.join(from, name);
       const rel = path.join(toRel, name).replace(/\\/g, '/');
+      const listed = BASE_WORKFLOWS.get(rel);
       if (statSync(src).isDirectory()) copyTree(path.join(fromRel, name), path.join(toRel, name));
-      else if (rel === SCANNER_WORKFLOW && base && base !== 'main') write(rel, readFileSync(src, 'utf8').replaceAll('branches: [main]', `branches: [main, ${JSON.stringify(base)}]`));
       else if (nodeSkip && NODE_WORKFLOWS.has(rel)) report.skipped.push(`${rel} (${nodeSkip})`);
+      else if (listed && base && !listed.includes(base)) write(rel, readFileSync(src, 'utf8').replaceAll(`branches: [${listed.join(', ')}]`, `branches: [${[...listed, JSON.stringify(base)].join(', ')}]`));
       else if (evalSuite && rel === 'evals/example-regression.json') report.skipped.push(`${rel} (an eval suite exists)`);
       else if (rel !== '.claude/settings.json') write(rel, readFileSync(src));
     }
