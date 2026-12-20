@@ -142,6 +142,7 @@ test('T0-SPEC-ACCEPTANCE-CITATIONS acceptance 1', () => {
     ['+ The order is stored. [R1]\n* The order is kept.\n+ The order is listed.', [uncited(2), uncited(3)]],
     ['- 1. The order is stored. [R1]\n  - The order is kept.', [uncited(2)]],
     ['- 1. The order meets R1 (R1).', [uncited(1)]],
+    ['- 1. The order is stored and listed. [R1, R2]', [uncited(1)]],
   ];
   for (const [section, want] of cases) assert.deepEqual(problemsOf(section), want, section);
 });

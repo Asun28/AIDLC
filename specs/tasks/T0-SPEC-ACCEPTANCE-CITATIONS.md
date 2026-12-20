@@ -137,7 +137,7 @@ Secrets and personal data: Not applicable: the problem names a position only.
 Dependency changes: Not applicable: none.
 ### Tests and review
 `tests/surface/spec.test.ts` adds acceptance 1: each row of the Test cases table gets exactly its problems.
-Failure cases: uncited, undeclared, second citation, mixed, paragraphs, indented paragraph, numbered, bullets, nested and bare-id rows.
+Failure cases: uncited, undeclared, second citation, mixed, paragraphs, indented paragraph, numbered, bullets, nested, bare-id and `[R1, R2]` rows.
 Evidence and verification limits: the DoD on this branch, Windows; CI runs the full suite and the build.
 ### Risk
 Low: only a spec with an uncited or misgrouped item changes result.
@@ -157,3 +157,4 @@ RED on dd3eb374 (test only, base 9e23fb47): acceptance 1 fails at row `uncited` 
 | 3 | M1-M16, each alone, fail the row named (M15 also an existing test) | pass |
 
 Guard sweep: the marker regex (M5-M11), the blank-line test (M3, M4), the citation regex (M1, M14), the position (M12, M13) and the citation loop (M15, M16); each loosened form fails acceptance 1.
+Second R3 pass, combined citation: a row asserts `[R1, R2]` alone gives `uncited 1`; mutant M17 (the citation regex accepts `[R1,`) fails it.
