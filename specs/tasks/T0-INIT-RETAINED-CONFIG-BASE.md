@@ -1,7 +1,7 @@
 ---
 id: T0-INIT-RETAINED-CONFIG-BASE
 title: "Without `--force`, `aidlc init` renders the `base` of a valid `aidlc.config.json` it keeps into the workflow branch lists (issue 1301)"
-status: todo
+status: merged
 branch: T0-INIT-RETAINED-CONFIG-BASE
 worktree: D:\wt\AIDLC\T0-INIT-RETAINED-CONFIG-BASE
 allow_paths:
@@ -97,42 +97,3 @@ npm run typecheck && node --test tests/surface/init-base-ci.test.ts tests/surfac
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1301/`, on 449b5e81: `repro.txt` (by `probe.ts`), `red.txt` (by `red.mjs`), `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs` over `mutants-list.mjs`), `validate.txt`, `impact.txt` and `proto.diff`.
-## PR summary
-### What
-Without `--force`, `aidlc init` keeps a valid `aidlc.config.json` and now adds its `base` to both workflow branch lists. Before: a kept `develop` base on `main` got `main`-only lists.
-### Why / Intent
-Issue 1301: the kept base got no scanner or CI runs. Init does not repair a kept config that fails the schema.
-### How / Behaviour
-`retainedBase` in `src/scaffold/init.ts` parses the kept file with `parseProjectConfig` and removes one leading `origin/`. A failed branch-name check gives no branch; an invalid file falls back to git.
-### System impact
-CLI/API/state compatibility: no command, option or key changes; only the two rendered workflows differ.
-Performance and resource lifetime: one more read of `aidlc.config.json`, before the first write.
-Concurrency and locking: Not applicable: init takes no lock and the read changes nothing.
-### Security
-Permissions and trust boundaries: unchanged.
-Untrusted input: the kept `base`, checked by the schema and `isBranchName` before it reaches YAML.
-Secrets and personal data: none.
-Dependency changes: none.
-### Tests and review
-`tests/surface/init-base-ci.test.ts` adds eight kept-config rows, a directory at the config path and a `force` case.
-Failure cases: schema failure, non-JSON, unreadable path, no `base`, `"a b"`.
-Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite.
-### Risk
-Low: only workflows rendered over a kept config change.
-Failure and detection: a wrong list shows in the written workflow file.
-Rollback and state recovery: revert the commit and rerun `aidlc init --force`.
-### Ownership
-Card T0-INIT-RETAINED-CONFIG-BASE, goal g-20261220140151-222a10, issue 1301.
-### Docs
-`docs/OPERATIONS.md`, Setup, and `changelog.d/T0-INIT-RETAINED-CONFIG-BASE.md`.
-## Attempt evidence
-RED on c5b329f2 (tests only, base 4292f6ff): six acceptance 1 rows fail at the list `deepEqual`; the `trunk` rows and acceptance 2 and 3 pass.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1-4 | `T0-INIT-RETAINED-CONFIG-BASE` acceptance 1 (8 rows), 2 and 3 | pass |
-| 5-6 | earlier tests of the file unchanged; the DoD passes | pass |
-| 7 | M1-M11 of the Mutants table, each alone, fail the named tests | pass |
-| 8 | R5-R7, one base read before the first write, no template change | reviewer |
-
-Guard sweep: force skip (M1), schema (M2, M3), `origin/` anchor (M4-M6), branch check (M7, M8), default (M9), read (M10, M11). No equivalent mutant.
