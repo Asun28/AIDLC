@@ -1,7 +1,7 @@
 ---
 id: T0-DONE-LESSON-GUIDANCE
 title: "A card command refused on a DONE goal names no re-admitting command and sends a late lesson to a later card's closure (issue 592)"
-status: todo
+status: merged
 branch: T0-DONE-LESSON-GUIDANCE
 worktree: D:\wt\AIDLC\T0-DONE-LESSON-GUIDANCE
 allow_paths:
@@ -73,42 +73,3 @@ npm run typecheck && node --test tests/core/card-goal.test.ts tests/scenarios/ca
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on 52c58511 the tests of items 1 and 2 fail.
-
-## PR summary
-### What
-A card command refused on a DONE goal names no re-admitting command. It says that a late lesson goes to a later card's closure.
-### Why / Intent
-Issue 592: the refusal named `aidlc goal resume`, and `goal resume` without a revision refuses a DONE goal.
-### How / Behaviour
-`terminalGoalRefusal` returns the DONE text after the flag exceptions and before the time-stop choice. The opening words up to `on it` are unchanged.
-### System impact
-Only the refusal text on a DONE goal changes. STOP refusals are unchanged.
-CLI/API/state compatibility: no command, option or record changes. The exit code stays non-zero.
-Performance and resource lifetime: Not applicable: one comparison is added.
-Concurrency and locking: Not applicable: the check uses the goal record the command read already.
-### Security
-Permissions and trust boundaries: Not applicable: no new write path. No lesson is written on a DONE goal.
-Untrusted input: Not applicable: the text holds only the goal id and stop reason, as before.
-Secrets and personal data: Not applicable: the text is fixed.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-`card-goal.test.ts` checks the whole DONE text for each flag, with and without a stop record. `card-terminal-goal.test.ts` checks `card close --lesson`, `--skip-lesson` and `--all` on a DONE goal.
-Failure cases: each of the three mutants fails the tests the card names.
-Evidence and verification limits: the DoD passed on Windows 11, Node 22. CI runs the full suite.
-### Risk
-Low: the change replaces a wrong hint in a refusal.
-Failure and detection: a wrong text shows in the refusal and fails the tests above.
-Rollback and state recovery: revert the commit. No state changes.
-### Ownership
-Card T0-DONE-LESSON-GUIDANCE, goal g-20261220070428-fe0d53, issue 592. The owner asked for Codex's solutions on 2026-12-20.
-### Docs
-docs/OPERATIONS.md, the paragraph of card T0-CARD-TERMINAL-GOAL-2, and the changelog fragment.
-
-## Attempt evidence
-RED: commit 238141a6; the DONE rows got the `goal resume` text.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2, 3, 6 | the DoD: 116 pass, 0 fail | pass |
-| 4 | M1 and M2 fail both files; M3 fails card-goal.test.ts | pass |
-| 5 | diff | reviewer |
