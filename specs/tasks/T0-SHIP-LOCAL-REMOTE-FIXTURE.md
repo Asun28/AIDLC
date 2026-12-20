@@ -98,7 +98,7 @@ Secrets and personal data: Not applicable: no new output.
 Dependency changes: Not applicable: no package changes.
 ### Tests and review
 `tests/infra/ship-remote.test.ts` checks the origin before and after a push from the worktree.
-Failure cases: mutants F1 to F8 each fail it at their named assertion.
+Failure cases: mutants F1 to F8 each fail it at their named assertion. An inherited `GIT_DIR` no longer changes the result.
 Evidence and verification limits: DoD passed on Windows 11, Node 22.23. Linux runs in CI only.
 ### Risk
 Low: new test files only.
@@ -111,6 +111,7 @@ Not applicable: no behaviour of aidlc changes.
 
 ## Attempt evidence
 RED: exempt, `tdd: false`; the mutants stand in. Guard sweep: G1, `remoteSha` without `|| undefined`, fails item 1 at `the origin holds the base and no card branch`.
+R3 decision 1: the no-repository probe ran git with the inherited `GIT_DIR`; it now runs through the `git` helper. With `GIT_DIR` set to a checkout, the old test fails and the new one passes.
 
 | Item | Proof | Result |
 |---|---|---|
