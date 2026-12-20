@@ -146,3 +146,32 @@ test('T0-SPEC-ACCEPTANCE-CITATIONS acceptance 1', () => {
   ];
   for (const [section, want] of cases) assert.deepEqual(problemsOf(section), want, section);
 });
+
+test('T0-SPEC-REQUIREMENT-SYNTAX acceptance 1', () => {
+  const undeclared = (id: string) => `requirement ${id} is not declared: write "${id}." before its text`;
+  const problemsOf = (lines: string) => specOf([`${store}\n${lines}`], ['The order is stored. [R1]']).problems;
+  const cases: Array<[string, string[]]> = [
+    ['- R2: The service should respond quickly.', [undeclared('R2')]],
+    ['- R2. The service should respond quickly.', ['R2: expected exactly one "shall", found 0', 'R2: vague wording: should', 'R2: does not match an EARS pattern (Ubiquitous / WHEN / WHILE / IF…THEN / WHERE)']],
+    ['- R2. The service shall list each order.', []],
+    ['R2: The service should respond quickly.', [undeclared('R2')]],
+    ['  - R2: The service should respond quickly.', [undeclared('R2')]],
+    ['- R12 : The service should respond quickly.', [undeclared('R12')]],
+    ['  R2: is kept apart from R1.', []],
+    ['Each requirement is one line.\n- See R2: below.\n- R2 and R3 share one store.', []],
+    ['- R6, R7. Dropped on 2026-11-08.\n- R8 \u2013 R9. Dropped.\n- R10-R12. Dropped.', []],
+    ['- R2: Requests must be stored.', [undeclared('R2')]],
+    ['\n \t\n- R2. The service shall list each order.', []],
+  ];
+  for (const [lines, want] of cases) assert.deepEqual(problemsOf(lines), want, lines);
+  for (const mark of [';', ',', ')', '-', '\u2013', '\u2014']) assert.deepEqual(problemsOf(`- R2${mark} The service shall list each order.`), [undeclared('R2')], mark);
+  const first = renderSpec({ ...spec, requirements: [store], acceptance: ['The order is stored. [R1]'] }).replace(`- ${store}`, `  R2: The service should respond quickly.\n- ${store}`);
+  assert.deepEqual(parseSpec(first).problems, [undeclared('R2')], 'indented first line');
+});
+
+test('T0-SPEC-REQUIREMENT-SYNTAX acceptance 2', () => {
+  const forms = ['The system shall store the record.', 'WHEN a user submits the form, the system shall store the record.', 'WHILE the session is locked, the system shall reject edits.', 'IF the token is expired, THEN the system shall reject the request.', 'WHERE audit logging is enabled, the system shall emit an audit event.'];
+  const parsed = specOf(forms.map((f, i) => `R${i + 1}. ${f}`), ['The record is stored. [R1]']);
+  assert.deepEqual(parsed.problems, []);
+  assert.deepEqual(parsed.requirements.map((r) => r.pattern), ['Ubiquitous', 'Event-Driven', 'State-Driven', 'Unwanted', 'Optional']);
+});

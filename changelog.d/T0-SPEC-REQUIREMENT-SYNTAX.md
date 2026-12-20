@@ -1,0 +1,1 @@
+- T0-SPEC-REQUIREMENT-SYNTAX: `aidlc spec validate` fails a spec whose requirement entry puts another mark than `.` after its id, such as `R2:`, and names the id with the `R2.` form to use.
