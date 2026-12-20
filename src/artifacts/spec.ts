@@ -30,6 +30,8 @@ const EARS_PATTERNS: Array<{ name: string; re: RegExp }> = [
   { name: 'Optional', re: /^R\d+\.\s+WHERE\s+.+?,\s*the\s+.+?\s+shall\s+.+\.$/ },
 ];
 
+/** The Design text of templates/specs/_TEMPLATE.md, which counts as no design. */
+const DESIGN_PROMPT = '<architecture, module boundaries, sequence of the main flow>';
 const BANNED_WORDS = /\b(should|could|might|appropriately|quickly|robust|seamless|world-class|user-friendly|easy|fast|as needed|etc\.?)\b/i;
 
 export function classifyEars(line: string): { pattern?: string; problems: string[] } {
@@ -57,6 +59,8 @@ export function parseSpec(text: string): SpecValidation {
   if (!doc) return { ok: false, problems: ['missing front matter'], requirements: [] };
   const sections = sectionMap(doc.body);
   for (const s of ['requirements (ears)', 'design', 'acceptance']) if (!sections.has(s)) problems.push(`missing section "## ${s}"`);
+  const design = sections.get('design');
+  if (design === '' || design === DESIGN_PROMPT) problems.push('section "## design" is empty or still a placeholder');
   const reqLines = (sections.get('requirements (ears)') ?? '')
     .split('\n')
     .map((l) => l.replace(/^\s*-\s*/, '').trim())

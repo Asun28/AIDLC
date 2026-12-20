@@ -101,3 +101,43 @@ npm run typecheck && node --test tests/surface/spec.test.ts tests/surface/change
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1313/`, on 4098683f plus `issue-1311/chain-1309-1311.diff` and the T0-SPEC-REQUIREMENT-SYNTAX prototype: `red.txt` (by `issue-1312/red.mjs`), `green.txt`, `dod.txt`, `mutants.txt` (by `issue-1312/mutants.mjs` over `mutants-list.mjs`), `validate.txt` and `proto.diff`. `issue-1312/repro.txt` and `issue-1312/repo-specs.txt` cover all three cards.
+
+## PR summary
+### What
+`aidlc spec validate` now fails a spec whose Design section is empty, white space only, or the untouched Design prompt of `templates/specs/_TEMPLATE.md`. It reports `section "## design" is empty or still a placeholder`.
+### Why / Intent
+Issue 1313: `parseSpec` checked only that the Design heading exists, so an empty section and the installed prompt both passed.
+### How / Behaviour
+`DESIGN_PROMPT` holds the template's Design text. `parseSpec` reads the trimmed Design section from `sectionMap`. An empty string or the exact prompt gives the problem, after the missing-section problems. A missing heading keeps only `missing section "## design"`.
+### System impact
+A spec with an empty or untouched Design section now fails validation. Under `specs/`, only `_SPEC-TEMPLATE.md`, a copy of the template that already failed, gets the new problem.
+CLI/API/state compatibility: no command, option, exit code or stored record changes; only the problem list of `spec validate` grows.
+Performance and resource lifetime: two string comparisons; no process, file or lock.
+Concurrency and locking: Not applicable: a pure function.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: spec text, compared as a whole string; no regular expression.
+Secrets and personal data: Not applicable: the problem text is fixed.
+Dependency changes: Not applicable: none.
+### Tests and review
+`tests/surface/spec.test.ts` adds acceptance 1: each Test cases row, built from the template file, gets exactly its problems.
+Failure cases: installed, empty, white space and no heading; concrete, angle brackets, and prompt plus text pass.
+Evidence and verification limits: the DoD on this branch, Windows; CI runs the full suite and the build.
+### Risk
+Low: only a spec with no Design text changes result.
+Failure and detection: a wrong match shows as an extra or missing placeholder problem.
+Rollback and state recovery: revert the commit; no state is left behind.
+### Ownership
+Card T0-SPEC-DESIGN-CONTENT, goal g-20261220233031-616457, issue 1313.
+### Docs
+`changelog.d/T0-SPEC-DESIGN-CONTENT.md` only; `templates/specs/README.md:11` says `spec validate` checks structure, which stays true.
+
+## Attempt evidence
+RED on 09065af4 (test only, base 1949dc42): acceptance 1 fails at row `installed` (expected `placeholder`, actual none), not at load; 13 existing tests pass.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 4, 5 | the DoD: typecheck clean, 18 tests, 18 pass, 0 fail | pass |
+| 3 | M1-M6, each alone, fail acceptance 1 at the row named (M6: a falsy section counts as empty, row `no heading`) | pass |
+
+Guard sweep: the empty check (M1, M6), the prompt check (M2), the missing heading (M3), the exact match (M4, M5); each loosened form fails acceptance 1. `equivalent:` `design?.trim() === ''` for `design === ''`, as `sectionMap` trims every section.
