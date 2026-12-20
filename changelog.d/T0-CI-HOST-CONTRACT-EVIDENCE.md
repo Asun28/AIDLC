@@ -1,0 +1,1 @@
+- T0-CI-HOST-CONTRACT-EVIDENCE: The required `check (ubuntu-latest, 22)` job fails the real process-listing test and the EACCES journal test instead of skipping them; elsewhere their skip names the platform and the reason.

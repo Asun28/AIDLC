@@ -5,7 +5,7 @@ import path from 'node:path';
 import { GENESIS_HASH, Journal, currentActor, resolveSessionId, setActorForTests, sha256 } from '../../src/state/journal.ts';
 import { StoreError } from '../../src/state/store.ts';
 import { verifyAudit } from '../../src/audit/verifier.ts';
-import { actor, cleanup, failingFs, fsError, tmpDir } from './helpers.ts';
+import { actor, cleanup, failingFs, fsError, skipHostContract, tmpDir } from './helpers.ts';
 
 describe('state/journal (Q12 evidence chain)', () => {
   const dir = tmpDir();
@@ -206,7 +206,8 @@ describe('state/journal reads a journal as empty only on ENOENT (T0-JOURNAL-READ
   });
 
   const noModes = process.platform === 'win32' ? 'Windows has no POSIX mode bits, so a directory mode cannot hide a journal' : process.getuid?.() === 0 ? 'root reads through any directory mode' : false;
-  it('T0-JOURNAL-READ-ENOENT acceptance 3 - a journal in a directory without search permission is READ_FAILED (EACCES), read directly or through verifyAudit', { skip: noModes }, () => {
+  it('T0-JOURNAL-READ-ENOENT acceptance 3 - a journal in a directory without search permission is READ_FAILED (EACCES), read directly or through verifyAudit', (t) => {
+    if (noModes) return skipHostContract(t, noModes);
     const journalDir = path.join(dir, 'locked', 'journal');
     const j = Journal.forGoal(journalDir, 'g-locked');
     const a = actor('session-locked', 21);

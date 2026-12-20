@@ -48,6 +48,8 @@ jobs:
           "$RUNNER_TEMP/duckdb/duckdb" --version
           echo "DUCKDB_BIN=$RUNNER_TEMP/duckdb/duckdb" >> "$GITHUB_ENV"
       - run: npm test
+        env:
+          AIDLC_REQUIRE_HOST_CONTRACTS: '1'
       - run: npm run build
       - name: doctor (informational)
         shell: bash

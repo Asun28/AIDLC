@@ -11,7 +11,7 @@ import path from 'node:path';
 import { ProjectConfig } from '../../src/config.ts';
 import { run, scriptedRunner, type ExecOptions, type ExecReceipt, type Runner } from '../../src/probes/exec.ts';
 import { PROCESS_LIST_TIMEOUT_MS, STRAY_AGE_MS, STRAY_CPU_RATIO, listProcesses, strayEntries, strayProcessesReport, type ProcessRow, type StrayInput, type StrayValue } from '../../src/probes/processes.ts';
-import { cleanup, tmpDir } from './helpers.ts';
+import { cleanup, skipHostContract, tmpDir } from './helpers.ts';
 import { changelogSince010 } from './changelog.ts';
 
 const repo = path.resolve(import.meta.dirname, '..', '..');
@@ -571,7 +571,7 @@ describe('strayProcesses (card T0-DOCTOR-STRAY-PROCESSES-2)', () => {
     const rows = await listProcesses(runner, process.platform, process.env, Date.parse(NOW));
     t.diagnostic(`receipt: exit ${receipt?.exitCode}, timedOut ${receipt?.timedOut}, ${receipt?.durationMs} ms, ${Buffer.byteLength(receipt?.stdout ?? '')} output bytes`);
     if (process.platform !== 'win32' && process.platform !== 'linux' && rows === 'unknown: the process listing failed (exit -2)') {
-      return t.skip('process listing executable unavailable on this host');
+      return skipHostContract(t, 'process listing executable unavailable on this host');
     }
     assert.ok(Array.isArray(rows), String(rows));
     const parent = rows.find((r) => r.pid === process.ppid);
