@@ -1,7 +1,7 @@
 ---
 id: T0-REPO-SPEC-CITATION-FIXES
 title: "`specs/orchestrator.md`, `specs/review-coverage.md` and `specs/pstack-study.md` pass the id and citation rules of `aidlc spec validate` (issue 1322)"
-status: todo
+status: merged
 branch: T0-REPO-SPEC-CITATION-FIXES
 worktree: D:\wt\AIDLC\T0-REPO-SPEC-CITATION-FIXES
 allow_paths:
@@ -107,45 +107,3 @@ npm run typecheck && node --test tests/surface/repository-specs.test.ts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1322/`, on 7c3f911d plus the src part of `issue-1311/proto.diff`: `before.txt` and `after.txt` (CLI output), `three-before.txt`, `three-after.txt`, `corpus-before.txt` and `corpus-after.txt` (by `diag.ts`), `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `validate.txt` and `proto.diff`.
-
-## PR summary
-### What
-Three repository specs no longer report a repeated requirement id or an uncited acceptance item in `aidlc spec validate`. Their other problems stay.
-### Why / Intent
-Issue 1322: the specs predate the id and citation rules of issues 1310 and 1311. The change invents no citation and restores neither pstack-study R6 nor R7.
-### How / Behaviour
-Orchestrator: the `--metrics` declaration takes the unused id R42, and R41 keeps the bind refusal. Review-coverage item 8 cites its requirements. Pstack-study moves its dropped notes into Non-goals with the date and reason.
-### System impact
-Only spec text and one test change.
-CLI/API/state compatibility: Not applicable: no code, command or stored record changes.
-Performance and resource lifetime: Not applicable: no code changes.
-Concurrency and locking: Not applicable: no code changes.
-### Security
-Permissions and trust boundaries: Not applicable: no new path.
-Untrusted input: Not applicable: the test reads three repository files.
-Secrets and personal data: Not applicable: none.
-Dependency changes: Not applicable: none.
-### Tests and review
-`tests/surface/repository-specs.test.ts` checks the three specs with `parseSpec` and maps R41 and R42 in the orchestrator spec.
-Failure cases: mutants M1-M6 each fail a test; M7 passes by design, and the reviewer checks it.
-Evidence and verification limits: the DoD on this branch, Windows; CI runs the full suite and the build.
-### Risk
-Low: spec text only.
-Failure and detection: a wrong id or citation shows as a failing test in this file.
-Rollback and state recovery: revert the commit; no state is left behind.
-### Ownership
-Card T0-REPO-SPEC-CITATION-FIXES, goal g-20261220221905-e39547, issue 1322.
-### Docs
-Not applicable: no command, flag or behaviour changes.
-
-## Attempt evidence
-RED on e27b9db9 (test only, base 06a05925): the four tests fail at `deepEqual`, each naming its targeted problem, not at load.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2, 8 | the DoD: typecheck clean, 4 tests, 4 pass, 0 fail | pass |
-| 3, 4, 5 | reviewer against the diff | R3 |
-| 6 | `spec validate`, base to candidate: orchestrator loses the R41 repeat; review-coverage loses item 8 and passes; pstack-study loses item 3 | pass |
-| 7 | M1-M6 fail the tests the table names; M7 passes, as the table names | pass |
-
-Guard sweep: the filter regex of acceptance 1 has three alternatives; dropping each alone lets M1, M3 or M4 respectively pass that spec's test.
