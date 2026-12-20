@@ -121,6 +121,48 @@ test('dangling [R<n>] citation blocks; declared requirement passes', () => {
   assert.ok(!blocks(ok.findings).includes('[CARD-REQ-DANGLING]'));
 });
 
+const STORE = 'R1. The system shall store the record.';
+const LIST = 'R2. The system shall list the records.';
+const duplicate = (id: string) => ({ sentinel: '[CARD-REQ-DUPLICATE]', severity: 'block', message: `requirement ${id} is declared more than once; give each requirement its own id` });
+function withRequirements(requirements: string[], acceptance: string, overrides: Record<string, string> = {}, extraFm = '', options: { strict?: boolean } = {}) {
+  const r = parseCardText(templateCard({ requirements: requirements.map((item) => `\n  - ${item}`).join(''), acceptance, ...overrides }, extraFm), 'T1-FOO.md', options);
+  assert.ok(!('error' in r), JSON.stringify(r));
+  return r;
+}
+
+test('T0-CARD-UNIQUE-REQ-IDS acceptance 1: each id declared more than once gives one blocking [CARD-REQ-DUPLICATE] naming it, in the order of first repeat, on any card [R1] [R2] [R3] [R4]', () => {
+  const rows: Array<[string, string[], string, string[]]> = [
+    ['contradictory', ['R2. The system shall store the record.', 'R2. The system shall delete the record.'], '[R2]', ['R2']],
+    ['identical', [STORE, STORE], '[R1]', ['R1']],
+    ['two ids', [STORE, LIST, LIST, STORE, STORE], '[R1]', ['R2', 'R1']],
+  ];
+  for (const [row, requirements, cite, ids] of rows) {
+    const r = withRequirements(requirements, `\n  - 1. the record is stored. ${cite}`);
+    assert.deepEqual(r.findings.filter((f) => f.severity === 'block'), ids.map(duplicate), row);
+    assert.deepEqual(r.card.requirements, requirements, row);
+  }
+  const kinds: Array<[string, Record<string, string>, string, { strict?: boolean }]> = [['merged', { status: 'merged' }, '', {}], ['superseded', {}, 'superseded_by: T1-BAR', {}], ['advisory contract', {}, '', { strict: false }]];
+  for (const [row, overrides, extraFm, options] of kinds) {
+    const r = withRequirements([STORE, STORE], '\n  - 1. stored. [R1]', overrides, extraFm, options);
+    assert.deepEqual(r.findings.filter((f) => f.sentinel === '[CARD-REQ-DUPLICATE]'), [duplicate('R1')], row);
+  }
+});
+
+test('T0-CARD-UNIQUE-REQ-IDS acceptance 2: distinct ids, a shared citation, R1 beside R01 and no requirements give no [CARD-REQ-DUPLICATE] and no blocking finding [R5]', () => {
+  const rows: Array<[string, string[], string]> = [
+    ['distinct', [STORE, LIST], '\n  - 1. stored. [R1]\n  - 2. listed. [R2]'],
+    ['shared citation', [STORE], '\n  - 1. stored. [R1]\n  - 2. stored once. [R1]'],
+    ['leading zero', [STORE, 'R01. The system shall list the records.'], '\n  - 1. stored. [R1]\n  - 2. listed. [R01]'],
+    ['absent', [], '\n  - 1. foo returns bar. [dod arm 1]'],
+    ['empty item', [STORE, 'R1.', 'R1.   '], '\n  - 1. stored. [R1]'],
+  ];
+  for (const [row, requirements, acceptance] of rows) {
+    const r = withRequirements(requirements, acceptance);
+    assert.deepEqual([blocks(r.findings), sentinels(r.findings).includes('[CARD-REQ-DUPLICATE]')], [[], false], row);
+  }
+  assert.deepEqual(withRequirements([STORE, 'R1.', 'R1.   '], '\n  - 1. stored. [R1]').card.requirements, [STORE, 'R1.', 'R1.'], 'empty item');
+});
+
 test('tier value outside S/1/0 is refused', () => {
   const r = parseCardText(templateCard({ tier: '2' }), 'T1-FOO.md');
   assert.ok(!('error' in r));

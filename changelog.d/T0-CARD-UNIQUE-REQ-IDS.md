@@ -1,0 +1,1 @@
+- T0-CARD-UNIQUE-REQ-IDS: `aidlc cards validate` blocks a card that declares one requirement id more than once, with one `[CARD-REQ-DUPLICATE]` finding that names each repeated id.

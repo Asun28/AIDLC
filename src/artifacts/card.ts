@@ -4,7 +4,7 @@
  * Parsing follows the scaffold's `_cards.ps1` rules; validation reproduces the blocking
  * sentinels that matter for the loop: id == filename, status enum, dod_command present and
  * not a no-op, allow_paths as a block list with >5 requiring `sweep`, tier value, placeholder
- * tokens, dangling `[R<n>]` citations, resolvable `depends_on`, and `acceptance` required
+ * tokens, repeated `R<n>` ids, dangling `[R<n>]` citations, resolvable `depends_on`, and `acceptance` required
  * once `review_gate` is declared. Ids are immutable once a file exists.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -171,12 +171,16 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
   if (CARD_RULES.tokenLiteral.test(text)) findings.push({ sentinel: '[CARD-TOKEN-LITERAL]', severity: 'block', message: 'template token literal {{...}} left in card' });
   if (CARD_RULES.placeholder.test(fm)) findings.push({ sentinel: '[CARD-PLACEHOLDER]', severity: 'warn', message: 'placeholder text (path/to/ or <...>) left in front matter' });
   if (card.review_gate && card.acceptance.length === 0) findings.push({ sentinel: '[CARD-ACCEPTANCE]', severity: advisory, message: 'review_gate declared without a non-empty acceptance list' });
-  // requirements / citations
+  // requirements / citations; each id declared more than once gives one finding, since a citation of it names no single requirement (card T0-CARD-UNIQUE-REQ-IDS)
   const reqIds = new Set<string>();
+  const repeated = new Set<string>();
   for (const r of card.requirements ?? []) {
     const m = r.match(CARD_RULES.requirementItem);
-    if (m && m[2]?.trim()) reqIds.add(m[1]!);
+    if (!m || !m[2]?.trim()) continue;
+    if (reqIds.has(m[1]!)) repeated.add(m[1]!);
+    reqIds.add(m[1]!);
   }
+  for (const id of repeated) findings.push({ sentinel: '[CARD-REQ-DUPLICATE]', severity: 'block', message: `requirement R${id} is declared more than once; give each requirement its own id` });
   for (const acc of card.acceptance) {
     for (const m of acc.matchAll(CARD_RULES.reqCitation)) {
       if (!reqIds.has(m[1]!)) findings.push({ sentinel: '[CARD-REQ-DANGLING]', severity: 'block', message: `acceptance cites [R${m[1]}] but no such requirement is declared` });
