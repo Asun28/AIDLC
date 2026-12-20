@@ -1,7 +1,7 @@
 ---
 id: T0-CI-HOST-CONTRACT-EVIDENCE
 title: "The required Ubuntu check job fails a host-contract test that would skip, and elsewhere its skip names the platform and the reason (issue 1110)"
-status: todo
+status: merged
 branch: T0-CI-HOST-CONTRACT-EVIDENCE
 worktree: D:\wt\AIDLC\T0-CI-HOST-CONTRACT-EVIDENCE
 allow_paths:
@@ -69,46 +69,3 @@ npm run typecheck && node --test tests/surface/ci-host-contracts.test.ts tests/i
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 and 5 pass; on 822ffe55 items 1 and 2 fail.
-
-## PR summary
-### What
-The required `check (ubuntu-latest, 22)` job now fails the real process-listing test or the EACCES journal test where either would skip. Elsewhere a skip reads `<platform>: <reason>`.
-### Why / Intent
-Issue 1110: a host contract could skip on every runner, and CI stayed green. New required check names were not taken: they would need ruleset changes.
-### How / Behaviour
-`skipHostContract` in `tests/infra/helpers.ts` asserts `AIDLC_REQUIRE_HOST_CONTRACTS` is not `1`, then skips. The two tests skip only through it, with the same conditions and reasons. The `npm test` step of the `check` job sets the variable.
-### System impact
-Only that test step changes. No job, step or check name changes.
-CLI/API/state compatibility: Not applicable: test code and CI only.
-Performance and resource lifetime: Not applicable: no new process or file.
-Concurrency and locking: Not applicable: no lock or shared state.
-### Security
-Permissions and trust boundaries: Not applicable: workflow permissions do not change.
-Untrusted input: one environment variable; only the value `1` changes behaviour.
-Secrets and personal data: Not applicable: no new output.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-`tests/surface/ci-host-contracts.test.ts` checks the helper on three values and that only the `check` job's `npm test` step sets the variable.
-Failure cases: value `0`, a job-level env, an alias, a `$GITHUB_ENV` write and the Windows shard step each fail it.
-Evidence and verification limits: DoD passed on Windows 11, Node 22. The darwin and Linux runs used WSL Ubuntu, Node 24.
-### Risk
-Low: a skip on the Ubuntu job becomes a failure with a named reason.
-Failure and detection: the job fails with `AIDLC_REQUIRE_HOST_CONTRACTS=1: this host contract must run, not skip (...)`.
-Rollback and state recovery: revert the commit. No state is left.
-### Ownership
-Card T0-CI-HOST-CONTRACT-EVIDENCE, goal g-20261220074132-ddea8a, issue 1110.
-### Docs
-docs/OPERATIONS.md, Ship gates, one paragraph, and the changelog fragment.
-
-## Attempt evidence
-RED: commit 58859919; the new test file fails at load on the missing `REQUIRE_HOST_CONTRACTS` export. With the helper only, acceptance 2 fails on its first assertion.
-Behavioural RED (R3 decision 1): 58859919 plus a stub helper with the base behaviour, `t.skip(reason)` only, fails acceptance 1 at `assert.throws` (`Missing expected exception`) and acceptance 2 too.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2 | `ci-host-contracts.test.ts` acceptance 1, 2 | pass |
-| 3 | DoD: listing test ok; EACCES test `# SKIP win32: Windows has no POSIX mode bits, ...` | pass |
-| 4 | code 5ac05938: Windows EACCES test exit 1 at `1`; WSL as darwin, empty PATH: skip `darwin: process listing executable unavailable on this host` unset, exit 1 at `1`; real Linux at `1`: both run, exit 0 | pass |
-| 5 | the DoD; CI on the candidate | pass; CI pending |
-| 6 | code 5ac05938: m1-m4 fail item 1; m5-m7, m10, m11 item 2; m8, m9 item 4 | pass |
-| 7 | diff | reviewer |
