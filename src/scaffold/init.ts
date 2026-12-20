@@ -44,6 +44,8 @@ const MARKER = '## AI-native SDLC (aidlc)';
 const NODE_WORKFLOWS = new Set(['.github/workflows/aidlc-ci.yml', '.github/workflows/agent-evals.yml']);
 /** Each workflow whose branch lists init extends with another base, and the branches those lists hold (cards T0-INIT-SCANNER-BASE, T0-INIT-AIDLC-CI-BASE). */
 const BASE_WORKFLOWS = new Map([['.github/workflows/security-scanners.yml', ['main']], ['.github/workflows/aidlc-ci.yml', ['main', 'master']]]);
+/** The files besides the `CLAUDE.md` section whose `specs/tasks/` names the card registry (card T0-INIT-CARDS-DIR-INSTRUCTIONS). */
+const REGISTRY_FILES = new Set(['.claude/agents/implementer.md', '.claude/agents/planner.md', '.claude/agents/reviewer.md', 'plans/README.md', 'specs/README.md']);
 
 /** Whether the target holds an entry other than `.git`. A target that does not exist yet holds none; any other listing failure stops init. */
 function holdsContent(target: string): boolean {
@@ -170,6 +172,8 @@ export function initProject(options: InitOptions): InitReport {
   const report: InitReport = { created: [], skipped: [], merged: [], templatesDir: tpl };
   const target = path.resolve(options.target);
   const cardsDir = options.cardsDir ?? DEFAULT_CARDS_DIR;
+  // Each `specs/tasks/` of an instruction file names `cardsDir` with one trailing slash; a function, since a string would expand `$&`.
+  const registry = (text: string) => text.replaceAll('specs/tasks/', () => `${cardsDir.replace(/[\\/]+$/, '')}/`);
   // Read once: the config names this base, and the workflows of `BASE_WORKFLOWS` cover it.
   const base = (options.force ? undefined : retainedBase(target)) ?? defaultBranch(target);
   // Read before the first write, since init itself creates entries.
@@ -185,7 +189,7 @@ export function initProject(options: InitOptions): InitReport {
     }
     if (!options.dryRun) {
       mkdirSync(path.dirname(dest), { recursive: true });
-      writeFileSync(dest, content);
+      writeFileSync(dest, REGISTRY_FILES.has(rel) ? registry(content.toString()) : content);
     }
     report.created.push(rel);
   };
@@ -250,7 +254,7 @@ export function initProject(options: InitOptions): InitReport {
   }
   write('aidlc.ops.example.json', readFileSync(path.join(tpl, 'aidlc.ops.example.json')));
   // CLAUDE.md section
-  const section = readFileSync(path.join(tpl, 'CLAUDE.aidlc.md'), 'utf8');
+  const section = registry(readFileSync(path.join(tpl, 'CLAUDE.aidlc.md'), 'utf8'));
   const claudeMd = path.join(target, 'CLAUDE.md');
   if (existsSync(claudeMd)) {
     const current = readFileSync(claudeMd, 'utf8');
