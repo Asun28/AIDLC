@@ -826,7 +826,7 @@ export class GoalController {
       case 'rejected': {
         const detail = typeof d['detail'] === 'string' ? d['detail'] : 'checkpoint rejected';
         if (goal.state === 'CARDS' || goal.state === 'PLAN') {
-          stop(makeStop('checkpoint', detail, 'revise the plan/projection under a recorded revision (aidlc goal amend) or close the goal', { at: now, global: false }));
+          stop(makeStop('checkpoint', detail, `the goal stays stopped unless the user authorizes a continuation; a continuation that revises the plan/projection is aidlc goal resume ${goal.id} --text "<revised request>"`, { at: now, global: false }));
         } else {
           stop(makeStop('release-auth', detail, 'prepare the concrete evidence and request the missing authorization; no automatic retry', { at: now, global: false }));
         }
