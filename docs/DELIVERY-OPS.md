@@ -32,7 +32,7 @@ asynchronous reconciliation (see Health).
 - credential scope (never the credential value).
 - effects, and whether they are externally visible.
 - timeout; `async: true` when exit zero only means "submitted".
-- `statusLookup` with `{id}` and `operationIdPattern` to reconcile later.
+- `statusLookup` with `{id}` and `operationIdPattern` to reconcile later. A `statusLookup` with no argument holding `{id}`, an empty one included, is not run, and the operation reads UNKNOWN (card T0-STATUS-LOOKUP-ID-BINDING).
 - `idempotencyKeyArg` when the provider supports exactly-once submission.
 - success/failure patterns; anything else reads as UNKNOWN.
 - evidence location; `triggersPublication` for tag/release side effects.

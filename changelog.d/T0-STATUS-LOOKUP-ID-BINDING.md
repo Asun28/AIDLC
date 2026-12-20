@@ -1,0 +1,1 @@
+- T0-STATUS-LOOKUP-ID-BINDING: a status lookup whose argv holds no `{id}` is not run and reads UNKNOWN, so the success of another deployment no longer settles the operation (issue 1294).

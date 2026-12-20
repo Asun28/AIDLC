@@ -60,7 +60,7 @@ export const OperationBinding = z.object({
   effects: z.array(z.string()).default([]),
   externallyVisible: z.boolean().default(true),
   timeoutMs: z.number().int().positive().default(30 * 60 * 1000),
-  /** Status lookup command (argv) to reconcile an issued operation; `{id}` placeholder. */
+  /** Status lookup command (argv) to reconcile an issued operation; it runs only when an argv element holds the `{id}` placeholder. */
   statusLookup: z.array(z.string()).optional(),
   idempotencyKeyArg: z.string().optional(),
   /** Regex capturing the provider operation id from stdout. */
@@ -229,6 +229,8 @@ export function lookupOperation(binding: OperationBinding, providerOperationId: 
   // The id comes from deploy output and goes into argv, where a wrapper started through cmd.exe would read it as commands (issue 630).
   if (!/^[A-Za-z0-9._:/@+-]{1,200}$/.test(providerOperationId)) return { status: 'UNKNOWN', detail: 'status lookup not run: the operation id is not 1 to 200 characters of A-Z, a-z, 0-9 and ._:/@+-' };
   if (!binding.statusLookup) return { status: 'UNKNOWN', detail: 'no status lookup bound for this operation role' };
+  // A lookup that cannot name the operation could report another operation's outcome (issue 1294).
+  if (!binding.statusLookup.some((a) => a.includes('{id}'))) return { status: 'UNKNOWN', detail: 'status lookup not run: statusLookup has no {id} argument, so it cannot name the operation' };
   const [cmd, ...rest] = binding.statusLookup.map((a) => a.replace('{id}', providerOperationId));
   const receipt = runner(cmd!, rest, { cwd: operationCwd(binding, root), timeoutMs: 5 * 60 * 1000, killTree: true });
   if (receipt.exitCode !== 0 || receipt.timedOut) return { status: 'UNKNOWN', receipt, detail: 'status lookup failed' };
