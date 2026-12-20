@@ -1,7 +1,7 @@
 ---
 id: T0-RELEASE-DEPLOY-ADMISSION
 title: "`aidlc release next` starts no new staging or production deploy at or after the attempt deadline and saves the attempt as STOP for time (issue 1293)"
-status: todo
+status: merged
 branch: T0-RELEASE-DEPLOY-ADMISSION
 worktree: D:\wt\AIDLC\T0-RELEASE-DEPLOY-ADMISSION
 allow_paths:
@@ -85,23 +85,3 @@ npm run typecheck && node --test tests/scenarios/release.test.ts tests/scenarios
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 5 pass; on c5a2d262 items 1 and 2 fail.
-
-## Attempt evidence
-RED 1e68c14f: items 1 and 2 fail at their assertions (8 tests), not at load. Logs: `_local/lanes/T0-RELEASE-DEPLOY-ADMISSION/`.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1-5, 8 | the DoD | exit 0; check:tree 470 pass; card tests 122 pass, 3 skip, 0 fail |
-| 6 | M1-M8 applied alone; M9 drops `!late` from the intent condition | each fails its item; M9 fails items 1, 2 |
-| 7 | diff | reviewer |
-
-## PR summary
-### What
-`aidlc release next` records no new staging or production deploy intent at or after the attempt deadline. It saves the attempt as STOP for time.
-### Why / Intent
-Issue 1293: the first `release next` could start a deploy after the deadline.
-### How / Behaviour
-`issue` reads the clock in the intent section. A late deploy step records no intent; a ledger match settles first.
-### System impact
-CLI/API/state compatibility: no command, option or record changes.
-Performance and resource lifetime: one clock read for each step.
