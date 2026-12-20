@@ -1,0 +1,1 @@
+- T0-SPEC-UNIQUE-IDS: `aidlc spec validate` fails a spec that declares one requirement id twice, with identical text or not, and names each repeated id once.
