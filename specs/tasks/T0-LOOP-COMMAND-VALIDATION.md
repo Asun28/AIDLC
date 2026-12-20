@@ -85,3 +85,47 @@ npm run typecheck && node --test tests/surface/templates.test.ts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1290/`, Windows 11, Node 22.23.1: `red-2.txt`, `green-2.txt`, `dod-2.txt`, `mutants-2.txt` (script `s/mutants-2.sh`), `validate-2.txt`, prototype `proto-2.diff` on top of `proto-1.diff`, Codex round answers `answer-2-<n>.txt`.
+
+## PR summary
+### What
+`tests/surface/templates.test.ts` now fails when an aidlc-loop skill file names an `aidlc` command path that the CLI does not register. Example: a span `aidlc task-loop <id>` fails with `task-loop`.
+### Why / Intent
+Issue 1290: the skill named `task-loop`, which no command registers, and no test caught it. A handwritten command list was not taken; it would drift from the CLI.
+### How / Behaviour
+How it works: `aidlcSpans` collects each code span that starts with `aidlc `. `commandsOf` reads the `Commands:` list of `aidlc <words> --help` in process. `unregistered` walks the words to the first leaf command.
+### System impact
+CLI/API/state compatibility: Not applicable: a test changes, and no command, option or record.
+Performance and resource lifetime: about 15 in-process help calls, cached by path; no process starts.
+Concurrency and locking: Not applicable: each help call runs in the test process and writes no state.
+### Security
+Permissions and trust boundaries: unchanged.
+Untrusted input: Not applicable: the test reads repository files only.
+Secrets and personal data: none.
+Dependency changes: none.
+### Tests and review
+`templates.test.ts` adds acceptance 1 (the ten skill files) and acceptance 2 (the card's test cases).
+Failure cases: ten mutants, each applied alone, fail the test the card names.
+Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite and the build.
+### Risk
+Low: test only. A new `aidlc` span in a skill file must name a registered command path.
+Failure and detection: an unregistered path fails acceptance 1 with the file, the span and the words.
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-LOOP-COMMAND-VALIDATION, goal g-20261220180938-55ed2f, issue 1290.
+### Docs
+Not applicable: no loop behaviour changes, so no changelog fragment (non_goals).
+
+## Attempt evidence
+RED on 5f2d68cb (test with the two stand-ins, base 9bd6e8b4): both tests fail at their first assertion, not at load (`templates\claude: SKILL.md names an aidlc command`; the wrapped span gives `[]`).
+GREEN on c7ec7f42; 67ba1486 drops a `.trim()` that no test could tell apart (the guard sweep).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `templates.test.ts` acceptance 1 | pass |
+| 2 | `templates.test.ts` acceptance 2; RED above | pass |
+| 3 | mutants V1 to V10, each applied alone (`_local/lanes/T0-LOOP-COMMAND-VALIDATION/mutants.txt`) | 10 of 10 fail the named test |
+| 4 | reviewer check: names come only from `runCliInProcess` help | R3 |
+| 5 | the other 103 tests of `templates.test.ts`, no line changed | pass |
+| 6 | `npm run typecheck`, `check:tree` included | pass |
+
+Guard sweep: V1 to V8 loosen the check's guards. Equivalent: the list end `\n\n` (commander help ends at the list), the help status assertion (every call names listed commands) and the cache (speed only).
