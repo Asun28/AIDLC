@@ -29,8 +29,8 @@ extension is explicit and recorded (`aidlc goal extend`).
   its model.
 - Child STOP blocks its dependents; independent ready work continues. An
   empty ready set with required gaps is WAIT or STOP, never DONE.
-- Tier S / scaffold-core cards go through task-loop under the same shared
-  admission; a branch that cannot is a capability blocker.
+- Tier S / scaffold-core cards use `aidlc card next <id>` under the same
+  shared admission; missing capabilities block.
 
 ## Amendments (live changes)
 - Unstarted card: formal amendment in place (new card revision).

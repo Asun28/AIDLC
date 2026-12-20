@@ -1,0 +1,1 @@
+- T0-LOOP-COMMAND-GUIDANCE: the aidlc-loop skill names `aidlc card next <id>` as the ship step and the Tier S path, and no longer names `task-loop` or `aidlc card ship` (issue 1290).

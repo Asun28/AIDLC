@@ -44,7 +44,7 @@ attach only on exact match. Card start is fixed at first PREPARE; deadline =
 min(start + 3h, goal deadline). Record role profile, effort baseline, mode
 (local/remote) and explicit base. Advisory ship that could merge a known
 defect before you read the verdict, or a required gate with no reviewer
-=> STOP/capability. Tier S / scaffold-core => task-loop, same admission.
+=> STOP/capability. Tier S / scaffold-core: `card next`, same admission.
 
 ## BUILD
 Read `.claude/skills/<name>/SKILL.md` for each name in `skills`.
@@ -73,10 +73,10 @@ repair, rounds cap per R3 cycle, an R3 block restarts the cycle. Panel:
 `perspectives` run concurrently; any block blocks. Findings: block reasons
 get ids (F<n>); `aidlc review dispute <id> F<n> --note` answers one; an
 unchanged candidate re-reviews only with every finding of its block
-disputed. Ship command: `aidlc card ship <id>` (scaffold: task.ps1 -Phase
-ship from the MAIN checkout). Preserve explicit base
-and mode across retries; an auth failure never becomes local mode. Do not
-change ReviewGate defaults. Persist merge intent before issuing.
+disputed. Ship: `aidlc card next <id>`; SHIP runs the configured adapter
+(scaffold: task.ps1 -Phase ship in the MAIN checkout). Keep explicit
+base/mode across retries and ReviewGate defaults; an auth failure never
+means local mode. Persist merge intent before issuing.
 Base moved => reconcile active ship, merge-based sync only; recheck tests
 and review; no stale approval.
 
