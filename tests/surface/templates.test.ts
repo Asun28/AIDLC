@@ -20,6 +20,11 @@ const tpl = path.join(root, 'templates');
 
 /** Plan v5 §4: measured full-file caps for the five lazy modules (R40-R45, Q14). */
 const CAPS: Record<string, number> = { 'SKILL.md': 4500, 'card-loop.md': 6500, 'arc.md': 4500, 'release.md': 4500, 'migrate.md': 3000 };
+// RED stand-ins (card T0-LOOP-COMMAND-VALIDATION): BUILD replaces both with the check.
+const aidlcSpans = (_text: string): string[] => [];
+async function unregistered(_span: string): Promise<string | undefined> {
+  return undefined;
+}
 
 describe('templates (Q14 packaging)', () => {
   test('templatesDir resolves to the repository templates', () => {
@@ -62,6 +67,23 @@ describe('templates (Q14 packaging)', () => {
       assert.ok(read('arc.md').includes('- Tier S / scaffold-core cards use `aidlc card next <id>` under the same shared admission; missing capabilities block.'), `${dir}: arc.md Tier S`);
       for (const name of Object.keys(CAPS)) assert.deepEqual([...read(name).matchAll(/task-loop|aidlc card ship/g)].map((m) => m[0]), [], `${dir}: ${name}`);
     }
+  });
+
+  test('T0-LOOP-COMMAND-VALIDATION acceptance 1: every aidlc command path of the five aidlc-loop skill files, both copies, is registered [R1] [R2]', async () => {
+    for (const dir of [path.join(tpl, 'claude'), path.join(root, '.claude')]) {
+      for (const name of Object.keys(CAPS)) {
+        const spans = aidlcSpans(readFileSync(path.join(dir, 'skills', 'aidlc-loop', name), 'utf8'));
+        assert.ok(spans.length > 0, `${dir}: ${name} names an aidlc command`);
+        for (const span of spans) assert.equal(await unregistered(span), undefined, `${dir}: ${name}: \`${span}\``);
+      }
+    }
+  });
+
+  test('T0-LOOP-COMMAND-VALIDATION acceptance 2: the check joins a wrapped span, reads an alias, stops at a leaf and names an invented command or subcommand [R1] [R2] [R3]', async () => {
+    assert.deepEqual(aidlcSpans('`aidlc op\n  intent` beside `aidlc.ops.json`, `aidlc` and `git status`'), ['aidlc op intent']);
+    for (const span of ['aidlc op intent', 'aidlc card ship <id>', 'aidlc next --goal <id>', 'aidlc review r3 status']) assert.equal(await unregistered(span), undefined, span);
+    // `directive` begins a wrapped description line of the top-level help, never a command entry.
+    for (const [span, named] of [['aidlc task-loop <id>', 'task-loop'], ['aidlc card launch <id>', 'card launch'], ['aidlc directive', 'directive']] as const) assert.equal(await unregistered(span), named, span);
   });
 
   test('agents carry name/description/tools frontmatter and the reviewer is read-only', () => {
