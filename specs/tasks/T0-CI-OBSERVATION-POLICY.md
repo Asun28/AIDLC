@@ -86,3 +86,43 @@ npm run typecheck && node --test tests/core/ci-observation.test.ts tests/core/ci
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1116/`, Windows 11, Node 22.23.1: `red-2.txt`, `dod-2.txt`, `mutants-2.txt` (script `mutants.sh`, table `mutants-2.json`), `validate-2.txt`, prototype `proto-2.diff` on top of `proto-1.diff`, Codex round answers `answer-<n>.txt`.
+
+## PR summary
+### What
+`classifyCiObservation` now returns `transient` and takes the `transientSteps` option of `classifyCiFailure`. No caller uses it yet.
+### Why / Intent
+Issue 1116, card 2 of 5: a typed observation gets the class its printed lines get, `transient` included.
+### How / Behaviour
+Every red check needs a unique name and a `startup_failure` or a failed listed step of its one job. A blank name, or a red-gate check with no conclusion, denies `transient`.
+### System impact
+No caller uses the function yet, so no class changes.
+CLI/API/state compatibility: one optional parameter; no record changes.
+Performance and resource lifetime: Not applicable: a pure function.
+Concurrency and locking: Not applicable: no state.
+### Security
+Permissions and trust boundaries: Not applicable: no new path runs.
+Untrusted input: records are compared only; excerpt text never grants `transient`.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+`tests/core/ci-observation.test.ts` compares 13 new observations with `classifyCiFailure` on their printed lines.
+Failure cases: blank names, repeated names, two job records, a succeeded step, pending and skipped checks.
+Evidence and verification limits: DoD passed on Windows 11, Node 22.23.1. Linux runs in CI only.
+### Risk
+Low: no caller yet.
+Failure and detection: a class that differs from the text classifier fails the parity test.
+Rollback and state recovery: revert the commit; no state is left.
+### Ownership
+Card T0-CI-OBSERVATION-POLICY, goal g-20261220104428-9c054c, issue 1116.
+### Docs
+Not applicable: no loop behaviour changes (`doc_sync`).
+
+## Attempt evidence
+RED b6177dae: on the merged code the four `transient` cases fail at `deepStrictEqual`, 19 pass. P1 to P12 applied alone fail the cases the Mutants table names. Guard sweep: G1 no `red.length > 0` fails the RUFF timeout case; G2 no `trim` fails the blank name; G3 no lower-casing fails the added `STARTUP_FAILURE` case.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 3 | DoD: `ci-observation.test.ts` 24 tests, `ci-policy.test.ts` unchanged | pass |
+| 2 | P1 to P12 applied alone | pass |
+| 4 | DoD: `changelog-fragments.test.ts` | pass |
+| 5 | DoD: typecheck and `check:tree` | pass |

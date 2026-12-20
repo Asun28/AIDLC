@@ -1,0 +1,1 @@
+- T0-CI-OBSERVATION-POLICY (issue 1116): `classifyCiObservation` takes `transientSteps` and returns `transient` by the rules of `classifyCiFailure`, read from typed records: every red check has a unique name and a `startup_failure`, or a failed listed step of its one job, and no check is blank or, on a red gate, without a conclusion.

@@ -36,6 +36,7 @@ test('T0-CI-OBSERVATION-CONTRACT acceptance 2: `RuleID:` ending one excerpt is u
 const POLICY: Case[] = [
   ['a red check whose job failed at Set up job', { gate: 'red', checks: [red('build')], jobs: [job('build', 'Set up job')] }, 'transient', ['build']],
   ['a startup_failure with no job record', { gate: 'red', checks: [red('build', 'startup_failure')], jobs: [] }, 'transient', ['build']],
+  ['guard sweep: a STARTUP_FAILURE in capitals', { gate: 'red', checks: [red('build', 'STARTUP_FAILURE')], jobs: [] }, 'transient', ['build']],
   ['a failed step listed in transientSteps', { gate: 'red', checks: [red('build')], jobs: [job('build', 'Run npm ci')] }, 'transient', ['build'], { transientSteps: ['Run npm ci'] }],
   ['a startup_failure beside a pending check at the timeout', { gate: 'timeout', checks: [red('build', 'startup_failure'), { name: 'e2e', status: 'in_progress', conclusion: null }], jobs: [] }, 'transient', ['build']],
   ['a project step beside a network error', { gate: 'red', checks: [red('build')], jobs: [job('build', 'Run npm test', ['socket hang up'])] }, 'unknown', ['build']],
