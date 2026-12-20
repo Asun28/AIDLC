@@ -92,7 +92,7 @@ In `_local/orch-2026-12-19/issue-1290/`, Windows 11, Node 22.23.1: `red-2.txt`, 
 ### Why / Intent
 Issue 1290: the skill named `task-loop`, which no command registers, and no test caught it. A handwritten command list was not taken; it would drift from the CLI.
 ### How / Behaviour
-How it works: `aidlcSpans` removes each fenced block (backtick or tilde, CommonMark rules), then collects each code span that starts with `aidlc `, its backtick runs paired by length. `commandsOf` reads the `Commands:` list of `aidlc <words> --help` in process. `unregistered` walks the words to the first leaf command.
+How it works: `aidlcSpans` reads each backtick opener followed by `aidlc` and white space up to the first closing run of its length. Each opener is read on its own, so no fence, quote or stray backtick hides a span. A span in a fenced block is read too, so the check fails closed. `commandsOf` reads the `Commands:` list of `aidlc <words> --help` in process. `unregistered` walks the words to the first leaf command.
 ### System impact
 CLI/API/state compatibility: Not applicable: a test changes, and no command, option or record.
 Performance and resource lifetime: one in-process help call for each command path, cached; no process starts.
@@ -104,7 +104,7 @@ Secrets and personal data: none.
 Dependency changes: none.
 ### Tests and review
 `templates.test.ts` adds acceptance 1 (the ten skill files) and acceptance 2 (the card's test cases).
-Failure cases: ten card mutants, five span-pattern guards (H1 to H5) and fourteen fence-pattern guards (Fa to Fn), each applied alone, fail a test.
+Failure cases: the ten card mutants and eight span-pattern guards (S1 to S8), each applied alone, fail a test.
 Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite and the build.
 ### Risk
 Low: test only. A new `aidlc` span in a skill file must name a registered command path.
@@ -117,15 +117,15 @@ Not applicable: no loop behaviour changes, so no changelog fragment (non_goals).
 
 ## Attempt evidence
 RED on 5f2d68cb (test with the two stand-ins, base 9bd6e8b4): both tests fail at their first assertion, not at load (`templates\claude: SKILL.md names an aidlc command`; the wrapped span gives `[]`).
-GREEN on c7ec7f42; 67ba1486 drops a `.trim()` that no test could tell apart. R3 decisions 1 and 2 (a fence hid the next span): RED 2eabbd8f and 8c0458eb fail acceptance 2; fix and guard tests follow each.
+GREEN on c7ec7f42. R3 decisions 1 to 3 found a fence, a quote or a stray backtick that hid a span. RED 2eabbd8f, 8c0458eb and 4c48575a fail acceptance 2. The fix at 63991c26 reads each opener on its own and drops the fence pattern.
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `templates.test.ts` acceptance 1 | pass |
 | 2 | `templates.test.ts` acceptance 2; RED above | pass |
-| 3 | mutants V1 to V10, each applied alone (`_local/lanes/T0-LOOP-COMMAND-VALIDATION/mutants.txt`) | 10 of 10 fail the named test |
+| 3 | V3 to V10 (`_local/lanes/T0-LOOP-COMMAND-VALIDATION/mutants.txt`), V1, V2 on the new pattern (`guards4.txt`) | 10 of 10 fail the named test |
 | 4 | reviewer check: names come only from `runCliInProcess` help | R3 |
 | 5 | the other 103 tests of `templates.test.ts`, no line changed | pass |
 | 6 | `npm run typecheck`, `check:tree` included | pass |
 
-Guard sweep: V1 to V8, H1 to H5 (`guards2.txt`) and Fa to Fn (`guards3.txt`) loosen the guards; each fails acceptance 2. Equivalent: the list end `\n\n` (commander help ends at the list), the help status assertion (every call names listed commands) and the cache (speed only).
+Guard sweep: V1 to V8 and S1 to S8 (`guards4.txt`) loosen the guards; each fails a test. Equivalent: the list end `\n\n` (commander help ends at the list), the help status assertion (every call names listed commands) and the cache (speed only).
