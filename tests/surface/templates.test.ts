@@ -21,10 +21,8 @@ const tpl = path.join(root, 'templates');
 
 /** Plan v5 §4: measured full-file caps for the five lazy modules (R40-R45, Q14). */
 const CAPS: Record<string, number> = { 'SKILL.md': 4500, 'card-loop.md': 6500, 'arc.md': 4500, 'release.md': 4500, 'migrate.md': 3000 };
-/** A fenced code block: up to three spaces, a run of three or more backticks or tildes, then its content up to a closing run as long or longer, or the end. */
-const FENCE = /^ {0,3}((`|~)\2{2,})(?:(?<=`)[^`\n]*|(?<=~).*)$[\s\S]*?(?:^ {0,3}\1\2*[ \t]*$|(?![\s\S]))/gm;
-/** Each inline code span of `text` outside a fenced block that starts with `aidlc `, its white space collapsed (card T0-LOOP-COMMAND-VALIDATION). */
-const aidlcSpans = (text: string): string[] => [...text.replace(FENCE, '').matchAll(/(?<!`)(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g)].map((m) => m[2]!.replace(/\s+/g, ' ')).filter((s) => s.startsWith('aidlc '));
+/** Each inline code span of `text` that starts with `aidlc `, its white space collapsed (card T0-LOOP-COMMAND-VALIDATION). Each opener is read on its own up to a closing run of its length, so no other text hides a span; a span inside a fenced block is read too. */
+const aidlcSpans = (text: string): string[] => [...text.matchAll(/(?<!`)(`+) ?(?=(aidlc\s[\s\S]*?[^`])\1(?!`))/g)].map((m) => m[2]!.replace(/\s+/g, ' ').trim());
 const helped = new Map<string, string[]>();
 /** The command names, each alias apart, that the help of `aidlc <words>` lists under `Commands:`; none for a leaf command. */
 async function commandsOf(words: string[]): Promise<string[]> {
@@ -102,15 +100,12 @@ describe('templates (Q14 packaging)', () => {
 
   test('T0-LOOP-COMMAND-VALIDATION acceptance 2: the check joins a wrapped span, reads an alias, stops at a leaf and names an invented command or subcommand [R1] [R2] [R3]', async () => {
     assert.deepEqual(aidlcSpans('`aidlc op\n  intent` beside `aidlc.ops.json`, `aidlc` and `git status`'), ['aidlc op intent']);
-    // A backtick run pairs with a run of its own length, so the span after a fence is still read (R3 decision 1).
+    // Each span is read from its own opener, so a fence, a quote or a stray or escaped backtick hides no later span (R3 decisions 1 to 3).
     assert.deepEqual(aidlcSpans('`aidlc next`\n```sh\necho ok\n```\n``aidlc `x` card`` `aidlc doctors`'), ['aidlc next', 'aidlc `x` card', 'aidlc doctors']);
-    // An unmatched backtick run is text, and a closing run is a whole run of the opening length (CommonMark code spans).
-    for (const [text, want] of [['``aidlc a` b`', []], ['`aidlc c`` d`', ['aidlc c`` d']], ['``x` `aidlc y`', []]] as const) assert.deepEqual(aidlcSpans(text), want, text);
-    // A fenced block is not read, up to its closing fence or the end of the text (CommonMark fenced code blocks; R3 decision 2).
     for (const [text, want] of [['`aidlc next`\n~~~sh\necho `\n~~~\n`aidlc doctors`', ['aidlc next', 'aidlc doctors']], ['```\necho `\n````\n`aidlc doctors`\n```\nx\n```', ['aidlc doctors']]] as const) assert.deepEqual(aidlcSpans(text), want, text);
-    for (const text of ['````\n```\n`aidlc a`\n````', '~~~\n```\n`aidlc a`\n~~~', '~~~\n~~~ x\n`aidlc a`\n~~~', '~~~\n`aidlc a`', '~~~\n    ~~~\n`aidlc a`', '~~~\nx ~~~\n`aidlc a`', '   ~~~\n`aidlc a`']) assert.deepEqual(aidlcSpans(text), [], text);
-    for (const text of ['``\n`aidlc a`', '    ~~~\n`aidlc a`', '```aidlc a```', 'x ~~~\n`aidlc a`', '~~~\n  ~~~ \n`aidlc a`']) assert.deepEqual(aidlcSpans(text), ['aidlc a'], text);
     for (const text of ['`aidlc next`\n> ~~~sh\n> echo `\n> ~~~\n\n`aidlc doctors`', '`aidlc next`\n\nUnmatched ` text\n\n`aidlc doctors`', '`aidlc next`\n\n\\`literal\n`aidlc doctors`']) assert.deepEqual(aidlcSpans(text), ['aidlc next', 'aidlc doctors'], text);
+    // An opener with no closing run of its length opens no span; a closing run is a whole run; one space of padding is dropped; a fenced span is read.
+    for (const [text, want] of [['``aidlc a` b`', []], ['`aidlc c`` d`', ['aidlc c`` d']], ['``x` `aidlc y`', ['aidlc y']], ['`` aidlc card ``', ['aidlc card']], ['`aidlc\nnext`', ['aidlc next']], ['~~~\n`aidlc a`\n~~~', ['aidlc a']]] as const) assert.deepEqual(aidlcSpans(text), want, text);
     for (const span of ['aidlc op intent', 'aidlc card ship <id>', 'aidlc next --goal <id>', 'aidlc review r3 status']) assert.equal(await unregistered(span), undefined, span);
     // `directive` begins a wrapped description line of the top-level help, never a command entry.
     for (const [span, named] of [['aidlc task-loop <id>', 'task-loop'], ['aidlc card launch <id>', 'card launch'], ['aidlc directive', 'directive']] as const) assert.equal(await unregistered(span), named, span);
