@@ -1,0 +1,1 @@
+- T0-CHECK-RUN-LIST-COMPLETE: A check-run read of 50 full pages, or with a row that is not a check-run object, fails as unreadable, so the ship gate never merges on a partial or malformed list (issue 1257).

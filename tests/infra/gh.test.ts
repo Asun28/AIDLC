@@ -131,6 +131,20 @@ describe('probes/gh (PR identity, CI runs, pagination)', () => {
     assert.equal(read('{"check_runs":[]}').length, 100);
   });
 
+  it('T0-CHECK-RUN-LIST-COMPLETE acceptance 1: checkRuns throws after 50 full pages and on a row that is not a check run', () => {
+    const row = { name: 'ci', status: 'completed', conclusion: 'success' };
+    const urls: string[] = [];
+    const read = (page: (n: number) => unknown[]) => new GhProbe(scriptedRunner({ 'gh api repos/': (args) => (urls.push(args[1]!), { stdout: JSON.stringify({ check_runs: page(Number(args[1]!.split('&page=')[1])) }) }) })).checkRuns(REPO, 'deadbeef');
+    const url = (n: number) => `gh api repos/Asun28/repo/commits/deadbeef/check-runs?per_page=100&page=${n}`;
+    assert.throws(() => read(() => Array(100).fill(row)), { message: `${url(50)}: 50 pages in a row hold 100 check runs, so the list may be partial` });
+    assert.equal(urls.length, 50);
+    assert.equal(read((n) => (n < 50 ? Array(100).fill(row) : [])).length, 4900);
+    const bad = [null, [], 'x', { status: 'completed', conclusion: null }, { ...row, name: 1 }, { name: 'ci', conclusion: null }, { ...row, status: 1 }, { name: 'ci', status: 'queued' }, { ...row, conclusion: 0 }, { ...row, id: '7' }, { ...row, app: 'x' }, { ...row, app: { slug: 1 } }, { ...row, details_url: 1 }];
+    for (const r of bad) assert.throws(() => read((n) => (n === 1 ? Array(100).fill(row) : [row, r])), { message: `${url(2)}: check_runs index 1 is not a check-run object` }, JSON.stringify(r));
+    const valid = [{ ...row, id: 7, app: null, details_url: null }, { ...row, conclusion: null, app: { slug: 'github-actions' }, details_url: 'u', started_at: null }];
+    assert.deepEqual(read(() => valid), valid);
+  });
+
   it('login routes through the runner without inheriting tokens', () => {
     const seen: Array<{ args: string[]; env?: NodeJS.ProcessEnv }> = [];
     const probe = new GhProbe((cmd, args, options) => {
