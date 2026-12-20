@@ -1,7 +1,7 @@
 ---
 id: T0-INIT-SHIP-PATH-VALIDATION
 title: "`aidlc init` refuses a `--ship-path` other than `scaffold`, `github` or `dry-run`, a blank one included, before it writes anything (issue 1300)"
-status: todo
+status: merged
 branch: T0-INIT-SHIP-PATH-VALIDATION
 worktree: D:\wt\AIDLC\T0-INIT-SHIP-PATH-VALIDATION
 allow_paths:
@@ -101,42 +101,3 @@ npm run typecheck && node --test tests/surface/readme.test.ts tests/surface/cli-
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1300/`, on a73fe953: `repro.txt` (by `repro.sh`), `red.txt`, `green.txt`, `dod.txt`, `dod-stacked.txt` (the DoD tests after the round-1 doc edit, T0-INIT-CARDS-DIR-INSTRUCTIONS on top), `mutants.txt` (by `mutants.mjs` over `mutants-list.mjs`), `validate.txt`, `impact.txt` and `proto.diff`.
-
-## PR summary
-### What
-`aidlc init --ship-path githbu` now exits 1 and writes nothing. Before, it wrote an `aidlc.config.json` that the next command refused to load.
-### Why / Intent
-Issue 1300: the option had a TypeScript union type but no runtime check. A Commander `choices()` call was not taken; it changes the help text, a non-goal.
-### How / Behaviour
-The `init` action in `src/cli/main.ts` looks the given value up in the `shipPath` enum of `ProjectConfig` first. A value not found exits 1 with `init: --ship-path must be scaffold, github or dry-run, not <JSON value>`.
-### System impact
-CLI/API/state compatibility: the three names and an absent option behave as before; any other value, a blank one included, now exits 1.
-Performance and resource lifetime: one array lookup; no new file read or process.
-Concurrency and locking: Not applicable: the check runs before any write or lock.
-### Security
-Permissions and trust boundaries: unchanged.
-Untrusted input: the option text, compared exactly with three fixed names.
-Secrets and personal data: none.
-Dependency changes: none.
-### Tests and review
-`tests/surface/readme.test.ts` adds acceptance 1 (refused rows) and acceptance 2 (control rows), both through `bin/aidlc.js`.
-Failure cases: a misspelling, a blank value, `GitHub` and ` github`, with and without `--dry-run`.
-Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite.
-### Risk
-Low: only a value the config schema refuses now exits early.
-Failure and detection: init prints the refusal on stderr and exits 1.
-Rollback and state recovery: revert the commit; no state changes.
-### Ownership
-Card T0-INIT-SHIP-PATH-VALIDATION, goal g-20261220163632-258feb, issue 1300.
-### Docs
-docs/OPERATIONS.md, Setup, and `changelog.d/T0-INIT-SHIP-PATH-VALIDATION.md`.
-
-## Attempt evidence
-RED on b3d2630c (test only, base 4d92b3a8): acceptance 1 fails at its `deepEqual` on row `githbu`, absent target (exit 0, report on stdout), not at load. Acceptance 2 passes.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2, 3, 6 | the DoD: acceptance 1 and 2, earlier tests unchanged, typecheck | pass |
-| 4 | M1-M9 of the Mutants table, each alone, fail the item named | pass |
-
-Guard sweep: presence check (M2, M8), exact comparison (M1, M4, M5), accepted names (M6), position before writes (M3, M7), value passed on (M9). Equivalent: none.
