@@ -153,3 +153,18 @@ test('parsePlanCards reads the task split table', () => {
   assert.equal(rows[1]?.freezePoint, false);
   assert.deepEqual(parsePlanCards(renderPlan(base)), []);
 });
+
+test('T0-PLAN-TABLE-ESCAPED-PIPES acceptance 1: an escaped pipe stays in its cell, and a row with no closing pipe keeps its last cell', () => {
+  const fields = (text: string) => parsePlanCards(text).map((r) => [r.id, r.output, r.dependsOn, r.parallelWindow, r.freezePoint]);
+  const rows = ['| T1-CONTRACT | MUST | Contract | - | - | yes', '| T1-IMPL | MUST | Support A \\| B | T1-CONTRACT | W1 | yes |', '| T1-TAIL | MUST | Tail | - | - | yes \\|', '| T1-EVEN | MUST | C:\\dir\\\\| - | W2 | - |', '| T1-ODD | MUST | a\\\\\\| b | - | W3 | - |'];
+  const plan = installed.replace(/\| T1-EXAMPLE-CONTRACT [^\n]*\n\| T1-EXAMPLE-IMPL [^\n]*/, rows.join('\n'));
+  assert.notEqual(plan, installed);
+  assert.deepEqual(fields(plan), [
+    ['T1-CONTRACT', 'Contract', [], undefined, true],
+    ['T1-IMPL', 'Support A | B', ['T1-CONTRACT'], 'W1', true],
+    ['T1-TAIL', 'Tail', [], undefined, true],
+    ['T1-EVEN', 'C:\\dir\\\\', [], 'W2', false],
+    ['T1-ODD', 'a\\\\| b', [], 'W3', false],
+  ]);
+  assert.deepEqual(fields(installed), [['T1-EXAMPLE-CONTRACT', '<one-line output>', [], undefined, true], ['T1-EXAMPLE-IMPL', '<one-line output>', ['T1-EXAMPLE-CONTRACT'], 'W1', false]]);
+});

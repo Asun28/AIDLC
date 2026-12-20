@@ -110,6 +110,24 @@ export function evaluatePlanReadiness(text: string, options: { fileExists?: (p: 
   return { overall, gates, questions: gates.map((g) => g.clarificationQuestion).filter((q): q is string => Boolean(q)) };
 }
 
+/**
+ * The cells of a task-table row. A pipe after an odd run of backslashes is text and loses the backslash before it; other
+ * backslashes stay. The text after the last unescaped pipe is a cell unless it is blank, as after a closing pipe.
+ */
+function tableCells(line: string): string[] {
+  const cells: string[] = [];
+  let cell = '';
+  let run = 0; // backslashes directly before ch
+  for (const ch of line) {
+    if (ch === '|' && run % 2 === 0) {
+      cells.push(cell.trim());
+      cell = '';
+    } else cell = ch === '|' ? cell.slice(0, -1) + ch : cell + ch;
+    run = ch === '\\' ? run + 1 : 0;
+  }
+  return cell.trim() ? [...cells.slice(1), cell.trim()] : cells.slice(1);
+}
+
 /** Parse the task-split table rows into card rows (for projection). */
 export function parsePlanCards(text: string): PlanCardRow[] {
   const doc = splitFrontMatter(text);
@@ -118,7 +136,7 @@ export function parsePlanCards(text: string): PlanCardRow[] {
   const rows: PlanCardRow[] = [];
   for (const line of table.split('\n')) {
     if (!/^\|\s*T\d+-/.test(line)) continue;
-    const cells = line.split('|').slice(1, -1).map((c) => c.trim());
+    const cells = tableCells(line);
     const [id, priority, output, deps, window, freeze] = cells;
     if (!id) continue;
     rows.push({

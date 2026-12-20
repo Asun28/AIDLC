@@ -1,0 +1,1 @@
+- T0-PLAN-TABLE-ESCAPED-PIPES: `aidlc cards project` and `parsePlanCards` keep an escaped pipe (`\|`) inside its task-table cell and read the last cell of a row with no closing pipe, so no dependency, parallel window or freeze flag shifts or drops.
