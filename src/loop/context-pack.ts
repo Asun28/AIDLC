@@ -101,10 +101,10 @@ export function contextPack(card: Card, sources: ContextSources, tokenBudget = C
     pack.planSection = '';
     pack.truncated.plan = points.length > 0;
     if (!fits()) throw new Error('Context mandatory fields exceed token budget; acceptance was not truncated');
-    // Card T0-CONTEXT-KEEP-CARD-ROW: when the prefix would cut the one unfenced `<n>. <card id>:` row of an Order of work section, keep the heading, the next lines that fit, a marker and the row.
+    // Cards T0-CONTEXT-KEEP-CARD-ROW and T0-CONTEXT-KEEP-EXTENDED-ROW: when the prefix would cut the one unfenced row of an Order of work section that starts `<n>. <card id>` or `<n>a. <card id>`, then `:` or ` (`, keep the heading, the next lines that fit, a marker and the row.
     const lines = sources.planSection.split('\n');
     let fence = '';
-    const rows = /^[^#]*#order-of-work$/.test(card.plan_ref ?? '') ? lines.flatMap((line, i) => { const delimiter = line.match(FENCE_DELIMITER); if (delimiter) fence = fenceAfter(fence, delimiter); return !fence && line.match(/^\d+\. ([^\s:]+):/)?.[1] === card.id ? [i] : []; }) : [];
+    const rows = /^[^#]*#order-of-work$/.test(card.plan_ref ?? '') ? lines.flatMap((line, i) => { const delimiter = line.match(FENCE_DELIMITER); if (delimiter) fence = fenceAfter(fence, delimiter); return !fence && line.match(/^\d+[a-z]?\. ([^\s:]+)(?::| \()/)?.[1] === card.id ? [i] : []; }) : [];
     const row = rows.length === 1 ? rows[0]! : 0;
     const keep = (n: number) => [...lines.slice(0, n + 1), '[...]', lines[row]].join('\n');
     const fitting = (text: string) => { pack.planSection = text; return fits(); };

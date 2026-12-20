@@ -1,0 +1,1 @@
+- T0-CONTEXT-KEEP-EXTENDED-ROW (issue 1239): a context pack that shortens an Order of work plan section also keeps a card's own lettered row (`3a. <card id>:`) or row with ` (` after the id (`5a. <card id> (successor of ...):`) whole.
