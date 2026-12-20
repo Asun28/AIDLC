@@ -91,3 +91,43 @@ npm run typecheck && node --test tests/core/ci-observation.test.ts tests/core/ci
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1116/`, Windows 11, Node 22.23.1: `red-2s.txt`, `dod-2s.txt`, `mutants-2s.txt` (script `mutants.sh`, table `mutants-2s.json`), `validate-2s.txt`, prototype `proto-2s.diff` on top of `proto-2.diff`, Codex round answers `answer-<n>.txt`.
+
+## PR summary
+### What
+`classifyCiObservation` takes the `scanSetupSteps` option of `classifyCiFailure`. A failed scan check at a listed setup step is no `security` hit when every record is in the printed form. No caller uses it yet.
+### Why / Intent
+Issue 1116, card 3 of 5: a typed observation gets the class and evidence its printed lines get, the scan setup exemption included.
+### How / Behaviour
+The exemption needs a `red` gate, no unresolved check, every check `completed` and not `success`, and every job and step as the ship path prints them. Each exempt check adds the `scan-setup:` evidence line. Scanner output in an excerpt stays a security hit.
+### System impact
+No caller uses the function yet, so no class changes.
+CLI/API/state compatibility: one optional parameter; no record changes.
+Performance and resource lifetime: Not applicable: a pure function.
+Concurrency and locking: Not applicable: no state.
+### Security
+Permissions and trust boundaries: Not applicable: no new path runs.
+Untrusted input: records are compared only; any record outside the printed form denies every exemption.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+`tests/core/ci-observation.test.ts` compares 17 new scan observations with `classifyCiFailure` on their printed lines, and pins the unread-job divergence.
+Failure cases: a timeout, an empty step list, scanner output, a repeated name, and nine records outside the printed form.
+Evidence and verification limits: DoD passed on Windows 11, Node 22.23.1. Linux runs in CI only.
+### Risk
+Low: no caller yet.
+Failure and detection: a class that differs from the text classifier fails the parity test.
+Rollback and state recovery: revert the commit; no state is left.
+### Ownership
+Card T0-CI-OBSERVATION-SCAN, goal g-20261220111250-7f5b01, issue 1116.
+### Docs
+Not applicable: no loop behaviour changes (`doc_sync`).
+
+## Attempt evidence
+RED a03725e5: on the merged code the two (RED) cases fail at `deepStrictEqual`, 37 of 39 pass. S1 to S13 applied alone fail the cases the Mutants table names. Guard sweep, each fails one added `guard sweep:` case: G1 job id regex without `$` (`456x`); G2 no `isSafeInteger` (step 1.5); G3 no lower-casing of `success` (`SUCCESS`). Removing either `trim` fails the blank-name cases. The test file now has 42 tests, as earlier cards added three.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 4 | DoD: `ci-observation.test.ts` 42 tests, `ci-policy.test.ts` unchanged | pass |
+| 3 | S1 to S13 applied alone | pass |
+| 5 | DoD: `changelog-fragments.test.ts` | pass |
+| 6 | DoD: typecheck and `check:tree` | pass |

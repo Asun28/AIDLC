@@ -380,8 +380,9 @@ export interface CiObservation {
 }
 /** The class and evidence `classifyCiFailure` gives the printed lines of an observation, read from its records (card T0-CI-OBSERVATION-CONTRACT):
  * security, then code, then `transient` (card T0-CI-OBSERVATION-POLICY), else `unknown`. Only excerpt lines are log text, each job's apart, so
- * no printed job header completes a match. A step counts only for a check of a unique name with one job, and an unresolved record denies `transient`. */
-export function classifyCiObservation(obs: CiObservation, options: { transientSteps?: readonly string[] } = {}): CiClassification {
+ * no printed job header completes a match. A step counts only for a check of a unique name with one job, and an unresolved record denies `transient`.
+ * A failed scan check at a listed setup step of a `red` gate in the printed form is no security hit (card T0-CI-OBSERVATION-SCAN). */
+export function classifyCiObservation(obs: CiObservation, options: { transientSteps?: readonly string[]; scanSetupSteps?: readonly string[] } = {}): CiClassification {
   const red = obs.checks.filter((c) => obs.gate === 'red' || isFailure(c.conclusion));
   const logs = obs.jobs.map((j) => (j.excerpt ?? []).join('\n'));
   const found = (patterns: RegExp[], kind: string) => patterns.flatMap((p) => [logs.map((l) => l.match(p)?.[0]).find((m) => m !== undefined)].flatMap((m) => (m === undefined ? [] : [`${kind}: ${m.trim().slice(0, 80)}`])));
@@ -393,11 +394,17 @@ export function classifyCiObservation(obs: CiObservation, options: { transientSt
   };
   // A blank name, or a check of a red gate with no conclusion, is unresolved, as on a printed red line.
   const unresolved = obs.checks.some((c) => !c.name.trim() || (obs.gate === 'red' && c.conclusion === null));
-  const security = [...new Set([...obs.checks.filter((c) => isFailure(c.conclusion) && SECURITY_CHECK_NAME.test(c.name)).map((c) => `security: ${c.name}`), ...found(SECURITY_PATTERNS, 'security')])];
+  // A record the ship path does not print denies every scan setup exemption, as a gate line in another form does (card T0-SCAN-SETUP-STEP-2).
+  const printedStep = (s: { number: number; name: string; conclusion: string } | null) => s === null || (Number.isSafeInteger(s.number) && s.number > 0 && s.name.trim() !== '' && s.conclusion === 'failure');
+  const printed = obs.gate === 'red' && !unresolved && obs.checks.every((c) => c.status === 'completed' && c.conclusion?.toLowerCase() !== 'success') && obs.jobs.every((j) => j.check.trim() !== '' && /^[1-9]\d*$/.test(j.job) && printedStep(j.step));
+  const scans = obs.checks.filter((c) => isFailure(c.conclusion) && SECURITY_CHECK_NAME.test(c.name));
+  const setup = new Map(printed ? scans.flatMap((c) => [failedAt(c.name, options.scanSetupSteps ?? DEFAULT_SCAN_SETUP_STEPS)].flatMap((step) => (step === undefined ? [] : [[c.name, step] as const]))) : []);
+  const security = [...new Set([...scans.filter((c) => !setup.has(c.name)).map((c) => `security: ${c.name}`), ...found(SECURITY_PATTERNS, 'security')])];
   const code = found(CODE_DEFECT_PATTERNS, 'code');
   const evidenced = (c: { name: string; conclusion: string | null }) => single(c.name) && (c.conclusion?.toLowerCase() === 'startup_failure' || failedAt(c.name, options.transientSteps ?? DEFAULT_TRANSIENT_STEPS) !== undefined);
   const cls: CiFailureClass = security.length > 0 ? 'security' : code.length > 0 ? 'code-defect' : !unresolved && red.length > 0 && red.every(evidenced) ? 'transient' : 'unknown';
-  return { class: cls, failedJobs: red.map((c) => c.name), evidence: [...security, ...code, ...found(TRANSIENT_PATTERNS, 'transient')] };
+  const notes = [...setup].map(([check, step]) => `scan-setup: ${JSON.stringify(check)} failed at ${JSON.stringify(step)} before its scan`);
+  return { class: cls, failedJobs: red.map((c) => c.name), evidence: [...security, ...code, ...found(TRANSIENT_PATTERNS, 'transient'), ...notes] };
 }
 
 export interface RerunDecision {

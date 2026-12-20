@@ -1,0 +1,1 @@
+- T0-CI-OBSERVATION-SCAN (issue 1116): `classifyCiObservation` takes `scanSetupSteps` and exempts a failed scan check at a listed setup step from `security` by the rules of `classifyCiFailure`, read from typed records: a `red` gate, resolved records in the form the ship path prints, a unique check with one job, and its `scan-setup:` evidence line.
