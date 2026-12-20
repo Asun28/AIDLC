@@ -1,7 +1,7 @@
 ---
 id: T0-STATUS-LOOKUP-ID-BINDING
 title: "A status lookup whose argv holds no `{id}` is not run and reads UNKNOWN, so another deployment's success never settles the operation (issue 1294)"
-status: todo
+status: merged
 branch: T0-STATUS-LOOKUP-ID-BINDING
 worktree: D:\wt\AIDLC\T0-STATUS-LOOKUP-ID-BINDING
 allow_paths:
@@ -83,45 +83,3 @@ npm run typecheck && node --test tests/infra/ops.test.ts tests/infra/exec-cmd-ar
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass; without the guard items 1 and 2 fail.
-
-## PR summary
-### What
-`lookupOperation` no longer runs a `statusLookup` that holds no `{id}`, an empty one included. The operation reads UNKNOWN with a configuration detail instead.
-### Why / Intent
-A lookup such as `status-cmd --latest` cannot name the operation, so another deployment's success settled it (issue 1294). A schema refusal was not taken: `aidlc.ops.json` still loads.
-### How / Behaviour
-After the absent-binding check, one guard returns UNKNOWN when no argv element holds `{id}`. Standalone and embedded placeholders run as before.
-### System impact
-Both callers, `release next` reconciliation and `aidlc goal reconcile`, record the UNKNOWN detail.
-CLI/API/state compatibility: no command, option or record shape changes; such a lookup now reads UNKNOWN.
-Performance and resource lifetime: the refused lookup starts no process.
-Concurrency and locking: Not applicable: the guard reads the binding only.
-### Security
-Permissions and trust boundaries: unchanged; the guard runs before any process starts.
-Untrusted input: the `statusLookup` argv from `aidlc.ops.json`, checked for a `{id}` element.
-Secrets and personal data: none reach the new detail text.
-Dependency changes: none.
-### Tests and review
-`tests/infra/ops.test.ts` acceptance 1 checks refused and accepted forms; `release-async-no-id.test.ts` acceptance 2 checks that `dep2 succeeded` never settles `dep1`.
-Failure cases: an empty lookup, `--latest` with no `{id}`, and a missing directory with `{id}`.
-Evidence and verification limits: the DoD passed on Windows with Node 22; the full suite runs in CI.
-### Risk
-Low: one early return in one function.
-Failure and detection: a binding without `{id}` waits on `unknown:<op>` with the detail `status lookup not run: statusLookup has no {id} argument`.
-Rollback and state recovery: revert the commit; the guard writes no state.
-### Ownership
-Card T0-STATUS-LOOKUP-ID-BINDING, issue 1294, run by the aidlc loop.
-### Docs
-docs/DELIVERY-OPS.md and its template, docs/OPERATIONS.md, docs/ARCHITECTURE.md and the changelog fragment.
-
-## Attempt evidence
-RED: 9bc3570c, both acceptance tests fail at their deep-equal assertions; the missing-directory test passes (`_local/lanes/T0-STATUS-LOOKUP-ID-BINDING/red.txt`).
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-STATUS-LOOKUP-ID-BINDING acceptance 1`, tests/infra/ops.test.ts | pass |
-| 2 | `T0-STATUS-LOOKUP-ID-BINDING acceptance 2`, release-async-no-id.test.ts | pass |
-| 3 | `a status lookup whose directory does not exist fails to start and reads as UNKNOWN` | pass |
-| 4 | DoD: 112 tests, 0 fail | pass |
-| 5 | Guard sweep: M1 and M2 fail items 1 and 2; M3 and M5 fail item 1; M4 fails items 1 and 3 | pass |
-| 6 | Reviewer check of R3, R4 and R5 | R3 review |
-| 7 | `npm run typecheck`, exit 0 | pass |
