@@ -143,6 +143,15 @@ describe('delivery/ops (LC3 provider bindings, three-valued configuration)', () 
     }
   });
 
+  it('T0-STATUS-LOOKUP-ID-BINDING acceptance 1: a lookup with no {id} argument is not run; {id} alone or inside an argument names the operation', () => {
+    const calls: string[] = [];
+    const runner: SyncRunner = (command, args, options) => (calls.push([command, ...args].join(' ')), scriptedRunner({ 'status-cmd': { stdout: 'SUCCEEDED' } })(command, args, options));
+    const look = (statusLookup: string[]) => lookupOperation(OperationBinding.parse({ role: 'deploy', command: ['deploy-tool'], statusLookup, successPattern: 'SUCCEEDED' }), 'op-1', dir, runner);
+    const refused = { status: 'UNKNOWN', detail: 'status lookup not run: statusLookup has no {id} argument, so it cannot name the operation' };
+    assert.deepEqual([look([]), look(['status-cmd', '--latest']), calls], [refused, refused, []]);
+    assert.deepEqual([look(['status-cmd', '--id={id}']).status, look(['status-cmd', '{id}']).status, calls], ['succeeded', 'succeeded', ['status-cmd --id=op-1', 'status-cmd op-1']]);
+  });
+
   it('T1-PARSE-GUARD acceptance 1: a blank successPattern, failurePattern or operationIdPattern is refused at its path, never read as a pattern [R1]', () => {
     const binding = { role: 'deploy', command: ['deploy-tool', 'submit'] };
     for (const key of ['successPattern', 'failurePattern', 'operationIdPattern']) {
@@ -241,7 +250,7 @@ describe('delivery/ops (LC3 provider bindings, three-valued configuration)', () 
 
   it('a status lookup whose directory does not exist fails to start and reads as UNKNOWN', () => {
     // Card T0-OPS-CWD R5, last sentence: a real process start, no scripted runner.
-    const binding = OperationBinding.parse({ role: 'deploy', command: ['deploy-tool'], cwd: 'missing', statusLookup: [process.execPath, '-v'] });
+    const binding = OperationBinding.parse({ role: 'deploy', command: ['deploy-tool'], cwd: 'missing', statusLookup: [process.execPath, '-v', '{id}'] });
     const looked = lookupOperation(binding, 'op-1', dir);
     assert.equal(looked.status, 'UNKNOWN');
     assert.equal(looked.detail, 'status lookup failed');
