@@ -368,3 +368,41 @@ describe('T0-PR-TEMPLATE: init writes PR-TEMPLATE.md and a GitHub pull request t
     }
   });
 });
+
+describe('T0-INIT-CARDS-DIR-INSTRUCTIONS: the six instruction files name the --cards-dir registry', () => {
+  /** Each file and its template; init writes `CLAUDE.md` as a heading and the trimmed section. */
+  const SIX: Array<[rel: string, template: string]> = [['.claude/agents/planner.md', 'claude/agents/planner.md'], ['.claude/agents/implementer.md', 'claude/agents/implementer.md'], ['.claude/agents/reviewer.md', 'claude/agents/reviewer.md'], ['plans/README.md', 'plans/README.md'], ['specs/README.md', 'specs/README.md'], ['CLAUDE.md', 'CLAUDE.aidlc.md']];
+  const tpl = (template: string) => readFileSync(path.join(ROOT, 'templates', template), 'utf8');
+  const expected = (heading: string, rel: string, template: string, registry: string) => {
+    const text = tpl(template).replaceAll('specs/tasks/', () => registry);
+    return rel === 'CLAUDE.md' ? `${heading}\n\n${text.trim()}\n` : text;
+  };
+  const out = (target: string, rel: string) => readFileSync(path.join(target, rel), 'utf8');
+
+  test('acceptance 1: each file is its template with every specs/tasks/ written as the --cards-dir and one slash, so the default keeps the template [R1] [R2]', () => {
+    const rows = [['docs/cards', 'docs/cards/'], ['docs/cards//', 'docs/cards/'], ['docs\\cards\\', 'docs\\cards/'], ['x$&', 'x$&/'], [undefined, 'specs/tasks/'], ['specs/tasks', 'specs/tasks/'], ['specs/tasks/', 'specs/tasks/']] as const;
+    for (const [cardsDir, registry] of rows) {
+      const target = tmpDir('aidlc-init-cards-');
+      initProject({ target, cardsDir });
+      for (const [rel, template] of SIX) {
+        assert.ok(tpl(template).includes('specs/tasks/'), template);
+        assert.equal(out(target, rel), expected(`# ${path.basename(target)}`, rel, template, registry), `${cardsDir}: ${rel}`);
+      }
+    }
+  });
+
+  test('acceptance 2: a file that exists stays without --force, a CLAUDE.md section that exists stays with it, and a CLAUDE.md without one gets the section with the directory [R3]', () => {
+    const target = tmpDir('aidlc-init-cards-');
+    initProject({ target });
+    writeFileSync(path.join(target, '.claude', 'agents', 'planner.md'), 'mine\n');
+    const claude = out(target, 'CLAUDE.md');
+    initProject({ target, cardsDir: 'docs/cards' });
+    assert.deepEqual([out(target, '.claude/agents/planner.md'), out(target, 'specs/README.md'), out(target, 'CLAUDE.md')], ['mine\n', tpl('specs/README.md'), claude]);
+    initProject({ target, cardsDir: 'docs/cards', force: true });
+    assert.deepEqual([out(target, '.claude/agents/planner.md'), out(target, 'CLAUDE.md')], [expected('', '.claude/agents/planner.md', 'claude/agents/planner.md', 'docs/cards/'), claude]);
+    const merged = tmpDir('aidlc-init-cards-');
+    writeFileSync(path.join(merged, 'CLAUDE.md'), '# mine\n');
+    initProject({ target: merged, cardsDir: 'docs/cards' });
+    assert.equal(out(merged, 'CLAUDE.md'), expected('# mine', 'CLAUDE.md', 'CLAUDE.aidlc.md', 'docs/cards/'));
+  });
+});
