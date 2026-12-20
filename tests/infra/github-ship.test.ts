@@ -756,6 +756,9 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
     const check = 'check (ubuntu-latest, 22)';
     assert.deepEqual(logged(f, { ...job([CHECK_STEP]), record: { exitCode: 1, stderr: 'HTTP 404' } }).r.ciObservation?.jobs, [{ check, run: '123', job: '456', step: null }], 'an unreadable record');
     assert.deepEqual(logged(f, { ...job([CHECK_STEP]), log: { exitCode: 1, stderr: 'HTTP 410' } }).r.ciObservation?.jobs, [{ check, run: '123', job: '456', step }], 'an unreadable log');
+    const two = job([{ ...CHECK_STEP, failed: false }]);
+    const noStart = { ...two, record: { steps: [{ number: 1, name: 'Set up job', conclusion: 'failure', started_at: null, completed_at: null }, ...two.record.steps.slice(1).map((s) => (s['name'] === 'Run npm run check' ? { ...s, conclusion: 'failure' } : s))] } };
+    assert.deepEqual(logged(f, noStart).r.ciObservation?.jobs, [{ check, run: '123', job: '456', step: { number: 1, name: 'Set up job', conclusion: 'failure' } }], 'no excerpt of a later step: the first failed step has no start time');
   });
 
   test('T0-SHIP-CI-OBSERVATION acceptance 2: a timeout returns its pending checks, a required check that never reported among them, and none after an unreadable read [R1] [R4] [R5]', () => {

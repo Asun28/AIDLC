@@ -106,7 +106,7 @@ Secrets and personal data: Not applicable: no new output.
 Dependency changes: Not applicable: no package changes.
 ### Tests and review
 Acceptance 1 and 2 of `tests/infra/github-ship.test.ts` pin the red and timeout records.
-Failure cases: a non-Actions red check, an unreadable job record, an unreadable log, an absent required check and an unreadable check-run read.
+Failure cases: a non-Actions red check, an unreadable job record, an unreadable log, a first failed step with no start time, an absent required check and an unreadable check-run read.
 Evidence and verification limits: DoD passed on Windows 11, Node 22.23.1. Linux runs in CI only.
 ### Risk
 Low: no caller reads the field yet.
@@ -118,7 +118,7 @@ Card T0-SHIP-CI-OBSERVATION, goal g-20261220185404-30d75c, issue 1116.
 Not applicable: card 5 documents the field (`doc_sync`).
 
 ## Attempt evidence
-RED a665ae49: on main both new tests fail at `deepStrictEqual`, `ciObservation` undefined. Q1 to Q8 applied alone fail acceptance 1 or 2 as the Mutants table names. Guard sweep: `excerpt` always set fails acceptance 1 (unreadable log); the other added guards are Q3, Q4, Q6 and Q8.
+RED a665ae49: on main both new tests fail at `deepStrictEqual`, `ciObservation` undefined. Q1 to Q8 applied alone fail acceptance 1 or 2 as the Mutants table names. R3 decision 1 (P2): a first failed step with no start time got a later step's lines; now no excerpt, and acceptance 1 asserts it. Guard sweep, each fails acceptance 1: `excerpt` always set; no start-time check. Q3, Q4, Q6 and Q8 cover the others.
 
 | Item | Proof | Result |
 |---|---|---|

@@ -991,11 +991,13 @@ export class GitHubShipPath implements ShipPath {
       const record = this.gh.jobRecord(this.options.repository, job, wt);
       const text = this.gh.jobLog(this.options.repository, job, wt);
       const failedStep = record?.steps.find((s) => s.conclusion === 'failure');
-      const excerpt = record && text !== undefined ? failedStepLines(text, record.steps) : undefined;
+      const step = record && text !== undefined ? failedStepLines(text, record.steps) : undefined;
+      // The printed step is the first failed one with a start time: an excerpt only when that is the recorded step.
+      const excerpt = secondOf(failedStep?.started_at) !== undefined ? step : undefined;
       observed.push({ check, run, job, step: failedStep ? { number: failedStep.number, name: failedStep.name ?? '', conclusion: 'failure' } : null, ...(excerpt ? { excerpt } : {}) });
       if (record) steps.push(gateStepLine(check, job, record.steps));
       if (!record || text === undefined) return [`${header} log unavailable`];
-      return excerpt ? [header, ...excerpt] : [`${header} step unknown`];
+      return step ? [header, ...step] : [`${header} step unknown`];
     });
     return { lines, steps, jobs: observed };
   }
