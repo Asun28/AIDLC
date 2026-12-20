@@ -1,0 +1,1 @@
+- T0-INIT-CARDS-DIR-INSTRUCTIONS (issue 1302): `aidlc init --cards-dir <dir>` writes `<dir>/` for `specs/tasks/` in the `CLAUDE.md` section, the planner, implementer and reviewer agents and the plans and specs READMEs, so their instructions name the registry the config names.
