@@ -379,14 +379,24 @@ export interface CiObservation {
   jobs: Array<{ check: string; run: string; job: string; step: { number: number; name: string; conclusion: string } | null; excerpt?: string[] }>;
 }
 /** The class and evidence `classifyCiFailure` gives the printed lines of an observation, read from its records (card T0-CI-OBSERVATION-CONTRACT):
- * security, then code, else `unknown`. Only excerpt lines are log text, each job's apart, so no printed job header completes a match. */
-export function classifyCiObservation(obs: CiObservation): CiClassification {
+ * security, then code, then `transient` (card T0-CI-OBSERVATION-POLICY), else `unknown`. Only excerpt lines are log text, each job's apart, so
+ * no printed job header completes a match. A step counts only for a check of a unique name with one job, and an unresolved record denies `transient`. */
+export function classifyCiObservation(obs: CiObservation, options: { transientSteps?: readonly string[] } = {}): CiClassification {
   const red = obs.checks.filter((c) => obs.gate === 'red' || isFailure(c.conclusion));
   const logs = obs.jobs.map((j) => (j.excerpt ?? []).join('\n'));
   const found = (patterns: RegExp[], kind: string) => patterns.flatMap((p) => [logs.map((l) => l.match(p)?.[0]).find((m) => m !== undefined)].flatMap((m) => (m === undefined ? [] : [`${kind}: ${m.trim().slice(0, 80)}`])));
+  const single = (name: string) => obs.checks.filter((c) => c.name === name).length === 1;
+  const failedAt = (name: string, listed: readonly string[]): string | undefined => {
+    const jobs = obs.jobs.filter((j) => j.check === name);
+    const step = single(name) && jobs.length === 1 ? jobs[0]!.step : null;
+    return step?.conclusion === 'failure' && listed.includes(step.name) ? step.name : undefined;
+  };
+  // A blank name, or a check of a red gate with no conclusion, is unresolved, as on a printed red line.
+  const unresolved = obs.checks.some((c) => !c.name.trim() || (obs.gate === 'red' && c.conclusion === null));
   const security = [...new Set([...obs.checks.filter((c) => isFailure(c.conclusion) && SECURITY_CHECK_NAME.test(c.name)).map((c) => `security: ${c.name}`), ...found(SECURITY_PATTERNS, 'security')])];
   const code = found(CODE_DEFECT_PATTERNS, 'code');
-  const cls: CiFailureClass = security.length > 0 ? 'security' : code.length > 0 ? 'code-defect' : 'unknown';
+  const evidenced = (c: { name: string; conclusion: string | null }) => single(c.name) && (c.conclusion?.toLowerCase() === 'startup_failure' || failedAt(c.name, options.transientSteps ?? DEFAULT_TRANSIENT_STEPS) !== undefined);
+  const cls: CiFailureClass = security.length > 0 ? 'security' : code.length > 0 ? 'code-defect' : !unresolved && red.length > 0 && red.every(evidenced) ? 'transient' : 'unknown';
   return { class: cls, failedJobs: red.map((c) => c.name), evidence: [...security, ...code, ...found(TRANSIENT_PATTERNS, 'transient')] };
 }
 
