@@ -67,6 +67,9 @@ describe('resolveCardGoal (T0-CARD-GOAL-RESOLVE)', () => {
   });
 });
 
+/** The DONE refusal (card T0-DONE-LESSON-GUIDANCE, issue 592): no re-admitting command, and a late lesson goes to a later card. */
+const done = (head: string) => `goal g-1 is ${head}; card commands do no card work on it; a DONE goal is not reopened to record a lesson: record a late lesson at the closure of a later card with \`aidlc card close <later card> --lesson "<NEVER|ALWAYS|NOTE> <rule> (source: <card>, PR <n>)"\``;
+
 describe('terminalGoalRefusal (T0-CARD-TERMINAL-GOAL)', () => {
   const EXTEND = 'aidlc goal extend g-1 --until <iso> --by <who> --reason "..."';
   const RESUME = 'aidlc goal resume g-1 --reason "..."';
@@ -88,8 +91,8 @@ describe('terminalGoalRefusal (T0-CARD-TERMINAL-GOAL)', () => {
     for (const reason of ['ownership', 'cancelled']) names(terminalGoalRefusal({ id: 'g-1', state: 'STOP', terminal: true, stop: { reason } }), ['g-1', 'STOP', reason, RESUME], 'goal extend');
   });
 
-  test('a DONE goal names DONE and aidlc goal resume [R2]', () => {
-    names(terminalGoalRefusal({ id: 'g-1', state: 'DONE', terminal: true }), ['g-1', 'DONE', RESUME], 'goal extend');
+  test('a DONE goal, terminal or not, gets the whole DONE text, which names a later card closure and no re-admitting command [R1]', () => {
+    for (const terminal of [true, false]) assert.equal(terminalGoalRefusal({ id: 'g-1', state: 'DONE', terminal }), done('DONE'), String(terminal));
   });
 
   test('a non-terminal goal left in STOP by the resume of a time stop names aidlc goal extend [R2]', () => {
@@ -108,9 +111,10 @@ describe('terminalGoalRefusal with the continue flag (T1-CONTINUE-AUDIT)', () =>
     ['ci', stopped('ci'), refusal('STOP (stop reason: ci)', RESUME), refusal('STOP (stop reason: ci)', RESUME), undefined],
     ['time', stopped('time'), refusal('STOP (stop reason: time)', EXTEND), refusal('STOP (stop reason: time)', EXTEND), refusal('STOP (stop reason: time)', EXTEND)],
     ...['card', 'tool', 'risk', 'cancelled'].map((reason): [string, Parameters<typeof terminalGoalRefusal>[0], string, string, string] => [reason, stopped(reason), refusal(`STOP (stop reason: ${reason})`, RESUME), refusal(`STOP (stop reason: ${reason})`, RESUME), refusal(`STOP (stop reason: ${reason})`, RESUME)]),
-    ['DONE', { id: 'g-1', state: 'DONE', terminal: true }, refusal('DONE', RESUME), refusal('DONE', RESUME), refusal('DONE', RESUME)],
-    // Guard sweep: the exception needs the goal in STOP, not only a stop record for review or ci.
-    ['DONE with a stop record for ci', { id: 'g-1', state: 'DONE', terminal: true, stop: { reason: 'ci' } }, refusal('DONE (stop reason: ci)', RESUME), refusal('DONE (stop reason: ci)', RESUME), refusal('DONE (stop reason: ci)', RESUME)],
+    ['DONE', { id: 'g-1', state: 'DONE', terminal: true }, done('DONE'), done('DONE'), done('DONE')],
+    // Guard sweep: the exception needs the goal in STOP, not only a stop record for review or ci; DONE wins over a stop for time.
+    ['DONE with a stop record for ci', { id: 'g-1', state: 'DONE', terminal: true, stop: { reason: 'ci' } }, done('DONE (stop reason: ci)'), done('DONE (stop reason: ci)'), done('DONE (stop reason: ci)')],
+    ['DONE with a stop record for time', { id: 'g-1', state: 'DONE', terminal: false, stop: { reason: 'time' } }, done('DONE (stop reason: time)'), done('DONE (stop reason: time)'), done('DONE (stop reason: time)')],
   ];
 
   test('continue lifts the refusal for a goal stopped for review or ci and keeps it for time, card, tool, risk, cancelled and DONE [R1]', () => {
