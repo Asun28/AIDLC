@@ -1,0 +1,1 @@
+- T0-SHIP-CI-OBSERVATION (issue 1116): a `ci-red` or `ci-timeout` result of `GitHubShipPath` carries `ciObservation`: the red or pending checks with name, status and conclusion, and each Actions job the gate read with its run and job ids, failed step and printed step lines; an unreadable check-run read gives a timeout with no checks.
