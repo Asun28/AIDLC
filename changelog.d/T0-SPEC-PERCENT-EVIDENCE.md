@@ -1,0 +1,1 @@
+- T0-SPEC-PERCENT-EVIDENCE: `aidlc spec validate` reports a requirement with an integer or decimal percentage, such as `99.9%`, and no `[SOURCE: ...]` or `[TBD: ...]` as a numeric limit without evidence.

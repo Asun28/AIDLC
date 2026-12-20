@@ -39,7 +39,7 @@ export function classifyEars(line: string): { pattern?: string; problems: string
   if (BANNED_WORDS.test(line)) problems.push(`vague wording: ${line.match(BANNED_WORDS)?.[0]}`);
   const pattern = EARS_PATTERNS.find((p) => p.re.test(line.trim()))?.name;
   if (!pattern) problems.push('does not match an EARS pattern (Ubiquitous / WHEN / WHILE / IF…THEN / WHERE)');
-  if (/\[TBD:[^\]]*\]/.test(line) === false && /\b\d+\s*(ms|s|seconds|minutes|%|rps|qps)\b/.test(line) && /\[SOURCE:/.test(line) === false) {
+  if (/\[TBD:[^\]]*\]/.test(line) === false && /\b\d+\s*(?:(?:ms|s|seconds|minutes|rps|qps)\b|%)/.test(line) && /\[SOURCE:/.test(line) === false) {
     problems.push('numeric limit without [SOURCE:…] evidence or [TBD: closed question]');
   }
   return { pattern, problems };
