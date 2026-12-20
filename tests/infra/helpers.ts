@@ -167,6 +167,16 @@ export function fsError(code: string | undefined, message: string): Error {
   return code === undefined ? new Error(message) : Object.assign(new Error(message), { code });
 }
 
+/** The variable the `npm test` step of the required ci.yml `check` job sets to `1`: there no host contract may skip (issue 1110). */
+export const REQUIRE_HOST_CONTRACTS = 'AIDLC_REQUIRE_HOST_CONTRACTS';
+
+/** Skips the test of `t` with the platform and `reason`, or fails it where `env` sets `REQUIRE_HOST_CONTRACTS` to `1`. */
+export function skipHostContract(t: { skip(message: string): void }, reason: string, env: NodeJS.ProcessEnv = process.env): void {
+  const message = `${process.platform}: ${reason}`;
+  assert.notEqual(env[REQUIRE_HOST_CONTRACTS], '1', `${REQUIRE_HOST_CONTRACTS}=1: this host contract must run, not skip (${message})`);
+  t.skip(message);
+}
+
 /** Runs git in `cwd` with a fixed test identity and signing off, asserts exit 0, and returns its trimmed stdout. */
 export function git(cwd: string, args: string[]): string {
   // A parent's GIT_ name (a hook sets GIT_INDEX_FILE, GIT_AUTHOR_NAME) moves git off `cwd`; Windows reads the names in any case.
