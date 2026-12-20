@@ -492,3 +492,46 @@ describe('T0-INIT-AIDLC-CI-BASE: the aidlc CI push list covers the configured ba
     assert.equal(existsSync(path.join(dry, CI)), false);
   });
 });
+
+// Card T0-INIT-RETAINED-CONFIG-BASE: without force, both workflows cover the base of the valid config init keeps.
+describe('T0-INIT-RETAINED-CONFIG-BASE: the workflows cover the base of a retained config', () => {
+  const lists = (target: string): unknown[] => [[SCANNERS, 'pull_request'], [SCANNERS, 'push'], [CI, 'push']].map(([rel, on]) => (YAML.parse(readFileSync(path.join(target, rel!), 'utf8')) as { on: Record<string, { branches: unknown }> }).on[on!]!.branches);
+  const expected = (base: string): unknown[] => [['main', base], ['main', base], ['main', 'master', base]].map((l) => l.filter(Boolean));
+  function holding(branch: string, config: string): string {
+    const target = repository(branch);
+    for (const [name, text] of [['aidlc.config.json', config], ['package.json', '{"devDependencies":{"aidlc":"*"}}'], ['package-lock.json', '{}']] as const) writeFileSync(path.join(target, name), text);
+    return target;
+  }
+  // [checkout, retained config, the base both workflows add ('' for none)]; the last two configs fail the schema or JSON.
+  for (const [branch, config, base] of [
+    ['main', '{"base":"develop","shipPath":"github"}', 'develop'],
+    ['main', '{"base":"origin/develop"}', 'develop'],
+    ['main', '{"base":"origin/origin/x"}', 'origin/x'],
+    ['main', '{"base":"team/origin/x"}', 'team/origin/x'],
+    ['develop', '{"shipPath":"github"}', ''],
+    ['develop', '{"base":"a b"}', ''],
+    ['trunk', '{"base":"develop","maxWorkers":3}', 'trunk'],
+    ['trunk', '{"base":', 'trunk'],
+  ] as const) {
+    test(`acceptance 1: on ${branch} with ${config} retained, the workflows add ${JSON.stringify(base)} and the config keeps its bytes [R1] [R2] [R3]`, () => {
+      const target = holding(branch, config);
+      initProject({ target });
+      assert.equal(readFileSync(path.join(target, 'aidlc.config.json'), 'utf8'), config);
+      assert.deepEqual(lists(target), expected(base));
+    });
+  }
+
+  test('acceptance 2: on trunk with a directory at aidlc.config.json, the workflows add "trunk" and the directory stays [R3]', () => {
+    const target = holding('trunk', '{}');
+    rmSync(path.join(target, 'aidlc.config.json'));
+    mkdirSync(path.join(target, 'aidlc.config.json'));
+    initProject({ target });
+    assert.deepEqual([readdirSync(path.join(target, 'aidlc.config.json')), lists(target)], [[], expected('trunk')]);
+  });
+
+  test('acceptance 3: with force over a retained develop on main, the workflows keep the template lists [R4]', () => {
+    const target = holding('main', '{"base":"develop"}');
+    initProject({ target, force: true });
+    assert.deepEqual(lists(target), expected(''));
+  });
+});
