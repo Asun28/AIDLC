@@ -49,3 +49,28 @@ const POLICY: Case[] = [
   ['one red check with two job records, one at Set up job', { gate: 'red', checks: [red('build')], jobs: [job('build', 'Set up job'), { ...job('build', 'Run tests'), job: '789' }] }, 'unknown', ['build'], undefined, 'transient'],
 ];
 POLICY.forEach((c) => parity('T0-CI-OBSERVATION-POLICY', c));
+const [SCAN, INSTALL] = ['Gitleaks (committed history)', 'Install gitleaks (pinned version, checksum verified)'];
+const scanAt = (step: string, excerpt = ['curl: (22) The requested URL returned error: 504']) => job(SCAN, step, excerpt);
+const SCANS: Case[] = [
+  ['a scan check red at its install step', { gate: 'red', checks: [red(SCAN)], jobs: [scanAt(INSTALL)] }, 'unknown', [SCAN]],
+  ['a scan check red at its install step with no setup step listed', { gate: 'red', checks: [red(SCAN)], jobs: [scanAt(INSTALL)] }, 'security', [SCAN], { scanSetupSteps: [] }],
+  ['a scan check red at its install step beside scanner output', { gate: 'red', checks: [red(SCAN)], jobs: [scanAt(INSTALL, ['WRN leaks found: 2'])] }, 'security', [SCAN]],
+  ['a scan check red at its scan step', { gate: 'red', checks: [red(SCAN)], jobs: [scanAt('Scan committed history')] }, 'security', [SCAN]],
+  ['two red scan checks of one name at the install step', { gate: 'red', checks: [red(SCAN), red(SCAN)], jobs: [scanAt(INSTALL)] }, 'security', [SCAN, SCAN]],
+  ['a failed scan check at its install step in a timeout', { gate: 'timeout', checks: [red(SCAN)], jobs: [scanAt(INSTALL)] }, 'security', [SCAN]],
+  ['a scan check at its install step beside a blank check', { gate: 'red', checks: [red(SCAN), red(' ')], jobs: [scanAt(INSTALL)] }, 'security', [SCAN, ' ']],
+  ['a scan check at its install step numbered 0', { gate: 'red', checks: [red(SCAN)], jobs: [{ ...scanAt(INSTALL), step: { number: 0, name: INSTALL, conclusion: 'failure' } }] }, 'security', [SCAN]],
+  ['a scan check at its install step, job id 0456', { gate: 'red', checks: [red(SCAN)], jobs: [{ ...scanAt(INSTALL), job: '0456' }] }, 'security', [SCAN]],
+  ['a scan check at its install step beside a step with a blank name', { gate: 'red', checks: [red(SCAN), red('build')], jobs: [scanAt(INSTALL), { ...job('build', null), step: { number: 2, name: ' ', conclusion: 'failure' } }] }, 'security', [SCAN, 'build']],
+  ['a scan check at its install step beside a step that succeeded', { gate: 'red', checks: [red(SCAN), red('build')], jobs: [scanAt(INSTALL), { ...job('build', null), step: { number: 1, name: 'Set up job', conclusion: 'success' } }] }, 'security', [SCAN, 'build']],
+  ['a scan check at its install step beside a job of a blank check', { gate: 'red', checks: [red(SCAN)], jobs: [scanAt(INSTALL), job(' ', 'Run x')] }, 'security', [SCAN]],
+  ['a scan check at its install step beside a red check in progress', { gate: 'red', checks: [red(SCAN), { name: 'build', status: 'in_progress', conclusion: 'failure' }], jobs: [scanAt(INSTALL)] }, 'security', [SCAN, 'build']],
+  ['a scan check at its install step beside a check that passed', { gate: 'red', checks: [red(SCAN), red('docs', 'success')], jobs: [scanAt(INSTALL)] }, 'security', [SCAN, 'docs']],
+];
+SCANS.forEach((c) => parity('T0-CI-OBSERVATION-SCAN', c));
+const UNREAD: CiObservation = { gate: 'red', checks: [red(SCAN), red('build')], jobs: [scanAt(INSTALL), { ...job('build', null), job: '0789' }] };
+const unreadLines = [`[CI-GATE-RED] ${gateChecksPayload(UNREAD.checks)}`, '[CI-GATE-LOG] actions/runs/123/job/456', ...UNREAD.jobs[0]!.excerpt!, '[CI-GATE-LOG] actions/runs/123/job/0789 log unavailable', `[CI-GATE-STEP] ${gateStepPayload(SCAN, '456', UNREAD.jobs[0]!.step)}`];
+test('T0-CI-OBSERVATION-SCAN acceptance 2: beside job 0789, whose record was not read, a scan check at its install step is security; the lines printed for it, with no step line for that job, are unknown', () => {
+  const text = classifyCiFailure([{ name: 'ship-ci-gate', aggregate: true, conclusion: 'failure', logExcerpt: unreadLines.join('\n') }]);
+  assert.deepEqual([classifyCiObservation(UNREAD), text].map((r) => [r.class, r.evidence]), [['security', [`security: ${SCAN}`]], ['unknown', [`scan-setup: ${JSON.stringify(SCAN)} failed at ${JSON.stringify(INSTALL)} before its scan`]]]);
+});
