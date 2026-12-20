@@ -461,7 +461,9 @@ export class GoalController {
     const absent = goal.cards.filter((id) => !cards.some((c) => c.id === id) && !runs.find((r) => r.cardId === id)?.mergeVerified);
     // A stop with no stopped card, missing ones included, where a waiting card depends on such a card, waits on it as well (card T0-ARC-MISSING-DEPENDENCY-WAIT).
     const blockedByAbsent = arc.verdict === 'stop' && !Object.values(outcomes).includes('stopped') && !runs.some((r) => absent.includes(r.cardId) && r.state === 'STOP') && cards.some((c) => arc.waitingOn.includes(c.id) && c.depends_on.some((d) => absent.includes(d)));
-    if (absent.length && (arc.verdict === 'done' || blockedByAbsent)) return Directive.parse({ kind: 'wait', ...base, on: `registry:${absent.join(',')}`, pollSeconds: 90, narration: `Projected card(s) ${absent.join(', ')} not in the card registry: restore each card file in ${this.config.cardsDir} (aidlc cards validate names a file that does not parse), or remove the card by a revision (aidlc goal amend ${goal.id} --text "<request>" --cards <ids>).` });
+    // A missing card whose run started and is not stopped holds a worker slot with resources the registry cannot show, so no wave starts beside it (card T0-ARC-MISSING-ACTIVE-CARD).
+    const activeAbsent = runs.some((r) => absent.includes(r.cardId) && r.state !== 'STOP' && (r.state !== 'PREPARE' || Boolean(r.worktree)));
+    if (absent.length && (arc.verdict === 'done' || blockedByAbsent || (arc.verdict === 'dispatch' && activeAbsent))) return Directive.parse({ kind: 'wait', ...base, on: `registry:${absent.join(',')}`, pollSeconds: 90, narration: `Projected card(s) ${absent.join(', ')} not in the card registry: restore each card file in ${this.config.cardsDir} (aidlc cards validate names a file that does not parse), or remove the card by a revision (aidlc goal amend ${goal.id} --text "<request>" --cards <ids>).` });
     if (arc.verdict === 'done') {
       // A goal parked in WAIT (polled while its cards were running) resumes to RUN first: the diagram
       // derives VERIFY_ARC from RUN only, never from WAIT.
