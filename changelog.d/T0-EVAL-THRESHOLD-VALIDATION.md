@@ -1,0 +1,1 @@
+- T0-EVAL-THRESHOLD-VALIDATION: a gated `aidlc evals run` refuses a `--threshold` that is not a number from 0 to 1, a blank one included, before any case runs.

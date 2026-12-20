@@ -1816,6 +1816,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       if (o.trials !== undefined && (!/^[0-9]+$/.test(o.trials) || trials < 1 || trials > MAX_TRIALS)) fail(`evals run: --trials must be an integer from 1 to ${MAX_TRIALS}, not ${JSON.stringify(o.trials)}`);
       if (o.variant !== undefined && o.skipModel) fail('evals run: --variant cannot be used with --skip-model');
       if (o.case !== undefined && o.trials === undefined) fail('evals run: --case needs --trials: a replay of one case is not a suite run');
+      // Card T0-EVAL-THRESHOLD-VALIDATION: a gated run takes a threshold from 0 to 1; Number('') is 0, which would pass any suite.
+      const threshold = Number(o.threshold);
+      if (o.variant === undefined && o.trials === undefined && (!/\S/.test(o.threshold) || !(threshold >= 0 && threshold <= 1))) fail(`evals run: --threshold must be a number from 0 to 1, not ${JSON.stringify(o.threshold)}`);
       const c = ctx(g());
       // The invoking worktree is evaluated: its cases, its working tree under --skip-model and its HEAD for a model run.
       const worktree = c.repo.worktreeRoot;
@@ -1843,7 +1846,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         out(c, report, () => formatTrials(report));
         return end(report.checkoutError !== undefined ? 1 : 0);
       }
-      const suite = await runSuite(cases, providerFor(o.provider, c.config), { cwd: worktree, threshold: Number(o.threshold), skipModel: o.skipModel });
+      const suite = await runSuite(cases, providerFor(o.provider, c.config), { cwd: worktree, threshold, skipModel: o.skipModel });
       out(c, suite, () => [...suite.results.map((r) => `${r.passed ? 'PASS' : 'FAIL'} ${r.id} (${r.dimension}) ${r.checks.filter((x) => !x.ok).map((x) => `${x.check}: ${x.detail}`).join('; ')}${r.detail ? ` [${r.detail}]` : ''}`), `evals: ${suite.gate.toUpperCase()} ${suite.passed}/${suite.total} (threshold ${suite.threshold})`].join('\n'));
       return end(suite.gate === 'fail' ? 1 : 0);
     });
