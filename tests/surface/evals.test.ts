@@ -12,6 +12,7 @@ import { ClaudeApiProvider, type ClaudeMessagesClient } from '../../src/provider
 import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import type { CompletionRequest, CompletionResult, ModelProvider, ToolCall } from '../../src/providers/types.ts';
 import { cleanup } from '../infra/helpers.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 
 const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
 
@@ -567,6 +568,39 @@ test('T1-EVAL-VARIANT acceptance 4: with neither option, the example case gives 
     for (const x of suite.results) delete x['durationMs'];
     assert.deepEqual(suite, { total: 1, passed: 1 - exit, passRate: 1 - exit, threshold: 0.9, gate, results: [{ id: 'example-regression-tests-stay-green', dimension: 'regression', passed: exit === 0, checks: [{ check: 'command npm test', ok: exit === 0, detail: `exit ${exit}` }] }] });
   }
+});
+
+/** Card T0-EVAL-THRESHOLD-VALIDATION: `evals run --json` in process over case `ran`, which passes and writes a marker when its check runs, and case `missing`, which fails; it counts `MockProvider` calls. */
+async function thresholdRun(...args: string[]) {
+  const { cwd } = setup();
+  const marker = path.join(tempDir('aidlc-evals-marker-'), 'ran');
+  mkdirSync(path.join(cwd, 'evals'));
+  writeFileSync(path.join(cwd, 'evals', 'ran.json'), JSON.stringify({ id: 'ran', prompt: 'p', checks: [{ type: 'command', command: [process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, '')`] }] }));
+  writeFileSync(path.join(cwd, 'evals', 'missing.json'), JSON.stringify({ id: 'missing', prompt: 'p', checks: [{ type: 'contains', file: 'note.txt', text: 'missing-line' }] }));
+  const complete = mock.method(MockProvider.prototype, 'complete');
+  try {
+    const r = await runCliInProcess(['evals', 'run', '--json', ...args], { cwd, env: { ...process.env, AIDLC_STATE_DIR: tempDir('aidlc-evals-state-') } });
+    return { ...r, ran: existsSync(marker), calls: complete.mock.callCount() };
+  } finally {
+    complete.mock.restore();
+  }
+}
+
+test('T0-EVAL-THRESHOLD-VALIDATION acceptance 1: a gated run refuses a blank, nonnumeric, infinite or out-of-range --threshold before any case or provider call runs [R1]', async () => {
+  for (const [mode, value] of [['--skip-model', ''], ['--skip-model', ' '], ['--skip-model', String.fromCharCode(9, 10)], ['--skip-model', '-1'], ['--skip-model', '1.5'], ['--skip-model', 'wrong'], ['--skip-model', 'Infinity'], ['--skip-model', '-Infinity'], ['--provider=mock', '']] as const) {
+    const r = await thresholdRun(mode, '--threshold', value);
+    assert.deepEqual({ status: r.status, stdout: r.stdout, ran: r.ran, calls: r.calls }, { status: 1, stdout: '', ran: false, calls: 0 }, `${mode} ${JSON.stringify(value)}: ${r.stderr}`);
+    assert.ok(r.stderr.includes(`evals run: --threshold must be a number from 0 to 1, not ${JSON.stringify(value)}`), r.stderr);
+  }
+});
+
+test('T0-EVAL-THRESHOLD-VALIDATION acceptance 2: numeric thresholds from 0 to 1 and the default 0.9 gate as before, and ungated --trials and --variant runs ignore a threshold of -1 [R2] [R3]', async () => {
+  for (const [args, status, threshold] of [[['--threshold', '0'], 0, 0], [['--threshold', '0.5'], 0, 0.5], [['--threshold', ' 0.5 '], 0, 0.5], [['--threshold', '1e-1'], 0, 0.1], [['--threshold', '0x1'], 1, 1], [['--threshold', '1'], 1, 1], [[], 1, 0.9], [['--trials', '1', '--threshold', '-1'], 0, undefined]] as const) {
+    const r = await thresholdRun('--skip-model', ...args);
+    assert.deepEqual({ status: r.status, ran: r.ran, threshold: r.stdout ? (JSON.parse(r.stdout) as { threshold?: number }).threshold : 'no report' }, { status, ran: true, threshold }, `${args.join(' ')}: ${r.stderr}`);
+  }
+  const variant = await thresholdRun('--provider=mock', '--variant', 'HEAD', '--threshold', '-1');
+  assert.deepEqual({ status: variant.status, ran: variant.ran, calls: variant.calls }, { status: 0, ran: true, calls: 4 }, variant.stderr);
 });
 
 test('T1-EVAL-VARIANT R5: --trials without --variant runs HEAD alone n times and reports the figures with no verdict', async () => {
