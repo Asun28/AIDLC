@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { parseIntent, renderIntent, sectionMap, slugify, type Intent } from '../../src/artifacts/intent.ts';
+import { cleanup, git, tmpDir } from '../infra/helpers.ts';
 
 const intent: Intent = {
   slug: 'claims-status',
@@ -54,6 +58,33 @@ test('sectionMap keys sections by lowercased heading', () => {
 test('slugify normalises text', () => {
   assert.equal(slugify('Hello, World! 2026'), 'hello-world-2026');
   assert.equal(slugify('!!!'), 'intent');
+});
+
+const LOGIN = 'intent-31022ecf6c69';
+
+test('T0-INTENT-UNICODE-SLUG acceptance 1: a title with a letter or a number and no ASCII slug gets intent- and 12 hex digits of the SHA-256 of its trimmed NFC form; any other title keeps its slug [R1] [R2]', () => {
+  const nfd = 'ログインが遅い'.normalize('NFD');
+  assert.notEqual(nfd, 'ログインが遅い');
+  const rows = [['登录超时', LOGIN], ['同步失败', 'intent-336e8460fd28'], ['  登录超时  ', LOGIN], ['ログインが遅い', 'intent-35b2837e09a3'], [nfd, 'intent-35b2837e09a3'], ['２０２６', 'intent-2382dba4eda8'], ['Σύνδεση', 'intent-71f0f92570b3'], ['σύνδεση', 'intent-8d15679c22e5'], ['Login timeout', 'login-timeout'], ['Login 登录超时', 'login'], ['Café'.normalize('NFD'), 'cafe'], ['!!!', 'intent'], ['。！？', 'intent'], ['', 'intent']];
+  assert.deepEqual(rows.map(([title]) => slugify(title!)), rows.map(([, slug]) => slug));
+});
+
+test('T0-INTENT-UNICODE-SLUG acceptance 2: intent new writes each title to the file its slug names, with that slug in the front matter, and refuses a repeated title with the file unchanged [R3]', () => {
+  const dir = tmpDir('aidlc-intent-slug-');
+  try {
+    git(dir, ['init', '-q']);
+    const cli = (title: string) => spawnSync(process.execPath, [path.resolve(import.meta.dirname, '..', '..', 'src', 'cli', 'main.ts'), 'intent', 'new', '--title', title], { cwd: dir, encoding: 'utf8', env: { ...process.env, AIDLC_SESSION: 'slug', AIDLC_STATE_DIR: path.join(dir, 'state') } });
+    const file = (name: string) => path.join(dir, 'intent', name);
+    for (const title of ['登录超时', '同步失败', 'Login timeout']) assert.equal(cli(title).status, 0, title);
+    assert.deepEqual(readdirSync(path.join(dir, 'intent')).sort().map((name) => [name, parseIntent(readFileSync(file(name), 'utf8')).intent?.slug]), [[`${LOGIN}.md`, LOGIN], ['intent-336e8460fd28.md', 'intent-336e8460fd28'], ['login-timeout.md', 'login-timeout']]);
+    const before = readFileSync(file(`${LOGIN}.md`), 'utf8');
+    const again = cli('登录超时');
+    assert.equal(again.status, 1);
+    assert.match(again.stderr, /exists/);
+    assert.equal(readFileSync(file(`${LOGIN}.md`), 'utf8'), before);
+  } finally {
+    cleanup(dir);
+  }
 });
 
 test('empty open questions render as (none) and parse to []', () => {
