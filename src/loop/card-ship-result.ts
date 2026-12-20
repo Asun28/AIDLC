@@ -7,7 +7,7 @@ import { CLOSE_REASON, REVIEW_FIX_REASON } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { afterShipFailure, ladderNumber, reopenAfterReviewBlock, repairAction, type ShipFailureStep } from '../core/effort.ts';
 import { classifyVerdict, decideStanding, recordFindings, recordReviewOutcome, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
-import { classifyCiFailure, canRerun, recordRerunIntent, type RerunDecision } from '../core/ci-policy.ts';
+import { classifyCiFailure, classifyCiObservation, canRerun, recordRerunIntent, type RerunDecision } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
 import { type CardRun, DEFAULT_QUOTA_HOLD_MS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, ShippedFacts, type Card, type EffortLevel, type Goal, type OwedEvent, type PrInfo, type ReviewInvocation, type ReviewLedger, type StopRecord, type Verdict } from '../core/types.ts';
 import type { ShipResult } from '../delivery/ship.ts';
@@ -386,12 +386,15 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
     }
     case 'ci-red':
     case 'ci-timeout': {
-      // A GitHub ship's own lines (account, base, card ID) stay out of the class and the run id (card T0-SHIP-CI-NARRATIVE).
-      const text = result.ciEvidence ?? `${result.receipt.stdout}\n${result.receipt.stderr}`;
-      // The classifier reads the structured gate lines for names and keeps wait lines and payloads out of the log patterns.
-      const cls = classifyCiFailure([{ name: 'ship-ci-gate', aggregate: true, conclusion: result.outcome === 'ci-timeout' ? 'timed_out' : 'failure', logExcerpt: text }], undefined, { transientSteps: deps.config.ci.transientSteps, scanSetupSteps: deps.config.ci.scanSetupSteps });
+      // A GitHub ship gives the class and the run id from its typed `ciObservation` alone, so no line of its output decides them
+      // (card T0-CARD-CI-OBSERVATION). A result without one is read from `ciEvidence` (card T0-SHIP-CI-NARRATIVE), else the receipt.
+      const observed = result.ciObservation;
+      const text = (): string => result.ciEvidence ?? `${result.receipt.stdout}\n${result.receipt.stderr}`;
+      const steps = { transientSteps: deps.config.ci.transientSteps, scanSetupSteps: deps.config.ci.scanSetupSteps };
+      // The text classifier reads the structured gate lines for names and keeps wait lines and payloads out of the log patterns.
+      const cls = observed ? classifyCiObservation(observed, steps) : classifyCiFailure([{ name: 'ship-ci-gate', aggregate: true, conclusion: result.outcome === 'ci-timeout' ? 'timed_out' : 'failure', logExcerpt: text() }], undefined, steps);
       deps.journal(goal.id).append({ type: 'CI_CLASSIFIED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { class: cls.class, evidence: cls.evidence.slice(0, 5) } });
-      const runId = text.match(/runs\/(\d+)/)?.[1] ?? `ship-${operationId}`;
+      const runId = (observed ? observed.jobs[0]?.run : text().match(/runs\/(\d+)/)?.[1]) ?? `ship-${operationId}`;
       if (cls.class === 'security') {
         // A red secret or security scan is never rerun and never repaired blind: STOP/risk naming the check.
         const finding = cls.evidence.find((e) => e.startsWith('security: '))?.slice('security: '.length) ?? cls.failedJobs.join(',');

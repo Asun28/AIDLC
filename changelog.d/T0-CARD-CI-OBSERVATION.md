@@ -1,0 +1,1 @@
+- T0-CARD-CI-OBSERVATION (issue 1116): the card runner classifies a GitHub ship's `ci-red` or `ci-timeout`, and takes its rerun run id, from the typed `ciObservation` alone, so no line of the ship output decides either; a timeout after an unreadable check-run read is a CI wait whatever its error text; results without the field are read as before.
