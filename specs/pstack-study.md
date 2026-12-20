@@ -16,7 +16,6 @@ From intent: intent/pstack-study.md. Status: accepted. Skills applied: (none).
 - R3. IF the two reports cover different case sets, either has fewer than 3 trials, or either has a no-verdict or an error in any trial, THEN the compare verdict shall be `inconclusive` naming that cause.
 - R4. WHEN the author records a repro for a finding (`aidlc review repro <card> F<n> --argv <json> --files <paths>`), the loop shall run the argv in a temporary checkout of the finding's reviewed candidate with the named files taken from the current candidate, and in a temporary checkout of the current candidate, and record both exit codes on the finding.
 - R5. The next R3 prompt shall list each prior finding's repro result as data, and `aidlc review stats` shall count fixed findings with a reproduced repro (non-zero on the reviewed candidate, zero on the current one) and answered-wrong findings with a repro.
-- R6, R7. Dropped on 2026-11-08 with card T1-VERDICT-PATCH-ID (goal revision 1; Non-goals).
 - R8. The claude-code provider shall record the agent's tool calls (tool name and input) when asked, and evals shall support checks on them: a file the agent read, a command the agent ran, a command it did not run, and a path it did not write.
 - R9. WHEN an eval case calls the model, the runner shall run it in a temporary detached checkout of HEAD with an empty temporary state directory, and remove both afterwards.
 - R10. IF an eval prompt contains a word that names the measurement (eval, evals, judge, rubric, grader, benchmark, experiment, score) as a whole word in any letter case, THEN loading it shall fail naming the case and the word; the system prompt the runner sends shall not name the measurement either.
@@ -45,16 +44,15 @@ Records written before this goal parse unchanged. No migration.
 
 ## Non-goals
 - A gate on repro results or on a bench or eval verdict.
-- Carrying an R3 pass across a base-sync merge (T1-VERDICT-PATCH-ID,
-  dropped 2026-11-08): the first R3 run after 5 of 21 past CHANGELOG-only
-  merges blocked with new findings on an unchanged code patch
-  (`intent/pstack-study.md`, Cut or deferred).
+- Carrying an R3 pass across a base-sync merge (R6, R7, acceptance item 3 and card
+  T1-VERDICT-PATCH-ID, dropped 2026-11-08 in goal revision 1): the first R3 run
+  after 5 of 21 past CHANGELOG-only merges blocked with new findings on an
+  unchanged code patch (`intent/pstack-study.md`, Cut or deferred).
 - A model-graded eval or a judge model.
 - Running the bench, the repros or model-backed evals in CI.
 
 ## Acceptance
 - 1. A bench run with `--trials 3` on a scripted reviewer reports the median and range, and compare returns each of the four verdicts on built reports. [R1] [R2] [R3]
 - 2. A repro recorded on a scripted card run reports non-zero on the reviewed candidate and zero on the repair; the next R3 prompt and `review stats` show it. [R4] [R5]
-- 3. Dropped with R6 and R7.
 - 4. An eval with a `read-file` check passes on a scripted stream that reads the file and fails on one that does not, and runs in a removed temporary checkout; a prompt with "rubric" is refused. [R8] [R9] [R10]
 - 5. `evals run --variant` on two scripted refs prints both pass rates and the verdict. [R11]
