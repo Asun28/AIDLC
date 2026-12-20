@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { ConfigError, DEFAULT_CARDS_DIR, loadProjectConfig, resolveWorktreeRoot, type ProjectConfig } from '../config.ts';
+import { ConfigError, DEFAULT_CARDS_DIR, loadProjectConfig, resolveWorktreeRoot, ProjectConfig } from '../config.ts';
 import { canonical, fixTaskMarkerPath, resolveRepoIdentity, resolveStatePaths, type RepoIdentity, type StatePaths } from '../state/paths.ts';
 import { GoalStore } from '../state/goal-store.ts';
 import { workingTreeReport } from '../state/claims.ts';
@@ -444,11 +444,13 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--reviewer-model <id>', 'the model id the formal reviewer of the profile runs; aidlc names none')
     .option('--dry-run', 'print what would be written')
     .option('--no-hooks', 'write the same permissions.deny list, merge no hook entry into .claude/settings.json and write no .claude/settings.local.json')
-    .action((dir: string | undefined, o: { force?: boolean; cardsDir: string; shipPath?: 'scaffold' | 'github' | 'dry-run'; dryRun?: boolean; hooks: boolean; profile?: string; reviewerModel?: string }) => {
+    .action((dir: string | undefined, o: { force?: boolean; cardsDir: string; shipPath?: string; dryRun?: boolean; hooks: boolean; profile?: string; reviewerModel?: string }) => {
+      // Card T0-INIT-SHIP-PATH-VALIDATION: a given ship path is checked before anything is written, since the config refuses any other.
+      const shipPath = o.shipPath === undefined ? undefined : (ProjectConfig.shape.shipPath.unwrap().options.find((p) => p === o.shipPath) ?? fail(`init: --ship-path must be scaffold, github or dry-run, not ${JSON.stringify(o.shipPath)}`));
       // The same relative path holds from src/cli/main.ts and dist/cli/main.js.
       const target = dir === undefined ? (g().cwd ?? process.cwd()) : fileArg(dir, '[dir]');
       const hookEntry = fileURLToPath(new URL('../../bin/aidlc-hook.js', import.meta.url));
-      const report = initProject({ target, force: o.force, cardsDir: o.cardsDir, shipPath: o.shipPath, dryRun: o.dryRun, hooks: o.hooks, profile: o.profile, reviewerModel: o.reviewerModel, hookEntry: existsSync(hookEntry) ? hookEntry : undefined });
+      const report = initProject({ target, force: o.force, cardsDir: o.cardsDir, shipPath, dryRun: o.dryRun, hooks: o.hooks, profile: o.profile, reviewerModel: o.reviewerModel, hookEntry: existsSync(hookEntry) ? hookEntry : undefined });
       // The command a session types next: `aidlc` only when PATH holds it (card T0-INIT-CLI-PATH).
       const cli = initCli(fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url)), aidlcOnPath());
       out({ json: Boolean(g().json) }, { ...report, cli }, () => [`created: ${report.created.length}`, ...report.created.map((f) => `  + ${f}`), `merged: ${report.merged.join(', ') || '-'}`, `skipped (exists): ${report.skipped.length}`, ...report.skipped.map((f) => `  = ${f}`), ...(cli.note === undefined ? [] : [cli.note]), initNextLine(cli)].join('\n'));
