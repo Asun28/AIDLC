@@ -59,3 +59,43 @@ npm run typecheck && node --test tests/surface/evals.test.ts tests/surface/evals
 ```
 - Expected exit code: 0
 - Assertion: items 1, 2, 3 and 6 pass.
+
+## PR summary
+### What
+`aidlc evals run` without `--skip-model` now checks out one commit for every case: the commit HEAD named at the start.
+### Why / Intent
+Issue 1221: a commit made during a suite run changed the later cases. The owner chose the pin that `runTrials` already uses.
+### How / Behaviour
+`runSuite` calls `commitOf('HEAD')` once before its loop and passes the commit to each `runEval` as `ref`. With no commit, each case fails its `checkout` check with `NO_HEAD_COMMIT`.
+### System impact
+The suite report keeps its fields. Under `--skip-model` nothing changes.
+CLI/API/state compatibility: Not applicable: no command, option, exit code or record changes.
+Performance and resource lifetime: one `git rev-parse` a suite. With no commit, no temporary directory is made.
+Concurrency and locking: Not applicable: no lock or shared state.
+### Security
+Permissions and trust boundaries: Not applicable: the run reads the same repository.
+Untrusted input: Not applicable: the ref is the fixed text `HEAD`.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+Two tests in `tests/surface/evals.test.ts`: HEAD moves during the first case, and HEAD names no commit.
+Failure cases: no commit, with and without `skipModel`.
+Evidence and verification limits: the DoD passed on Windows 11, Node 22. CI runs the full suite.
+### Risk
+Low: the suite reuses the trial pin.
+Failure and detection: a wrong pin shows as a case that reads a later commit.
+Rollback and state recovery: revert the commit. No stored state changes.
+### Ownership
+Card T0-EVAL-SUITE-HEAD-PIN, goal g-20261220033431-78aaf1, issue 1221.
+### Docs
+docs/OPERATIONS.md, Evals, one paragraph, and the changelog fragment.
+
+## Attempt evidence
+RED: commit 2134969a; acceptance 1 read `bye` and passed 1, acceptance 2 made 4 `tmpdir` calls.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | `evals.test.ts`, `T0-EVAL-SUITE-HEAD-PIN` acceptance 1, 2 | pass |
+| 3, 6 | the DoD | pass |
+| 4 | mutants 1-2 fail item 1; 3-7 (fallback, break, skipModel, throw, checkout first) fail item 2 | pass |
+| 5 | diff | reviewer |

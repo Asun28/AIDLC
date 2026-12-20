@@ -2,7 +2,7 @@ import { after, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -599,6 +599,34 @@ test('T0-EVAL-TRIAL-HEAD-PIN acceptance 2: where HEAD names no commit, no case r
   const report = await runTrials([hello], provider, { cwd, trials: 3, runner, caseId: 'hello' });
   assert.deepEqual([provider.calls.length, report.cases.map((c) => c.head.trials), report.checkoutError], [0, [0], 'no temporary checkout of HEAD: HEAD names no commit']);
   assert.deepEqual(await runTrials([], provider, { cwd, trials: 1, runner }), { trials: 1, cases: [], total: { head: { passed: 0, trials: 0, passRate: null, modelErrors: 0, quotaHolds: 0 } } });
+});
+
+test('T0-EVAL-SUITE-HEAD-PIN acceptance 1: a commit made during a model-backed suite run changes no case: every case checks out the commit HEAD named at the start [R1]', async () => {
+  const { cwd } = setup();
+  // The first command check commits note.txt reading "bye", so HEAD moves during the first case; later commits find nothing to commit.
+  const moving: SyncRunner = (c, a, o) => (writeFileSync(path.join(cwd, 'note.txt'), 'bye', 'utf8'), git(cwd, 'commit', '-q', '-am', 'second'), runner(c, a, o));
+  const pin = (id: string) => EvalCase.parse({ id, prompt: 'do it', checks: [{ type: 'command', command: ['node', '-e', 'ok'] }, ...hello.checks] });
+  const { provider, notes } = sidesProvider();
+  const suite = await runSuite([pin('r'), pin('s'), pin('t')], provider, { cwd, runner: moving });
+  assert.deepEqual({ passed: suite.passed, notes, moved: git(cwd, 'log', '-1', '--format=%s').stdout.trim() }, { passed: 3, notes: Array(3).fill('hello world'), moved: 'second' });
+});
+
+test('T0-EVAL-SUITE-HEAD-PIN acceptance 2: where HEAD names no commit, a model-backed suite makes no temporary directory, calls no provider and fails each case at its checkout; a skip-model suite runs its checks in the working tree as before [R2] [R3]', async () => {
+  const cwd = tempDir('aidlc-evals-unborn-');
+  writeFileSync(path.join(cwd, 'note.txt'), 'hello world', 'utf8');
+  git(cwd, 'init', '-q');
+  const provider = new MockProvider();
+  const two = [hello, EvalCase.parse({ ...hello, id: 'hello-2' })];
+  // Each temporary directory of a case starts at tmpdir() (newStateDir, openWorkspace), so 0 calls means no checkout was tried.
+  const real = os.tmpdir;
+  let made = 0;
+  mock.method(os, 'tmpdir', () => (made++, real()));
+  syncBuiltinESMExports();
+  const suite = await runSuite(two, provider, { cwd, runner }).finally(() => (mock.restoreAll(), syncBuiltinESMExports()));
+  const checkout = [{ check: 'checkout', ok: false, detail: 'no temporary checkout of HEAD: HEAD names no commit' }];
+  assert.deepEqual([made, provider.calls.length, suite.gate, suite.results.map((r) => [r.id, r.passed, r.checks])], [0, 0, 'fail', [['hello', false, checkout], ['hello-2', false, checkout]]]);
+  const skipped = await runSuite(two, provider, { cwd, runner, skipModel: true });
+  assert.deepEqual([skipped.passed, skipped.gate], [2, 'pass']);
 });
 
 test('T1-EVAL-VARIANT card rule: a case whose prompt or checks differ at the variant runs from the HEAD copy on both sides, and the report notes it', async () => {
