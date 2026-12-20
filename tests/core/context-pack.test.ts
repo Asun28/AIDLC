@@ -76,3 +76,16 @@ test('T0-CONTEXT-KEEP-CARD-ROW acceptance 2: a sibling, missing, repeated, fence
   for (const [c, s, budget = size(kept(30))] of cases) assert.deepEqual(trimmed(c, s, budget), want(prefix(s, budget)), s.slice(-30));
   assert.equal(packed(order, late, 8192), JSON.stringify(fields(late, ['- src/loop/x.ts: dropped first'], { lessons: 0, plan: false })), 'a pack that fits');
 });
+
+// T0-CONTEXT-KEEP-EXTENDED-ROW (issue 1239): the row forms of plans/loop-efficiency.md:108 and plans/review-verification.md:126; one subtest per row shows each RED.
+const keptIn = (s: string, r: string) => [...s.split('\n').slice(0, 30), '[...]', r].join('\n');
+
+test('T0-CONTEXT-KEEP-EXTENDED-ROW acceptance 1: a cut lettered or parenthesised own row stays whole after the heading, the next lines that fit and a marker', async (t) => {
+  const own: Array<[string, ...string[]]> = [['42a. T1-X: 日本語😀 the lettered row.'], ['42a. T1-X (successor of T1-W, stopped by R3 decision 2): 日本語😀 the row.'], ['42. T1-X (replaces T1-W): the row.'], ['42. T1-X (replaces T1-W; owner:', '   2026-12-20): the continued row ends at its first line.']];
+  for (const [r, ...more] of own) await t.test(r, () => { const s = section(r, ...more, '43. T1-Y: after the row.'); assert.deepEqual(trimmed(order, s, size(keptIn(s, r))), want(keptIn(s, r))); });
+});
+
+test('T0-CONTEXT-KEEP-EXTENDED-ROW acceptance 2: a successor row, other text after the id, two letters, a fenced row or a second row keep the prefix', async (t) => {
+  const rows = [['42a. T1-X-2 (successor of T1-X): the successor.'], ['42. T1-X and T1-Y in parallel.'], ['42aa. T1-X: two letters.'], ['~~~', '42a. T1-X: fenced.', '~~~'], [row, '42a. T1-X (retry): the second row.']];
+  for (const r of rows) await t.test(r.join(' | '), () => { const s = section(...r); assert.deepEqual(trimmed(order, s, size(kept(30))), want(prefix(s, size(kept(30))))); });
+});
