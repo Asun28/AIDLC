@@ -371,6 +371,25 @@ export function classifyCiFailure(jobs: CiJob[], extraLog?: string, options: { t
   return { class: cls, failedJobs: failed.map((j) => j.name), evidence: [...new Set(findings.map((f) => f.hit)).values()].map((s) => `security: ${s}`).concat(evidence, setupNotes) };
 }
 
+/** A red or timed-out CI gate as the GitHub ship path read it from GitHub, no line of its output (card T0-CI-OBSERVATION-CONTRACT): its red
+ * or pending checks, and each red check verified as an Actions job, with run and job ids, first failed step or null, and step lines. */
+export interface CiObservation {
+  gate: 'red' | 'timeout';
+  checks: Array<{ name: string; status: string; conclusion: string | null }>;
+  jobs: Array<{ check: string; run: string; job: string; step: { number: number; name: string; conclusion: string } | null; excerpt?: string[] }>;
+}
+/** The class and evidence `classifyCiFailure` gives the printed lines of an observation, read from its records (card T0-CI-OBSERVATION-CONTRACT):
+ * security, then code, else `unknown`. Only excerpt lines are log text, each job's apart, so no printed job header completes a match. */
+export function classifyCiObservation(obs: CiObservation): CiClassification {
+  const red = obs.checks.filter((c) => obs.gate === 'red' || isFailure(c.conclusion));
+  const logs = obs.jobs.map((j) => (j.excerpt ?? []).join('\n'));
+  const found = (patterns: RegExp[], kind: string) => patterns.flatMap((p) => [logs.map((l) => l.match(p)?.[0]).find((m) => m !== undefined)].flatMap((m) => (m === undefined ? [] : [`${kind}: ${m.trim().slice(0, 80)}`])));
+  const security = [...new Set([...obs.checks.filter((c) => isFailure(c.conclusion) && SECURITY_CHECK_NAME.test(c.name)).map((c) => `security: ${c.name}`), ...found(SECURITY_PATTERNS, 'security')])];
+  const code = found(CODE_DEFECT_PATTERNS, 'code');
+  const cls: CiFailureClass = security.length > 0 ? 'security' : code.length > 0 ? 'code-defect' : 'unknown';
+  return { class: cls, failedJobs: red.map((c) => c.name), evidence: [...security, ...code, ...found(TRANSIENT_PATTERNS, 'transient')] };
+}
+
 export interface RerunDecision {
   allowed: boolean;
   reason: string;

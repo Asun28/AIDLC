@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
 import { encodeUntrusted } from '../core/ci-policy.ts';
+import type { CiObservation } from '../core/ci-policy.ts';
 import { normaliseCause } from '../core/effort.ts';
 import { parseVerdictDocument } from '../core/review-policy.ts';
 import type { ShipMode, Verdict } from '../core/types.ts';
@@ -52,6 +53,8 @@ export interface ShipResult {
   failureText?: string;
   /** The CI lines of a GitHub `[CI-GATE-RED]` or `[CI-GATE-TIMEOUT]` end: the gate, failed-job and step lines, no other (card T0-SHIP-CI-NARRATIVE). */
   ciEvidence?: string;
+  /** The same CI end as typed records read from GitHub (card T0-CI-OBSERVATION-CONTRACT); only `GitHubShipPath` sets it. */
+  ciObservation?: CiObservation;
 }
 
 export interface ShipRequest {
