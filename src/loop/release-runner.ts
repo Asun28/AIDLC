@@ -330,6 +330,7 @@ export class ReleaseRunner {
           return { attempt, directive: { kind: 'prepare', attemptId: attempt.id, needs: ['install/run proof'], narration: `Run the package install/run proof and report it (aidlc release report ${attempt.id} --step package-run-proof --status succeeded).` } };
         }
         if (needs.length) return { attempt, directive: { kind: 'prepare', attemptId: attempt.id, needs, narration: 'Resolve scope/owner/providers and select an immutable candidate; verify required source/package evidence and release checklist items.' } };
+        if (attempt.target === 'migration') return this.migrationStop(attempt, now);
         const env = attempt.environment ?? this.defaultEnvironment('staging');
         const stagedAttempt = transitionRelease({ ...attempt, environment: env }, 'STAGE', now, this.guards(goal, { ...attempt, environment: env }));
         const saved = this.save(stagedAttempt);
@@ -490,6 +491,7 @@ export class ReleaseRunner {
     const idempotencyKey = releaseStepKey(attempt, stepName);
     const directory = binding ? operationCwd(binding, this.repo.mainRoot) : undefined;
     const directoryExists = directory !== undefined && isDirectory(directory);
+    const unproven = attempt.target === 'migration' && role === 'deploy';
     // Read the step's ledger records and, only when there is none, record the intent, in one section of the environment lease
     // lock taken inside the attempt section, and only while the attempt holds that lease (the exit of `next` releases it under
     // the same two sections); the sections write nothing, and the command runs only after them.
@@ -498,7 +500,7 @@ export class ReleaseRunner {
     let held = false;
     const admit = (): void => {
       matches = this.ops.list().filter((o) => releaseOperationOf(o, attempt, stepName));
-      if (!matches.length && binding && !unauthorizedPublication && directoryExists) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
+      if (!matches.length && binding && !unauthorizedPublication && directoryExists && !unproven) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
     };
     if (!environment) {
       // No environment: the section and the intent as before this card (an absent name throws in `resourceKeys.environment`, an
@@ -528,6 +530,7 @@ export class ReleaseRunner {
     if (!directoryExists) {
       return this.saveStop(attempt, makeStop('release-config', `operation ${role} runs in ${directory}, which is not an existing directory`, 'create the directory or correct cwd in aidlc.ops.json', { at: now, global: false }), 'failed');
     }
+    if (unproven) return this.migrationStop(attempt, now);
     const intent = recorded!;
     this.journal(goal.id).append({ type: 'OPERATION_INTENT', goalId: goal.id, generation: goal.generation, data: { operationId: intent.id, kind: intent.kind, target: environment, step: stepName } });
     const exec = executeOperation(binding, environment, { root: this.repo.mainRoot, runner: this.runner, idempotencyKey });
@@ -545,6 +548,11 @@ export class ReleaseRunner {
     const saved = this.save({ ...attempt, steps, operations: [...attempt.operations, intent.id], evidence: [...attempt.evidence, { id: `op-${intent.id}`, kind: role === 'deploy' ? ('deploy' as const) : ('recovery' as const), createdAt: now, candidateDigest: attempt.candidateDigest, environment, note: exec.detail }] });
     if (status !== 'running' || Date.parse(this.clock()) >= Date.parse(saved.deadline)) return this.step(goal, saved);
     return { attempt: saved, directive: { kind: 'wait', attemptId: saved.id, on: `${phase}:${intent.id}`, narration: `${role} issued (${exec.detail}); exit zero is not completion. Reconcile via provider status lookup.` } };
+  }
+
+  /** The stop of a migration attempt in PREPARE once nothing is missing, or before a deploy the ledger does not hold (card T0-MIGRATION-EVIDENCE-STOP). */
+  private migrationStop(attempt: ReleaseAttempt, now: string): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
+    return this.saveStop(attempt, makeStop('capability', 'aidlc runs no migration-apply and reads no migration-status, so it has no evidence that a migration ran; a migration attempt issues no deploy (issue 1209)', 'run and verify the migration outside aidlc under recorded owner authority', { at: now, global: false }), 'failed');
   }
 
   /** What PREPARE still lacks: `next` asks for these, and for the package run proof only when the list is empty. */

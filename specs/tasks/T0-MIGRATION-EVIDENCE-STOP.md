@@ -73,3 +73,43 @@ npm run typecheck && node --test tests/scenarios/release.test.ts tests/scenarios
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on 05ae4b05 rows 17 to 19 of item 1 fail.
+
+## PR summary
+### What
+`release next` stops a `migration` attempt for `capability` before it issues a deploy. Before, it ran both deploys as a production attempt would.
+### Why / Intent
+Issue 1209: aidlc runs no `migration-apply` and reads no `migration-status`, so it has no evidence that a migration ran. The owner chose a stop over a migration executor.
+### How / Behaviour
+`migrationStop` saves the stop with disposition `failed`. PREPARE calls it once nothing is missing. `issue` calls it for a deploy that has no ledger record, after the binding, publication and directory checks, and records no intent.
+### System impact
+A migration attempt now ends in STOP/capability, never in a deploy. A deploy the ledger holds still settles, and recovery still runs.
+CLI/API/state compatibility: no command, option or record changes. A stored migration attempt past PREPARE stops at its next deploy.
+Performance and resource lifetime: Not applicable: the stop starts no process and writes one attempt record.
+Concurrency and locking: the ledger read keeps its lease sections. The stop records no intent, so nothing stays open.
+### Security
+Permissions and trust boundaries: the change removes a path that ran deploy commands. It adds none.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: the stop text is fixed.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+`release-lease.test.ts`: rows 16 to 20 of `T0-RELEASE-STOP-ONE acceptance 1`, and `T0-MIGRATION-EVIDENCE-STOP acceptance 2`.
+Failure cases: missing bindings in PREPARE and STAGE still stop with `release-config`.
+Evidence and verification limits: the DoD passed on Windows 11, Node 22. No real deploy or migration ran. CI runs the full suite.
+### Risk
+Low: the change only stops an attempt earlier.
+Failure and detection: `aidlc release next` prints the stop with reason `capability` and the next action.
+Rollback and state recovery: revert the commit. A stopped attempt stays stopped; start a new attempt.
+### Ownership
+Card T0-MIGRATION-EVIDENCE-STOP, goal g-20261220041004-7f5a38, issue 1209. The owner authorized it in issue comment 7879349208.
+### Docs
+docs/OPERATIONS.md, docs/ARCHITECTURE.md, the LC8 row of docs/REQUIREMENTS-TRACEABILITY.md, and the changelog fragment.
+
+## Attempt evidence
+RED: commit 08239491; row 17 got `release-auth`, rows 18 and 19 issued a deploy.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | `release-lease.test.ts` rows 16-20; `T0-MIGRATION-EVIDENCE-STOP acceptance 2` | pass |
+| 3, 6 | the DoD | pass |
+| 4 | A1 row 17; A2 rows 18-19; A3 item 2, row 20; A4 item 2; A5 row 20; A6 row 16; A7 rows 18-19 | pass |
+| 5 | diff | reviewer |
