@@ -498,9 +498,12 @@ export class ReleaseRunner {
     let matches: OperationRecord[] = [];
     let recorded: OperationRecord | undefined;
     let held = false;
+    let late = false;
     const admit = (): void => {
       matches = this.ops.list().filter((o) => releaseOperationOf(o, attempt, stepName));
-      if (!matches.length && binding && !unauthorizedPublication && directoryExists && !unproven) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
+      // A new deploy starts only before the attempt deadline; a recorded step still settles and a recovery still runs (issue 1293).
+      late = role === 'deploy' && checkAdmission(attempt.deadline, this.clock()).phase !== 'open';
+      if (!matches.length && binding && !unauthorizedPublication && directoryExists && !unproven && !late) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
     };
     if (!environment) {
       // No environment: the section and the intent as before this card (an absent name throws in `resourceKeys.environment`, an
@@ -531,6 +534,7 @@ export class ReleaseRunner {
       return this.saveStop(attempt, makeStop('release-config', `operation ${role} runs in ${directory}, which is not an existing directory`, 'create the directory or correct cwd in aidlc.ops.json', { at: now, global: false }), 'failed');
     }
     if (unproven) return this.migrationStop(attempt, now);
+    if (late) return this.saveStop(attempt, makeStop('time', `attempt deadline ${attempt.deadline} reached before ${stepName} was issued`, 'hand off with the existing evidence; an extension must be explicit and recorded (aidlc goal extend)', { at: now, global: false }), 'failed');
     const intent = recorded!;
     this.journal(goal.id).append({ type: 'OPERATION_INTENT', goalId: goal.id, generation: goal.generation, data: { operationId: intent.id, kind: intent.kind, target: environment, step: stepName } });
     const exec = executeOperation(binding, environment, { root: this.repo.mainRoot, runner: this.runner, idempotencyKey });

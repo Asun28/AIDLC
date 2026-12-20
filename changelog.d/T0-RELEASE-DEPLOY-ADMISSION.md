@@ -1,0 +1,1 @@
+- T0-RELEASE-DEPLOY-ADMISSION: `aidlc release next` starts no new staging or production deploy at or after the attempt deadline and stops the attempt for time instead (issue 1293).
