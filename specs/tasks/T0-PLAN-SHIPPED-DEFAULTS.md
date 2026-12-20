@@ -98,3 +98,43 @@ npm run typecheck && node --test tests/surface/plan.test.ts tests/surface/change
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1307/`, on cb0f59e3: `repro.txt`, `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs` over `mutants-list.mjs`), `validate.txt` and `proto.diff`.
+
+## Attempt evidence
+RED 48255cc4: acceptance 1 fails at `overall` (`admit`), not at load. Mutants: `_local/lanes/T0-PLAN-SHIPPED-DEFAULTS/mutants.txt`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3 | `node --test tests/surface/plan.test.ts` | 11 pass, 0 fail |
+| 4 | M1-M13 applied alone; each guard loosened (count a prompt, keep the `1.` mark, trim only) | each fails the test it names |
+| 5 | diff: one-line fragment; `parsePlanCards` untouched | reviewer |
+| 6 | `npm run typecheck` | exit 0 |
+
+## PR summary
+### What
+`aidlc plan check` no longer counts the installed template's list prompts or example task rows. A template with only its files filled now needs clarification.
+### Why / Intent
+Issue 1307: the untouched template admitted after one edit. A general `<...>` rule was not taken, because real content can hold angle brackets.
+### How / Behaviour
+`src/artifacts/plan.ts` gains `SHIPPED_DEFAULTS`. Gates 1, 2, 4, 5 and 7 drop an item that equals one, after the list mark or pipe spaces are removed.
+### System impact
+A plan that keeps template prompts now gets questions where it was admitted.
+CLI/API/state compatibility: No command, option, exit code or record changes. Only the verdict on template text changes.
+Performance and resource lifetime: One set lookup for each item. No process or file is added.
+Concurrency and locking: Not applicable: a pure function.
+### Security
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: Plan text is only compared with fixed strings.
+Secrets and personal data: Not applicable: none handled.
+Dependency changes: Not applicable: none.
+### Tests and review
+Two tests in `tests/surface/plan.test.ts` read the real template. They cover files only, padded rows, light, untouched and real content.
+Failure cases: Thirteen mutants each fail a named test.
+Evidence and verification limits: The DoD ran on Windows; CI runs the full suite.
+### Risk
+Low: a fixed-string filter in one function.
+Failure and detection: A template edit that the set lacks counts as content again; acceptance 1 fails then.
+Rollback and state recovery: Revert the commit. No state is left.
+### Ownership
+Card T0-PLAN-SHIPPED-DEFAULTS, goal g-20261220104432-1acfff, issue 1307.
+### Docs
+Not applicable: no command or flag changes; `changelog.d/T0-PLAN-SHIPPED-DEFAULTS.md` records it.

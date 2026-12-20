@@ -1,0 +1,1 @@
+- T0-PLAN-SHIPPED-DEFAULTS: `aidlc plan check` counts no list prompt or example task row of the installed plan template as content, so a plan with only its file list filled needs clarification for its order of work, proof and task split.
