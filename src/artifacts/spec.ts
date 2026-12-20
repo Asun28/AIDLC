@@ -66,6 +66,11 @@ export function parseSpec(text: string): SpecValidation {
     const c = classifyEars(line);
     return { id, line, pattern: c.pattern, problems: c.problems };
   });
+  // An entry (a line at a `-` mark or with no indent) whose id ends in a mark other than `.`, not before another id, declares nothing.
+  for (const l of (sections.get('requirements (ears)') ?? '').split('\n')) {
+    const id = /^(?:\s*-\s*)?(R\d+)\s*[:;,)\-\u2013\u2014](?!\s*R\d)/.exec(l)?.[1];
+    if (id) problems.push(`requirement ${id} is not declared: write "${id}." before its text`);
+  }
   if (requirements.length === 0) problems.push('no EARS requirements (R<n>. ... shall ...)');
   const ids = new Set<string>();
   const repeated = new Set<string>();

@@ -116,3 +116,43 @@ npm run typecheck && node --test tests/surface/spec.test.ts tests/surface/change
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1312/`, on 4098683f plus `issue-1311/chain-1309-1311.diff`: `repro.txt` and `repro-after.txt` (by `repro.ts`, all three issues), `red.txt` (by `red.mjs`), `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs` over `mutants-list.mjs`), `repo-specs.txt` (by `repo-specs.ts`), `validate.txt` and `proto.diff`.
+
+## PR summary
+### What
+`aidlc spec validate` now fails a spec whose requirement entry puts another mark than `.` after its id. For `- R2: ...` it reports `requirement R2 is not declared: write "R2." before its text`.
+### Why / Intent
+Issue 1312: `parseSpec` dropped such an entry without a report, so a mistyped requirement vanished. The `R<n>.` form and the EARS check stay as they were.
+### How / Behaviour
+After the existing filter, `parseSpec` reads each Requirements line again. An entry at a `-` mark or with no indent, whose id ends in `:`, `;`, `,`, `)`, `-`, an en dash or an em dash, gets one problem. A mark before another id, as in `R6, R7.`, is an id list and gets none.
+### System impact
+A spec with such an entry now fails validation. No spec under `specs/` gets the new problem.
+CLI/API/state compatibility: no command, option, exit code or stored record changes; only the problem list of `spec validate` grows.
+Performance and resource lifetime: one more pass over the section lines; no process, file or lock.
+Concurrency and locking: Not applicable: a pure function.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: spec text, read by one fixed regular expression with no nested quantifier.
+Secrets and personal data: Not applicable: the problem names the id only.
+Dependency changes: Not applicable: none.
+### Tests and review
+`tests/surface/spec.test.ts` adds acceptance 1 (each Test cases row gets exactly its problems) and acceptance 2 (the five EARS patterns still pass).
+Failure cases: mixed, standalone, nested, spaced, R word, indented first line and each of the seven marks.
+Evidence and verification limits: the DoD on this branch, Windows; CI runs the full suite and the build.
+### Risk
+Low: only a spec with a mistyped requirement id mark changes result.
+Failure and detection: a wrong match shows as an extra or missing `requirement R<n> is not declared` problem.
+Rollback and state recovery: revert the commit; no state is left behind.
+### Ownership
+Card T0-SPEC-REQUIREMENT-SYNTAX, goal g-20261220225908-6ac7f3, issue 1312.
+### Docs
+`changelog.d/T0-SPEC-REQUIREMENT-SYNTAX.md` only; `templates/specs/_TEMPLATE.md` already shows the `- R<n>.` form.
+
+## Attempt evidence
+RED on 9975d5f9 (test only, base 0a3e09cf): acceptance 1 fails at row `mixed` (expected `undeclared R2`, actual none), not at load; acceptance 2 passes.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3, 5, 6 | the DoD: typecheck clean, 17 tests, 17 pass, 0 fail | pass |
+| 4 | M1-M19, each alone, fail acceptance 1 at the row named (M9 also acceptance 2 and five existing tests) | pass |
+
+Guard sweep: the anchor and `-` prefix (M2-M5), the id digits and space (M7, M8), the mark class (M9, M11-M17), the id-list lookahead (M10, M18), the first line (M19) and the report (M1, M6); each loosened form fails acceptance 1.
