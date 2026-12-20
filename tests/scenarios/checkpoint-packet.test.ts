@@ -149,8 +149,31 @@ test('without an injected runner the controller packet equals the CLI\'s for eve
     writeOps(fx, { staging: { production: false }, live: { production: true } });
     attempt = saveCheckpoint(fx, attemptId, { database: 'main-db' });
     packet = compare(attempt);
-    assert.deepEqual(packet['operations'], ['deploy', 'migration-apply']);
+    assert.deepEqual(packet['operations'], ['deploy']);
     assert.equal(packet['environment'], 'live');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-PRODUCTION-PLANNED-ROLES acceptance 1: a production attempt with a database plans deploy alone and applies under an authority bound to its candidate and environment', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, attemptId } = toDeliver(fx, 'production');
+    fx.store.saveRelease({ ...fx.store.getRelease(attemptId)!, database: 'main-db' });
+    const runner = runnerOf(fx);
+    const { packet, narration } = runner.checkpointPacket(fx.goal(goalId), toCheckpoint(fx, runner, goalId, attemptId))!;
+    assert.deepEqual(packet['operations'], ['deploy']);
+    assert.match(narration, / --ops deploy\)/);
+    const approve = (other: object) => fx.controller.report({ goalId, generation: 0, result: 'approved', data: { kind: 'production', by: 'release-manager', candidateDigest: packet['candidateDigest'], sourceSha: packet['sourceSha'], environment: packet['environment'], operations: packet['operations'], ...other } });
+    for (const other of [{ candidateDigest: 'c2' }, { environment: 'live' }]) {
+      approve(other);
+      assert.equal(runner.next(fx.goal(goalId), fx.store.getRelease(attemptId)!).attempt.state, 'CHECKPOINT', JSON.stringify(other));
+    }
+    approve({});
+    const applied = runner.next(fx.goal(goalId), fx.store.getRelease(attemptId)!);
+    assert.equal(applied.attempt.state, 'OBSERVE', applied.directive.narration);
+    assert.deepEqual(fx.ops.list({ goalId }).filter((o) => o.target === 'production').map((o) => o.kind), ['deploy']);
   } finally {
     fx.cleanup();
   }
