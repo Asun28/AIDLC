@@ -42,7 +42,7 @@ function releaseRunner(fx: Fx, extra: Partial<Deps> = {}): ReleaseRunner {
 }
 
 /** A goal driven to DELIVER with its attempt's candidate bound and staging approved. */
-function delivering(fx: Fx, target: 'staging' | 'production', release: ReleaseRunner): { goalId: string; attemptId: string } {
+function delivering(fx: Fx, target: 'staging' | 'production' | 'migration', release: ReleaseRunner): { goalId: string; attemptId: string } {
   writeCard(fx, { id: 'T1-HELLO', title: 'print hello' });
   const goalId = goalForCards(fx, ['T1-HELLO'], { target }).id;
   driveCardToDone(fx, goalId, 'T1-HELLO');
@@ -1003,4 +1003,17 @@ test('T0-MIGRATION-EVIDENCE-STOP acceptance 2: a migration attempt settles a dep
     const kinds = [staged, recovering].map((a) => releaseRunner(fx).next(fx.goal(a.goalId), a).directive.kind);
     assert.deepEqual([kinds, fx.ops.list().length], [['stage', 'recover'], 2]);
   });
+});
+
+test('T0-MIGRATION-CREDIT-WITHHELD acceptance 1: a delivered migration attempt stops the goal with no stage pass', async (t) => {
+  for (const data of [undefined, {}, { target: 'production' }]) {
+    await t.test(data ? `release-result ${JSON.stringify(data)}` : 'next', (rt) => inFixture(rt, (fx) => {
+      const { goalId, attemptId } = delivering(fx, 'migration', releaseRunner(fx));
+      fx.store.saveRelease(ReleaseAttempt.parse({ ...fx.store.getRelease(attemptId)!, state: 'DONE', disposition: 'delivered' }));
+      const d = data ? fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data }).directive : fx.controller.next(goalId);
+      assert.equal(d.kind === 'stop' ? `${d.stop.reason}: ${d.stop.detail} | ${d.stop.nextAction}` : d.kind, `capability: release attempt ${attemptId} is delivered with no migration-apply or migration-status result, so aidlc has no evidence that a migration ran (issue 1209) | run and verify the migration outside aidlc under recorded owner authority`);
+      const kept = fx.store.getRelease(attemptId)!;
+      assert.deepEqual([fx.goal(goalId).state, fx.goal(goalId).stages.migration, kept.state, kept.disposition], ['STOP', 'pending', 'DONE', 'delivered']);
+    }));
+  }
 });

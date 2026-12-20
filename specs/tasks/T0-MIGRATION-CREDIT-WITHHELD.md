@@ -69,3 +69,43 @@ npm run typecheck && node --test tests/scenarios/release.test.ts tests/scenarios
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on 05ae4b05 every row of item 1 fails.
+
+## PR summary
+### What
+`aidlc next` stops a `migration` goal for `capability` when its release attempt is delivered. Before, it passed the migration stage.
+### Why / Intent
+Issue 1209: aidlc runs no `migration-apply` and reads no `migration-status`, so a delivered attempt is no evidence that a migration ran.
+### How / Behaviour
+`nextInDeliver` checks the goal's target before it credits a delivered attempt. It saves the stop through `persistStop` and returns it. A `release-result` report returns the same stop.
+### System impact
+A migration goal with a delivered attempt now ends in STOP/capability, not CLOSE. The migration stage keeps its stored status.
+CLI/API/state compatibility: no command, option or record changes. The attempt record is not written.
+Performance and resource lifetime: Not applicable: the check reads the attempt list that the method reads already.
+Concurrency and locking: Not applicable: the stop uses the existing goal save.
+### Security
+Permissions and trust boundaries: the check reads the goal's target, so a `release-result` patch to the attempt's target cannot bypass it.
+Untrusted input: the patched attempt target is the only input, and the check ignores it.
+Secrets and personal data: Not applicable: the stop text is fixed.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+`release-lease.test.ts`: `T0-MIGRATION-CREDIT-WITHHELD acceptance 1`, rows `next`, `release-result` and `release-result` with a production target.
+Failure cases: each of the four mutants fails the test.
+Evidence and verification limits: the DoD passed on Windows 11, Node 22. No real deploy or migration ran. CI runs the full suite.
+### Risk
+Low: the change stops a goal that before closed on no evidence.
+Failure and detection: `aidlc next` prints the stop with reason `capability` and the next action.
+Rollback and state recovery: revert the commit. A stopped goal stays stopped; the owner runs the migration outside aidlc.
+### Ownership
+Card T0-MIGRATION-CREDIT-WITHHELD, goal g-20261220043729-2739ad, issue 1209. The owner authorized it in issue comment 7879349208.
+### Docs
+docs/OPERATIONS.md, the DELIVER row of docs/ARCHITECTURE.md, and the changelog fragment.
+
+## Attempt evidence
+RED: commit c6c32fb7; each row got `done`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-MIGRATION-CREDIT-WITHHELD acceptance 1`, three rows | pass |
+| 2, 5 | the DoD: 92 pass, 0 fail, 3 skip | pass |
+| 3 | B1, B3, B4 fail every row; B2 fails row `{ target: 'production' }` | pass |
+| 4 | diff | reviewer |
