@@ -126,7 +126,7 @@ Untrusted input: card text, matched by the existing requirement pattern.
 Secrets and personal data: none.
 Dependency changes: none.
 ### Tests and review
-`tests/surface/card.test.ts` adds acceptance 1 (six repeat rows) and acceptance 2 (four rows with no repeat).
+`tests/surface/card.test.ts` adds acceptance 1 (six repeat rows) and acceptance 2 (five rows with no repeat, one with empty `R1.` items).
 Failure cases: a contradictory repeat, an identical repeat, two repeated ids, merged, superseded and non-strict cards.
 Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite.
 ### Risk
@@ -143,7 +143,7 @@ RED on 7d2eaf15 (tests only, base a73fe953): acceptance 1 fails at its blocking 
 | Item | Proof | Result |
 |---|---|---|
 | 1-3, 6-7 | the DoD: acceptance 1 and 2, earlier tests unchanged, fragment, typecheck | pass |
-| 4 | M1-M18, each alone, fail the named test | pass |
+| 4 | M1-M19, each alone, fail the named test (M19: R3 decision 2, row `empty item`) | pass |
 | 5 | `cards validate --worktree`: 999 cards, 0 blocking, no `[CARD-REQ-DUPLICATE]` | pass |
 
-Guard sweep: seen-before check (M1, M4-M7), severity (M2, M13-M15), id set (M8, M9, M16), order (M10-M12), requirements kept (M17, M18). No equivalent mutant.
+Guard sweep: seen-before check (M1, M4-M7), severity (M2, M13-M15), id set (M8, M9, M16), order (M10-M12), requirements kept (M17, M18), text rule (M19). Equivalent: dropping the blank-text check (M20), since the parser trims each item.

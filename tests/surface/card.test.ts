@@ -154,11 +154,13 @@ test('T0-CARD-UNIQUE-REQ-IDS acceptance 2: distinct ids, a shared citation, R1 b
     ['shared citation', [STORE], '\n  - 1. stored. [R1]\n  - 2. stored once. [R1]'],
     ['leading zero', [STORE, 'R01. The system shall list the records.'], '\n  - 1. stored. [R1]\n  - 2. listed. [R01]'],
     ['absent', [], '\n  - 1. foo returns bar. [dod arm 1]'],
+    ['empty item', [STORE, 'R1.', 'R1.   '], '\n  - 1. stored. [R1]'],
   ];
   for (const [row, requirements, acceptance] of rows) {
     const r = withRequirements(requirements, acceptance);
     assert.deepEqual([blocks(r.findings), sentinels(r.findings).includes('[CARD-REQ-DUPLICATE]')], [[], false], row);
   }
+  assert.deepEqual(withRequirements([STORE, 'R1.', 'R1.   '], '\n  - 1. stored. [R1]').card.requirements, [STORE, 'R1.', 'R1.'], 'empty item');
 });
 
 test('tier value outside S/1/0 is refused', () => {
