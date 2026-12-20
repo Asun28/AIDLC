@@ -72,6 +72,15 @@ export function renderIntent(intent: Intent): string {
 }
 
 const REQUIRED_SECTIONS = ['Problem', 'Proposed outcome', 'Affected users and systems', 'Constraints', 'Open questions'];
+/** The prompts a section holds until it is written, each compared with the whole section: the renderer's default, then the text of templates/intent/_TEMPLATE.md. */
+const PROMPTS: Record<string, string[]> = {
+  problem: ['(state the problem in plain language)', '<Who is hurt today, how often, what it costs. Plain language, no solution yet.>'],
+  'proposed outcome': ['(what changes for users when this is done)', '<What users can do when this is done. Observable, not a design.>'],
+  'affected users and systems': ['(who and what is touched)', '<Roles, teams, services, APIs, data stores touched.>'],
+  constraints: ['(hard constraints: data, auth, compatibility, deadlines)', '<Hard constraints: data classification, authentication, compatibility, deadlines, budgets.>'],
+};
+/** The question of templates/intent/_TEMPLATE.md: a placeholder as any item of the Open questions list. */
+const TEMPLATE_QUESTION = '<question the product owner must answer before spec>';
 
 export interface IntentValidation {
   ok: boolean;
@@ -101,14 +110,14 @@ export function parseIntent(text: string): IntentValidation {
   if (doc.yamlError) problems.push(`front matter: ${doc.yamlError}`);
   const fm = doc.yaml ?? {};
   const sections = sectionMap(doc.body);
+  const questions = openQuestionsOf(sections.get('open questions') ?? '');
   for (const s of REQUIRED_SECTIONS) {
     const content = sections.get(s.toLowerCase());
     if (content === undefined) problems.push(`missing section "## ${s}"`);
-    else if (!content.trim() || /^\((state|what|who|hard)/.test(content.trim())) problems.push(`section "## ${s}" is empty or still a placeholder`);
+    else if (!content.trim() || (PROMPTS[s.toLowerCase()] ?? []).includes(content.trim()) || (s === 'Open questions' && questions.includes(TEMPLATE_QUESTION))) problems.push(`section "## ${s}" is empty or still a placeholder`);
   }
   if (!fm['title']) problems.push('front matter needs title');
   if (!fm['status'] || !['draft', 'review', 'accepted', 'closed'].includes(String(fm['status']))) problems.push('status must be draft|review|accepted|closed');
-  const questions = openQuestionsOf(sections.get('open questions') ?? '');
   return {
     ok: problems.length === 0,
     problems,

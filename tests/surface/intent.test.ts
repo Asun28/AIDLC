@@ -118,3 +118,28 @@ test('T0-SMALL-ISSUES-410-411-465 acceptance 5: an item that is (none), or (none
   for (const note of ['(none)', '- (none)', '(none; settled by the owner decisions above)', '- (none: the engineer chose medium,\n  raised dynamically)']) assert.deepEqual(withQuestions(note), [], note);
   for (const question of ['(none of the vendors answered; whom do we ask?)', '(none: settled) except which region?', '(none: x) and who pays (the owner?)', '(nonessential)', 'none']) assert.deepEqual(withQuestions(`- ${question}`), [question], question);
 });
+
+const placeholder = (section: string) => `section "## ${section}" is empty or still a placeholder`;
+const PROSE = ['Problem', 'Proposed outcome', 'Affected users and systems', 'Constraints'];
+
+test('T0-INTENT-EXACT-PLACEHOLDERS acceptance 1: a section that holds its own prompt of the installed template or of the renderer, or is blank, is a placeholder, as is the template question beside a real one [R1] [R2] [R3]', () => {
+  const template = readFileSync(path.resolve(import.meta.dirname, '..', '..', 'templates', 'intent', '_TEMPLATE.md'), 'utf8');
+  const installed = template.replace('slug: <kebab-slug>', 'slug: login').replace('title: <one line: what the originator wants>', 'title: Login');
+  assert.equal(installed.includes('<kebab-slug>') || installed.includes('<one line'), false);
+  assert.deepEqual(parseIntent(installed).problems, [...PROSE, 'Open questions'].map(placeholder));
+  assert.deepEqual(parseIntent(renderIntent({ ...intent, problem: '', proposedOutcome: '', affected: '', constraints: '', openQuestions: [] })).problems, PROSE.map(placeholder));
+  assert.deepEqual(parseIntent(renderIntent({ ...intent, openQuestions: ['Who signs off?', '<question the product owner must answer before spec>'] })).problems, [placeholder('Open questions')]);
+  assert.deepEqual(parseIntent(renderIntent(intent).replace(intent.problem, '')).problems, [placeholder('Problem')]);
+});
+
+test('T0-INTENT-EXACT-PLACEHOLDERS acceptance 2: real text validates, also when it begins with a parenthesis or an angle bracket, is the prompt of another section or follows a prompt, and (none) is no question [R4]', () => {
+  const rows: Array<Partial<Intent>> = [
+    { problem: '(state machine) The request stalls', proposedOutcome: 'Retry', affected: 'API', constraints: 'Keep v1' },
+    { problem: '(what) fails', proposedOutcome: '(who) gains', affected: '(hard) disk', constraints: '<v1> stays', openQuestions: ['(state) who decides?'] },
+    { problem: '(who and what is touched)', proposedOutcome: '<Roles, teams, services, APIs, data stores touched.>', affected: '(state the problem in plain language)', constraints: '(what changes for users when this is done)' },
+    { problem: '(state the problem in plain language) Logins time out.', constraints: '<Hard constraints: data classification, authentication, compatibility, deadlines, budgets.> Keep v1.' },
+    { openQuestions: [] },
+    {},
+  ];
+  for (const row of rows) assert.deepEqual(parseIntent(renderIntent({ ...intent, ...row })).problems, [], JSON.stringify(row));
+});
