@@ -40,6 +40,8 @@ export interface CheckRun {
   /** For a GitHub Actions job: `https://github.com/<repository>/actions/runs/<run>/job/<job>`. */
   details_url?: string | null;
 }
+/** A check-run row of the shape `CheckRun` declares (card T0-CHECK-RUN-LIST-COMPLETE); other keys are allowed and kept. */
+const CheckRunSchema = z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable(), id: z.number().optional(), app: z.object({ slug: z.string().optional() }).nullable().optional(), details_url: z.string().nullable().optional() });
 
 /** One step of a GitHub Actions job record. */
 export interface JobStep {
@@ -171,17 +173,19 @@ export class GhProbe {
     return this.json<RunView>(['run', 'view', runId, '--repo', repo, '--json', 'databaseId,attempt,status,conclusion,headSha,jobs,url'], cwd);
   }
 
-  /** Check runs for a commit (paginated, up to 50 pages like the scaffold's CI gate); a page with no `check_runs` array throws (card T0-CHECK-PAGE-COMPLETE). */
+  /** Check runs for a commit (paginated, up to 50 pages like the scaffold's CI gate); a page with no `check_runs` array (card T0-CHECK-PAGE-COMPLETE), a row that is not a `CheckRun` and 50 full pages throw (card T0-CHECK-RUN-LIST-COMPLETE). */
   checkRuns(repo: string, sha: string, cwd?: string): CheckRun[] {
     const out: CheckRun[] = [];
-    for (let page = 1; page <= 50; page += 1) {
+    for (let page = 1; ; page += 1) {
       const url = `repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`;
       const runs: unknown = this.json<{ check_runs?: unknown } | null>(['api', url], cwd)?.check_runs;
       if (!Array.isArray(runs)) throw new Error(`gh api ${url}: no check_runs array`);
+      const bad = runs.findIndex((r) => !CheckRunSchema.safeParse(r).success);
+      if (bad >= 0) throw new Error(`gh api ${url}: check_runs index ${bad} is not a check-run object`);
       out.push(...runs);
-      if (runs.length < 100) break;
+      if (runs.length < 100) return out;
+      if (page === 50) throw new Error(`gh api ${url}: 50 pages in a row hold 100 check runs, so the list may be partial`);
     }
-    return out;
   }
 
   /**
