@@ -1,0 +1,1 @@
+- T0-INTENT-EXACT-PLACEHOLDERS: `aidlc intent validate` reads a section as a placeholder only when it is a prompt of `templates/intent/_TEMPLATE.md` or of `intent new` for that section, or holds the template question, so the untouched template fails and real text starting with `(state` passes (issue 1305).

@@ -100,3 +100,43 @@ npm run typecheck && node --test tests/surface/intent.test.ts tests/surface/temp
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1305/` on the T0-INTENT-UNICODE-SLUG prototype over 449b5e81: `repro.txt` (both reproductions, by `probe.ts`), `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (P1 to P9, by `mutants.mjs` over `mutants-list.mjs`), `validate.txt`, `impact.txt` and `proto.diff`.
+
+## PR summary
+### What
+`aidlc intent validate` reports a section as a placeholder only when it is blank or holds a shipped prompt of that section. The untouched template now fails, and real text that begins with `(state` passes.
+### Why / Intent
+Issue 1305: the old prefix test matched real text and missed every angle-bracket prompt of the template. A general rejection of parentheses or angle brackets was not taken, because real text can hold them.
+### How / Behaviour
+`parseIntent` in `src/artifacts/intent.ts` compares each prose section with its two prompts in `PROMPTS`. The Open questions section is a placeholder when any item is the template question.
+### System impact
+CLI/API/state compatibility: the problem text is unchanged; an intent with a template prompt now fails, and an intent with real text that begins with a prompt word passes.
+Performance and resource lifetime: no new file read or process.
+Concurrency and locking: Not applicable: parsing takes no lock.
+### Security
+Permissions and trust boundaries: unchanged.
+Untrusted input: intent text, compared for equality only.
+Secrets and personal data: none.
+Dependency changes: none.
+### Tests and review
+`tests/surface/intent.test.ts` adds acceptance 1 (four placeholder rows) and acceptance 2 (six valid rows).
+Failure cases: the installed template, renderer defaults, the template question beside a real one, and a blank section.
+Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite.
+### Risk
+Low: only exact prompt text and blank sections fail.
+Failure and detection: `aidlc intent validate` names the section in its problem list.
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-INTENT-EXACT-PLACEHOLDERS, goal g-20261220150948-f57d38, issue 1305.
+### Docs
+`changelog.d/T0-INTENT-EXACT-PLACEHOLDERS.md`.
+
+## Attempt evidence
+RED on 8407c9d1 (tests only, base bbebeb24): acceptance 1 fails at its first `deepEqual`, actual `[]`; acceptance 2 fails at the issue's row, actual Problem.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1-3, 6 | the DoD: acceptance 1 and 2, earlier tests unchanged, fragment, typecheck | pass |
+| 4 | P1-P9 of the Mutants table, each alone, fail the named item | pass |
+| 5 | the diff: `renderIntent`, `openQuestionsOf`, `sectionMap` and the problem text unchanged | pass |
+
+Guard sweep: own prompts only (P1, P4, P9), both prompt kinds (P2, P3), template question (P5-P7), blank check (P8). Equivalent: comparing untrimmed text, since `sectionMap` trims each section.
