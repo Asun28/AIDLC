@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-CI-OBSERVATION
 title: "The card runner classifies a GitHub CI failure, and takes its rerun run id, from the typed ciObservation alone (issue 1116)"
-status: todo
+status: merged
 branch: T0-CARD-CI-OBSERVATION
 worktree: D:\wt\AIDLC\T0-CARD-CI-OBSERVATION
 allow_paths:
@@ -85,42 +85,3 @@ npm run typecheck && node --test tests/scenarios/ci-narrative.test.ts tests/scen
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1116/`, Windows 11, Node 22.23.1: `red-4.txt`, `dod-4.txt`, `mutants-4.txt` (table `mutants-4.json`), `impact-tests-4.log`, `validate-4.txt`, prototype `proto-4.diff` on top of `proto-3.diff`, Codex round answers `answer-<n>.txt`.
-
-## PR summary
-### What
-The card runner classifies a GitHub `ci-red` or `ci-timeout`, and takes its rerun run id, from `ciObservation` alone. A result without it is read as before.
-### Why / Intent
-Issue 1116, card 5 of 5: printed text must not decide the CI class or the run id.
-### How / Behaviour
-`applyShipResult` calls `classifyCiObservation` with the configured steps when the result has `ciObservation`. The run id is the first job's run, else `ship-<operation id>`. Otherwise it classifies `ciEvidence`, else the receipt.
-### System impact
-A GitHub CI failure can get another class when the ship output text disagreed with the records.
-CLI/API/state compatibility: no command, exit code or stored record changes.
-Performance and resource lifetime: Not applicable: no new call, file or process.
-Concurrency and locking: Not applicable: no lock changes.
-### Security
-Permissions and trust boundaries: Not applicable: no new path runs.
-Untrusted input: card IDs, accounts, bases and forged output lines no longer reach the log patterns.
-Secrets and personal data: Not applicable: no new output.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-Acceptance 1 of `tests/scenarios/ci-narrative.test.ts` forges a failing test and run 7 in the text and counts `ciEvidence` reads.
-Failure cases: pending checks at the timeout, an unreadable check-run read, a failed `Set up job` step.
-Evidence and verification limits: DoD passed on Windows 11, Node 22.23.1. Linux runs in CI only.
-### Risk
-Low: scaffold and dry-run results keep the text path.
-Failure and detection: a wrong class fails acceptance 1 or the CI tests of the DoD.
-Rollback and state recovery: revert the commit; no state is left.
-### Ownership
-Card T0-CARD-CI-OBSERVATION, goal g-20261220204423-e745f1, issue 1116.
-### Docs
-`docs/OPERATIONS.md` Ship gates and `docs/ARCHITECTURE.md` outcome map state the rules.
-
-## Attempt evidence
-RED ec43cc12: the three rows fail at `deepStrictEqual` with `build`, `code-defect` and one `ciEvidence` read. Guard sweep: C1 to C6 applied alone fail as the Mutants table names. The test files of `impact-tests-4.list`: 3102 pass, 0 fail.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2, 5, 6 | DoD | pass |
-| 3 | C1 to C6 applied alone | pass |
-| 4 | Docs section statements in the diff | for R3 |
