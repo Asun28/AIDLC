@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_CARDS_DIR } from '../config.ts';
+import { CONFIG_FILE, DEFAULT_CARDS_DIR, parseProjectConfig } from '../config.ts';
 
 export interface InitOptions {
   target: string;
@@ -111,6 +111,13 @@ function defaultBranch(target: string): string {
   return remote || branchIn(path.join(gitDir, 'HEAD'), 'refs/heads/');
 }
 
+/** The schema `base` of the config init keeps without `--force`, less one `origin/` (card T0-INIT-RETAINED-CONFIG-BASE): empty for no branch name; nothing for an unreadable or invalid file. */
+function retainedBase(target: string): string | undefined {
+  const parsed = parseProjectConfig(readOneLine(path.join(target, CONFIG_FILE)) ?? '');
+  const name = parsed.ok ? parsed.config.base.replace(/^origin\//, '') : undefined;
+  return name === undefined || isBranchName(name) ? name : '';
+}
+
 /** Where init writes the GitHub pull request template (card T0-PR-TEMPLATE). */
 const PR_TEMPLATE_GITHUB = '.github/pull_request_template.md';
 
@@ -164,7 +171,7 @@ export function initProject(options: InitOptions): InitReport {
   const target = path.resolve(options.target);
   const cardsDir = options.cardsDir ?? DEFAULT_CARDS_DIR;
   // Read once: the config names this base, and the workflows of `BASE_WORKFLOWS` cover it.
-  const base = defaultBranch(target);
+  const base = (options.force ? undefined : retainedBase(target)) ?? defaultBranch(target);
   // Read before the first write, since init itself creates entries.
   const nodeSkip = !holdsContent(target) ? undefined : existsSync(path.join(target, 'package.json')) ? nodeWorkflowGap(target) : 'no package.json';
   // `loadEvals` reads each top-level `.json` of `evals/` as a case, so a sample case can change the verdict of a suite there.

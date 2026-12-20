@@ -1,0 +1,1 @@
+- T0-INIT-RETAINED-CONFIG-BASE (issue 1301): without `--force`, `aidlc init` adds the `base` of a valid `aidlc.config.json` it keeps to the branch lists of `security-scanners.yml` and `aidlc-ci.yml`, so a `develop` base on a `main` checkout gets its checks.
