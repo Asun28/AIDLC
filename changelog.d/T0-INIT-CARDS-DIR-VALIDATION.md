@@ -1,0 +1,1 @@
+- T0-INIT-CARDS-DIR-VALIDATION (issue 1331): `aidlc init` refuses a blank `--cards-dir`, which the config schema refuses, before it writes anything.

@@ -100,3 +100,33 @@ npm run typecheck && node --test tests/surface/readme.test.ts tests/surface/cli-
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1331/`, on 4d92b3a8 with the T0-INIT-SHIP-PATH-VALIDATION and T0-INIT-CARDS-DIR-INSTRUCTIONS prototypes committed in the scratch worktree: `repro.txt` (by `repro.sh`), `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `validate.txt`, `impact.txt`, `numstat.txt` and `proto.diff` (this card's change alone). Codex agreement: `prompt-1.md` and `answer-1.txt`, AGREE in round 1. R3 and acceptance 1 were then shortened, as its optional note asked; no statement changed.
+
+## PR summary
+### What
+`aidlc init` now refuses a blank `--cards-dir` before it writes any file.
+### Why / Intent
+Issue 1331: `init --cards-dir ''` exited 0 and wrote a config that `aidlc doctor` refuses.
+### How / Behaviour
+The `init` action parses `--cards-dir` with `ProjectConfig.shape.cardsDir` after the `--ship-path` check. A refused value exits 1 with `init: --cards-dir must not be blank, not <JSON value>`.
+### System impact
+An accepted value goes to `initProject` unchanged and untrimmed. The schema and `initProject` are unchanged.
+### Security
+No new input path. The check stops a bad value at the CLI boundary.
+### Tests and review
+`tests/surface/readme.test.ts` adds acceptance 1 (three blank values, six runs each) and acceptance 2 (four accepted rows). Mutants M1-M10 each fail the item named.
+### Risk
+Low: only a blank value changes behaviour. Rollback is a revert.
+### Ownership
+Card T0-INIT-CARDS-DIR-VALIDATION, goal g-20261220181538-1f0427, issue 1331.
+### Docs
+docs/OPERATIONS.md, Setup, and `changelog.d/T0-INIT-CARDS-DIR-VALIDATION.md`.
+
+## Attempt evidence
+RED on d0208772 (test only, base 9bd6e8b4): each acceptance 1 test fails at its `deepEqual` on its first run. Acceptance 2 passes. Not at load.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1-3, 6 | the DoD: 84 tests, 81 pass, 3 skipped, 0 fail | pass |
+| 4 | M1-M10 of the Mutants table, each alone, fail the item named | pass |
+
+Guard sweep: the schema check (M1, M2, M10), its place before any write (M3-M6), the message value (M9), the untrimmed pass-on (M7, M8).
