@@ -117,7 +117,7 @@ Card T0-CARD-CI-OBSERVATION, goal g-20261220204423-e745f1, issue 1116.
 `docs/OPERATIONS.md` Ship gates and `docs/ARCHITECTURE.md` outcome map state the rules.
 
 ## Attempt evidence
-RED ec43cc12: the three rows fail at `deepStrictEqual` with `build`, `code-defect` and one `ciEvidence` read. Guard sweep: C1 to C6 applied alone fail as the Mutants table names.
+RED ec43cc12: the three rows fail at `deepStrictEqual` with `build`, `code-defect` and one `ciEvidence` read. Guard sweep: C1 to C6 applied alone fail as the Mutants table names. The test files of `impact-tests-4.list`: 3102 pass, 0 fail.
 
 | Item | Proof | Result |
 |---|---|---|
