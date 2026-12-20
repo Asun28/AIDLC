@@ -1,7 +1,7 @@
 ---
 id: T0-ARC-MISSING-MERGED-DEPENDENCY
 title: "A listed card missing from the card registry no longer blocks its dependents once its run in this goal is merge-verified and not stopped (issue 1260)"
-status: todo
+status: merged
 branch: T0-ARC-MISSING-MERGED-DEPENDENCY
 worktree: D:\wt\AIDLC\T0-ARC-MISSING-MERGED-DEPENDENCY
 allow_paths:
@@ -68,42 +68,3 @@ npm run typecheck && node --test tests/scenarios/t1-arc.test.ts tests/scenarios/
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 4 pass; on 33ce896d the new test fails at item 1.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | RED at d6fdde05 (base fc975abd): the new test | `merged` gave a stop for `card`, not `run-card` T1-B |
-| 1 to 4, 7 | the DoD after the fix | exit 0; 87 tests, 87 pass |
-| 5 | the seven mutants, each applied alone to `controller.ts`, then restored | each fails the new test |
-| 6 | the diff of both docs and the fragment | for R3 |
-
-Guard sweep: the `mergeVerified` check (M1), the STOP check (M2, M7), the `goal.cards` filter (M3), the write order (M4) and the board fallback (M5) each fail the new test when loosened.
-
-## PR summary
-### What
-A listed card missing from the card registry no longer blocks its dependents once its run in this goal is merge-verified and not in STOP.
-### Why / Intent
-Issue 1260. A merged card whose file was removed stopped the goal for `card`, though its work was merged.
-### How / Behaviour
-`cardOutcomes` marks such a card `closed` before the registry cards are written. A card the registry holds keeps its own run outcome. The `writeBoard` fallback reads the same outcomes.
-### System impact
-CLI/API/state compatibility: only the arc of a goal with a missing merged card changes; no state is added.
-Performance and resource lifetime: Not applicable: one scan of the goal's runs.
-Concurrency and locking: Not applicable: no new lock or write.
-### Security
-Permissions and trust boundaries: Not applicable: no new path.
-Untrusted input: Not applicable: the ids come from the goal record and the run records.
-Secrets and personal data: Not applicable: none.
-Dependency changes: Not applicable: none.
-### Tests and review
-One new test in `t1-arc.test.ts` covers six variants: merged, merged in CLOSE, stopped, unlisted, unmerged and a present card in CLOSE.
-Failure cases: seven mutants each fail the test.
-Evidence and verification limits: the DoD passed on Windows. CI runs the full suite.
-### Risk
-Low: one added credit line and one changed fallback line.
-Failure and detection: a wrong credit shows in the `aidlc next` directive and the board arc.
-Rollback and state recovery: revert the commit; no state is stored.
-### Ownership
-Card T0-ARC-MISSING-MERGED-DEPENDENCY, issue 1260.
-### Docs
-`docs/ARCHITECTURE.md` (VERIFY_ARC guard), `docs/OPERATIONS.md` (T0-ARC-MISSING-CARD-WAIT paragraph) and the changelog fragment.
