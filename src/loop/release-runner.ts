@@ -603,14 +603,14 @@ export class ReleaseRunner {
     return this.save({ ...attempt, ...candidate });
   }
 
-  /** Operation ROLES the attempt will exercise in its next mutating state (what an authorization must cover). */
+  /** Operation ROLES the attempt will exercise in its next mutating state (what an authorization must cover); a production attempt issues deploys only, with or without a database (card T0-PRODUCTION-PLANNED-ROLES). */
   private plannedRoles(attempt: ReleaseAttempt): string[] {
     switch (attempt.target) {
       case 'package':
         return ['build', 'package'];
       case 'staging':
-        return ['deploy'];
       case 'production':
+        return ['deploy'];
       case 'migration':
         return attempt.database ? ['deploy', 'migration-apply'] : ['deploy'];
       default:
