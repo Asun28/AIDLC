@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { classifyEars, parseSpec, type Spec } from '../../src/artifacts/spec.ts';
 import { renderSpec } from './_artifacts.ts';
@@ -174,4 +175,22 @@ test('T0-SPEC-REQUIREMENT-SYNTAX acceptance 2', () => {
   const parsed = specOf(forms.map((f, i) => `R${i + 1}. ${f}`), ['The record is stored. [R1]']);
   assert.deepEqual(parsed.problems, []);
   assert.deepEqual(parsed.requirements.map((r) => r.pattern), ['Ubiquitous', 'Event-Driven', 'State-Driven', 'Unwanted', 'Optional']);
+});
+
+test('T0-SPEC-DESIGN-CONTENT acceptance 1', () => {
+  const placeholder = ['section "## design" is empty or still a placeholder'];
+  const installed = readFileSync(new URL('../../templates/specs/_TEMPLATE.md', import.meta.url), 'utf8')
+    .replace(/- R1\. [\s\S]*?\n\n/, `- ${store}\n\n`)
+    .replace('- 1. <fact that means done>. [R1]', '- 1. The order is stored. [R1]');
+  const problemsOf = (design?: string) => parseSpec(installed.replace(/(## Design\n).*\n/, design === undefined ? '' : `$1${design}\n`)).problems;
+  assert.deepEqual(parseSpec(installed).problems, placeholder, 'installed prompt');
+  const cases: Array<[string | undefined, string[]]> = [
+    ['', placeholder],
+    [' \t\n  ', placeholder],
+    [undefined, ['missing section "## design"']],
+    ['One endpoint behind existing auth.', []],
+    ['A `Map<string, Order>` holds each order <by id>.', []],
+    [`${installed.match(/## Design\n(.*)\n/)![1]}\nOne table holds each order.`, []],
+  ];
+  for (const [design, want] of cases) assert.deepEqual(problemsOf(design), want, String(JSON.stringify(design)));
 });
