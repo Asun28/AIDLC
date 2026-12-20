@@ -25,6 +25,8 @@ const CASES: Array<[string, CiObservation, string, string[]]> = [
   ['a failed check named for a secret scan beside a failing test', { gate: 'red', checks: [red('gitleaks'), red('test')], jobs: [job('test', 'Run npm test', ['AssertionError: expected 1 to equal 2'])] }, 'security', ['gitleaks', 'test']],
   ['scanner output in the excerpt of another check', { gate: 'red', checks: [red('build')], jobs: [job('build', 'Run scan', ['WRN leaks found: 2'])] }, 'security', ['build']],
   ['a required secret scan that was skipped', { gate: 'red', checks: [red('gitleaks', 'skipped')], jobs: [] }, 'unknown', ['gitleaks']],
+  ['guard sweep: an indented scanner line of 90 characters', { gate: 'red', checks: [red('build')], jobs: [job('build', 'Run scan', [`  RuleID: ${'a'.repeat(82)}`])] }, 'security', ['build']],
+  ['guard sweep: a scan check named as the scanner line of its excerpt', { gate: 'red', checks: [red('RuleID: security')], jobs: [job('RuleID: security', 'Run scan', ['RuleID: security'])] }, 'security', ['RuleID: security']],
 ];
 CASES.forEach((c) => parity('T0-CI-OBSERVATION-CONTRACT', c));
 const RULE_ID: CiObservation = { gate: 'red', checks: [red('a'), red('b')], jobs: [job('a', 'Run a', ['RuleID:']), job('b', 'Run b', ['ok'])] };
