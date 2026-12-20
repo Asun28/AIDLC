@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-LOCAL-REMOTE-FIXTURE
 title: "A test fixture builds a local bare origin, a main checkout and a linked card worktree, and its self-check pushes the card commit over real git (issue 1103)"
-status: todo
+status: merged
 branch: T0-SHIP-LOCAL-REMOTE-FIXTURE
 worktree: D:\wt\AIDLC\T0-SHIP-LOCAL-REMOTE-FIXTURE
 allow_paths:
@@ -78,43 +78,3 @@ npm run typecheck && node --test tests/infra/ship-remote.test.ts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1103/` on 66f19554, Windows 11, Node 22.23.1, git 2.56.1: DoD exit 0, `check:tree` 470 of 470 (`dod-a.txt`). Each of F1 to F8 failed item 1 at its named assertion (`mutants-a.txt`). Prototype: `proto-A.diff`.
-
-## PR summary
-### What
-A new test fixture, `localRemote()`, builds a local bare origin, a main checkout and a linked card worktree. Its self-check pushes the card commit over real git.
-### Why / Intent
-Issue 1103 item 2: ship tests need a real push to a local remote. T0-SHIP-REVIEWED-REMOTE-SHA uses this fixture next. Existing inline bare origins stay as they are.
-### How / Behaviour
-`tests/infra/ship-remote.ts` runs git through the shared `git` helper under one `tmpDir` root. The worktree root lies in no checkout, and `.gitignore` holds `.review/`. `remoteSha()` reads the origin's card branch.
-### System impact
-Test code only. No aidlc behaviour changes.
-CLI/API/state compatibility: Not applicable: no command, option or record changes.
-Performance and resource lifetime: each test run makes one temporary root; the caller removes it, and `tmpDir` removes it at exit.
-Concurrency and locking: Not applicable: each run has its own temporary root.
-### Security
-Permissions and trust boundaries: Not applicable: the fixture writes only under its temporary root.
-Untrusted input: Not applicable: the only input is a card id from test code.
-Secrets and personal data: Not applicable: no new output.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-`tests/infra/ship-remote.test.ts` checks the origin before and after a push from the worktree.
-Failure cases: mutants F1 to F8 each fail it at their named assertion. An inherited `GIT_DIR` no longer changes the result.
-Evidence and verification limits: DoD passed on Windows 11, Node 22.23. Linux runs in CI only.
-### Risk
-Low: new test files only.
-Failure and detection: a broken fixture fails its self-check with a named assertion.
-Rollback and state recovery: revert the commit. No state is left.
-### Ownership
-Card T0-SHIP-LOCAL-REMOTE-FIXTURE, goal g-20261220084010-4cb175, issue 1103.
-### Docs
-Not applicable: no behaviour of aidlc changes.
-
-## Attempt evidence
-RED: exempt, `tdd: false`; the mutants stand in. Guard sweep: G1, `remoteSha` without `|| undefined`, fails item 1 at `the origin holds the base and no card branch`.
-R3 decision 1: the no-repository probe ran git with the inherited `GIT_DIR`; it now runs through the `git` helper. With `GIT_DIR` set to a checkout, the old test fails and the new one passes.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | DoD: `ship-remote.test.ts` acceptance 1 | pass |
-| 2 | F1 `git finds no repository`; F2 `a linked worktree`; F3 `notEqual(sha, mainHead)`; F4 `the origin holds the base`; F5 `a verdict file stages nothing`; F6 `git rev-parse refs/heads/main` exit 0; F7 `cleanup of the root`; F8 `git push -q origin T1-A` | pass |
-| 3 | DoD: typecheck and `check:tree` 470 of 470; R6 to R8 by diff | pass; reviewer |
