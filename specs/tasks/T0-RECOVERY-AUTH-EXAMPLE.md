@@ -75,3 +75,32 @@ npm run typecheck && node --test tests/scenarios/release.test.ts tests/core/auth
 ```
 - Expected exit code: 0
 - Assertion: items 1 and 2 pass; on 198b14de item 1 fails.
+
+## PR summary
+### What
+The recovery authorization example in `docs/OPERATIONS.md` names the candidate digest and the `recover` operation. A new test runs the example through the CLI against the Q22 BREACH.
+### Why / Intent
+Issue 1299: the old example had no `--candidate` and named `rollback` in `--ops`. A record made from it matched no BREACH, so the attempt stopped with STOP/rollback-auth.
+### How / Behaviour
+Only the example and its paragraph change. `matchesAuthorization` and `recoverOrStop` are unchanged.
+### System impact
+No code, state or transition changes. An operator who copies the example now records an authority that matches.
+### Security
+Not applicable: no new input, path, secret or dependency. A human still records the same recovery authority.
+### Tests and review
+New test `T0-RECOVERY-AUTH-EXAMPLE acceptance 1` in `tests/scenarios/release.test.ts`. Mutants M1 to M5 each fail it. DoD passed on Windows 11, Node 22; Linux runs in CI.
+### Risk
+Low: text and one test. Rollback: revert the commit; no state is left.
+### Ownership
+Card T0-RECOVERY-AUTH-EXAMPLE, goal g-20261220225744-0e6a6e, issue 1299.
+### Docs
+`docs/OPERATIONS.md`: the paragraph that begins `A BREACH routes to RECOVER`.
+
+## Attempt evidence
+RED 925feda3: rows `c1` and `c0` fail at the kind and mismatch assertions with `candidate digest differs; operations not covered: recover`. Guard sweep: the change adds no code guard; M1 to M5 applied alone fail as the Mutants table states. DoD: 46 pass, 0 fail. The doc paragraph moved from line 302 to 310; its text was unchanged.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 5 | DoD | pass |
+| 3 | M1 to M5 applied alone | pass |
+| 4 | Docs and fragment in the diff | for R3 |
