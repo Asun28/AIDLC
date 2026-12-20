@@ -364,6 +364,30 @@ test('Q22: a BREACH with a real recovery pre-authorization recovers, verifies an
   }
 });
 
+for (const target of ['staging', 'production'] as const) {
+  test(`T0-RELEASE-DEPLOY-ADMISSION acceptance 1: a ${target} deploy starts 1 ms before the attempt deadline and stops for time at or after it`, async (t) => {
+    for (const offset of [-1, 0, 1]) {
+      await t.test(`deadline ${offset < 0 ? '' : '+'}${offset} ms`, (st) => {
+        const fx = makeFixture();
+        st.after(() => fx.cleanup());
+        const { goalId, attemptId } = toDeliver(fx, target);
+        const calls: string[] = [];
+        const runner = new ReleaseRunner({ paths: fx.paths, repo: fx.repo, store: fx.store, ops: fx.ops, leases: fx.leases, runner: (c, a, o) => (calls.push(c), opsRunner(c, a, o)), opsLoad: opsConfigured(), now: fx.now, signals: () => [] });
+        let attempt = runner.setCandidate(fx.goal(goalId), fx.store.getRelease(attemptId)!, { candidateDigest: 'c1', sourceSha: candidateShaFor('T1-HELLO') });
+        stagingAuth(fx, goalId, 'c1');
+        if (target === 'production') {
+          attempt = runner.next(fx.goal(goalId), runner.reportStep(fx.goal(goalId), runner.next(fx.goal(goalId), attempt).attempt, 'stage-verify', 'succeeded')).attempt;
+          fx.controller.report({ goalId, generation: 0, result: 'approved', data: { kind: 'production', by: 'release-manager', candidateDigest: 'c1', environment: 'production', operations: ['deploy'] } });
+        }
+        const [records, called] = [fx.ops.list({ goalId }).length, calls.length];
+        fx.clock.now = addMs(attempt.deadline, offset);
+        const r = runner.next(fx.goal(goalId), attempt);
+        assert.deepEqual([r.directive.kind, r.attempt.stop?.reason, fx.ops.list({ goalId }).length - records, calls.slice(called)], offset < 0 ? [target === 'staging' ? 'stage' : 'observe', undefined, 1, ['deploy-cmd']] : ['stop', 'time', 0, []], r.directive.narration);
+      });
+    }
+  });
+}
+
 test('T0-PROD-GOAL-STAGES acceptance 1: a production goal driven through a verified staging and a delivered attempt reaches DONE with every stage passed', () => {
   const fx = makeFixture();
   try {
