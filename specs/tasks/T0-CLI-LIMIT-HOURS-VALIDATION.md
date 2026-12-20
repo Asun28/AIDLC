@@ -1,7 +1,7 @@
 ---
 id: T0-CLI-LIMIT-HOURS-VALIDATION
 title: "`aidlc goal new` refuses a `--limit-hours` that is blank or below 1 ms or not finite, before it writes a goal (issue 1298)"
-status: todo
+status: merged
 branch: T0-CLI-LIMIT-HOURS-VALIDATION
 worktree: D:\wt\AIDLC\T0-CLI-LIMIT-HOURS-VALIDATION
 allow_paths:
@@ -110,46 +110,3 @@ npm run typecheck && node --test tests/surface/goal-limit-hours.test.ts tests/sc
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1298/`, on d60e6be9 with the T0-EVAL-THRESHOLD-VALIDATION prototype staged: `red.txt` (item 1 fails at row `""`, item 2 passes), `green.txt`, `dod.txt`, `mutants.txt` (M1 to M10, run by `scripts/mutants.mjs` from `mutants.json`), `rows.txt` (every row on the base and on the prototype, by `scripts/rows.mjs`), `validate.txt`, `impact.txt` and `proto.diff` (this card's change alone).
-
-## PR summary
-### What
-`aidlc goal new` now refuses a blank, nonnumeric, nonpositive, infinite or sub-millisecond `--limit-hours`. Before: `--limit-hours oops` created a goal with the 12 h default. Now it exits 1 and writes no goal.
-### Why / Intent
-Issue 1298: an invalid limit was ignored without a message, so a goal ran with a time budget the user did not ask for.
-### How / Behaviour
-The `goal new` action in `src/cli/main.ts` converts the hours to milliseconds before `ctx`. A given value outside 1 ms to finite fails with the R1 message. `createGoal` gets the checked number.
-### System impact
-CLI/API/state compatibility: an invalid `--limit-hours` now exits 1. Values such as ` 0.5 ` and `5e-1` stay accepted.
-Performance and resource lifetime: Not applicable: one comparison before intake.
-Concurrency and locking: Not applicable: the check runs before any state or lease.
-### Security
-Permissions and trust boundaries: unchanged.
-Untrusted input: the `--limit-hours` text, now checked; the message prints it as JSON.
-Secrets and personal data: none.
-Dependency changes: none.
-### Tests and review
-`tests/surface/goal-limit-hours.test.ts` acceptance 1 runs eleven refused rows in process and checks the state directory stays empty. Acceptance 2 runs five control rows. Mutants M1 to M10 each fail the item the card names.
-Failure cases: blank, whitespace, `oops`, `0`, `-1`, `NaN`, both infinities, `1e308` and 0.9 ms.
-Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite.
-### Risk
-Low: a script that passed a bad limit now fails instead of getting the default limit.
-Failure and detection: exit 1 and the R1 message on stderr.
-Rollback and state recovery: revert the commit; no stored state changes.
-### Ownership
-Card T0-CLI-LIMIT-HOURS-VALIDATION, goal g-20261220133516-3fe972, issue 1298.
-### Docs
-`README.md`, Limits, and `changelog.d/T0-CLI-LIMIT-HOURS-VALIDATION.md`.
-
-## Attempt evidence
-RED on 6bedfbad (tests only, base 4575cddc): acceptance 1 fails at its `deepEqual` on row `""`: exit 0, state `board`, `goals`, `journal`, `leases`. Acceptance 2 passes.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-CLI-LIMIT-HOURS-VALIDATION acceptance 1`, eleven rows | pass |
-| 2 | `T0-CLI-LIMIT-HOURS-VALIDATION acceptance 2`, five rows | pass |
-| 3 | DoD files pass; the RED commit adds test lines only | pass |
-| 4 | M1-M10 applied alone each fail the named item and row | pass |
-| 5 | check before `ctx(g())`; `createGoal` gets `limitMs`; R3, R4 | reviewer |
-| 6 | `npm run typecheck` in the DoD | pass |
-
-Guard sweep: presence check (M1, M7), lower bound (M2, M8, M9, M10), finite bound (M3, M4), NaN refusal (M5), place (M6). No equivalent mutant.
