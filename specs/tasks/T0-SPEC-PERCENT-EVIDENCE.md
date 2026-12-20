@@ -100,3 +100,42 @@ npm run typecheck && node --test tests/surface/spec.test.ts tests/surface/change
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1309/`, on 11163cf9: `repro.txt` (by `probe.ts`), `red.txt` (by `red.mjs`), `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs` over `mutants-list.mjs`), `validate.txt` and `proto.diff`.
+
+## PR summary
+### What
+`aidlc spec validate` reports a requirement with a percentage such as `99.9%.` and no evidence. Before, `%` before a space, punctuation or the end of the line passed.
+### Why / Intent
+Issue 1309: the unit group ended with `\b`, and `\b` after `%` needs a word character next. A rule for what makes a source real was not taken; it is a non-goal.
+### How / Behaviour
+`classifyEars` in `src/artifacts/spec.ts` keeps `\b` after the letter units and matches `%` before any character. The `[TBD:` and `[SOURCE:` tests are unchanged.
+### System impact
+CLI/API/state compatibility: the problem text is unchanged; a requirement with an unsourced percentage now fails validation.
+Performance and resource lifetime: one regex changes; no new file read or process.
+Concurrency and locking: Not applicable: validation takes no lock.
+### Security
+Permissions and trust boundaries: unchanged.
+Untrusted input: spec text, matched by one regex with no nested quantifier.
+Secrets and personal data: none.
+Dependency changes: none.
+### Tests and review
+`tests/surface/spec.test.ts` adds acceptance 1: percentage suffixes, letter units, word boundaries, a source, a question and `parseSpec`.
+Failure cases: `%` before `.`, `,`, `;`, `)`, a tab, a word, and the end of the line.
+Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite.
+### Risk
+Low: only lines with an unsourced percentage newly fail.
+Failure and detection: `aidlc spec validate` names the requirement in its problem list.
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-SPEC-PERCENT-EVIDENCE, goal g-20261220154846-9a6757, issue 1309.
+### Docs
+`changelog.d/T0-SPEC-PERCENT-EVIDENCE.md`.
+
+## Attempt evidence
+RED on 9e015231 (test only, base 334cffce): acceptance 1 fails at its first `suffixes` assertion (`99.9%.`: expected true, actual false), not at load.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 4, 5 | the DoD: acceptance 1, earlier tests unchanged, fragment, typecheck | pass |
+| 3 | M1-M21 of the Mutants table, each alone, fail acceptance 1 | pass |
+
+Guard sweep: `%` with no suffix condition (M1-M3, M9), letter-unit `\b` (M4, M16-M21), each unit (M10-M15). Equivalent: none; the leading `\b` is unchanged.

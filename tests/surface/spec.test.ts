@@ -79,3 +79,16 @@ test('parseSpec surfaces per-requirement EARS problems', () => {
   assert.ok(parsed.problems.some((p) => p.startsWith('R1: vague wording')));
   assert.equal(parseSpec('no front matter').ok, false);
 });
+
+test('T0-SPEC-PERCENT-EVIDENCE acceptance 1', () => {
+  const flagged = (line: string) => classifyEars(line).problems.some((p) => p.startsWith('numeric limit without'));
+  for (const n of ['99.9', '99', '99 ']) for (const tail of ['.', ' of requests.', ',', ';', ')', '\t', '', 'x']) assert.equal(flagged(`R1. The service shall complete ${n}%${tail}`), true, `${n}%${tail}`);
+  for (const unit of ['ms', 's', 'seconds', 'minutes', 'rps', 'qps']) {
+    assert.equal(flagged(`R1. The service shall respond within 5 ${unit}.`), true, unit);
+    assert.equal(flagged(`R1. The service shall keep 5 ${unit}x.`), false, `${unit}x`);
+  }
+  assert.deepEqual(classifyEars('R1. The service shall maintain availability of 99.9% [SOURCE: SLA].').problems, []);
+  assert.deepEqual(classifyEars('R1. The service shall complete 99.9% [TBD: which window?] of requests.').problems, []);
+  const parsed = parseSpec(renderSpec({ ...spec, requirements: ['R1. The service shall maintain availability of 99.9%.'], acceptance: ['available. [R1]'] }));
+  assert.deepEqual(parsed.problems, ['R1: numeric limit without [SOURCE:…] evidence or [TBD: closed question]']);
+});
