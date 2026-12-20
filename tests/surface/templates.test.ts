@@ -22,7 +22,7 @@ const tpl = path.join(root, 'templates');
 /** Plan v5 §4: measured full-file caps for the five lazy modules (R40-R45, Q14). */
 const CAPS: Record<string, number> = { 'SKILL.md': 4500, 'card-loop.md': 6500, 'arc.md': 4500, 'release.md': 4500, 'migrate.md': 3000 };
 /** Each inline code span of `text` that starts with `aidlc `, its white space collapsed (card T0-LOOP-COMMAND-VALIDATION). */
-const aidlcSpans = (text: string): string[] => [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.replace(/\s+/g, ' ')).filter((s) => s.startsWith('aidlc '));
+const aidlcSpans = (text: string): string[] => [...text.matchAll(/(?<!`)(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g)].map((m) => m[2]!.replace(/\s+/g, ' ')).filter((s) => s.startsWith('aidlc '));
 const helped = new Map<string, string[]>();
 /** The command names, each alias apart, that the help of `aidlc <words>` lists under `Commands:`; none for a leaf command. */
 async function commandsOf(words: string[]): Promise<string[]> {
