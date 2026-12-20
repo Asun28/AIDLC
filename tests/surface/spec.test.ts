@@ -114,3 +114,11 @@ test('T0-SPEC-UNIQUE-IDS acceptance 2', () => {
   assert.deepEqual(specOf([store, 'R2. The service shall list each order.'], ['The order is stored. [R1]', 'The order is listed. [R2]']).problems, []);
   assert.deepEqual(specOf([store], ['The order is stored. [R1]', 'The stored order is kept. [R1]']).problems, []);
 });
+
+test('T0-SPEC-UNIQUE-IDS non-goals: R01 and R1 are two ids, and an uncited requirement passes', () => {
+  for (const second of ['R01. The service shall list each order.', 'R2. The service shall list each order.']) {
+    const parsed = specOf([store, second], ['The order is stored. [R1]']);
+    assert.equal(parsed.ok, true, second);
+    assert.deepEqual(parsed.problems, [], second);
+  }
+});

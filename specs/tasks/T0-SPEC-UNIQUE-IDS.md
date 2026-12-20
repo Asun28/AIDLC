@@ -113,7 +113,7 @@ A spec with a repeated id now fails validation. Of the 34 specs in this reposito
 ### Security
 Not applicable: no new input, permission or secret.
 ### Tests and review
-`tests/surface/spec.test.ts` adds acceptance 1 and 2, one assertion group per row of the Test cases table. Mutants M1-M7 each fail the test the card names.
+`tests/surface/spec.test.ts` adds acceptance 1 and 2, one assertion group per row of the Test cases table. A non-goals test keeps `R01` beside `R1`, and an uncited requirement, passing. Mutants M1-M7 each fail the test the card names.
 ### Risk
 Low: only a spec with a repeated id changes result. Rollback is a revert.
 ### Ownership
@@ -126,7 +126,8 @@ RED on 2ac2699e (test only, base 87f92781): acceptance 1 fails at its first `ok`
 
 | Item | Proof | Result |
 |---|---|---|
-| 1, 2, 3, 5, 6 | the DoD: typecheck clean, 13 tests, 13 pass, 0 fail | pass |
+| 1, 2, 3, 5, 6 | the DoD: typecheck clean, 14 tests, 14 pass, 0 fail | pass |
 | 4 | M1-M7 of the Mutants table, each alone, fail the test named (M7 also `renderSpec re-parses cleanly`) | pass |
 
 Guard sweep: the `ids.has(r.id)` split, loosened to no report (M1), to skip identical text (M2) and to a list per repeat (M3); each fails acceptance 1.
+Second R3 pass, F1: the non-goals test asserts `R01` beside `R1`, and an uncited `R2`, give `ok` and no problem.
