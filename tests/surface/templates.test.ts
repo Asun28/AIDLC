@@ -21,8 +21,10 @@ const tpl = path.join(root, 'templates');
 
 /** Plan v5 §4: measured full-file caps for the five lazy modules (R40-R45, Q14). */
 const CAPS: Record<string, number> = { 'SKILL.md': 4500, 'card-loop.md': 6500, 'arc.md': 4500, 'release.md': 4500, 'migrate.md': 3000 };
-/** Each inline code span of `text` that starts with `aidlc `, its white space collapsed (card T0-LOOP-COMMAND-VALIDATION). */
-const aidlcSpans = (text: string): string[] => [...text.matchAll(/(?<!`)(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g)].map((m) => m[2]!.replace(/\s+/g, ' ')).filter((s) => s.startsWith('aidlc '));
+/** A fenced code block: up to three spaces, a run of three or more backticks or tildes, then its content up to a closing run as long or longer, or the end. */
+const FENCE = /^ {0,3}((`|~)\2{2,})(?:(?<=`)[^`\n]*|(?<=~).*)$[\s\S]*?(?:^ {0,3}\1\2*[ \t]*$|(?![\s\S]))/gm;
+/** Each inline code span of `text` outside a fenced block that starts with `aidlc `, its white space collapsed (card T0-LOOP-COMMAND-VALIDATION). */
+const aidlcSpans = (text: string): string[] => [...text.replace(FENCE, '').matchAll(/(?<!`)(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g)].map((m) => m[2]!.replace(/\s+/g, ' ')).filter((s) => s.startsWith('aidlc '));
 const helped = new Map<string, string[]>();
 /** The command names, each alias apart, that the help of `aidlc <words>` lists under `Commands:`; none for a leaf command. */
 async function commandsOf(words: string[]): Promise<string[]> {
@@ -100,7 +102,7 @@ describe('templates (Q14 packaging)', () => {
 
   test('T0-LOOP-COMMAND-VALIDATION acceptance 2: the check joins a wrapped span, reads an alias, stops at a leaf and names an invented command or subcommand [R1] [R2] [R3]', async () => {
     assert.deepEqual(aidlcSpans('`aidlc op\n  intent` beside `aidlc.ops.json`, `aidlc` and `git status`'), ['aidlc op intent']);
-    // A fence pairs with a fence of its own length, so the span after it is still read (R3 decision 1).
+    // A backtick run pairs with a run of its own length, so the span after a fence is still read (R3 decision 1).
     assert.deepEqual(aidlcSpans('`aidlc next`\n```sh\necho ok\n```\n``aidlc `x` card`` `aidlc doctors`'), ['aidlc next', 'aidlc `x` card', 'aidlc doctors']);
     // An unmatched backtick run is text, and a closing run is a whole run of the opening length (CommonMark code spans).
     for (const [text, want] of [['``aidlc a` b`', []], ['`aidlc c`` d`', ['aidlc c`` d']], ['``x` `aidlc y`', []]] as const) assert.deepEqual(aidlcSpans(text), want, text);
