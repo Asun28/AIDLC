@@ -122,3 +122,27 @@ test('T0-SPEC-UNIQUE-IDS non-goals: R01 and R1 are two ids, and an uncited requi
     assert.deepEqual(parsed.problems, [], second);
   }
 });
+
+test('T0-SPEC-ACCEPTANCE-CITATIONS acceptance 1', () => {
+  const uncited = (n: number) => `acceptance item ${n} cites no requirement; cite one as [R<n>]`;
+  const problemsOf = (section: string) => parseSpec(renderSpec({ ...spec, requirements: [store, 'R2. The service shall list each order.'], acceptance: ['x'] }).replace('- 1. x', section)).problems;
+  const cases: Array<[string, string[]]> = [
+    ['- 1. The order is stored. [R1]', []],
+    ['- 1. The order is stored. [R9]', ['acceptance cites R9 which is not declared']],
+    ['- 1. The order is stored.', [uncited(1)]],
+    ['- 1. The order is stored. [R1] [R9]', ['acceptance cites R9 which is not declared']],
+    ['- 3. The order is stored and listed. [R1] [R2]\n- 7. The order is kept.\n- 9. The order is listed. [R2]', [uncited(2)]],
+    ['- 1. The order is stored\n  and kept. [R1]', []],
+    ['- 1. The order is stored\nand kept. [R1]', []],
+    ['- 1. The order is stored within\n2.5 seconds. [R1]', []],
+    ['- 1. The order is stored\nafter step 4 - then kept. [R1]', []],
+    ['The order is stored\nand kept. [R1]\n  \t\nThe order is listed.', [uncited(2)]],
+    ['- 1. The order is stored. [R1]\n\n  The order is kept.', [uncited(2)]],
+    ['1) The order is stored. [R1]\n2. The order is kept.\n3) The order is listed.', [uncited(2), uncited(3)]],
+    ['+ The order is stored. [R1]\n* The order is kept.\n+ The order is listed.', [uncited(2), uncited(3)]],
+    ['- 1. The order is stored. [R1]\n  - The order is kept.', [uncited(2)]],
+    ['- 1. The order meets R1 (R1).', [uncited(1)]],
+    ['- 1. The order is stored and listed. [R1, R2]', [uncited(1)]],
+  ];
+  for (const [section, want] of cases) assert.deepEqual(problemsOf(section), want, section);
+});
