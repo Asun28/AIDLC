@@ -66,6 +66,9 @@ const SCANS: Case[] = [
   ['a scan check at its install step beside a job of a blank check', { gate: 'red', checks: [red(SCAN)], jobs: [scanAt(INSTALL), job(' ', 'Run x')] }, 'security', [SCAN]],
   ['a scan check at its install step beside a red check in progress', { gate: 'red', checks: [red(SCAN), { name: 'build', status: 'in_progress', conclusion: 'failure' }], jobs: [scanAt(INSTALL)] }, 'security', [SCAN, 'build']],
   ['a scan check at its install step beside a check that passed', { gate: 'red', checks: [red(SCAN), red('docs', 'success')], jobs: [scanAt(INSTALL)] }, 'security', [SCAN, 'docs']],
+  ['guard sweep: a scan check at its install step, job id 456x', { gate: 'red', checks: [red(SCAN)], jobs: [{ ...scanAt(INSTALL), job: '456x' }] }, 'security', [SCAN]],
+  ['guard sweep: a scan check at its install step numbered 1.5', { gate: 'red', checks: [red(SCAN)], jobs: [{ ...scanAt(INSTALL), step: { number: 1.5, name: INSTALL, conclusion: 'failure' } }] }, 'security', [SCAN]],
+  ['guard sweep: a scan check at its install step beside a check that passed in capitals', { gate: 'red', checks: [red(SCAN), red('docs', 'SUCCESS')], jobs: [scanAt(INSTALL)] }, 'security', [SCAN, 'docs']],
 ];
 SCANS.forEach((c) => parity('T0-CI-OBSERVATION-SCAN', c));
 const UNREAD: CiObservation = { gate: 'red', checks: [red(SCAN), red('build')], jobs: [scanAt(INSTALL), { ...job('build', null), job: '0789' }] };
