@@ -455,3 +455,40 @@ describe('T0-INIT-SCANNER-BASE: the scanner workflow covers the configured base'
     assert.equal(existsSync(path.join(dry, SCANNERS)), false);
   });
 });
+
+// Card T0-INIT-AIDLC-CI-BASE: the aidlc CI workflow init writes runs on pushes of the base its config names.
+describe('T0-INIT-AIDLC-CI-BASE: the aidlc CI push list covers the configured base', () => {
+  const template = readFileSync(path.join(root, 'templates', 'github', 'workflows', 'aidlc-ci.yml'), 'utf8');
+  const ci = (target: string): string => readFileSync(path.join(target, CI), 'utf8');
+
+  test('acceptance 1: on another base the push list holds main, master and the configured base, and nothing else changes [R1]', () => {
+    // 1.10 reads as a number unless quoted; the clone stands on work, so release/2.0 comes from the remote default.
+    const numeric = tempDir();
+    put(path.join(numeric, '.git', 'HEAD'), 'ref: refs/heads/1.10\n');
+    for (const [target, base] of [[repository('develop'), 'develop'], [cloneOf('release/2.0'), 'release/2.0'], [numeric, '1.10']] as const) {
+      assert.ok(initProject({ target }).created.includes(CI), base);
+      const expected = YAML.parse(template) as { on: Record<string, { branches: string[] }> };
+      expected.on['push']!.branches = ['main', 'master', base];
+      assert.deepEqual(YAML.parse(ci(target)), expected, base);
+    }
+  });
+
+  test('acceptance 2: on main, on master, and where no base is read, the workflow keeps the template bytes [R2]', () => {
+    for (const target of [repository('main'), repository('master'), tempDir()]) {
+      initProject({ target });
+      assert.equal(ci(target), template);
+    }
+  });
+
+  test('acceptance 3: on another base a held workflow keeps its bytes, and a dry run writes none [R4] [R5]', () => {
+    const held = repository('develop');
+    writeFileSync(path.join(held, 'package.json'), '{"devDependencies":{"aidlc":"*"}}');
+    writeFileSync(path.join(held, 'package-lock.json'), '{}');
+    put(path.join(held, CI), 'held\n');
+    assert.ok(initProject({ target: held }).skipped.includes(CI));
+    assert.equal(ci(held), 'held\n');
+    const dry = repository('develop');
+    assert.ok(initProject({ target: dry, dryRun: true }).created.includes(CI));
+    assert.equal(existsSync(path.join(dry, CI)), false);
+  });
+});
