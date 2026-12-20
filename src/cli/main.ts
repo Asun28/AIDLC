@@ -447,6 +447,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .action((dir: string | undefined, o: { force?: boolean; cardsDir: string; shipPath?: string; dryRun?: boolean; hooks: boolean; profile?: string; reviewerModel?: string }) => {
       // Card T0-INIT-SHIP-PATH-VALIDATION: a given ship path is checked before anything is written, since the config refuses any other.
       const shipPath = o.shipPath === undefined ? undefined : (ProjectConfig.shape.shipPath.unwrap().options.find((p) => p === o.shipPath) ?? fail(`init: --ship-path must be scaffold, github or dry-run, not ${JSON.stringify(o.shipPath)}`));
+      // Card T0-INIT-CARDS-DIR-VALIDATION: the card registry is checked by the config schema before anything is written; an accepted value is passed on as given.
+      const cardsDir = ProjectConfig.shape.cardsDir.safeParse(o.cardsDir);
+      if (!cardsDir.success) fail(`init: --cards-dir ${cardsDir.error.issues.map((i) => i.message).join('; ')}, not ${JSON.stringify(o.cardsDir)}`);
       // The same relative path holds from src/cli/main.ts and dist/cli/main.js.
       const target = dir === undefined ? (g().cwd ?? process.cwd()) : fileArg(dir, '[dir]');
       const hookEntry = fileURLToPath(new URL('../../bin/aidlc-hook.js', import.meta.url));
