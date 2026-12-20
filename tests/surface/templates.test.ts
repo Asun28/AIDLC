@@ -109,7 +109,7 @@ describe('templates (Q14 packaging)', () => {
     // A fenced block is not read, up to its closing fence or the end of the text (CommonMark fenced code blocks; R3 decision 2).
     for (const [text, want] of [['`aidlc next`\n~~~sh\necho `\n~~~\n`aidlc doctors`', ['aidlc next', 'aidlc doctors']], ['```\necho `\n````\n`aidlc doctors`\n```\nx\n```', ['aidlc doctors']]] as const) assert.deepEqual(aidlcSpans(text), want, text);
     for (const text of ['````\n```\n`aidlc a`\n````', '~~~\n```\n`aidlc a`\n~~~', '~~~\n~~~ x\n`aidlc a`\n~~~', '~~~\n`aidlc a`', '~~~\n    ~~~\n`aidlc a`', '~~~\nx ~~~\n`aidlc a`', '   ~~~\n`aidlc a`']) assert.deepEqual(aidlcSpans(text), [], text);
-    for (const text of ['``\n`aidlc a`', '    ~~~\n`aidlc a`', '```aidlc a```', 'x ~~~\n`aidlc a`']) assert.deepEqual(aidlcSpans(text), ['aidlc a'], text);
+    for (const text of ['``\n`aidlc a`', '    ~~~\n`aidlc a`', '```aidlc a```', 'x ~~~\n`aidlc a`', '~~~\n  ~~~ \n`aidlc a`']) assert.deepEqual(aidlcSpans(text), ['aidlc a'], text);
     for (const span of ['aidlc op intent', 'aidlc card ship <id>', 'aidlc next --goal <id>', 'aidlc review r3 status']) assert.equal(await unregistered(span), undefined, span);
     // `directive` begins a wrapped description line of the top-level help, never a command entry.
     for (const [span, named] of [['aidlc task-loop <id>', 'task-loop'], ['aidlc card launch <id>', 'card launch'], ['aidlc directive', 'directive']] as const) assert.equal(await unregistered(span), named, span);
