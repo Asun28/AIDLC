@@ -746,6 +746,27 @@ describe('GitHubShipPath required checks and config (T1-LOOP-GATES R8)', () => {
     assert.deepEqual(outputLines(many).filter((l) => l.startsWith('[CI-GATE-LOG]')), ['[CI-GATE-LOG] actions/runs/10/job/20', '[CI-GATE-LOG] actions/runs/11/job/21', '[CI-GATE-LOG] actions/runs/12/job/22']);
   });
 
+  test('T0-SHIP-CI-OBSERVATION acceptance 1: a red gate returns its red checks and each Actions job it read as records: names as GitHub gives them, run and job ids, the failed step and its printed lines [R1] [R2] [R3]', () => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const name = 'check [x] runs/2';
+    const { lines, r } = logged(f, job([{ ...CHECK_STEP, lines: FAILING_TEST }]), [actionsJob(name, 123, 456), { name: 'lint', status: 'completed', conclusion: 'failure' }]);
+    const step = { number: 2, name: 'Run npm run check', conclusion: 'failure' };
+    assert.deepEqual(r.ciObservation, { gate: 'red', checks: [{ name, status: 'completed', conclusion: 'failure' }, { name: 'lint', status: 'completed', conclusion: 'failure' }], jobs: [{ check: name, run: '123', job: '456', step, excerpt: lines }] });
+    const check = 'check (ubuntu-latest, 22)';
+    assert.deepEqual(logged(f, { ...job([CHECK_STEP]), record: { exitCode: 1, stderr: 'HTTP 404' } }).r.ciObservation?.jobs, [{ check, run: '123', job: '456', step: null }], 'an unreadable record');
+    assert.deepEqual(logged(f, { ...job([CHECK_STEP]), log: { exitCode: 1, stderr: 'HTTP 410' } }).r.ciObservation?.jobs, [{ check, run: '123', job: '456', step }], 'an unreadable log');
+  });
+
+  test('T0-SHIP-CI-OBSERVATION acceptance 2: a timeout returns its pending checks, a required check that never reported among them, and none after an unreadable read [R1] [R4] [R5]', () => {
+    const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
+    dirs.push(f.root);
+    const ship = (runs: Partial<ExecReceipt>) => new GitHubShipPath({ ...base(f), requiredChecks: ['build'], ciTimeoutMs: 0, runner: runnerWith({ 'gh api repos/o/r/commits': runs }) }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+    const pending = { name: 'test', status: 'in_progress', conclusion: null };
+    assert.deepEqual(ship({ stdout: JSON.stringify({ check_runs: [pending] }) }).ciObservation, { gate: 'timeout', checks: [pending, { name: 'build', status: 'absent', conclusion: null }], jobs: [] });
+    assert.deepEqual(ship({ exitCode: 1, stderr: 'gh: Server Error (HTTP 502)' }).ciObservation, { gate: 'timeout', checks: [], jobs: [] });
+  });
+
   test('T0-CI-RED-LOGS-2 acceptance 3: through the card runner, a failing test is a counted repair even with a network error in a later group of its step, a network failure is the rerun of the job run, and an unavailable log or an unknown step stops with STOP/ci', () => {
     const github = { requiredChecks: ['check (ubuntu-latest, 22)'], requireVerdict: false, ciTimeoutMs: 60_000, ciPollMs: 1 };
     const runs: Runs = [actionsJob('check (ubuntu-latest, 22)', 123, 456)];
