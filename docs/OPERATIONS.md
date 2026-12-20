@@ -291,6 +291,8 @@ At CHECKPOINT `aidlc next --json` shows the same `packet` as `aidlc release pack
 
 A production goal requests the staging and production stages. A delivered attempt with a succeeded `stage-verify` step passes both. Without that step the goal keeps `stage staging=pending` as missing and stays in CLOSE.
 
+A migration attempt stops for `capability` before its first deploy (card T0-MIGRATION-EVIDENCE-STOP, issue 1209). aidlc runs no `migration-apply` and reads no `migration-status`, so it has no evidence that a migration ran. `release next` saves the stop in PREPARE once the attempt lacks nothing, and before a deploy step whose operation the ledger does not hold. A deploy that the ledger holds still settles, a recovery still runs, and a missing binding still stops with `release-config`.
+
 Without `--by`, `aidlc authorize`, `aidlc plan approve` and `aidlc report --result approved` record the git identity of the repository as the approver (`git config user.email`, else `user.name`), and `user` when neither is set; no other command reads the git identity.
 
 A BREACH routes to RECOVER only with a `recovery` authorization (`aidlc authorize recovery --env production --ops rollback --recovery '{"eligibleBaseline":"v1.4.2","healthTrigger":"5xx>2%","procedure":"rollback","migrationCompatibility":"expand-only","windowMs":1800000,"owner":"oncall"}'`); the attempt closes as `recovered`, and the goal stops with `release-health` so a new candidate re-enters with fresh approval.
@@ -997,7 +999,7 @@ Pull request title (card T0-SHIP-PR-TITLE, issue 1054). When the GitHub ship pat
 | Reason | Meaning | Next action |
 |---|---|---|
 | `card` | card contract invalid, unmet dependency, or repair episode exhausted | fix the card or record cause/evidence; no new attempt from another session |
-| `capability` | a required control is missing (no reviewer backend, advisory ship could merge a defect) | configure the control (`gateRequired`, reviewer) or choose a blocking path |
+| `capability` | a required control is missing (no reviewer backend, advisory ship could merge a defect, no evidence that a migration ran) | configure the control (`gateRequired`, reviewer) or choose a blocking path; run and verify a migration outside aidlc under recorded owner authority |
 | `scope` | requested work leaves the accepted scope | amend the goal (`aidlc goal amend`) or split a successor card |
 | `risk` | secrets or license gates tripped, a red secret or security scan in CI, or a high-risk operation refused | remove the offending content or dependency; gates are never bypassed |
 | `frozen` | a frozen contract or schema would change | route the change through version review |

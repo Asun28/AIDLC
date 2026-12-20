@@ -1,0 +1,1 @@
+- T0-MIGRATION-EVIDENCE-STOP: `release next` stops a migration attempt for `capability` before its first deploy, because aidlc records no evidence that a migration ran (issue 1209).

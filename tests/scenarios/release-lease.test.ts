@@ -70,7 +70,7 @@ const approveProduction = (fx: Fx, goalId: string) => fx.controller.report({ goa
 function stored(fx: Fx, state: ReleaseState, overrides: Partial<ReleaseAttempt> = {}, card = 'T1-HELLO'): ReleaseAttempt {
   const target = overrides.target ?? 'staging';
   writeCard(fx, { id: card, title: 'print hello' });
-  const goalId = goalForCards(fx, [card], { target: target === 'production' ? 'production' : 'staging' }).id;
+  const goalId = goalForCards(fx, [card], { target: target === 'production' || target === 'migration' ? target : 'staging' }).id;
   const terminal = state === 'STOP' ? { stop: makeStop('release-health', 'staging deployment failed', 'diagnose', { at: T0, global: false }), disposition: 'failed' as const } : state === 'DONE' ? { disposition: 'delivered' as const } : {};
   const attempt = ReleaseAttempt.parse({ id: `rel-${goalId}-1`, goalId, generation: 0, target, environment: target, state, candidateDigest: 'c1', sourceSha: 's1', startedAt: T0, deadline: addMs(T0, 12 * HOUR_MS), updatedAt: T0, ...terminal, ...overrides });
   fx.store.saveRelease(attempt);
@@ -929,6 +929,8 @@ const deployWith = (fields: Partial<Op>) => opsWith((ops) => ops.map((o) => (o.r
 const stopOf = (reason: string, detail: string, nextAction: string, global = false, unresolvedOperations: string[] = []) => ({ reason, detail, nextAction, global, at: T0, unresolvedOperations });
 const REPAIR = 'diagnose; a repair card re-enters candidate preparation';
 const ESCALATE = 'escalate to the named owner with environment and data state';
+const MIGRATION_OPS = opsWith((ops) => [...ops, ...(['migration-status', 'migration-apply', 'backup-verify'] as const).map((role) => ({ ...ops[1]!, role, command: [`${role}-cmd`] }))]);
+const MIGRATION_STOP = stopOf('capability', 'aidlc runs no migration-apply and reads no migration-status, so it has no evidence that a migration ran; a migration attempt issues no deploy (issue 1209)', 'run and verify the migration outside aidlc under recorded owner authority');
 type StopRow = { attempt: ReleaseAttempt; extra?: Partial<Deps>; disposition: ReleaseAttempt['disposition']; stop: ReturnType<typeof stopOf>; healthResult?: ReleaseAttempt['healthResult']; narration?: string };
 const STOP_ROWS: ((fx: Fx) => StopRow)[] = [
   (fx) => {
@@ -965,6 +967,11 @@ const STOP_ROWS: ((fx: Fx) => StopRow)[] = [
     const attempt = stored(fx, 'APPLY', { target: 'production', steps: [{ name: 'apply-deploy', status: 'failed' }] });
     return { attempt, extra: { opsLoad: without('recover') }, disposition: 'failed', stop: stopOf('rollback-auth', detail, 'establish deployed/data state and hand off with the exact condition'), narration: `production apply failed: ${detail}` };
   },
+  (fx) => ({ attempt: stored(fx, 'PREPARE', { target: 'migration' }), disposition: 'failed', stop: stopOf('release-config', 'operation migration-status: NOT CONFIGURED; operation migration-apply: NOT CONFIGURED; operation backup-verify: NOT CONFIGURED', 'bind the required operations in aidlc.ops.json (see docs/DELIVERY-OPS.md); an inactive optional target does not require them') }),
+  (fx) => ({ attempt: stored(fx, 'PREPARE', { target: 'migration' }), extra: { opsLoad: MIGRATION_OPS }, disposition: 'failed', stop: MIGRATION_STOP }),
+  (fx) => ({ attempt: stored(fx, 'STAGE', { target: 'migration' }), disposition: 'failed', stop: MIGRATION_STOP }),
+  (fx) => ({ attempt: stored(fx, 'APPLY', { target: 'migration', environment: 'production' }), disposition: 'failed', stop: MIGRATION_STOP }),
+  (fx) => ({ attempt: stored(fx, 'STAGE', { target: 'migration' }), extra: { opsLoad: without('deploy') }, disposition: 'failed', stop: stopOf('release-config', 'operation deploy is NOT CONFIGURED', 'bind it in aidlc.ops.json') }),
 ];
 
 test('T0-RELEASE-STOP-ONE acceptance 1', async (t) => {
@@ -986,4 +993,14 @@ test('T0-RELEASE-STOP-ONE acceptance 2', () => {
   const source = readFileSync(path.join(import.meta.dirname, '..', '..', 'src', 'loop', 'release-runner.ts'), 'utf8');
   const matches = { state: source.match(/\bstate: 'STOP'/g), stop: source.match(/kind: 'stop', attemptId/g) };
   assert.deepEqual(matches, { state: ["state: 'STOP'"], stop: ["kind: 'stop', attemptId"] });
+});
+
+test('T0-MIGRATION-EVIDENCE-STOP acceptance 2: a migration attempt settles a deploy the ledger holds and runs its recovery', (t) => {
+  inFixture(t, (fx) => {
+    const staged = stored(fx, 'STAGE', { target: 'migration' });
+    record(fx, 1, { goalId: staged.goalId, idempotencyKey: `${staged.id}:stage-deploy:c1`, status: 'succeeded' });
+    const recovering = stored(fx, 'RECOVER', { target: 'migration', environment: 'production', disposition: 'recovered' }, 'T1-OTHER');
+    const kinds = [staged, recovering].map((a) => releaseRunner(fx).next(fx.goal(a.goalId), a).directive.kind);
+    assert.deepEqual([kinds, fx.ops.list().length], [['stage', 'recover'], 2]);
+  });
 });
