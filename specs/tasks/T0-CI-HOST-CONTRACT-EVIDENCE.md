@@ -102,6 +102,7 @@ docs/OPERATIONS.md, Ship gates, one paragraph, and the changelog fragment.
 
 ## Attempt evidence
 RED: commit 58859919; the new test file fails at load on the missing `REQUIRE_HOST_CONTRACTS` export. With the helper only, acceptance 2 fails on its first assertion.
+Behavioural RED (R3 decision 1): 58859919 plus a stub helper with the base behaviour, `t.skip(reason)` only, fails acceptance 1 at `assert.throws` (`Missing expected exception`) and acceptance 2 too.
 
 | Item | Proof | Result |
 |---|---|---|
