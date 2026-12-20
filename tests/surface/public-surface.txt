@@ -245,6 +245,7 @@ checkAdmission
 checkMigrationOrdering
 classRepairText
 classifyCiFailure
+classifyCiObservation
 classifyEars
 classifyRequest
 classifyShipOutput
