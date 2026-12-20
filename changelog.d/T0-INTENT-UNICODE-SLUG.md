@@ -1,0 +1,1 @@
+- T0-INTENT-UNICODE-SLUG: `aidlc intent new` gives a title with a letter or a number but no ASCII slug the slug `intent-` and 12 hex digits of its SHA-256, so two such titles get two files (issue 1304).

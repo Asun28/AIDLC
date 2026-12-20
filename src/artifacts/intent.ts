@@ -5,6 +5,7 @@
  * users and systems, Constraints, Open questions. The product owner merges or closes.
  * Findings from Stage 6 (Maintain) re-enter the loop as intent.md too.
  */
+import { createHash } from 'node:crypto';
 import { renderFrontMatter, splitFrontMatter } from './frontmatter.ts';
 
 export interface Intent {
@@ -24,12 +25,16 @@ export interface Intent {
   evidence?: string[];
 }
 
+/** The ASCII slug of `text`; with none, `intent-` and a digest of the title when it holds a letter or a number, else `intent`. */
 export function slugify(text: string): string {
-  return text
+  const slug = text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
-    .slice(0, 60) || 'intent';
+    .slice(0, 60);
+  if (slug) return slug;
+  const title = text.trim().normalize('NFC');
+  return /[\p{L}\p{N}]/u.test(title) ? `intent-${createHash('sha256').update(title).digest('hex').slice(0, 12)}` : 'intent';
 }
 
 export function renderIntent(intent: Intent): string {

@@ -100,3 +100,46 @@ npm run typecheck && node --test tests/surface/intent.test.ts tests/surface/inci
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1304/` on 449b5e81: `repro.txt` (the issue's reproduction), `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (U1 to U10, by `mutants.mjs` over `mutants-list.mjs`), `digest.mjs` and `digest2.mjs` (the expected digests), `validate.txt`, `impact.txt` and `proto.diff`.
+
+## PR summary
+### What
+`aidlc intent new` gave every title with no ASCII letter or digit the slug `intent`. Now `登录超时` writes `intent/intent-31022ecf6c69.md`, and `同步失败` gets a file of its own.
+### Why / Intent
+Issue 1304: the second CJK title exited 1 with `intent/intent.md exists`. A transliteration was not taken: it needs a new dependency.
+### How / Behaviour
+`slugify` in `src/artifacts/intent.ts` keeps its ASCII slug. When that slug is empty and the trimmed NFC title holds a Unicode letter or number, it returns `intent-` and 12 hex digits of its SHA-256.
+### System impact
+CLI/API/state compatibility: no command, option or exit code changes. An existing `intent/intent.md` stays; ASCII titles keep their slug.
+Performance and resource lifetime: one SHA-256 of the title. No new file, process or lock.
+Concurrency and locking: Not applicable: `slugify` is a pure function.
+### Security
+Permissions and trust boundaries: unchanged.
+Untrusted input: the title reaches the file name only as hex digits or the ASCII slug.
+Secrets and personal data: none.
+Dependency changes: none; `node:crypto` is built in.
+### Tests and review
+`tests/surface/intent.test.ts` acceptance 1 checks 14 titles against digests computed outside the code. Acceptance 2 runs the CLI in a new repository.
+Failure cases: a repeated CJK title exits 1 and leaves its file unchanged; punctuation-only titles keep `intent`.
+Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite.
+### Risk
+Low: one fallback branch of one pure function.
+Failure and detection: a wrong slug shows as a wrong `intent/` file name.
+Rollback and state recovery: revert the commit; written intent files stay valid.
+### Ownership
+Card T0-INTENT-UNICODE-SLUG, goal g-20261220114344-499b06, issue 1304.
+### Docs
+`changelog.d/T0-INTENT-UNICODE-SLUG.md`. No other document names the fallback slug.
+
+## Attempt evidence
+RED on d41aba52 (tests only, base 4098683f): acceptance 1 fails at `deepStrictEqual` with the digest rows `intent`; acceptance 2 fails at the status of `同步失败` (1, expected 0).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-INTENT-UNICODE-SLUG acceptance 1` | pass |
+| 2 | `T0-INTENT-UNICODE-SLUG acceptance 2` | pass |
+| 3 | DoD; `git diff origin/main...HEAD -U0 -- tests/` adds lines only | pass |
+| 4 | U1-U10 applied alone: each fails the items the Mutants table names | pass |
+| 5 | the ASCII slug chain is the 449b5e81 expression; one changelog line | reviewer |
+| 6 | `npm run typecheck` in the DoD | pass |
+
+Guard sweep: trim (U1), NFC (U2), `\p{N}` (U3), the letter-or-number test (U4), `.slice(0, 12)` (U5), `if (slug)` (U6, U7), case kept (U9), ASCII slug before NFC (U10); each loosened form fails acceptance 1 or 2.
