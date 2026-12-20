@@ -513,9 +513,12 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--surface <paths>', 'comma-separated affected surfaces')
     .option('--intent <file>', 'intent file (relative to the main checkout) whose open questions PLAN lists for T1/T2')
     .action((text: string[], o: { size?: RequestSize; target?: DeliveryTarget; card?: string; issue?: string; bugEvidence?: boolean; limitHours?: string; surface?: string; intent?: string }) => {
+      // Card T0-CLI-LIMIT-HOURS-VALIDATION: a given limit is checked before anything is written; intake ignores NaN and 0.
+      const limitMs = Number(o.limitHours) * 3600 * 1000;
+      if (o.limitHours !== undefined && !(limitMs >= 1 && limitMs < Infinity)) fail(`goal new: --limit-hours must be a positive number of hours, at least 1 ms, not ${JSON.stringify(o.limitHours)}`);
       const c = ctx(g());
       const request = { text: text.join(' '), source: o.bugEvidence ? ('bug-evidence' as const) : o.card ? ('card' as const) : o.issue ? ('issue' as const) : ('natural-language' as const), ref: o.card ?? (o.issue ? `#${o.issue}` : undefined), explicitSize: o.size, explicitTarget: o.target, affectedSurfaces: o.surface ? o.surface.split(',').map((s) => s.trim()) : [] };
-      const created = c.controller.createGoal(request, { hasBugEvidence: o.bugEvidence, userLimitMs: o.limitHours ? Number(o.limitHours) * 3600 * 1000 : undefined, cards: o.card ? [o.card] : undefined, knownIssueNumbers: o.issue ? [Number(o.issue)] : undefined, intentRef: o.intent });
+      const created = c.controller.createGoal(request, { hasBugEvidence: o.bugEvidence, userLimitMs: o.limitHours !== undefined ? limitMs : undefined, cards: o.card ? [o.card] : undefined, knownIssueNumbers: o.issue ? [Number(o.issue)] : undefined, intentRef: o.intent });
       const directive = c.controller.next(created.id);
       out(c, { goal: created.id, routing: created.routing, deadline: created.deadlines.goalDeadline, directive }, () => `${formatRouting(created.routing)}\ngoal ${created.id} deadline ${created.deadlines.goalDeadline}\nnext: ${directive.kind} — ${directive.narration}`);
     });

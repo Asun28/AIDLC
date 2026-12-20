@@ -102,7 +102,7 @@ The hook settings run these guards on Claude Code tool calls; [Hooks](docs/OPERA
 
 ## Limits
 
-Values are defaults. A shorter admission limit, set with `aidlc goal new --limit-hours` or `userLimitMs` in `aidlc.config.json`, wins.
+Values are defaults. A shorter admission limit, set with `aidlc goal new --limit-hours` or `userLimitMs` in `aidlc.config.json`, wins. `--limit-hours` takes a positive number of hours of at least 1 ms. `aidlc goal new` refuses any other value, a blank one included, and writes no goal.
 
 | Limit | Value | Where |
 |---|---|---|
