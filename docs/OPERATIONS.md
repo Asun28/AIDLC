@@ -293,6 +293,8 @@ A production goal requests the staging and production stages. A delivered attemp
 
 A migration attempt stops for `capability` before its first deploy (card T0-MIGRATION-EVIDENCE-STOP, issue 1209). aidlc runs no `migration-apply` and reads no `migration-status`, so it has no evidence that a migration ran. `release next` saves the stop in PREPARE once the attempt lacks nothing, and before a deploy step whose operation the ledger does not hold. A deploy that the ledger holds still settles, a recovery still runs, and a missing binding still stops with `release-config`.
 
+`aidlc next` stops a migration goal for `capability` when the release attempt of its generation is delivered, and the directive of `release-result` is that stop (card T0-MIGRATION-CREDIT-WITHHELD, issue 1209). The stop names the attempt and the missing `migration-apply` and `migration-status` results. The attempt keeps its state and disposition, and the migration stage keeps its stored status.
+
 Without `--by`, `aidlc authorize`, `aidlc plan approve` and `aidlc report --result approved` record the git identity of the repository as the approver (`git config user.email`, else `user.name`), and `user` when neither is set; no other command reads the git identity.
 
 A BREACH routes to RECOVER only with a `recovery` authorization (`aidlc authorize recovery --env production --ops rollback --recovery '{"eligibleBaseline":"v1.4.2","healthTrigger":"5xx>2%","procedure":"rollback","migrationCompatibility":"expand-only","windowMs":1800000,"owner":"oncall"}'`); the attempt closes as `recovered`, and the goal stops with `release-health` so a new candidate re-enters with fresh approval.

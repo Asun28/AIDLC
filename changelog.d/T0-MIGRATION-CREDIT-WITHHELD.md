@@ -1,0 +1,1 @@
+- T0-MIGRATION-CREDIT-WITHHELD: `aidlc next` stops a migration goal for `capability` when its release attempt is delivered and passes no migration stage, because aidlc holds no migration evidence (issue 1209).

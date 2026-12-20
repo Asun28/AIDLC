@@ -103,7 +103,7 @@ State meanings:
 | RUN | dispatching ready cards, at most two workers | all required cards closed |
 | WAIT | child result, provider hold or dependency pending | evidence permits progress |
 | VERIFY_ARC | integrated acceptance on the final SHA | `arc-verified` or one bounded repair cycle |
-| DELIVER | opt-in package, staging, production or migration attempt | requested target verified |
+| DELIVER | opt-in package, staging, production or migration attempt | requested target verified; a delivered migration attempt verifies nothing and stops the goal for `capability` (card T0-MIGRATION-CREDIT-WITHHELD) |
 | CLOSE | closure predicates (status, doc sync, findings, evidence, cleanup, lessons, follow-up issue) | all verified |
 | DONE / STOP | terminal; late wakeups do no new work | DONE: never; STOP: a recorded deadline extension, finding ruling or card continuation re-admits it through `CARDS` within its generation; `resume` links a new generation, on a DONE goal only with a revision; a stopped goal resumes in `PLAN` with no card, else in `CARDS`, so projection validation and the T2 plan checkpoint precede any dispatch (card T0-RESUME-GATES) |
 

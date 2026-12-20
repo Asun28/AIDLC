@@ -531,6 +531,11 @@ export class GoalController {
     let attempt = this.store.listReleases(goal.id).find((a) => a.generation === goal.generation && !['DONE', 'STOP'].includes(a.state));
     const done = this.store.listReleases(goal.id).find((a) => a.generation === goal.generation && a.state === 'DONE' && a.disposition === 'delivered');
     if (done) {
+      // aidlc holds no migration evidence (card T0-MIGRATION-CREDIT-WITHHELD): the goal stops, and the attempt and the stages stay as stored.
+      if (goal.target === 'migration') {
+        const g = this.persistStop(goal, makeStop('capability', `release attempt ${done.id} is delivered with no migration-apply or migration-status result, so aidlc has no evidence that a migration ran (issue 1209)`, 'run and verify the migration outside aidlc under recorded owner authority', { at: now, global: false }));
+        return Directive.parse({ kind: 'stop', ...this.baseOf(g), stop: g.stop, narration: g.stop!.detail });
+      }
       const next = transitionGoal(goal, 'CLOSE', now, { deliveryVerified: true });
       // A production goal requests staging too (`stagesForTarget`), and its attempt verifies staging before the CHECKPOINT.
       const stagingVerified = done.target === 'production' && done.steps.some((s) => s.name === 'stage-verify' && s.status === 'succeeded');
