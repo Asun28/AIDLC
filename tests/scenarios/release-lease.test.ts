@@ -955,6 +955,16 @@ const STOP_ROWS: ((fx: Fx) => StopRow)[] = [
     return { attempt, disposition: 'failed', stop: stopOf('time', 'reconciliation grace expired with UNKNOWN release operations', 'hand off environment and operation ids to the named owner', true, [id]) };
   },
   (fx) => {
+    const attempt = stored(fx, 'STAGE', { deadline: addMs(T0, 1) });
+    const leases = new (class extends LeaseStore {
+      override update(key: string, change: (existing: Lease | undefined) => Lease | undefined): Lease | undefined {
+        if (key === `release-attempt:${attempt.id}`) fx.clock.now = attempt.deadline;
+        return super.update(key, change);
+      }
+    })(fx.paths.leases);
+    return { attempt, extra: { leases, runner: (command) => assert.fail(`no command runs: ${command}`) }, disposition: 'failed', stop: stopOf('time', `attempt deadline ${attempt.deadline} reached before stage-deploy was issued`, 'hand off with the existing evidence; an extension must be explicit and recorded (aidlc goal extend)') };
+  },
+  (fx) => {
     const attempt = stored(fx, 'STAGE');
     const id = record(fx, 1, { goalId: attempt.goalId, kind: 'rollback', idempotencyKey: `${attempt.id}:stage-deploy:c1`, status: 'succeeded' });
     return { attempt, disposition: 'failed', stop: stopOf('audit', `ledger operation ${id} of kind rollback carries the key of release step stage-deploy, whose operation is of kind deploy`, 'reconcile the ledger record by hand; the release step is not issued again') };
@@ -1002,6 +1012,15 @@ test('T0-MIGRATION-EVIDENCE-STOP acceptance 2: a migration attempt settles a dep
     const recovering = stored(fx, 'RECOVER', { target: 'migration', environment: 'production', disposition: 'recovered' }, 'T1-OTHER');
     const kinds = [staged, recovering].map((a) => releaseRunner(fx).next(fx.goal(a.goalId), a).directive.kind);
     assert.deepEqual([kinds, fx.ops.list().length], [['stage', 'recover'], 2]);
+  });
+});
+
+test('T0-RELEASE-DEPLOY-ADMISSION acceptance 3: at the attempt deadline a deploy the ledger holds settles and a recovery runs', (t) => {
+  inFixture(t, (fx) => {
+    const staged = stored(fx, 'STAGE', { deadline: T0 });
+    record(fx, 1, { goalId: staged.goalId, idempotencyKey: `${staged.id}:stage-deploy:c1`, status: 'succeeded' });
+    const recovering = stored(fx, 'RECOVER', { target: 'production', environment: 'production', disposition: 'recovered', deadline: T0 }, 'T1-OTHER');
+    assert.deepEqual([[staged, recovering].map((a) => releaseRunner(fx).next(fx.goal(a.goalId), a).directive.kind), fx.ops.list().map((o) => o.kind).sort()], [['stage', 'recover'], ['deploy', 'rollback']]);
   });
 });
 

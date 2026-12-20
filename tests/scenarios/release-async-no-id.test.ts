@@ -85,7 +85,7 @@ for (const command of ['status-cmd', 'deploy-cmd']) {
       const s = staged(t, 'ok id=dep1', 'running');
       if (command === 'status-cmd') s.call();
       s.jumpAt[command] = addMs(s.graceEnd, 1);
-      const end = s.call(addMs(s.graceEnd, -1));
+      const end = s.call(addMs(s.deadline, -1));
       assert.deepEqual([end.directive.kind, end.attempt.stop?.reason, end.attempt.stop?.unresolvedOperations, deploys(s.calls)], ['stop', 'time', [s.op().id], 1]);
     });
   });
