@@ -5,6 +5,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFixture, writeCard, driveCardToDone, goalForCards, T0 } from './_harness.ts';
+import { validateRegistry } from '../../src/artifacts/card.ts';
 
 /** The CLI from the sources (what `npm run dev` runs), never a compiled build that may be stale. */
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
@@ -267,6 +268,36 @@ test('a projected card missing from the registry that an open projected card dep
       assert.match(held.narration, /restore each card file in specs\/tasks.*aidlc goal amend/);
       writeFileSync(a, valid);
       assert.deepEqual(fx.controller.next(goal.id), before, 'restoring the file resumes the goal');
+    } finally {
+      fx.cleanup();
+    }
+  }
+});
+
+test('a listed card missing from the registry is closed by its merge-verified run of this goal that is not stopped, so its dependent runs; a stopped run, an unlisted card, an unmerged run and a present card in CLOSE keep their directive (issue 1260)', () => {
+  for (const variant of ['merged', 'merged-close', 'stopped', 'unlisted', 'unmerged', 'close'] as const) {
+    const fx = makeFixture();
+    try {
+      const a = writeCard(fx, { id: 'T1-A', title: 'a', allowPaths: ['src/a.ts'] });
+      writeCard(fx, { id: 'T1-B', title: 'b', dependsOn: ['T1-A'], allowPaths: ['src/b.ts'] });
+      const goal = goalForCards(fx, ['T1-A', 'T1-B'], { size: 'T1' });
+      const build = () => [1, 2].reduce((run) => fx.runner().next(fx.goal(goal.id), fx.card('T1-A'), run).run, fx.controller.ensureCardRun(fx.goal(goal.id), 'T1-A'));
+      if (variant === 'unmerged') build();
+      else if (variant.endsWith('close')) fx.runner().next(fx.goal(goal.id), fx.card('T1-A'), fx.runner().recordAttempt(fx.goal(goal.id), fx.card('T1-A'), build(), { outcome: 'success', dodReceipt: 'dod:T1-A', redReceipt: 'red:T1-A', candidateSha: 'sha-t1-a' }));
+      else driveCardToDone(fx, goal.id, 'T1-A');
+      const before = fx.controller.next(goal.id);
+      if (variant !== 'close') rmSync(a);
+      if (variant === 'unlisted') fx.store.saveGoal({ ...fx.goal(goal.id), cards: ['T1-B'] });
+      const stop = () => fx.controller.report({ goalId: goal.id, generation: 0, result: 'card-result', cardId: 'T1-A', data: { state: 'STOP', stop: { reason: 'capability', detail: 'no reviewer backend', nextAction: 'configure the reviewer', global: false, at: T0 } } }).directive;
+      const d = variant === 'stopped' ? stop() : fx.controller.next(goal.id);
+      const runA = fx.store.getCardRun(goal.id, 'T1-A');
+      assert.deepEqual([runA?.state, runA?.mergeVerified], variant === 'unmerged' ? ['BUILD', false] : [variant.endsWith('close') ? 'CLOSE' : variant === 'stopped' ? 'STOP' : 'DONE', true], `${variant}: the run evidence of T1-A`);
+      const got = d.kind === 'run-card' ? d.cardId : d.kind === 'stop' ? d.stop?.reason : d.kind === 'wait' ? d.on : d.kind;
+      assert.equal(got, { merged: 'T1-B', 'merged-close': 'T1-B', stopped: 'capability', unlisted: 'card', unmerged: 'registry:T1-A', close: 'T1-A:CLOSE' }[variant], `${variant}: ${d.narration}`);
+      if (!variant.startsWith('merged')) continue;
+      if (variant === 'merged') assert.deepEqual(d, before, 'the directive of the goal with the file present');
+      assert.match(fx.controller.writeBoard(fx.goal(goal.id)), /^- \*\*Arc\*\*: verdict=dispatch workers=\d+ wave=T1-B ready=T1-B$/m, 'aidlc board shows the arc that aidlc next decided');
+      assert.ok(validateRegistry(fx.registry()).get('T1-B')?.some((f) => f.message === 'depends_on T1-A does not resolve'), 'aidlc cards validate still reports the missing card');
     } finally {
       fx.cleanup();
     }
