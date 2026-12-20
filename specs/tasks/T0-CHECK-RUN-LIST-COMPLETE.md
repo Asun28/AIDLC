@@ -1,7 +1,7 @@
 ---
 id: T0-CHECK-RUN-LIST-COMPLETE
 title: "A check-run read fails on 50 full pages or on a row that is not a check-run object, so the ship gate never merges on it (issue 1257)"
-status: todo
+status: merged
 branch: T0-CHECK-RUN-LIST-COMPLETE
 worktree: D:\wt\AIDLC\T0-CHECK-RUN-LIST-COMPLETE
 allow_paths:
@@ -73,42 +73,3 @@ npm run typecheck && node --test tests/infra/gh.test.ts tests/infra/github-ship.
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on 33ce896d items 1 and 2 fail.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2 | RED at b65d5bc9 (base 02361028): both new tests | fail: no throw on 50 full pages; no unreadable read |
-| 1 to 3, 6 | the DoD after the fix | exit 0; typecheck clean; 173 tests, 173 pass |
-| 4 | the 15 hygiene mutants, each applied alone to `gh.ts`, then restored | each fails item 1, and M1 to M4 also fail item 2 |
-| 5 | the diff of both docs and the fragment | for R3 |
-
-Guard sweep: the row guard (M1), the page limit (M2 to M4), each schema field (M5 to M12), the nullable `app` and `details_url` (M13, M14) and the unchanged rows (M15) each fail a new test when loosened. The 97 test files that read either document pass (2797 tests, 0 fail).
-
-## PR summary
-### What
-A check-run read fails on 50 full pages or on a row that is not a check-run object. The ship gate then waits instead of merging.
-### Why / Intent
-Issue 1257. Before, 50 full pages came back as the whole list, and rows were not checked. The gate could judge a partial or malformed list.
-### How / Behaviour
-`GhProbe.checkRuns` checks each row against a zod schema of `CheckRun` and returns the rows unchanged. Page 50 when full throws, and page 51 is never read. Both errors use the `gh api <url>: <reason>` form.
-### System impact
-CLI/API/state compatibility: `github-ship.ts` does not change; its catch already treats a throw as an unreadable read.
-Performance and resource lifetime: Not applicable: one schema check for each row; no new process or file.
-Concurrency and locking: Not applicable: no lock or write.
-### Security
-Permissions and trust boundaries: Not applicable: no new path.
-Untrusted input: GitHub check-run rows are now validated before the gate reads them.
-Secrets and personal data: Not applicable: the error names only the API URL and a row index.
-Dependency changes: Not applicable: zod is already a dependency.
-### Tests and review
-`gh.test.ts` acceptance 1 covers the page limit, 13 bad rows and valid rows kept deep-equal. `github-ship.test.ts` acceptance 2 covers a timeout and a later merge.
-Failure cases: 15 mutants each fail a new test.
-Evidence and verification limits: the DoD passed on Windows. CI runs the full suite.
-### Risk
-Low: exactly 5,000 check runs now fail closed, a non-goal of the card.
-Failure and detection: the gate prints `[CI-GATE-WAIT]` or `[CI-GATE-TIMEOUT]` with the cause.
-Rollback and state recovery: revert the commit; no state is stored.
-### Ownership
-Card T0-CHECK-RUN-LIST-COMPLETE, issue 1257.
-### Docs
-`docs/ARCHITECTURE.md` (`gh.ts`), `docs/OPERATIONS.md` (requiredChecks) and the changelog fragment.
