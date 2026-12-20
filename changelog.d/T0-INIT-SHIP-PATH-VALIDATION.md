@@ -1,0 +1,1 @@
+- T0-INIT-SHIP-PATH-VALIDATION (issue 1300): `aidlc init` refuses a `--ship-path` other than `scaffold`, `github` or `dry-run`, a blank one included, before it writes anything.
