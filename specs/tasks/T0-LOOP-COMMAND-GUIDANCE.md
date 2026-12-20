@@ -1,7 +1,7 @@
 ---
 id: T0-LOOP-COMMAND-GUIDANCE
 title: "The aidlc-loop skill ships and runs Tier S cards through `aidlc card next <id>` and names no `task-loop` or `aidlc card ship` (issue 1290)"
-status: todo
+status: merged
 branch: T0-LOOP-COMMAND-GUIDANCE
 worktree: D:\wt\AIDLC\T0-LOOP-COMMAND-GUIDANCE
 allow_paths:
@@ -89,47 +89,3 @@ npm run typecheck && node --test tests/surface/templates.test.ts tests/surface/c
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1290/`, Windows 11, Node 22.23.1: `red-1.txt`, `green-1.txt`, `dod-1.txt`, `mutants-1.txt` (script `s/mutants-1.sh`), `validate-1.txt`, prototype `proto-1.diff`, Codex round answers `answer-1-<n>.txt`.
-
-## PR summary
-### What
-The aidlc-loop skill now names `aidlc card next <id>` as the ship step and as the Tier S / scaffold-core path. It no longer names `task-loop` or `aidlc card ship`.
-### Why / Intent
-Issue 1290: no `task-loop` skill or command ships, and `aidlc card ship` is a scaffold-only phase wrapper. Every ship path ships inside `card next` SHIP. Raising the byte cap of `card-loop.md` was not taken; it is an owner decision.
-### How / Behaviour
-`card-loop.md` replaces its PREPARE and SHIP sentences and shortens two others to stay within 6500 bytes. `arc.md` replaces its Tier S line. Both copies, `templates/claude/` and `.claude/`, change the same way.
-### System impact
-CLI/API/state compatibility: no command, option, exit code or record changes; only skill text changes.
-Performance and resource lifetime: Not applicable: no code changes.
-Concurrency and locking: Not applicable: no code changes.
-### Security
-Permissions and trust boundaries: unchanged.
-Untrusted input: Not applicable: no new input.
-Secrets and personal data: none.
-Dependency changes: none.
-### Tests and review
-`tests/surface/templates.test.ts` adds acceptance 1. It reads both copies and asserts the three new sentences and no `task-loop` or `aidlc card ship` in the five files.
-Failure cases: six mutants, each applied alone, fail the test.
-Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite and the build.
-### Risk
-Low: skill text only; the cap, ASCII and mirror tests still pass.
-Failure and detection: a wrong sentence shows as a failure of acceptance 1 or of a pin test.
-Rollback and state recovery: revert the commit; no state changes.
-### Ownership
-Card T0-LOOP-COMMAND-GUIDANCE, goal g-20261220172049-ef716a, issue 1290.
-### Docs
-`changelog.d/T0-LOOP-COMMAND-GUIDANCE.md`. docs/OPERATIONS.md already calls `card ship` a scaffold phase command.
-
-## Attempt evidence
-RED on 985806f6 (test only, base a158613b): acceptance 1 fails at the R1 assertion (`templates\claude: card-loop.md ship step`), not at load. Both copies after GREEN: card-loop.md 6499 bytes, arc.md 4464.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `templates.test.ts` acceptance 1 | pass |
-| 2 | mutants G1 to G6, each applied alone (`_local/lanes/T0-LOOP-COMMAND-GUIDANCE/mutants.txt`) | 6 of 6 fail acceptance 1 |
-| 3 | cap and ASCII test, `mirror.test.ts`, `web-card-skills.test.ts`, no line changed | pass |
-| 4 | the other DoD tests, no line changed | pass |
-| 5 | reviewer check of the four shortened sentences | R3 |
-| 6 | fragment, `changelog-fragments.test.ts` | pass |
-| 7 | `npm run typecheck`, `check:tree` included | pass |
-
-Guard sweep (test guards): G4 kills dropping `aidlc card ship` from the absence regex; G5 kills dropping `task-loop`; removing the white-space collapse fails every wrapped sentence.
