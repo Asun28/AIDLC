@@ -1,0 +1,1 @@
+- T0-ARC-MISSING-MERGED-DEPENDENCY (issue 1260): A listed card missing from the card registry whose run in this goal is merge-verified and not stopped no longer blocks the cards that depend on it.
