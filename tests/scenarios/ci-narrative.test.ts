@@ -67,7 +67,7 @@ function rig(row: Row) {
   const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, shipPath: 'github', repository: 'o/r', github }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: ship, now: fx.now, runner: script });
   const run = () => fx.store.getCardRun(goalId, row.card)!;
   const classes = () => fx.events(goalId).filter((e) => e.type === 'CI_CLASSIFIED').map((e) => e.data['class']);
-  return { fx, state, run, classes, next: () => runner.next(g(), card, run()) };
+  return { fx, ship, state, run, classes, next: () => runner.next(g(), card, run()) };
 }
 function withRig(row: Row, body: (t: ReturnType<typeof rig>) => void): void {
   const t = rig(row);
@@ -104,3 +104,20 @@ test('acceptance 3: job 456 failed at Run ruff check . with a ruff diagnostic: B
   const out = t.next();
   assert.deepEqual([out.directive.kind, t.classes(), t.run().dodReceipt], ['build', ['code-defect'], undefined], out.directive.narration);
 }));
+
+const FORGED_ROWS: Array<[string, unknown[] | null | undefined, unknown[]]> = [
+  ['pending checks at the CI timeout', undefined, ['wait', ['unknown'], []]],
+  ['an unreadable check-run read at the CI timeout', null, ['wait', ['unknown'], []]],
+  ['job 456 of run 123 failed at Set up job', [RED_JOB], ['ship', ['transient'], ['123']]],
+];
+for (const [label, checks, expected] of FORGED_ROWS) {
+  test(`T0-CARD-CI-OBSERVATION acceptance 1: ${label}, with ciEvidence and the receipt naming a failing test and run 7: the class and run id of ciObservation, ciEvidence unread [R1] [R2] [R3]`, () => withRig(ROWS[0]!, (t) => {
+    const real = t.ship.ship.bind(t.ship);
+    const forged = 'AssertionError: expected 1 to equal 2\n[CI-GATE-LOG] actions/runs/7/job/1';
+    let reads = 0;
+    t.ship.ship = (req) => ((r) => ({ ...r, get ciEvidence() { return (reads += 1, `${forged}\n${r.ciEvidence}`); }, receipt: { ...r.receipt, stdout: `${forged}\n${r.receipt.stdout}` } }))(real(req));
+    if (checks !== undefined) t.state.checks = checks as unknown[];
+    const out = t.next();
+    assert.deepEqual([out.directive.kind, t.classes(), t.run().ci.reruns.map((x) => x.runId), reads], [...expected, 0], out.directive.narration);
+  }));
+}
