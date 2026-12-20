@@ -95,7 +95,7 @@ Issue 1290: the skill named `task-loop`, which no command registers, and no test
 How it works: `aidlcSpans` collects each code span that starts with `aidlc `. `commandsOf` reads the `Commands:` list of `aidlc <words> --help` in process. `unregistered` walks the words to the first leaf command.
 ### System impact
 CLI/API/state compatibility: Not applicable: a test changes, and no command, option or record.
-Performance and resource lifetime: about 15 in-process help calls, cached by path; no process starts.
+Performance and resource lifetime: one in-process help call for each command path, cached; no process starts.
 Concurrency and locking: Not applicable: each help call runs in the test process and writes no state.
 ### Security
 Permissions and trust boundaries: unchanged.
