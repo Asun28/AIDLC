@@ -92,7 +92,7 @@ In `_local/orch-2026-12-19/issue-1290/`, Windows 11, Node 22.23.1: `red-2.txt`, 
 ### Why / Intent
 Issue 1290: the skill named `task-loop`, which no command registers, and no test caught it. A handwritten command list was not taken; it would drift from the CLI.
 ### How / Behaviour
-How it works: `aidlcSpans` collects each code span that starts with `aidlc `. `commandsOf` reads the `Commands:` list of `aidlc <words> --help` in process. `unregistered` walks the words to the first leaf command.
+How it works: `aidlcSpans` collects each code span that starts with `aidlc `, its backtick runs paired by length as in CommonMark, so a fence hides no span. `commandsOf` reads the `Commands:` list of `aidlc <words> --help` in process. `unregistered` walks the words to the first leaf command.
 ### System impact
 CLI/API/state compatibility: Not applicable: a test changes, and no command, option or record.
 Performance and resource lifetime: one in-process help call for each command path, cached; no process starts.
@@ -104,7 +104,7 @@ Secrets and personal data: none.
 Dependency changes: none.
 ### Tests and review
 `templates.test.ts` adds acceptance 1 (the ten skill files) and acceptance 2 (the card's test cases).
-Failure cases: ten mutants, each applied alone, fail the test the card names.
+Failure cases: ten card mutants and five span-pattern guards (H1 to H5), each applied alone, fail the test the card names.
 Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite and the build.
 ### Risk
 Low: test only. A new `aidlc` span in a skill file must name a registered command path.
@@ -117,7 +117,7 @@ Not applicable: no loop behaviour changes, so no changelog fragment (non_goals).
 
 ## Attempt evidence
 RED on 5f2d68cb (test with the two stand-ins, base 9bd6e8b4): both tests fail at their first assertion, not at load (`templates\claude: SKILL.md names an aidlc command`; the wrapped span gives `[]`).
-GREEN on c7ec7f42; 67ba1486 drops a `.trim()` that no test could tell apart (the guard sweep).
+GREEN on c7ec7f42; 67ba1486 drops a `.trim()` that no test could tell apart. R3 decision 1 (F1, F2: a fence hid the next span): RED 2eabbd8f, fix and guard tests after it.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -128,4 +128,4 @@ GREEN on c7ec7f42; 67ba1486 drops a `.trim()` that no test could tell apart (the
 | 5 | the other 103 tests of `templates.test.ts`, no line changed | pass |
 | 6 | `npm run typecheck`, `check:tree` included | pass |
 
-Guard sweep: V1 to V8 loosen the check's guards. Equivalent: the list end `\n\n` (commander help ends at the list), the help status assertion (every call names listed commands) and the cache (speed only).
+Guard sweep: V1 to V8 and H1 to H5 (`guards2.txt`) loosen the guards, and each fails acceptance 2. Equivalent: the list end `\n\n` (commander help ends at the list), the help status assertion (every call names listed commands) and the cache (speed only).
