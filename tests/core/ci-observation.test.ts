@@ -3,20 +3,22 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { classifyCiFailure, classifyCiObservation, gateChecksPayload, gateStepPayload, type CiObservation } from '../../src/core/ci-policy.ts';
 
+type Options = Parameters<typeof classifyCiFailure>[2];
 /** The `ciEvidence` lines `GitHubShipPath` prints for `o`, with a step line for each job as for a record it read (src/delivery/github-ship.ts), classified as the card runner reads them. */
-function printed(o: CiObservation): ReturnType<typeof classifyCiFailure> {
+function printed(o: CiObservation, options: Options = {}): ReturnType<typeof classifyCiFailure> {
   const gate = `${o.gate === 'red' ? '[CI-GATE-RED]' : `[CI-GATE-TIMEOUT] ${o.checks.length} pending checks:`} ${gateChecksPayload(o.checks)}`;
   const lines = [gate, ...o.jobs.flatMap((j) => [`[CI-GATE-LOG] actions/runs/${j.run}/job/${j.job}${j.excerpt ? '' : ' log unavailable'}`, ...(j.excerpt ?? [])]), ...o.jobs.map((j) => `[CI-GATE-STEP] ${gateStepPayload(j.check, j.job, j.step)}`)];
-  return classifyCiFailure([{ name: 'ship-ci-gate', aggregate: true, conclusion: o.gate === 'red' ? 'failure' : 'timed_out', logExcerpt: lines.join('\n') }]);
+  return classifyCiFailure([{ name: 'ship-ci-gate', aggregate: true, conclusion: o.gate === 'red' ? 'failure' : 'timed_out', logExcerpt: lines.join('\n') }], undefined, options);
 }
 const red = (name: string, conclusion = 'failure') => ({ name, status: 'completed', conclusion });
 const job = (check: string, step: string | null, excerpt?: string[]) => ({ check, run: '123', job: '456', step: step === null ? null : { number: 2, name: step, conclusion: 'failure' }, ...(excerpt ? { excerpt } : {}) });
 /** Case `label` of `card`: the observation and its printed lines both get class `cls` and the same evidence, and its `failedJobs` are `failed`. */
-const parity = (card: string, [label, obs, cls, failed]: [string, CiObservation, string, string[]]) => test(`${card} acceptance 1: ${label} is ${cls}, as its printed lines are`, () => {
-  const [got, text] = [classifyCiObservation(obs), printed(obs)];
-  assert.deepEqual([got.class, text.class, got.evidence, got.failedJobs], [cls, cls, text.evidence, failed]);
+const parity = (card: string, [label, obs, cls, failed, options, printedCls = cls]: Case) => test(`${card} acceptance 1: ${label} is ${cls}; its printed lines are ${printedCls}`, () => {
+  const [got, text] = [classifyCiObservation(obs, options), printed(obs, options)];
+  assert.deepEqual([got.class, text.class, got.evidence, got.failedJobs], [cls, printedCls, text.evidence, failed]);
 });
-const CASES: Array<[string, CiObservation, string, string[]]> = [
+type Case = [string, CiObservation, string, string[], Options?, string?];
+const CASES: Case[] = [
   ['pending checks at the timeout, a name holding RUFF', { gate: 'timeout', checks: [{ name: 'T1-RUFF-LINT', status: 'in_progress', conclusion: null }], jobs: [] }, 'unknown', []],
   ['finished and pending checks at the timeout', { gate: 'timeout', checks: [red('a', 'success'), red('b', 'neutral'), red('c', 'skipped'), red('d'), { name: 'e', status: 'queued', conclusion: null }], jobs: [] }, 'unknown', ['d']],
   ['a red check and its failed step named for ruff, no excerpt', { gate: 'red', checks: [red('ruff')], jobs: [job('ruff', 'Run ruff check .')] }, 'unknown', ['ruff']],
@@ -31,3 +33,18 @@ const CASES: Array<[string, CiObservation, string, string[]]> = [
 CASES.forEach((c) => parity('T0-CI-OBSERVATION-CONTRACT', c));
 const RULE_ID: CiObservation = { gate: 'red', checks: [red('a'), red('b')], jobs: [job('a', 'Run a', ['RuleID:']), job('b', 'Run b', ['ok'])] };
 test('T0-CI-OBSERVATION-CONTRACT acceptance 2: `RuleID:` ending one excerpt is unknown with no evidence; on its printed lines the next job header completes a scanner hit', () => assert.deepEqual([classifyCiObservation(RULE_ID), printed(RULE_ID)].map((r) => [r.class, r.evidence]), [['unknown', []], ['security', ['security: RuleID:\n[CI-GATE-LOG]']]]));
+const POLICY: Case[] = [
+  ['a red check whose job failed at Set up job', { gate: 'red', checks: [red('build')], jobs: [job('build', 'Set up job')] }, 'transient', ['build']],
+  ['a startup_failure with no job record', { gate: 'red', checks: [red('build', 'startup_failure')], jobs: [] }, 'transient', ['build']],
+  ['a failed step listed in transientSteps', { gate: 'red', checks: [red('build')], jobs: [job('build', 'Run npm ci')] }, 'transient', ['build'], { transientSteps: ['Run npm ci'] }],
+  ['a startup_failure beside a pending check at the timeout', { gate: 'timeout', checks: [red('build', 'startup_failure'), { name: 'e2e', status: 'in_progress', conclusion: null }], jobs: [] }, 'transient', ['build']],
+  ['a project step beside a network error', { gate: 'red', checks: [red('build')], jobs: [job('build', 'Run npm test', ['socket hang up'])] }, 'unknown', ['build']],
+  ['a job whose listed step succeeded', { gate: 'red', checks: [red('build')], jobs: [{ ...job('build', null), step: { number: 1, name: 'Set up job', conclusion: 'success' } }] }, 'unknown', ['build']],
+  ['a second red check with no evidence', { gate: 'red', checks: [red('build'), red('lint')], jobs: [job('build', 'Set up job')] }, 'unknown', ['build', 'lint']],
+  ['a required skipped check beside a startup_failure', { gate: 'red', checks: [red('required', 'skipped'), red('build', 'startup_failure')], jobs: [] }, 'unknown', ['required', 'build']],
+  ['two red checks of one name and one job at Set up job', { gate: 'red', checks: [red('build'), red('build')], jobs: [job('build', 'Set up job')] }, 'unknown', ['build', 'build']],
+  ['a blank name with startup_failure', { gate: 'red', checks: [red(' ', 'startup_failure')], jobs: [] }, 'unknown', [' ']],
+  ['a completed red check with no conclusion, its job at Set up job', { gate: 'red', checks: [{ name: 'build', status: 'completed', conclusion: null }], jobs: [job('build', 'Set up job')] }, 'unknown', ['build']],
+  ['one red check with two job records, one at Set up job', { gate: 'red', checks: [red('build')], jobs: [job('build', 'Set up job'), { ...job('build', 'Run tests'), job: '789' }] }, 'unknown', ['build'], undefined, 'transient'],
+];
+POLICY.forEach((c) => parity('T0-CI-OBSERVATION-POLICY', c));
