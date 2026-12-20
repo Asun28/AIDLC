@@ -115,3 +115,12 @@ test('T0-ASYNC-DEPLOY-NO-ID acceptance 3: no statusLookup bound, a succeeded loo
     assert.deepEqual([deploys(s.calls), s.op().status], [1, 'succeeded']);
   });
 });
+
+test('T0-STATUS-LOOKUP-ID-BINDING acceptance 2: a lookup `status-cmd --latest` is not run, so the success it would print for dep2 never settles dep1', (t) => {
+  const base = opsConfigured({ asyncDeploy: true });
+  if (base.status !== 'configured') throw new Error('opsConfigured is configured');
+  const s = staged(t, 'ok id=dep1', 'dep2 succeeded', { ...base, config: { ...base.config, operations: base.config.operations.map((o) => (o.role === 'deploy' ? { ...o, statusLookup: ['status-cmd', '--latest'] } : o)) } });
+  s.call();
+  const second = s.call();
+  assert.deepEqual([waitOf(second.directive)[0], s.op().status, s.op().providerOperationId, s.op().error, s.calls], [`unknown:${s.op().id}`, 'UNKNOWN', 'dep1', 'status lookup not run: statusLookup has no {id} argument, so it cannot name the operation', ['deploy-cmd']], second.directive.narration);
+});
