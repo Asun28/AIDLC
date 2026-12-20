@@ -13,6 +13,7 @@ import { parseIntent } from '../../src/artifacts/intent.ts';
 import { templatesDir } from '../../src/scaffold/init.ts';
 import { cardFamily } from '../infra/card-family.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -20,9 +21,27 @@ const tpl = path.join(root, 'templates');
 
 /** Plan v5 §4: measured full-file caps for the five lazy modules (R40-R45, Q14). */
 const CAPS: Record<string, number> = { 'SKILL.md': 4500, 'card-loop.md': 6500, 'arc.md': 4500, 'release.md': 4500, 'migrate.md': 3000 };
-// RED stand-ins (card T0-LOOP-COMMAND-VALIDATION): BUILD replaces both with the check.
-const aidlcSpans = (_text: string): string[] => [];
-async function unregistered(_span: string): Promise<string | undefined> {
+/** Each inline code span of `text` that starts with `aidlc `, its white space collapsed (card T0-LOOP-COMMAND-VALIDATION). */
+const aidlcSpans = (text: string): string[] => [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.replace(/\s+/g, ' ').trim()).filter((s) => s.startsWith('aidlc '));
+const helped = new Map<string, string[]>();
+/** The command names, each alias apart, that the help of `aidlc <words>` lists under `Commands:`; none for a leaf command. */
+async function commandsOf(words: string[]): Promise<string[]> {
+  if (!helped.has(words.join(' '))) {
+    const help = await runCliInProcess([...words, '--help'], { cwd: root });
+    assert.equal(help.status, 0, help.stderr);
+    const list = /\nCommands:\n([\s\S]*?)(?:\n\n|$)/.exec(help.stdout)?.[1] ?? '';
+    helped.set(words.join(' '), [...list.matchAll(/^ {2}(\S+)/gm)].flatMap((m) => m[1]!.split('|')));
+  }
+  return helped.get(words.join(' '))!;
+}
+/** The words of `span` after `aidlc` through the first that names no registered command, read up to a leaf command; undefined when all are registered. */
+async function unregistered(span: string): Promise<string | undefined> {
+  const words = span.split(' ').slice(1);
+  for (let i = 0; i < words.length; i++) {
+    const names = await commandsOf(words.slice(0, i));
+    if (!names.length) return undefined;
+    if (!names.includes(words[i]!)) return words.slice(0, i + 1).join(' ');
+  }
   return undefined;
 }
 
