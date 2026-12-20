@@ -20,7 +20,7 @@ import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
 import { GitProbe } from '../probes/git.ts';
 import { GhProbe, GhProbeError, type CheckRun, type JobStep } from '../probes/gh.ts';
 import { nulList } from '../core/parse-guard.ts';
-import { gateChecksPayload, gateStepPayload } from '../core/ci-policy.ts';
+import { gateChecksPayload, gateStepPayload, type CiObservation } from '../core/ci-policy.ts';
 import { classifyShipOutput, encodeUntrusted, formatMergeToken, mergeTokenPath, readMergeTokenFile, readVerdictFile, thrownText, type PublishResult, type ShipPath, type ShipRequest, type ShipResult } from './ship.ts';
 import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
 import { cardWorktreePath } from './worktree.ts';
@@ -71,6 +71,8 @@ function lines(text: string): string[] {
   return text.split(/\r?\n/).filter((l) => l.trim() !== '').map(encodeUntrusted);
 }
 
+/** A check run as an observation records it (card T0-SHIP-CI-OBSERVATION): its name, status and conclusion. */
+const checkOf = ({ name, status, conclusion }: { name: string; status: string; conclusion: string | null }) => ({ name, status, conclusion });
 /** The repository, run and job a GitHub Actions check run's details URL names (T0-CI-RED-LOGS). */
 const ACTIONS_JOB = /^https:\/\/github\.com\/([^/\s]+\/[^/\s?#]+)\/actions\/runs\/(\d+)\/job\/(\d+)(?:[?#]\S*)?$/;
 const CI_LOG_JOBS = 3;
@@ -451,11 +453,11 @@ export class GitHubShipPath implements ShipPath {
     // encoded exactly once here, so no detail can form a sentinel, a resume marker or a merge diagnostic; the CI gate
     // lines are the one verbatim detail (their JSON already carries encoded names and is decoded by the runner). The
     // resume command and the PR identity come from this path's own state, never from the output text.
-    const fail = (sentinel: GitHubShipFailure, detail: string, prNumber?: number, opts: { verbatim?: boolean; lines?: string[]; after?: string[] } = {}): ShipResult => {
+    const fail = (sentinel: GitHubShipFailure, detail: string, prNumber?: number, opts: { verbatim?: boolean; lines?: string[]; after?: string[]; observation?: CiObservation } = {}): ShipResult => {
       const gate = [`${sentinel} ${opts.verbatim ? detail : encodeUntrusted(flat(detail))}`, ...(opts.lines ?? [])];
       log.push(...gate, '[SAGA-FAIL]', `[SAGA-RESUME] ${resume}`, ...(opts.after ?? []));
       const ci = sentinel === '[CI-GATE-RED]' || sentinel === '[CI-GATE-TIMEOUT]';
-      return { ...classifyShipOutput(this.receipt(log, 1, started)), resumeCommand: resume, prNumber, ...(ci ? { ciEvidence: [...gate, ...(opts.after ?? [])].join('\n') } : {}) };
+      return { ...classifyShipOutput(this.receipt(log, 1, started)), resumeCommand: resume, prNumber, ...(ci ? { ciEvidence: [...gate, ...(opts.after ?? [])].join('\n'), ciObservation: opts.observation ?? { gate: sentinel === '[CI-GATE-RED]' ? 'red' : 'timeout', checks: [], jobs: [] } } : {}) };
     };
     // Each direct call runs under its bound and a tree kill, capped by a request `timeoutMs` that is a whole number from 1 to
     // 2147483647; the request value is never a deadline of the whole ship, which would cut the CI wait (card T0-SHIP-TIMEOUT).
@@ -667,11 +669,12 @@ export class GitHubShipPath implements ShipPath {
       const failed = runs.filter((r) => r.status === 'completed' && !green(r));
       if (failed.length) {
         const ci = this.ciLogLines(failed, wt);
-        return fail('[CI-GATE-RED]', gateChecksPayload(failed), prNumber, { verbatim: true, lines: ci.lines, after: ci.steps });
+        return fail('[CI-GATE-RED]', gateChecksPayload(failed), prNumber, { verbatim: true, lines: ci.lines, after: ci.steps, observation: { gate: 'red', checks: failed.map(checkOf), jobs: ci.jobs } });
       }
       if (!pending.length && runs.length > 0) break;
-      if (gateEnds()) return fail('[CI-GATE-TIMEOUT]', `mergeBy ${encodeUntrusted(flat(req.mergeBy!))} reached: ${pending.length} pending checks: ${gateChecksPayload(pending)}`, prNumber, { verbatim: true });
-      if (Date.now() > deadline) return fail('[CI-GATE-TIMEOUT]', `${pending.length} pending checks: ${gateChecksPayload(pending)}`, prNumber, { verbatim: true });
+      const waiting = { verbatim: true, observation: { gate: 'timeout' as const, checks: pending.map(checkOf), jobs: [] } };
+      if (gateEnds()) return fail('[CI-GATE-TIMEOUT]', `mergeBy ${encodeUntrusted(flat(req.mergeBy!))} reached: ${pending.length} pending checks: ${gateChecksPayload(pending)}`, prNumber, waiting);
+      if (Date.now() > deadline) return fail('[CI-GATE-TIMEOUT]', `${pending.length} pending checks: ${gateChecksPayload(pending)}`, prNumber, waiting);
       log.push(`[CI-GATE-WAIT] ${pending.length} pending: ${gateChecksPayload(pending)}`);
       sleep(poll);
     }
@@ -969,9 +972,10 @@ export class GitHubShipPath implements ShipPath {
    * check run's own), at most three in gate order, a header built from the run and job ids alone (so the first
    * `runs/<id>` on the output is the job's run), then the failed step of its log as the job record bounds it; `log
    * unavailable` when the record or the log cannot be read, `step unknown` when the record places no failed step. Neither
-   * note holds a word the CI classifier reads as evidence. Any other red check run gets no line and nothing read.
+   * note holds a word the CI classifier reads as evidence. Any other red check run gets no line and nothing read. `jobs` holds
+   * each job read as a record of the gate's `ciObservation` (card T0-SHIP-CI-OBSERVATION).
    */
-  private ciLogLines(failed: CheckRun[], wt: string): { lines: string[]; steps: string[] } {
+  private ciLogLines(failed: CheckRun[], wt: string): { lines: string[]; steps: string[]; jobs: CiObservation['jobs'] } {
     const repository = this.options.repository.toLowerCase();
     const jobs = failed.flatMap((r) => {
       const m = (r.details_url ?? '').match(ACTIONS_JOB);
@@ -981,16 +985,21 @@ export class GitHubShipPath implements ShipPath {
     // The structured evidence of a transient failure (card T0-CI-RERUN-STRUCTURED) goes after the saga's resume line, so the
     // gate line, the job headers and their excerpts keep their layout.
     const steps: string[] = [];
+    const observed: CiObservation['jobs'] = [];
     const lines = jobs.slice(0, CI_LOG_JOBS).flatMap(({ run, job, check }) => {
       const header = `[CI-GATE-LOG] actions/runs/${run}/job/${job}`;
       const record = this.gh.jobRecord(this.options.repository, job, wt);
       const text = this.gh.jobLog(this.options.repository, job, wt);
+      const failedStep = record?.steps.find((s) => s.conclusion === 'failure');
+      const step = record && text !== undefined ? failedStepLines(text, record.steps) : undefined;
+      // The printed step is the first failed one with a start time: an excerpt only when that is the recorded step.
+      const excerpt = secondOf(failedStep?.started_at) !== undefined ? step : undefined;
+      observed.push({ check, run, job, step: failedStep ? { number: failedStep.number, name: failedStep.name ?? '', conclusion: 'failure' } : null, ...(excerpt ? { excerpt } : {}) });
       if (record) steps.push(gateStepLine(check, job, record.steps));
       if (!record || text === undefined) return [`${header} log unavailable`];
-      const step = failedStepLines(text, record.steps);
       return step ? [header, ...step] : [`${header} step unknown`];
     });
-    return { lines, steps };
+    return { lines, steps, jobs: observed };
   }
 
   private writeToken(cardId: string, content: string): void {

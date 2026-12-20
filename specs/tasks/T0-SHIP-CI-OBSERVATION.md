@@ -86,3 +86,44 @@ npm run typecheck && node --test tests/infra/github-ship.test.ts tests/scenarios
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1116/`, Windows 11, Node 22.23.1: `red-3.txt`, `dod-3.txt`, `mutants-3.txt` (table `mutants-3.json`), `ghship-all-3.log`, `validate-3.txt`, prototype `proto-3.diff` on top of `proto-2s.diff`, Codex round answers `answer-<n>.txt`.
+
+## PR summary
+### What
+A red or timed-out CI gate of `GitHubShipPath` now returns `ciObservation` beside `ciEvidence`. The ship output and `ciEvidence` do not change.
+### Why / Intent
+Issue 1116, card 4 of 5: the card runner can then read typed records from GitHub, not the printed gate lines. Card 5 makes the runner read it.
+### How / Behaviour
+`ciLogLines` also returns each Actions job it read: run and job ids, first failed step or null, and the printed step lines. The red gate passes its red checks and those jobs. A pending timeout passes its pending checks; any other timeout passes no check.
+### System impact
+`ShipResult` gains a value in an optional field that no caller reads yet.
+CLI/API/state compatibility: no command, exit code, output line or stored record changes.
+Performance and resource lifetime: Not applicable: no new gh call, file or process.
+Concurrency and locking: Not applicable: no lock or state.
+### Security
+Permissions and trust boundaries: Not applicable: no new path runs.
+Untrusted input: names stay as GitHub gives them in the record; the gate lines still encode them.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+Acceptance 1 and 2 of `tests/infra/github-ship.test.ts` pin the red and timeout records.
+Failure cases: a non-Actions red check, an unreadable job record, an unreadable log, a first failed step with no start time, an absent required check and an unreadable check-run read.
+Evidence and verification limits: DoD passed on Windows 11, Node 22.23.1. Linux runs in CI only.
+### Risk
+Low: no caller reads the field yet.
+Failure and detection: a wrong record fails acceptance 1 or 2.
+Rollback and state recovery: revert the commit; no state is left.
+### Ownership
+Card T0-SHIP-CI-OBSERVATION, goal g-20261220185404-30d75c, issue 1116.
+### Docs
+Not applicable: card 5 documents the field (`doc_sync`).
+
+## Attempt evidence
+RED a665ae49: on main both new tests fail at `deepStrictEqual`, `ciObservation` undefined. Q1 to Q8 applied alone fail acceptance 1 or 2 as the Mutants table names. R3 decision 1 (P2): a first failed step with no start time got a later step's lines; now no excerpt, and acceptance 1 asserts it. Guard sweep, each fails acceptance 1: `excerpt` always set; no start-time check. Q3, Q4, Q6 and Q8 cover the others.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | DoD: acceptance 1 and 2 of `github-ship.test.ts` | pass |
+| 3 | Q1 to Q8 applied alone | pass |
+| 4 | DoD; the 20 test files that name `GitHubShipPath`: 498 pass | pass |
+| 5 | DoD: `changelog-fragments.test.ts` | pass |
+| 6 | DoD: typecheck and `check:tree` | pass |
