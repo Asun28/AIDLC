@@ -289,6 +289,8 @@ The owner types that `aidlc authorize production` command with the `!` prefix, b
 
 At CHECKPOINT `aidlc next --json` shows the same `packet` as `aidlc release packet <id>`, built from the ops configuration read on each call. Record the authority from the packet's `environment` and `operations`, not from the directive's `environment` field, which stays the attempt's recorded environment (`staging` at CHECKPOINT).
 
+The packet of a production attempt lists the `deploy` operation alone, also when the attempt names a `database` (card T0-PRODUCTION-PLANNED-ROLES, issue 1285). `release next` runs no `migration-apply` for it, so the packet asks for no such authority.
+
 A production goal requests the staging and production stages. A delivered attempt with a succeeded `stage-verify` step passes both. Without that step the goal keeps `stage staging=pending` as missing and stays in CLOSE.
 
 A migration attempt stops for `capability` before its first deploy (card T0-MIGRATION-EVIDENCE-STOP, issue 1209). aidlc runs no `migration-apply` and reads no `migration-status`, so it has no evidence that a migration ran. `release next` saves the stop in PREPARE once the attempt lacks nothing, and before a deploy step whose operation the ledger does not hold. A deploy that the ledger holds still settles, a recovery still runs, and a missing binding still stops with `release-config`.

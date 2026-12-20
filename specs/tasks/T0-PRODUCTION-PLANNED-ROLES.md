@@ -72,3 +72,44 @@ npm run typecheck && node --test tests/scenarios/checkpoint-packet.test.ts tests
 ```
 - Expected exit code: 0
 - Assertion: items 1 to 3 pass; on 822ffe55 items 1 and 2 fail.
+
+## PR summary
+### What
+The approval packet of a production attempt with a database lists `deploy` alone. Before, it also listed `migration-apply`.
+### Why / Intent
+Issue 1285: the packet asked for an authority that no production step uses. A migration executor was not added (issue 1209).
+### How / Behaviour
+`plannedRoles` in `src/loop/release-runner.ts` returns `['deploy']` for `production`. The packet, the narration and the APPLY authority check read it.
+### System impact
+A production packet with a database loses `migration-apply`. A migration packet does not change.
+CLI/API/state compatibility: an older authority that also names `migration-apply` still covers the planned roles.
+Performance and resource lifetime: Not applicable: no new process or file.
+Concurrency and locking: Not applicable: no lock changes.
+### Security
+Permissions and trust boundaries: the authority asks for less. The candidate and environment checks do not change.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+`checkpoint-packet.test.ts` acceptance 1 checks the packet, two mismatched authorities and one production deploy. The CLI packet test expects `['deploy']`.
+Failure cases: an authority with another candidate digest or environment leaves the attempt at CHECKPOINT.
+Evidence and verification limits: DoD exit 0 on Windows 11, Node 22. CI runs the full suite.
+### Risk
+Low: one switch branch moves.
+Failure and detection: a packet that lists `migration-apply` again fails acceptance 1 and 2.
+Rollback and state recovery: revert the commit. No state is left.
+### Ownership
+Card T0-PRODUCTION-PLANNED-ROLES, goal g-20261220081057-6d93ea, issue 1285.
+### Docs
+docs/ARCHITECTURE.md, docs/OPERATIONS.md and the changelog fragment, one paragraph each.
+
+## Attempt evidence
+RED: commit 4815ba57 fails acceptance 1 and 2 at `assert.deepEqual`: the packet holds `migration-apply`.
+Guard sweep: the change adds no guard. Mutants M1-M5 of `hygiene`, each alone, fail the named test.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3 | DoD: checkpoint-packet.test.ts | pass |
+| 4 | M1: items 1, 2; M2: item 3; M5: item 1; M3: row `c2`; M4: row `live` | pass |
+| 5 | diff | reviewer |
+| 6 | `npm run typecheck`: 470 pass, 0 fail | pass |

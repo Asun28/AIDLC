@@ -156,6 +156,8 @@ stateDiagram-v2
 
 `release next` saves STOP/capability for a `migration` attempt in PREPARE once it lacks nothing, and before a deploy that has no ledger record and passes the binding, publication and directory checks, because aidlc records no evidence that a migration ran (card T0-MIGRATION-EVIDENCE-STOP).
 
+`plannedRoles` gives a `production` attempt the `deploy` role alone, with or without a `database`, because its APPLY issues only a deploy (card T0-PRODUCTION-PLANNED-ROLES). The approval packet and the authority check read that list.
+
 `ReleaseRunner.next` runs the step logic, whose nested steps call the step logic again, and then one exit that every return passes: for an attempt in DONE or STOP, inside the attempt's section (`release-attempt:<attemptId>`, taken when the attempt names an environment) the exit releases each environment lease the attempt claimed that is still this session's on this host and whose operation names the attempt (`release:<attemptId>`), so a cleanup run by another session releases nothing, in that lease's own section, one at a time, which reads the ledger again and leaves the lease held while a record of the attempt (`releaseOperationOf`) or a record targeting that environment (the same lease file) is `intended`, `issued`, `running` or `UNKNOWN`, and `issue` of an attempt that names an environment records a step's intent under the same two sections only while the attempt holds that lease (card T0-STAGING-LEASE-RELEASE-2).
 
 ## Card state precedence

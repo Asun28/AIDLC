@@ -1,0 +1,1 @@
+- T0-PRODUCTION-PLANNED-ROLES: the approval packet of a production attempt lists only the `deploy` operation, also when the attempt names a database, because `release next` runs no `migration-apply` for it (issue 1285).
