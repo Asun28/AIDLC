@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFixture, writeCard, driveCardToDone, goalForCards, T0 } from './_harness.ts';
 import { validateRegistry } from '../../src/artifacts/card.ts';
+import type { CardRun } from '../../src/core/types.ts';
 
 /** The CLI from the sources (what `npm run dev` runs), never a compiled build that may be stale. */
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
@@ -230,6 +231,47 @@ test('a projected card missing from the registry waits by name and resumes its s
       fx.cleanup();
     }
   }
+});
+
+test('T0-ARC-MISSING-ACTIVE-CARD acceptance 1: a projected card missing from the registry keeps the worker slot of its active run until it closes; an unstarted or stopped run frees it, and a wait stays a wait (issue 1296) [R1] [R2]', async (t) => {
+  // row: [maxWorkers, the run of T1-A, T1-C in BUILD, the directive once T1-A is missing]
+  const rows = { build: [1, 'build', false, 'registry:T1-A'], worktree: [1, 'worktree', false, 'registry:T1-A'], unstarted: [1, 'unstarted', false, 'T1-B workers=1'],
+    stopped: [1, 'stop', false, 'T1-B workers=1'], other: [2, 'none', true, 'T1-B workers=2'], busy: [1, 'build', true, 'T1-A:BUILD,T1-C:BUILD'] } as const;
+  for (const [row, [maxWorkers, runA, buildC, expected]] of Object.entries(rows)) await t.test(row, () => {
+    const fx = makeFixture({ config: { maxWorkers } });
+    try {
+      const a = writeCard(fx, { id: 'T1-A', title: 'a', allowPaths: ['src/a.ts'] });
+      for (const id of ['T1-B', 'T1-C']) writeCard(fx, { id, title: id, allowPaths: [`src/${id}.ts`] });
+      const valid = readFileSync(a, 'utf8');
+      const goal = goalForCards(fx, ['T1-A', 'T1-B', 'T1-C'], { size: 'T1' });
+      const runner = fx.runner();
+      const step = (id: string, run: CardRun) => runner.next(fx.goal(goal.id), fx.card(id), run).run;
+      const build = (id: string) => step(id, step(id, fx.controller.ensureCardRun(fx.goal(goal.id), id)));
+      if (buildC) build('T1-C');
+      if (runA === 'unstarted') fx.controller.ensureCardRun(fx.goal(goal.id), 'T1-A');
+      if (runA === 'worktree') fx.store.saveCardRun({ ...fx.controller.ensureCardRun(fx.goal(goal.id), 'T1-A'), worktree: path.join(fx.tmp, 'wt', 'T1-A') });
+      if (runA === 'build' || runA === 'stop') build('T1-A');
+      if (runA === 'stop') fx.controller.report({ goalId: goal.id, generation: 0, result: 'card-result', cardId: 'T1-A', data: { state: 'STOP', stop: { reason: 'capability', detail: 'no reviewer backend', nextAction: 'configure the reviewer', global: false, at: T0 } } });
+      const before = fx.controller.next(goal.id);
+      const saved = () => [readFileSync(fx.store.goalFile(goal.id), 'utf8'), fx.events(goal.id).length];
+      const was = saved();
+      writeFileSync(a, '---\nid: T1-A\n---\n');
+      const d = fx.controller.next(goal.id);
+      const got = d.kind === 'run-card' ? `${d.cardId} workers=${d.context['workers']}` : d.kind === 'wait' ? d.on : d.kind;
+      assert.equal(got, expected, `${row}, T1-A ${fx.store.getCardRun(goal.id, 'T1-A')?.state ?? 'no run'}: ${d.narration}`);
+      if (row !== 'build') return;
+      assert.deepEqual(saved(), was, 'the wait writes no goal record and journals nothing');
+      assert.equal(before.kind === 'wait' && before.on, 'T1-A:BUILD', before.narration);
+      writeFileSync(a, valid);
+      assert.deepEqual(fx.controller.next(goal.id), before, 'restored, T1-A holds the slot');
+      const ship = step('T1-A', runner.recordAttempt(fx.goal(goal.id), fx.card('T1-A'), fx.store.getCardRun(goal.id, 'T1-A')!, { outcome: 'success', dodReceipt: 'dod:T1-A', redReceipt: 'red:T1-A', candidateSha: 'sha-t1-a' }));
+      step('T1-A', runner.markClosure(fx.goal(goal.id), fx.card('T1-A'), ship, { metadata: true, docSync: true, findings: true, evidence: true, cleanup: true, lessons: true, followups: true }, { skipped: 'fixture: no rule learned' }));
+      const after = fx.controller.next(goal.id);
+      assert.equal(after.kind === 'run-card' && after.cardId, 'T1-B', `T1-A closed: ${after.narration}`);
+    } finally {
+      fx.cleanup();
+    }
+  });
 });
 
 test('a projected card missing from the registry that an open projected card depends on is waited on by name, not a stop for card; running work, a stopped card, a cycle and another gap keep their directive (issue 1218)', () => {
