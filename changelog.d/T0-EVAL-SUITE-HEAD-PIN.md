@@ -1,0 +1,1 @@
+- T0-EVAL-SUITE-HEAD-PIN (issue 1221): `aidlc evals run` without `--trials`, `--variant` or `--skip-model` checks out for every case the commit HEAD named at the start.

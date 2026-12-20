@@ -426,8 +426,14 @@ export async function runSuite(cases: EvalCase[], provider: ModelProvider, optio
   const watch = watched(provider);
   const results: EvalResult[] = [];
   let quotaHold: EvalSuiteResult['quotaHold'];
+  // Card T0-EVAL-SUITE-HEAD-PIN: every model-backed case checks out the commit HEAD names now, so a commit made meanwhile changes no case.
+  const ref = options.skipModel ? undefined : commitOf('HEAD', options.cwd);
   for (const [i, c] of cases.entries()) {
-    results.push(await runEval(c, watch.provider, options));
+    if (!options.skipModel && ref === undefined) {
+      results.push({ id: c.id, dimension: c.dimension, passed: false, checks: [{ check: 'checkout', ok: false, detail: NO_HEAD_COMMIT }], durationMs: 0 });
+      continue;
+    }
+    results.push(await runEval(c, watch.provider, { ...options, ref }));
     const r = watch.take();
     if (r?.outcome !== 'quota') continue;
     quotaHold = { id: c.id, retryAfterMs: r.retryAfterMs, notRun: cases.slice(i + 1).map((x) => x.id) };
@@ -480,6 +486,9 @@ export function lostCaseWarning(cases: EvalTrialsReport['cases'], ref: string): 
   const lost = cases.filter((c) => !!c.variant && c.variant.passed === c.variant.trials && c.head.passed === 0).map((c) => JSON.stringify(c.id));
   return lost.length ? `; warning: ${lost.length} case${lost.length > 1 ? 's' : ''} passed every ${JSON.stringify(ref)} trial and failed every HEAD trial: ${lost.slice(0, 3).join(', ')}${lost.length > 3 ? ` and ${lost.length - 3} more` : ''}` : '';
 }
+
+/** The checkout error of a run whose HEAD names no commit (cards T0-EVAL-TRIAL-HEAD-PIN, T0-EVAL-SUITE-HEAD-PIN). */
+const NO_HEAD_COMMIT = 'no temporary checkout of HEAD: HEAD names no commit';
 
 /** The commit `ref` names in `cwd`, or undefined when it names none. */
 function commitOf(ref: string, cwd: string): string | undefined {
@@ -562,7 +571,7 @@ export async function runTrials(cases: EvalCase[], provider: ModelProvider, opti
   if (variant === undefined && cases.length > 0) {
     // Card T0-EVAL-TRIAL-HEAD-PIN: every run checks out the commit HEAD names now, so a commit made meanwhile changes no run.
     const head = commitOf('HEAD', cwd);
-    if (head === undefined) checkoutError = 'no temporary checkout of HEAD: HEAD names no commit';
+    if (head === undefined) checkoutError = NO_HEAD_COMMIT;
     else sides = [head];
   }
   run: for (let t = 0; t < trials && checkoutError === undefined; t++) {
