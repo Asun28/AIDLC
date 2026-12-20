@@ -295,3 +295,31 @@ test('T0-INIT-NO-HOOKS-HELP acceptance 1: init --help describes --no-hooks as do
   const option = '--no-hooks write the same permissions.deny list, merge no hook entry into .claude/settings.json and write no .claude/settings.local.json -h, --help';
   assert.ok(help.includes(option), help);
 });
+
+/** Card T0-INIT-SHIP-PATH-VALIDATION: the refusal of a `--ship-path` the config schema does not accept (R1). */
+const BAD_SHIP_PATH = (value: string) => `aidlc: init: --ship-path must be scaffold, github or dry-run, not ${JSON.stringify(value)}\n`;
+const listing = (target: string) => (existsSync(target) ? readdirSync(target) : 'absent');
+
+test('T0-INIT-SHIP-PATH-VALIDATION acceptance 1: init exits 1 with the R1 text for a --ship-path that is not a ship path, with or without --dry-run, and an absent or empty target stays so [R1]', () => {
+  for (const [value, dry] of [['githbu', false], ['githbu', true], ['', false], ['', true], ['GitHub', false], [' github', false]] as const) {
+    for (const target of [freshTarget(), tmpDir('aidlc-ship-path-')]) {
+      const before = listing(target);
+      const r = initCli('init', target, '--json', '--ship-path', value, ...(dry ? ['--dry-run'] : []));
+      assert.deepEqual([r.status, r.stdout, r.stderr, listing(target)], [1, '', BAD_SHIP_PATH(value), before], JSON.stringify([value, dry, before]));
+    }
+  }
+});
+
+test('T0-INIT-SHIP-PATH-VALIDATION acceptance 2: each ship path, no --ship-path, and --ship-path over the profile write the config as on main [R2]', () => {
+  const rows: Array<[args: string[], shipPath: string]> = [
+    ...['scaffold', 'github', 'dry-run'].map((p): [string[], string] => [['--ship-path', p], p]),
+    [[], 'dry-run'],
+    [['--profile', PROFILE, '--reviewer-model', 'test-model-a', '--ship-path', 'scaffold'], 'scaffold'],
+  ];
+  for (const [args, shipPath] of rows) {
+    const target = freshTarget();
+    const r = initCli('init', target, '--json', ...args);
+    assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
+    assert.equal(loadProjectConfig(target).config.shipPath, shipPath, args.join(' '));
+  }
+});
