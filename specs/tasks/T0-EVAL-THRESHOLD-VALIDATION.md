@@ -1,7 +1,7 @@
 ---
 id: T0-EVAL-THRESHOLD-VALIDATION
 title: "A gated `aidlc evals run` refuses a `--threshold` that is blank or not a number from 0 to 1 before any case runs (issue 1303)"
-status: todo
+status: merged
 branch: T0-EVAL-THRESHOLD-VALIDATION
 worktree: D:\wt\AIDLC\T0-EVAL-THRESHOLD-VALIDATION
 allow_paths:
@@ -114,46 +114,3 @@ npm run typecheck && node --test tests/surface/evals.test.ts tests/surface/evals
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1303/` on d60e6be9: `red.txt` (item 1 fails at row `""`, item 2 passes), `green.txt`, `dod.txt`, `mutants.txt` (M1 to M11, run by `scripts/mutants.mjs` from `mutants.json`), `rows.txt` (every row on d60e6be9 and on the prototype, by `scripts/rows.mjs`, without call counts), `validate.txt`, `impact.txt` and `proto.diff`.
-
-## PR summary
-### What
-A gated `aidlc evals run` now refuses a blank, nonnumeric, infinite or out-of-range `--threshold`. Before: `--skip-model --threshold ""` on a half-failing suite exited 0 with gate `pass`. Now it exits 1 with `evals run: --threshold must be a number from 0 to 1, not ""`.
-### Why / Intent
-Issue 1303: `Number('')` is 0, so a blank or negative threshold passed any suite. A numeric parser shared with other options was not taken; issues 1298 and 1300 own those options.
-### How / Behaviour
-The `evals run` action in `src/cli/main.ts` checks the value before `ctx`, so no case, context or provider runs. It applies only without `--trials` and `--variant`, and `runSuite` gets the checked number.
-### System impact
-CLI/API/state compatibility: a gated run with a threshold outside 0 to 1 now exits 1. Values such as ` 0.5 `, `1e-1` and `0x1` stay accepted.
-Performance and resource lifetime: Not applicable: one comparison before the run.
-Concurrency and locking: Not applicable: no lock or state.
-### Security
-Permissions and trust boundaries: unchanged.
-Untrusted input: the `--threshold` text, now checked; the message prints it as JSON.
-Secrets and personal data: none.
-Dependency changes: none.
-### Tests and review
-`tests/surface/evals.test.ts` acceptance 1 runs nine refused rows in process and counts provider calls. Acceptance 2 runs nine control rows. Mutants M1 to M11 each fail the item the card names.
-Failure cases: blank, whitespace, negative, above 1, `wrong`, both infinities and a model-backed blank value.
-Evidence and verification limits: the DoD ran on Windows with Node 22; CI runs the full suite.
-### Risk
-Low: a script that passed a bad threshold now fails instead of passing a failing suite.
-Failure and detection: exit 1 and the R1 message on stderr.
-Rollback and state recovery: revert the commit; no stored state changes.
-### Ownership
-Card T0-EVAL-THRESHOLD-VALIDATION, goal g-20261220124429-7125f4, issue 1303.
-### Docs
-`docs/OPERATIONS.md`, Evals, and `changelog.d/T0-EVAL-THRESHOLD-VALIDATION.md`.
-
-## Attempt evidence
-RED on 0ae2786b (tests only, base 34c1f497): acceptance 1 fails at its `deepEqual` on row `--skip-model ""`: exit 0, marker written. Acceptance 2 passes.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-EVAL-THRESHOLD-VALIDATION acceptance 1`, nine rows | pass |
-| 2 | `T0-EVAL-THRESHOLD-VALIDATION acceptance 2`, nine rows | pass |
-| 3 | DoD 91 of 91; the RED commit adds test lines only | pass |
-| 4 | M1-M11 applied alone each fail the named item and row | pass |
-| 5 | check before `ctx(g())`; `runSuite` gets `threshold`; R4, R5 | reviewer |
-| 6 | `npm run typecheck` in the DoD | pass |
-
-Guard sweep: blank check (M1, M2), lower and upper bound (M3, M4, M6, M7), NaN refusal (M5), `--trials` and `--variant` scope (M8, M9), place (M10), model runs (M11). No equivalent mutant.
