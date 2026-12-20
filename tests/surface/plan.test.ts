@@ -104,6 +104,35 @@ test('R3 decision 1: text removed before the marker search leaves a gap, so a ma
   }
 });
 
+const installed = readFileSync(fileURLToPath(new URL('../../templates/plans/_TEMPLATE.md', import.meta.url)), 'utf8');
+const filesOnly = installed.replace('- <path/to/file.ts>\n- <path/to/new-file.ts> (new)', '- src/feature.ts');
+const verdicts = (text: string, light = false) => evaluatePlanReadiness(text, { light, fileExists: () => true });
+
+test('T0-PLAN-SHIPPED-DEFAULTS acceptance 1: the installed template with only its file list filled fails order of work, proof and the task split', () => {
+  const padded = filesOnly.replace(/\| (T1-EXAMPLE-\w+) \| MUST \|/g, '|$1|  MUST  |');
+  assert.notEqual(filesOnly, installed);
+  assert.notEqual(padded, filesOnly);
+  for (const text of [filesOnly, padded]) {
+    const r = verdicts(text);
+    assert.equal(r.overall, 'needs-clarification');
+    assert.deepEqual(r.gates.map((g) => `${g.gateId}:${g.verdict}`), ['1:pass', '2:fail', '3:pass', '4:fail', '5:skip', '6:pass', '7:fail']);
+    assert.deepEqual(r.questions, ['What is the order of work?', 'What proves the change works?', 'How is the work split into cards?']);
+  }
+  assert.deepEqual(verdicts(filesOnly, true).gates.map((g) => `${g.gateId}:${g.verdict}`), ['1:pass', '2:fail', '3:pass', '4:fail', '5:skip', '6:pass']);
+  assert.equal(verdicts(installed).gates[0]?.verdict, 'fail');
+});
+
+test('T0-PLAN-SHIPPED-DEFAULTS acceptance 2: real steps, risks, proof and task rows admit, with angle brackets and an example card id', () => {
+  const real = filesOnly
+    .replace('1. <first bounded step; freeze/interface work first>\n2. <next step>', '1. <CardList /> shows what `load(): Promise<Card[]>` returns.')
+    .replace('<what could break: shared resources, rate limits, data contracts>', 'A `Map<string, Card>` cache can go stale.')
+    .replace('<test / screenshot / measurement per outcome>', '<kbd>Enter</kbd> submits the form.')
+    .replace('| T1-EXAMPLE-IMPL | MUST | <one-line output> |', '| T1-EXAMPLE-IMPL | MUST | `load(): Promise<Card[]>` |');
+  const r = verdicts(real);
+  assert.equal(r.overall, 'admit');
+  assert.deepEqual(r.gates.map((g) => `${g.gateId}:${g.verdict}`), ['1:pass', '2:pass', '3:pass', '4:pass', '5:pass', '6:pass', '7:pass']);
+});
+
 test('fileExists resolver flags missing existing files but not (new) ones', () => {
   const r = evaluatePlanReadiness(renderPlan(base), { light: true, fileExists: (p) => p !== 'claims-api/routes/status.py' });
   const g6 = r.gates.find((g) => g.gateId === 6)!;
