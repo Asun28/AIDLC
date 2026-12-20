@@ -71,8 +71,15 @@ export function parseSpec(text: string): SpecValidation {
   const repeated = new Set<string>();
   for (const r of requirements) (ids.has(r.id) ? repeated : ids).add(r.id);
   for (const id of repeated) problems.push(`requirement ${id} is declared more than once`);
-  const acc = (sections.get('acceptance') ?? '').split('\n').filter((l) => l.trim());
-  for (const a of acc) {
+  // An item starts at a list marker or after a blank line; any other nonblank line continues the item before it.
+  const acc: string[] = [];
+  let prev = '';
+  for (const line of (sections.get('acceptance') ?? '').split('\n')) {
+    if (line.trim()) acc.push(!prev.trim() || /^\s*(?:[-*+]|\d+[.)])\s/.test(line) ? line : `${acc.pop()}\n${line}`);
+    prev = line;
+  }
+  for (const [i, a] of acc.entries()) {
+    if (!/\[R\d+\]/.test(a)) problems.push(`acceptance item ${i + 1} cites no requirement; cite one as [R<n>]`);
     for (const m of a.matchAll(/\[(R\d+)\]/g)) if (!ids.has(m[1]!)) problems.push(`acceptance cites ${m[1]} which is not declared`);
   }
   if (acc.length === 0) problems.push('no acceptance items');

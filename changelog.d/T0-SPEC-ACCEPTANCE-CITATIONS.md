@@ -1,0 +1,1 @@
+- T0-SPEC-ACCEPTANCE-CITATIONS: `aidlc spec validate` fails a spec whose acceptance item cites no requirement as `[R<n>]` and names the item by its position; a wrapped line belongs to the item before it.

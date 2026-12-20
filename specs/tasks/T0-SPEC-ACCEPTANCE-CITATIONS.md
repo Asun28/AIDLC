@@ -117,3 +117,43 @@ npm run typecheck && node --test tests/surface/spec.test.ts tests/surface/change
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1311/`, on 11163cf9 plus the two earlier prototypes: `repro.txt`, `repro-after.txt`, `red.txt` (by `issue-1309/red.mjs`), `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs` over `mutants-list.mjs`; it names the first failing row), `repo-specs.txt` (by `repo-specs.ts`), `validate.txt` and `proto.diff`.
+
+## PR summary
+### What
+`aidlc spec validate` now fails a spec whose acceptance item cites no requirement as `[R<n>]`. It reports `acceptance item 2 cites no requirement; cite one as [R<n>]`, by the item's position.
+### Why / Intent
+Issue 1311: `parseSpec` checked only the citations it found, so a section with no citation passed. Card acceptance items stay optional (`src/artifacts/card.ts`).
+### How / Behaviour
+`parseSpec` groups the Acceptance lines into items in one pass. A list marker or a blank line before it starts an item; other lines join the item before it.
+### System impact
+A spec with an uncited acceptance item now fails validation. Two specs in `specs/` fail now; their repair is a follow-up issue.
+CLI/API/state compatibility: no command, option, exit code or stored record changes; only the problem list of `spec validate` grows.
+Performance and resource lifetime: one pass over the section lines; no process, file or lock.
+Concurrency and locking: Not applicable: a pure function.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: spec text, read by two fixed regular expressions with no nested quantifier.
+Secrets and personal data: Not applicable: the problem names a position only.
+Dependency changes: Not applicable: none.
+### Tests and review
+`tests/surface/spec.test.ts` adds acceptance 1: each row of the Test cases table gets exactly its problems.
+Failure cases: uncited, undeclared, second citation, mixed, paragraphs, indented paragraph, numbered, bullets, nested and bare-id rows.
+Evidence and verification limits: the DoD on this branch, Windows; CI runs the full suite and the build.
+### Risk
+Low: only a spec with an uncited or misgrouped item changes result.
+Failure and detection: a wrong grouping shows as an extra or missing `acceptance item <k>` problem.
+Rollback and state recovery: revert the commit; no state is left behind.
+### Ownership
+Card T0-SPEC-ACCEPTANCE-CITATIONS, goal g-20261220212349-665c41, issue 1311.
+### Docs
+`changelog.d/T0-SPEC-ACCEPTANCE-CITATIONS.md` only; the spec READMEs already require `[R<n>]`.
+
+## Attempt evidence
+RED on dd3eb374 (test only, base 9e23fb47): acceptance 1 fails at row `uncited` (expected `uncited 1`, actual none), not at load.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 4, 5 | the DoD: typecheck clean, 15 tests, 15 pass, 0 fail | pass |
+| 3 | M1-M16, each alone, fail the row named (M15 also an existing test) | pass |
+
+Guard sweep: the marker regex (M5-M11), the blank-line test (M3, M4), the citation regex (M1, M14), the position (M12, M13) and the citation loop (M15, M16); each loosened form fails acceptance 1.
