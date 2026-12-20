@@ -100,3 +100,34 @@ npm run typecheck && node --test tests/surface/spec.test.ts tests/surface/change
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1310/`, on 11163cf9 plus the T0-SPEC-PERCENT-EVIDENCE prototype: `repro.txt`, `red.txt` (by `issue-1309/red.mjs`), `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs` over `mutants-list.mjs`), `validate.txt` and `proto.diff`.
+
+## PR summary
+### What
+`aidlc spec validate` now fails a spec that declares one requirement id twice. It reports `requirement R1 is declared more than once` once for each repeated id.
+### Why / Intent
+Issue 1310: the id set dropped a repeated id without a report, so `[R1]` resolved against two different declarations. The card validator has the same gap; that stays a follow-up issue.
+### How / Behaviour
+`parseSpec` builds the id set in a loop. An id seen before goes into a `repeated` set, and each repeated id gives one problem.
+### System impact
+A spec with a repeated id now fails validation. Of the 34 specs in this repository, only `specs/orchestrator.md` repeats an id (R41); no test or CI job validates it.
+### Security
+Not applicable: no new input, permission or secret.
+### Tests and review
+`tests/surface/spec.test.ts` adds acceptance 1 and 2, one assertion group per row of the Test cases table. A non-goals test keeps `R01` beside `R1`, and an uncited requirement, passing. Mutants M1-M7 each fail the test the card names.
+### Risk
+Low: only a spec with a repeated id changes result. Rollback is a revert.
+### Ownership
+Card T0-SPEC-UNIQUE-IDS, goal g-20261220201423-3447fc, issue 1310.
+### Docs
+`changelog.d/T0-SPEC-UNIQUE-IDS.md` only; no command, flag or template changes.
+
+## Attempt evidence
+RED on 2ac2699e (test only, base 87f92781): acceptance 1 fails at its first `ok` assertion (expected false, actual true), not at load. Acceptance 2 passes.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3, 5, 6 | the DoD: typecheck clean, 14 tests, 14 pass, 0 fail | pass |
+| 4 | M1-M7 of the Mutants table, each alone, fail the test named (M7 also `renderSpec re-parses cleanly`) | pass |
+
+Guard sweep: the `ids.has(r.id)` split, loosened to no report (M1), to skip identical text (M2) and to a list per repeat (M3); each fails acceptance 1.
+Second R3 pass, F1: the non-goals test asserts `R01` beside `R1`, and an uncited `R2`, give `ok` and no problem.

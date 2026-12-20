@@ -67,7 +67,10 @@ export function parseSpec(text: string): SpecValidation {
     return { id, line, pattern: c.pattern, problems: c.problems };
   });
   if (requirements.length === 0) problems.push('no EARS requirements (R<n>. ... shall ...)');
-  const ids = new Set(requirements.map((r) => r.id));
+  const ids = new Set<string>();
+  const repeated = new Set<string>();
+  for (const r of requirements) (ids.has(r.id) ? repeated : ids).add(r.id);
+  for (const id of repeated) problems.push(`requirement ${id} is declared more than once`);
   const acc = (sections.get('acceptance') ?? '').split('\n').filter((l) => l.trim());
   for (const a of acc) {
     for (const m of a.matchAll(/\[(R\d+)\]/g)) if (!ids.has(m[1]!)) problems.push(`acceptance cites ${m[1]} which is not declared`);

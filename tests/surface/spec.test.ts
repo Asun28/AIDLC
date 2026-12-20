@@ -92,3 +92,33 @@ test('T0-SPEC-PERCENT-EVIDENCE acceptance 1', () => {
   const parsed = parseSpec(renderSpec({ ...spec, requirements: ['R1. The service shall maintain availability of 99.9%.'], acceptance: ['available. [R1]'] }));
   assert.deepEqual(parsed.problems, ['R1: numeric limit without [SOURCE:…] evidence or [TBD: closed question]']);
 });
+
+const store = 'R1. The service shall store each order.';
+const specOf = (requirements: string[], acceptance: string[]) => parseSpec(renderSpec({ ...spec, requirements, acceptance }));
+
+test('T0-SPEC-UNIQUE-IDS acceptance 1', () => {
+  const reject = 'R1. The service shall reject each order.';
+  const contradictory = specOf([store, reject], ['The order is stored. [R1]']);
+  assert.equal(contradictory.ok, false);
+  assert.deepEqual(contradictory.problems, ['requirement R1 is declared more than once']);
+  assert.deepEqual(contradictory.requirements.map((r) => r.line), [store, reject]);
+  const identical = specOf([store, store, store], ['The order is stored. [R1]']);
+  assert.deepEqual(identical.problems, ['requirement R1 is declared more than once']);
+  assert.deepEqual(identical.requirements.map((r) => r.line), [store, store, store]);
+  const vague = specOf([store, 'R1. The service shall reject each order quickly.', 'R2. The service shall list each order.', 'R2. The service shall list each order.'], ['The order is stored. [R1] [R2]']);
+  assert.deepEqual(vague.problems, ['requirement R1 is declared more than once', 'requirement R2 is declared more than once', 'R1: vague wording: quickly']);
+  assert.deepEqual(vague.requirements.map((r) => r.problems), [[], ['vague wording: quickly'], [], []]);
+});
+
+test('T0-SPEC-UNIQUE-IDS acceptance 2', () => {
+  assert.deepEqual(specOf([store, 'R2. The service shall list each order.'], ['The order is stored. [R1]', 'The order is listed. [R2]']).problems, []);
+  assert.deepEqual(specOf([store], ['The order is stored. [R1]', 'The stored order is kept. [R1]']).problems, []);
+});
+
+test('T0-SPEC-UNIQUE-IDS non-goals: R01 and R1 are two ids, and an uncited requirement passes', () => {
+  for (const second of ['R01. The service shall list each order.', 'R2. The service shall list each order.']) {
+    const parsed = specOf([store, second], ['The order is stored. [R1]']);
+    assert.equal(parsed.ok, true, second);
+    assert.deepEqual(parsed.problems, [], second);
+  }
+});
