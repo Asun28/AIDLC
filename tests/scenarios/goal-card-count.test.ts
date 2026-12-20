@@ -93,6 +93,24 @@ test('T0-GOAL-CARD-COUNT acceptance 2: a release goal with an explicit T1 or T2 
   }
 });
 
+// [project h, request h, size, expected h]: one test per row of the card's Test cases table; the T0 text names one card, so its built-in limit is 3 h.
+const LIMIT_ROWS: Array<[number | undefined, number | undefined, RequestSize, number]> = [
+  [1, 2, 'T1', 1], [2, 0.5, 'T1', 0.5], [1, undefined, 'T1', 1], [undefined, 2, 'T1', 2], [1, 0, 'T1', 1],
+  [undefined, undefined, 'T1', 12], [20, 15, 'T1', 12], [5, 4, 'T0', 3], [undefined, undefined, 'T0', 3],
+];
+for (const [project, request, explicitSize, hours] of LIMIT_ROWS) {
+  test(`T0-GOAL-LIMIT-PRECEDENCE acceptance 1: project ${project ?? 'absent'} h, request ${request ?? 'absent'} h, ${explicitSize} gets ${hours} h (issue 1295) [R1] [R2]`, () => {
+    const fx = makeFixture(project === undefined ? {} : { config: { userLimitMs: project * HOUR_MS } });
+    try {
+      const text = explicitSize === 'T0' ? 'implement T9-UNKNOWN' : 'write release notes';
+      const goal = fx.controller.createGoal({ text, source: 'natural-language', affectedSurfaces: [], explicitSize }, request === undefined ? {} : { userLimitMs: request * HOUR_MS });
+      assert.equal(goal.deadlines.goalDeadline, addMs(T0, hours * HOUR_MS));
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
 test('T0-GOAL-CARD-COUNT-3 acceptance 3: the issue #73 request with --card one of its two cards keeps that card and gets 12 h; --card on a one-card text keeps 3 h [R3]', () => {
   const { create, cleanup } = fixturePerIntake();
   try {

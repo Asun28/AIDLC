@@ -214,7 +214,9 @@ export class GoalController {
     // A text naming several cards is an arc too, whatever --card names: --card sets the cards, not the deadline (T0-GOAL-CARD-COUNT-3).
     const cardCount = arcBySize || namesSeveral ? 'unknown' : explicitCards.length ? explicitCards.length : routing.cardCount;
     // A standalone release keeps the one-card limit only without an explicit T1 or T2 (R3 decision 1).
-    const deadlines = computeGoalDeadlines(now, { cardCount, standaloneRelease: routing.kind === 'release' && !arcBySize, userLimitMs: options.userLimitMs ?? this.config.userLimitMs });
+    // The shorter positive limit of the request and the project applies, and the built-in limit caps it (card T0-GOAL-LIMIT-PRECEDENCE).
+    const limits = [options.userLimitMs, this.config.userLimitMs].filter((ms): ms is number => ms !== undefined && ms > 0);
+    const deadlines = computeGoalDeadlines(now, { cardCount, standaloneRelease: routing.kind === 'release' && !arcBySize, userLimitMs: limits.length ? Math.min(...limits) : undefined });
     const id = `g-${now.replace(/[-:.TZ]/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}`;
     const roleProfiles = Role.options.map((role) => resolveRoleProfile({ role, family: this.config.family }));
     const authorizations: AuthorizationRecord[] = [
