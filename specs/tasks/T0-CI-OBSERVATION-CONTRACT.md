@@ -1,7 +1,7 @@
 ---
 id: T0-CI-OBSERVATION-CONTRACT
 title: "A typed CI observation of the GitHub ship gate gets the class and evidence of its printed lines, read from its excerpts and never a job header (issue 1116)"
-status: todo
+status: merged
 branch: T0-CI-OBSERVATION-CONTRACT
 worktree: D:\wt\AIDLC\T0-CI-OBSERVATION-CONTRACT
 allow_paths:
@@ -93,43 +93,3 @@ npm run typecheck && node --test tests/core/ci-observation.test.ts tests/core/ci
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1116/` on 7f1d4d8f, Windows 11, Node 22.23.1: `red-1.txt`, `dod-1.txt`, `mutants-1.txt` (script `mutants.sh`, table `mutants-1.json`), `validate-1.txt`, prototype `proto-1.diff`, Codex round answers `answer-<n>.txt`.
-
-## PR summary
-### What
-New `classifyCiObservation` classifies a typed `CiObservation` of a red or timed-out GitHub CI gate. `ShipResult` gains an optional `ciObservation`; nothing sets or reads it yet.
-### Why / Intent
-Issue 1116: a text classifier read a check name holding RUFF as log text. Typed records keep names out of the log; card 1 of 5.
-### How / Behaviour
-It reuses the pattern lists and `SECURITY_CHECK_NAME` of `classifyCiFailure`. It matches excerpt lines only, job by job: security, then code, else `unknown`.
-### System impact
-No caller uses the function yet, so no class changes.
-CLI/API/state compatibility: one new export and one optional field; no record changes.
-Performance and resource lifetime: Not applicable: a pure function, no process or file.
-Concurrency and locking: Not applicable: no state.
-### Security
-Permissions and trust boundaries: Not applicable: no new path runs.
-Untrusted input: excerpt lines are matched only; evidence holds at most 80 characters of a hit.
-Secrets and personal data: Not applicable: no new output.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-`tests/core/ci-observation.test.ts` compares each observation with `classifyCiFailure` on the lines `GitHubShipPath` prints.
-Failure cases: names and steps holding ruff, finished timeout checks, matches across jobs, skipped scans.
-Evidence and verification limits: DoD passed on Windows 11, Node 22.23.1. Linux runs in CI only.
-### Risk
-Low: new code with no caller.
-Failure and detection: a class that differs from the text classifier fails the parity test.
-Rollback and state recovery: revert the commit; no state is left.
-### Ownership
-Card T0-CI-OBSERVATION-CONTRACT, goal g-20261220101547-db67c8, issue 1116.
-### Docs
-Not applicable: no loop behaviour changes (`doc_sync`).
-
-## Attempt evidence
-RED 2f24dc37: a stand-in returns `transient`; all 9 tests fail at `deepStrictEqual`. Guard sweep G1 no trim, G2 no 80 cut, G3 no dedupe: each fails one of the two guard-sweep cases. Mutants M1 to M8 fail the cases the table names.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2 | DoD: `ci-observation.test.ts`, 11 tests | pass |
-| 3 | M1 to M8 applied alone (`mutants.txt`) | pass |
-| 4, 5 | DoD: ci-policy, removed-surface, changelog-fragments tests; no test line changed | pass |
-| 6 | DoD: typecheck and `check:tree`; R1, R7 by diff | pass; reviewer |
