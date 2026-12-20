@@ -1,0 +1,1 @@
+- T0-REVIEW-REPLAY-CONFLICT (issue 1230): A review replay whose outcome or merge-blocking flag conflicts with its record, such as a pass for a recorded block, gets `stop-review` and changes no counter.

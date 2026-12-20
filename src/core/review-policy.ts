@@ -153,11 +153,6 @@ export function recordReviewOutcome(
   repeated?: string[],
   admitted?: number,
 ): { ledger: ReviewLedger; decision: LedgerDecision } {
-  const existing = ledger.invocations.find((i) => i.invocationId === invocation.invocationId);
-  if (existing) {
-    // Duplicate by invocation identity: idempotent replay; a recorded stop is returned as it was recorded.
-    return { ledger, decision: existing.stopReview ? { action: 'stop-review', detail: existing.stopReview } : decideFromLedger(ledger, classified, repeated, invocation.decision, admitted) };
-  }
   const record: ReviewInvocation = {
     ...invocation,
     outcome:
@@ -170,6 +165,16 @@ export function recordReviewOutcome(
             : 'no-verdict',
     runStatus: classified.runStatus,
   };
+  const existing = ledger.invocations.find((i) => i.invocationId === invocation.invocationId);
+  if (existing) {
+    // Duplicate by invocation identity: idempotent replay; a recorded stop is returned as it was recorded. A replay whose outcome
+    // or merge-blocking flag differs from its record is refused: nothing is recorded and it never proceeds (issue 1230).
+    if (existing.stopReview) return { ledger, decision: { action: 'stop-review', detail: existing.stopReview } };
+    if (existing.outcome !== record.outcome || (existing.mergeBlocking !== undefined && existing.mergeBlocking !== classified.mergeBlocking)) {
+      return { ledger, decision: { action: 'stop-review', detail: `conflicting replay of review invocation ${existing.invocationId}: it reports ${classified.outcome}; its record holds ${existing.outcome}${existing.mergeBlocking ? ' (merge-blocking)' : ''}` } };
+    }
+    return { ledger, decision: decideFromLedger(ledger, classified, repeated, invocation.decision, admitted) };
+  }
   const next: ReviewLedger = {
     ...ledger,
     invocations: [...ledger.invocations, record],
