@@ -619,4 +619,6 @@ test('T0-CARD-ITEM-SENTENCE-REPORT acceptance 1: with report, the parse counts t
   const none = { requirementItems: 0, acceptanceItems: 0, items: 0, sentences: 0, sentencesOver25: 0, shareOver25: null };
   assert.deepEqual(measures('acceptance: [1. one, 2. two]\n', `${fence}Two words.\n`), none);
   assert.deepEqual(measures('', ''), none);
+  const sentences = (b: string) => (measures('', b) as { sentences: number }).sentences;
+  assert.deepEqual(['One two three. \n- Four five', 'Use `one\ntwo`.', 'Use ``a ` b``.', 'One two\n+\nthree four', 'a b `c\n\nd` e f', 'a b `c\n- d` e f', 'x ``a b`', 'x ``a b c```'].map(sentences), [1, 0, 0, 0, 2, 2, 1, 1], 'a marker after trailing space, a multi-line or double-backtick span, a bare marker, a span across a blank line or a marker, unequal runs');
 });

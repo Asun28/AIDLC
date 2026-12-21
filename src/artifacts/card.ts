@@ -218,8 +218,10 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
 function cardMeasures(text: string, body: string): NonNullable<ParsedCard['measures']> {
   const [requirementItems, acceptanceItems] = [/^ {2}- R[0-9]+\. /gm, /^ {2}- [0-9]+\. /gm].map((re) => text.match(re)?.length ?? 0) as [number, number];
   const kind = lineKinds();
-  const prose = body.split(/\r?\n/).filter((l) => kind(l) !== 'fence').join('\n').replace(/`[^`\n]+`|https?:\/\/\S+/g, 'x');
-  const lengths = `\n${prose}`.split(/\n[ \t]*(?:[-*+]|[0-9]+\.)[ \t]+|\n[ \t]*(?=\n)|(?<=[.;!?])\s+/).map((s) => s.split(/\s+/).filter(Boolean).length).filter((n) => n >= 3);
+  const opener = '[ \\t]*(?:(?:[-*+]|[0-9]+\\.)(?=\\s|$)|(?=\\n|$))'; // a list marker or a blank line, after a newline
+  const span = new RegExp('(?<!`)(`+)(?!`)(?:[^\\n]|\\n(?!' + opener + '))*?(?<!`)\\1(?!`)|https?://\\S+', 'g');
+  const prose = body.split(/\r?\n/).filter((l) => kind(l) !== 'fence').join('\n').replace(span, 'x');
+  const lengths = `\n${prose}`.split(new RegExp('\\n' + opener)).flatMap((p) => p.split(/(?<=[.;!?])\s+/)).map((s) => s.split(/\s+/).filter(Boolean).length).filter((n) => n >= 3);
   const sentencesOver25 = lengths.filter((n) => n > 25).length;
   return { requirementItems, acceptanceItems, items: requirementItems + acceptanceItems, sentences: lengths.length, sentencesOver25, shareOver25: lengths.length > 0 ? sentencesOver25 / lengths.length : null };
 }
