@@ -156,13 +156,13 @@ Card T0-R3-ASTRA63-CONFIG, goal g-20261221012059-162e9c, issue 1056.
 `docs/OPERATIONS.md` (R3 as a command, base-sync, Agreement), `CLAUDE.md`, `changelog.d/T0-R3-ASTRA63-CONFIG.md`.
 
 ## Attempt evidence
-RED: commit 076ce047 on 2ec85548; five tests fail at assertions naming `gpt-6.3-astra` (148 pass, 5 fail); `test-audit.test.ts` passes. Guard sweep: the change adds no guard, only data and text. Raw TAP:
+RED: commit 076ce047 on 2ec85548; five tests fail at assertions naming `gpt-6.3-astra` (148 pass, 5 fail); `test-audit.test.ts` passes. Guard sweep: the change adds no guard, only data and text. Raw TAP from D:/Projects/AIDLC/_local/lanes/T0-R3-ASTRA63-CONFIG/red.tap, each test line joined with its YAML diagnostics after `|`:
 ```
-not ok 5 - acceptance 6: docs/OPERATIONS.md and the CHANGELOG Unreleased section state when a base-sync decision runs, who runs it and what its outcomes do
-not ok 2 - aidlc.config.json runs R3 on a read-only Codex gpt-6.3-astra at medium effort [T0-R3-ASTRA63-CONFIG R1]
-not ok 4 - docs/OPERATIONS.md, CLAUDE.md and the pre-review header name Codex gpt-6.3-astra as the R3 reviewer and Opus 5.5 as its fallback; CHANGELOG.md keeps the gpt-6-astra entry [T0-R3-ASTRA63-CONFIG R3]
-not ok 3 - aidlc.config.json names Codex gpt-6.3-astra at {effort} with effort default medium as the base-sync reviewer codex-base-sync; the template has none [R1] [T0-R3-ASTRA63-CONFIG R1]
-not ok 105 - repository config
+not ok 5 - acceptance 6: docs/OPERATIONS.md and the CHANGELOG Unreleased section state when a base-sync decision runs, who runs it and what its outcomes do | failureType: 'testCodeFailure', code: 'ERR_ASSERTION', stack base-sync-review.test.ts:285:47, error: 'docs/OPERATIONS.md states: ... this repository configures Codex (`codex exec -m gpt-6.3-astra -c model_reasoning_effort={effort}`, ...'
+not ok 2 - aidlc.config.json runs R3 on a read-only Codex gpt-6.3-astra at medium effort [T0-R3-ASTRA63-CONFIG R1] | failureType: 'testCodeFailure', code: 'ERR_ASSERTION', stack config.test.ts:101:12, + actual 'gpt-6-astra', - expected 'gpt-6.3-astra'
+not ok 4 - docs/OPERATIONS.md, CLAUDE.md and the pre-review header name Codex gpt-6.3-astra as the R3 reviewer and Opus 5.5 as its fallback; CHANGELOG.md keeps the gpt-6-astra entry [T0-R3-ASTRA63-CONFIG R3] | failureType: 'testCodeFailure', code: 'ERR_ASSERTION', stack config.test.ts:139:49, error: 'docs/OPERATIONS.md states: In this repository R3 is Codex `gpt-6.3-astra` in a read-only sandbox ...'
+not ok 3 - aidlc.config.json names Codex gpt-6.3-astra at {effort} with effort default medium as the base-sync reviewer codex-base-sync; the template has none [R1] [T0-R3-ASTRA63-CONFIG R1] | failureType: 'testCodeFailure', code: 'ERR_ASSERTION', stack config.test.ts:264:12, + actual 'gpt-6-astra', - expected 'gpt-6.3-astra'
+not ok 105 - repository config | failureType: 'testCodeFailure', code: 'ERR_ASSERTION', stack orch-cli.test.ts:513:10, + actual 'gpt-6-astra', - expected 'gpt-6.3-astra' in orch.agree.command
 ```
 | Item | Proof | Result |
 |---|---|---|
