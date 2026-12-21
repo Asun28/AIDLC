@@ -17,7 +17,7 @@ dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
   - R1. WHEN `parseCardText` gets the option `report`, the parser shall set `measures.requirementItems` and `measures.acceptanceItems` to the counts of card-file lines that match `^  - R[0-9]+\. ` and `^  - [0-9]+\. `, and `items` to their sum.
-  - R2. WHEN `report` is set, the parser shall count as `measures.sentences` each body sentence of three or more words outside fenced code, with each inline code span and each URL (`http://` or `https://` up to white space) as one word.
+  - R2. WHEN `report` is set, the parser shall count as `measures.sentences` each body sentence of three or more words outside fenced code, with each inline code span and each URL (`http://` or `https://` up to white space) as one word. For R2, fenced code shall consist of the lines classified as `fence` by the existing `lineKinds()` traversal on unmodified body lines.
   - R3. The parser shall end a sentence after `.`, `;`, `!` or `?` before white space, at a list marker (`-`, `*`, `+` or `<n>.` that opens a line) and at a blank line.
   - R4. WHEN `report` is set, the parser shall set `measures.sentencesOver25` to the sentences of more than 25 words and `shareOver25` to `sentencesOver25` divided by `sentences`, or null when `sentences` is 0.
   - R5. WHEN `aidlc cards validate --report` gives a card a row, the CLI shall add the six `measures` keys to the JSON row and end the `words` line with `items <r>+<a>=<n> sentences-over-25 <over>/<sentences>`.
@@ -47,6 +47,7 @@ non_goals:
   - "words per item, front-matter sentences, or a heading or table row as a sentence end: the recipe of `intent/ste-writing.md` has none"
   - "an item in an inline `[...]` list or without a number"
   - "a change to a registered card or its obligations, the held issue 1342 cards included"
+  - "Markdown container interpretation, including fences inside list items and block quotes: deferred to issue 1418"
 hygiene: "On the prototype, each of 19 mutants, applied alone, fails a named test."
 doc_sync: "docs/OPERATIONS.md, as acceptance 6 states: one new paragraph in `## Setup` after the Draft advisory paragraph; no archive card of issue 1342 moves or quotes it. docs/ARCHITECTURE.md, README.md and the skill files name no key of the report."
 ---
@@ -69,3 +70,6 @@ Draft evidence: `_local/orch-2026-12-19/issue-1388/`, on 058f95d6 plus the proto
 
 ## Size
 The card PR, run records included, stays within 99 changed lines by `git diff --numstat`. The prototype changes 40 lines outside this file. IF the card PR exceeds 99 changed lines THEN the lane stops before ship and reports.
+
+## Amendments
+- 2026-12-22, the owner (standing delegation: decisions through Codex; applied by the orchestrator), after R3 decision 3 and before R3 decision 4: R2 counts as fenced code only the lines `lineKinds()` classifies as `fence` on unmodified body lines, and container fences are a non-goal deferred to issue 1418 (Codex answer-decide-sentence-report-r3.txt, option 1; the same rule as T0-CARD-SIZE-ADVISORY). The lane reverts the decision-2 prefix stripping and fixes the escaped-backtick finding.
