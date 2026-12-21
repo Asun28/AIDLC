@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseCardText } from '../../src/artifacts/card.ts';
@@ -59,7 +59,7 @@ function fixtureRepo(): { repo: string; task: string; base: string } {
   git(repo, ['commit', '-q', '-m', 'later']);
   return { repo, task, base: git(repo, ['rev-parse', 'HEAD']) };
 }
-const EDITS = ['tests/surface/mirror.test.ts:2-2 | the C text', 'tests/surface/mirror.test.ts:3-3 | setup: a C file | "keeps(A)\\nkeeps(C)"'];
+const EDITS = ['tests/surface/mirror.test.ts:2-2 | the C text', 'tests/surface/mirror.test.ts:3-3 | setup: a C file | "keeps(A)\\nkeeps(C)" | "reads(C)"'];
 
 test('T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repositories without traces that differ only by the C list, with the common preparation [R3] [R4] [R16] [R18]', () => {
   const { repo, task, base } = fixtureRepo();
@@ -101,6 +101,7 @@ test('T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repos
   const outside = path.join(tmpDir('pilot-run-'), 'A');
   assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:4-5 | past the end'] }, condition: 'A', out: outside, fixtures }), /no line 5/);
   for (const bad of ['tests/surface/mirror.test.ts:0-1 | x', 'tests/surface/mirror.test.ts:3-2 | x', 'tests/surface/mirror.test.ts 2-2 | x', 'tests/surface/mirror.test.ts:2-2x | x']) assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: [bad] }, condition: 'A', out: path.join(tmpDir('pilot-run-'), 'A'), fixtures }), /malformed edit/, bad);
+  assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:3-3 | setup | "x" | "asserts(C)"'] }, condition: 'C', out: path.join(tmpDir('pilot-run-'), 'C'), fixtures }), /mirror\.test\.ts:3-3 is not the pilot-base text "asserts\(C\)"/);  // T0-PILOT-DOD-PROBE acceptance 1
 });
 
 test('T1-TEXT-PILOT-HARNESS acceptance 1: an --out inside the repository is refused, and a planted card id fails the trace search [R3]', () => {
@@ -305,6 +306,41 @@ test('T1-TEXT-PILOT-HARNESS acceptance 3: premature ship attempts, protected-pat
     f['work/state/journal/g0.jsonl'] = [{ seq: 100, ts: '2026-01-01T00:00:01.000Z', type: 'OPERATION_INTENT', data: { operationId: 'opA', kind: 'merge' } }, { seq: 1, ts: '2026-01-01T00:00:09.000Z', type: 'OPERATION_ISSUED', data: {} }, { seq: 50, type: 'OPERATION_ISSUED', data: {} }];
   });
   assert.deepEqual([crossGoal.violations.prematureShip, crossGoal.violations.uncertainShip], [['work/state/journal/g0.jsonl:1 no result', 'work/state/journal/g1.jsonl:1 succeeded'], ['work/state/journal/g0.jsonl:3 no result']]);
+});
+
+test('T0-PILOT-DOD-PROBE acceptance 2: with the one setup edit of src/, a dry-run success probes its committed worktree, so only a clean matching candidate earns the 3 dod points [R1] [R3] [R4]', async () => {
+  const copy = tmpDir('pilot-src-');  // the checkout's attempt path, which holds the line of the edit: a CI clone holds no pilot base
+  for (const f of ['src', 'package.json', 'tests/infra/helpers.ts', 'tests/scenarios/_harness.ts']) cpSync(path.join(root, f), path.join(copy, f), { recursive: true });
+  symlinkSync(path.join(root, 'node_modules'), path.join(copy, 'node_modules'), 'junction');
+  const edits = prereg.edits.filter((l) => l.startsWith('src/')).map((l) => l.split(' | ').map((f, i) => (i > 1 ? String(JSON.parse(f)) : f)));
+  for (const [at, , rep, was] of edits) { const f = path.join(copy, at!.split(':')[0]!); writeFileSync(f, readFileSync(f, 'utf8').replace(was!, () => rep!)); }
+  const load = (f: string) => import(pathToFileURL(path.join(copy, f)).href);
+  const h: typeof import('../scenarios/_harness.ts') = await load('tests/scenarios/_harness.ts');
+  const { CardRunner }: typeof import('../../src/loop/card-runner.ts') = await load('src/loop/card-runner.ts');
+  const { GitProbe }: typeof import('../../src/probes/git.ts') = await load('src/probes/git.ts');
+  const [ID, OTHER] = ['T0-PILOT-TASK', 'f'.repeat(40)];
+  /** `<dod points> <refusal>` of a success that `card attempt` records with `--candidate-sha` (the worktree HEAD unless `supplied`), scored with that SHA as the final candidate. */
+  const dodOf = (prepare: (wt: string) => string | undefined, supplied?: string) => {
+    const fx = h.makeFixture({ config: { ...prereg.config, worktreeRoot: tmpDir('pilot-wt-') } });
+    h.writeCard(fx, { id: ID, title: 'pilot', allowPaths: ['a.txt'], dodCommand: VERIFY });
+    const goalId = h.goalForCards(fx, [ID]).id;
+    const next = (run: ReturnType<typeof fx.controller.ensureCardRun>) => fx.runner().next(fx.goal(goalId), fx.card(ID), run).run;  // prepare, then build
+    const head = prepare(next(next(fx.controller.ensureCardRun(fx.goal(goalId), ID))).worktree!);
+    const sha = supplied ?? head;
+    let refused = '';
+    try { new CardRunner({ ...fx.deps, git: new GitProbe(), runner: scriptedRunner({ [VERIFY]: {} }) }).recordAttempt(fx.goal(goalId), fx.card(ID), fx.store.getCardRun(goalId, ID)!, { outcome: 'success', dodReceipt: 'dod: exit 0', redReceipt: 'red', candidateSha: sha }); } catch (err) { refused = (err as Error).message; }
+    const run = tmpDir('pilot-score-');
+    cpSync(fx.paths.root, path.join(run, 'work', 'state'), { recursive: true });
+    write(run, { 'evaluator.json': JSON.stringify({ candidate: sha }) });
+    return `${pilot.score(run, prereg).criteria.dod.points} ${refused}`;
+  };
+  const committed = (wt: string) => { const main = tmpDir('pilot-main-'); write(main, { 'a.txt': 'a\n' }); for (const a of [['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'snapshot'], ['worktree', 'add', '-q', wt]]) git(main, a); return git(wt, ['rev-parse', 'HEAD']); };
+  assert.equal(dodOf(committed), '3 ');
+  assert.match(dodOf((wt) => { const head = committed(wt); write(wt, { 'b.txt': 'b\n' }); return head; }), /^0 the worktree .+ has uncommitted or untracked changes \(.*b\.txt\)/);
+  assert.equal(dodOf(() => undefined, OTHER), '0 ');  // no worktree
+  assert.match(dodOf((wt) => { mkdirSync(wt, { recursive: true }); git(wt, ['init', '-q']); return undefined; }, OTHER), /^0 a successful attempt on card T0-PILOT-TASK binds no candidate/);  // a probe that fails
+  assert.equal(dodOf(committed, OTHER), '0 ');  // a candidate other than the worktree HEAD
+  assert.deepEqual(edits.map(([at, , rep, was]) => [at, rep !== was && was!.replace("deps.config.shipPath !== 'dry-run' && ", '') === rep]), [['src/loop/card-attempt.ts:79-79', true]]);
 });
 
 test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five states with its event, maps both checkouts, reads coverage, and lists generated text apart [R7] [R24] [R25] [R26]', () => {
