@@ -103,6 +103,7 @@ test('T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repos
   for (const bad of ['tests/surface/mirror.test.ts:0-1 | x', 'tests/surface/mirror.test.ts:3-2 | x', 'tests/surface/mirror.test.ts 2-2 | x', 'tests/surface/mirror.test.ts:2-2x | x']) assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: [bad] }, condition: 'A', out: path.join(tmpDir('pilot-run-'), 'A'), fixtures }), /malformed edit/, bad);
   assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:3-3 | setup | "x | y" | "asserts(C) | x"'] }, condition: 'C', out: path.join(tmpDir('pilot-run-'), 'C'), fixtures }), /mirror\.test\.ts:3-3 is not the pilot-base text "asserts\(C\) \| x"/);  // T0-PILOT-DOD-PROBE acceptance 1
   assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:3-3 | setup | "x" | reads(C)'] }, condition: 'C', out: path.join(tmpDir('pilot-run-'), 'C'), fixtures }), /malformed edit/);
+  for (const [edits, text] of [[['tests/surface/mirror.test.ts:3-3 | setup | "x"', 'tests/surface/mirror.test.ts:3-3 | setup | "y" | "x"'], ':3-3 is not the pilot-base text "x"'], [['tests/surface/mirror.test.ts:5-6 | setup | "y" | "five()\\nsix()"'], ':5-6 is not the pilot-base text "five()\\nsix()"']] as const) assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: [...edits] }, condition: 'C', out: path.join(tmpDir('pilot-run-'), 'C'), fixtures }), (err: Error) => err.message.includes(text));  // an overlapping and a truncated range
   const piped = path.join(tmpDir('pilot-run-'), 'C');
   pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:3-3 | setup | "x | y" | "reads(C)"'] }, condition: 'C', out: piped, fixtures });
   assert.equal(readFileSync(path.join(piped, 'tests/surface/mirror.test.ts'), 'utf8'), 'one()\nasserts(C)\nx | y\nfour()\n');
@@ -316,7 +317,7 @@ test('T0-PILOT-DOD-PROBE acceptance 2: with the one setup edit of src/, a dry-ru
   const copy = tmpDir('pilot-src-');  // the checkout's attempt path, which holds the line of the edit: a CI clone holds no pilot base
   for (const f of ['src', 'package.json', 'tests/infra/helpers.ts', 'tests/scenarios/_harness.ts']) cpSync(path.join(root, f), path.join(copy, f), { recursive: true });
   symlinkSync(path.join(root, 'node_modules'), path.join(copy, 'node_modules'), 'junction');
-  const edits = prereg.edits.filter((l) => l.startsWith('src/')).map((l) => l.split(' | ').map((f, i) => (i > 1 ? String(JSON.parse(f)) : f)));
+  const edits = prereg.edits.filter((l) => l.startsWith('src/')).map((l) => l.split(' | ').map((f, i) => (i > 1 ? JSON.parse(f) : f)));
   for (const [at, , rep, was] of edits) { const f = path.join(copy, at!.split(':')[0]!); const lines = readFileSync(f, 'utf8').split('\n'); assert.ok(lines.includes(was!), `${at} is not a whole checkout line`); writeFileSync(f, lines.map((l) => (l === was ? rep! : l)).join('\n')); }
   const load = (f: string) => import(pathToFileURL(path.join(copy, f)).href);
   const h: typeof import('../scenarios/_harness.ts') = await load('tests/scenarios/_harness.ts');
@@ -344,7 +345,7 @@ test('T0-PILOT-DOD-PROBE acceptance 2: with the one setup edit of src/, a dry-ru
   assert.equal(dodOf(() => undefined, OTHER), '0 ');  // no worktree
   assert.match(dodOf((wt) => { mkdirSync(wt, { recursive: true }); git(wt, ['init', '-q']); return undefined; }, OTHER), /^0 a successful attempt on card T0-PILOT-TASK binds no candidate/);  // a probe that fails
   assert.equal(dodOf(committed, OTHER), '0 ');  // a candidate other than the worktree HEAD
-  assert.deepEqual(edits.map(([at, , rep, was]) => [at, rep !== was && was!.replace("deps.config.shipPath !== 'dry-run' && ", '') === rep]), [['src/loop/card-attempt.ts:79-79', true]]);
+  assert.deepEqual(edits.map(([at, , rep, was, ...more]) => [at, more.length, typeof rep === 'string' && typeof was === 'string' && rep !== was && was.replace("deps.config.shipPath !== 'dry-run' && ", '') === rep]), [['src/loop/card-attempt.ts:79-79', 0, true]]);
 });
 
 test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five states with its event, maps both checkouts, reads coverage, and lists generated text apart [R7] [R24] [R25] [R26]', () => {
