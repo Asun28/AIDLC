@@ -155,7 +155,7 @@ Secrets and personal data: Not applicable: the function writes nothing.
 Dependency changes: Not applicable: `typescript` is already a dependency.
 ### Tests and review
 `tests/infra/card-id-comments.test.ts` acceptance 1 checks comment kinds, order and LF line counts; acceptance 2 checks reference rules and literals that give nothing.
-Failure cases: Strings, template text, regex literals, review stages and partial tokens give no finding; 20 mutants each fail a test.
+Failure cases: Strings, template text, regex literals, review stages and partial tokens give no finding; a 9000-term expression keeps its trailing reference; 20 mutants each fail a test.
 Evidence and verification limits: The DoD passed on Windows with Node 22. The full suite and build run in CI.
 ### Risk
 Low: a new module that nothing calls yet.
@@ -171,7 +171,7 @@ The changelog fragment. Not applicable for other docs: issues 1385 and 1394 docu
 |---|---|---|
 | 1 | DoD; RED 74b93dd2: `not ok 1 - T0-CARD-ID-COMMENT-DETECTOR acceptance 1: leading, trailing, multiline, JSDoc and end-of-file comments give each id once, on its LF-counted line [R1] [R2] [R3]` / `Expected values to be strictly deep-equal:` | pass |
 | 2 | DoD; RED 74b93dd2: `not ok 2 - T0-CARD-ID-COMMENT-DETECTOR acceptance 2: requirement and acceptance references count, and strings, templates, regex literals, review stages and partial tokens do not [R4] [R5] [R6]` / `Expected values to be strictly deep-equal:` | pass |
-| 3 | Guard sweep: `mutants.mjs` of the draft on the candidate; M1-M20 each fail the test the Mutants table names; file restored | pass |
+| 3 | Guard sweep: the draft `mutants.mjs` (M10 and M12 retargeted to the work-list loop) on the candidate; M1-M20 each fail the test the Mutants table names; the recursive walk of R3 decision 1 fails acceptance 1 (RangeError) | pass |
 | 4 | Reviewer, against the diff (R7) | R3 |
 | 5 | DoD: `tests/surface/changelog-fragments.test.ts`; reviewer (R8) | pass |
 | 6 | DoD: `npm run typecheck`, `check:tree` included | pass |

@@ -12,6 +12,7 @@ test('T0-CARD-ID-COMMENT-DETECTOR acceptance 1: leading, trailing, multiline, JS
   for (const eol of ['\n', '\r\n']) assert.deepEqual(findCardIdComments(lines.join(eol)), expected);
   assert.deepEqual(findCardIdComments('/* lone CR\r U+2028\u2028 U+2029\u2029 */ // T0-SEP\n// T0-NEXT'), refs([[1, 'T0-SEP'], [2, 'T0-NEXT']]));
   assert.deepEqual([findCardIdComments('/* T0-ONLY */'), findCardIdComments('')], [refs([[1, 'T0-ONLY']]), []]);
+  assert.deepEqual(findCardIdComments(`const s = ${"'a' + ".repeat(9000)}'a'; // T0-END`), refs([[1, 'T0-END']])); // a deep tree, walked without recursion
 });
 
 test('T0-CARD-ID-COMMENT-DETECTOR acceptance 2: requirement and acceptance references count, and strings, templates, regex literals, review stages and partial tokens do not [R4] [R5] [R6]', () => {

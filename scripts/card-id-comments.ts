@@ -14,13 +14,14 @@ export function findCardIdComments(text: string): CardIdComment[] {
   const sf = ts.createSourceFile('input.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const ranges = new Map<number, number>(); // start -> end: nodes that share a boundary give the same range, read once
   const add = (pos: number, end: number): void => { ranges.set(pos, end); };
+  const stack: ts.Node[] = [sf]; // a work list, not recursion: a deep tree would overflow the call stack
   const visit = (n: ts.Node): void => {
     if (n.kind === ts.SyntaxKind.JSDoc) return; // a leading range of its node; its children lie inside the comment
     ts.forEachLeadingCommentRange(text, n.getFullStart(), add);
     ts.forEachTrailingCommentRange(text, n.getEnd(), add);
-    n.getChildren(sf).forEach(visit);
+    n.getChildren(sf).forEach((c) => stack.push(c));
   };
-  visit(sf);
+  while (stack.length > 0) visit(stack.pop()!);
   return [...ranges].sort(([a], [b]) => a - b).flatMap(([pos, end]) => [...text.slice(pos, end).matchAll(/[\w-]+/g)].flatMap(({ 0: t, index }) => {
     const at = pos + index, n = /^acceptance$/i.test(t) ? /^[ \t]+(\d+)(?![\w-])/.exec(text.slice(at + t.length, end)) : null;
     const stage = /^R[23]$/.test(t) && !(text[at - 1] === '[' && text[at + 2] === ']') && !/(?<![\w-])requirements?\s+$/i.test(text.slice(pos, at));
