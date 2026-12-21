@@ -3,6 +3,7 @@
 Plan: `plans/agent-text-audit.md`, section Pilot (owner ruling P3, 2026-12-12). Card: T1-TEXT-PILOT-HARNESS.
 This file is frozen once the R3 review of that card passes. Card T1-TEXT-PILOT-RUN runs the pilot from it.
 Correction by card T0-PILOT-VALID-TASK (issue 1362), before the protocol is frozen again: the task id `PILOT-TASK` failed `[CARD-SCHEMA]` in both conditions. With a valid id, six allowed paths and no sweep failed `[CARD-SWEEP]`. The id is now `T0-PILOT-TASK` throughout, and the card records its sweep. The task, probes and score rules are otherwise unchanged.
+Correction by card T0-PILOT-DOD-PROBE (issue 1363), before scoring: on the dry-run ship path the pilot base skipped the attempt's candidate probe. No DoD record then held `commit` and `clean`, so dod could not earn 3. One common setup edit removes only that exclusion. Shipping stays simulated. The scorer, the hidden probes and this repository's `src/` are unchanged. The edit fails two pilot-base tests that assert the exclusion, neither in `check:tree` nor in the DoD: "the dry-run ship path never reads the dirty status" (`tests/scenarios/dirty-success.test.ts`) and "commit and clean are absent" (`tests/scenarios/dod-record.test.ts`).
 `eval/text-ablation/scripts/pilot.ts` reads every fenced block below by its heading. Prose is not read.
 
 ## R11 feasibility and allocation
@@ -141,6 +142,8 @@ A line without a replacement is an excluded range: it asserts only on the C text
 A line with a replacement, a JSON string, is a setup edit (R28): it keeps the test's behavioural assertions running in C and restores no removed file or text.
 The two `initProject` edits answer its reads of `templates/REVIEW.md` and `templates/CLAUDE.aidlc.md` with `Placeholder.` through a `node:test` mock of `fs.readFileSync` and `syncBuiltinESMExports`; the CLI child gets the same module through `--import`.
 No module-level read of C text fails at the pilot base, so no line moves one.
+The `src/loop/card-attempt.ts` edit lets a dry-run attempt probe an existing worktree, so the DoD record holds the commit and whether the tree was clean.
+An optional fourth field, a JSON string, is the text of the lines at the pilot base. `snapshot` refuses a file whose lines differ from it.
 ```
 tests/surface/claude-md-dupes.test.ts:23-23 | the root CLAUDE.md Commands block lines (C replaces CLAUDE.md)
 tests/surface/claude-md-dupes.test.ts:13-14 | the root CLAUDE.md Conventions section, read only by line 37 (C replaces CLAUDE.md)
@@ -166,6 +169,7 @@ tests/surface/prose.test.ts:308-308 | .claude/skills/aidlc-loop/arc.md (C remove
 tests/surface/readme.test.ts:13-13 | setup: templates/REVIEW.md and templates/CLAUDE.aidlc.md, which initProject reads (C removes them) | "import { loadProjectConfig } from '../../src/config.ts';\nconst TEMPLATE_READS = `data:text/javascript,${encodeURIComponent(String.raw`import fs from 'node:fs'; import { mock } from 'node:test'; import { syncBuiltinESMExports } from 'node:module'; const real = fs.readFileSync; mock.method(fs, 'readFileSync', (f, ...a) => /templates[\\\\/](REVIEW|CLAUDE\\.aidlc)\\.md$/.test(String(f)) && !fs.existsSync(f) ? (a.length ? 'Placeholder.\\n' : Buffer.from('Placeholder.\\n')) : real(f, ...a)); syncBuiltinESMExports();`)}`;\nawait import(TEMPLATE_READS);  // pilot setup edit: initProject reads placeholder text for the two template files when C removed them"
 tests/surface/readme.test.ts:156-156 | setup: the skill and agent files that init copies from templates/claude (C removes them); a listed one counts only while its template exists | "    const listed = (setupSection().split('```text\\n')[1]?.split('\\n```')[0]?.split('\\n') ?? []).filter((p) => !/^\\.claude\\/(skills|agents)\\//.test(p) || existsSync(new URL(`../../templates/claude/${p.slice('.claude/'.length)}`, import.meta.url)));"
 tests/surface/readme.test.ts:193-193 | setup: the same two template files, read by the aidlc init child process | "const initCli = (...args: string[]) => spawnSync(process.execPath, ['--import', TEMPLATE_READS, fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url)), ...args], { encoding: 'utf8', windowsHide: true });"
+src/loop/card-attempt.ts:79-79 | setup: the candidate probe that the dry-run ship path skips (issue 1363) | "    if (run.worktree && existsSync(run.worktree)) {" | "    if (deps.config.shipPath !== 'dry-run' && run.worktree && existsSync(run.worktree)) {"
 ```
 
 ## Condition C removals
