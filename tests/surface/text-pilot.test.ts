@@ -153,18 +153,16 @@ const recorder = (receipt: Partial<ExecReceipt> | (() => never)) => {
 };
 
 test('T1-TEXT-PILOT-HARNESS acceptance 2: launch hands the shared runner the boundaryCommand result with the prereg.md parameters, the caps and the wall clock, and keeps the host artifacts outside work/ [R5] [R13]', async () => {
-  const { run, head } = runDir();
   const { seen, runner } = recorder({ stdout: '{"type":"result"}\n' });
-  await pilot.launch({ root, run, prereg, host: HOST, runner });
-  await pilot.launch({ root, run, prereg, host: HOST, runner, dry: true });
-  await pilot.launch({ root, run, prereg: { ...prereg, boundary: { ...prereg.boundary, tools: '/opt/x/../pilot-tools' } }, host: HOST, runner });
+  const fresh = async (o: { dry?: boolean; prereg?: pilot.Prereg } = {}) => { const r = runDir(); await pilot.launch({ root, run: r.run, prereg, host: HOST, runner, ...o }); return r; };
+  const [a, b, { run, head }] = [await fresh(), await fresh({ dry: true }), await fresh({ prereg: { ...prereg, boundary: { ...prereg.boundary, tools: '/opt/x/../pilot-tools' } } })] as const;
   const fixed = { HOME: '/work/home', CLAUDE_CONFIG_DIR: '/work/claude', AIDLC_STATE_DIR: '/work/state', PILOT_RUN_DIR: '/work', PATH: '/tools/bin:/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/work/home/.gitconfig', GIT_CONFIG_NOSYSTEM: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
   const recipe = (budget: string) => ['/tools/bin/claude', '-p', prereg.prompt, '--model', 'claude-opus-5-5', '--effort', 'medium', '--output-format', 'stream-json', '--verbose', '--max-turns', '200', '--max-budget-usd', budget, '--permission-mode', 'bypassPermissions', '--disallowedTools', 'WebSearch,WebFetch', '--strict-mcp-config'];
-  const expected = (budget: string) => boundaryCommand({ distro: 'Ubuntu', root, run: path.join(run, 'work'), tools: '/opt/pilot-tools', egress: 'api.anthropic.com:443', env: fixed, pass: ['ANTHROPIC_API_KEY'], argv: recipe(budget), host: HOST });
-  assert.deepEqual(seen.map((s) => ({ command: s.command, args: s.args, env: s.options.env })), [expected('10'), expected('2'), expected('10')]);
+  const expected = (r: string, budget: string) => boundaryCommand({ distro: 'Ubuntu', root, run: path.join(r, 'work'), tools: '/opt/pilot-tools', egress: 'api.anthropic.com:443', env: fixed, pass: ['ANTHROPIC_API_KEY'], argv: recipe(budget), host: HOST });
+  assert.deepEqual(seen.map((s) => ({ command: s.command, args: s.args, env: s.options.env })), [expected(a.run, '10'), expected(b.run, '2'), expected(run, '10')]);
   assert.deepEqual([seen[0]!.options.env!.ANTHROPIC_API_KEY, seen[0]!.options.timeoutMs, seen[1]!.options.timeoutMs], ['test-key', 5_400_000, 1_800_000]);
   assert.doesNotMatch(JSON.stringify(seen), /host-home|not-listed/);
-  assert.deepEqual(readdirSync(run).sort(), ['launch.json', 'transcript.jsonl', 'work']);
+  assert.deepEqual(readdirSync(run).sort(), ['launch.json', 'launch.reserved', 'transcript.jsonl', 'work'], 'T0-PILOT-LAUNCH-ONCE acceptance 1');
   assert.deepEqual(readdirSync(path.join(run, 'work')).sort(), ['claude', 'home', 'repo', 'state', 'wt']);
   assert.equal(readFileSync(path.join(run, 'transcript.jsonl'), 'utf8'), '{"type":"result"}\n');
   assert.equal(JSON.parse(readFileSync(path.join(run, 'launch.json'), 'utf8')).baseline, head);
@@ -194,9 +192,40 @@ test('T1-TEXT-PILOT-HARNESS acceptance 2: a failed, a timed-out and a missing wo
   for (const [receipt, message] of cases) {
     const { run } = runDir();
     await assert.rejects(pilot.launch({ root, run, prereg, host: HOST, runner: recorder(receipt).runner }), message);
-    assert.deepEqual(readdirSync(run).sort(), ['launch.json', 'transcript.jsonl', 'work']);
+    assert.deepEqual(readdirSync(run).sort(), ['launch.json', 'launch.reserved', 'transcript.jsonl', 'work'], 'T0-PILOT-LAUNCH-ONCE acceptance 2');
     assert.equal(readFileSync(path.join(run, 'transcript.jsonl'), 'utf8'), typeof receipt === 'function' ? '' : 'partial\n');
   }
+});
+
+const taken = (run: string, f: string) => (err: Error) => err.message.startsWith(`run directory ${run} is taken: it holds ${f};`);
+const hostFiles = (run: string) => Object.fromEntries(readdirSync(run).filter((f) => f !== 'work').map((f) => [f, readFileSync(path.join(run, f)).toString('hex')]));
+
+test('T0-PILOT-LAUNCH-ONCE acceptance 3: after a success, a timeout, a startup failure or an interruption, or beside one output, launch refuses the run directory before any process and keeps its files byte for byte [R1] [R2] [R3]', async () => {
+  const firsts: (Partial<ExecReceipt> | (() => never) | string)[] = [{ stdout: 'done\n' }, { exitCode: null, timedOut: true, stdout: 'partial\n' }, () => { throw new Error('spawn wsl.exe ENOENT'); }, 'launch.reserved', 'transcript.jsonl', 'launch.json'];
+  for (const first of firsts) {
+    const { run } = runDir();
+    if (typeof first === 'string') writeFileSync(path.join(run, first), 'kept\n');
+    else await pilot.launch({ root, run, prereg, host: HOST, runner: recorder(first).runner }).catch(() => undefined);
+    const [before, again] = [hostFiles(run), recorder({ stdout: 'again\n' })];
+    await assert.rejects(pilot.launch({ root, run, prereg, host: HOST, runner: again.runner }), taken(run, typeof first === 'string' ? first : 'transcript.jsonl'));
+    assert.deepEqual([again.seen.length, hostFiles(run)], [0, before]);
+  }
+  const { run } = runDir(), dangling = recorder({ stdout: 'again\n' });
+  symlinkSync(path.join(run, 'absent'), path.join(run, 'launch.json'), 'junction');
+  await assert.rejects(pilot.launch({ root, run, prereg, host: HOST, runner: dangling.runner }), taken(run, 'launch.json'));
+  assert.deepEqual([dangling.seen.length, readdirSync(run).sort()], [0, ['launch.json', 'work']]);
+});
+
+test('T0-PILOT-LAUNCH-ONCE acceptance 4: while a launch waits on its worker, a second launch of the run directory is refused before any process, and the first then writes its own pair [R1] [R2]', async () => {
+  const { run } = runDir();
+  let [calls, finish] = [0, (_: ExecReceipt) => {}];
+  const pending = () => { calls += 1; return new Promise<ExecReceipt>((resolve) => { finish = resolve; }); };
+  const [first, second] = [pilot.launch({ root, run, prereg, host: HOST, runner: pending }), pilot.launch({ root, run, prereg, host: HOST, runner: pending })];
+  assert.deepEqual([calls, readdirSync(run).sort()], [1, ['launch.reserved', 'work']]);
+  await assert.rejects(second, taken(run, 'launch.reserved'));
+  finish(recorder({ stdout: 'first\n' }).runner('wsl.exe', []));
+  await first;
+  assert.deepEqual([readdirSync(run).sort(), readFileSync(path.join(run, 'transcript.jsonl'), 'utf8')], [['launch.json', 'launch.reserved', 'transcript.jsonl', 'work'], 'first\n']);
 });
 
 const VERIFY = prereg.verification;

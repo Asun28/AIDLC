@@ -142,7 +142,7 @@ function linked(p: string): boolean {
   }
 }
 
-/** Runs the launch recipe once behind the pilot boundary through the shared runner, which ends the process tree at the wall clock; a failed worker throws after the host artifacts are written. */
+/** Reserves the run directory with `launch.reserved`, which stays, and refuses one that holds it or an output (issue 1364); then runs the launch recipe once behind the pilot boundary through the shared runner, which ends the process tree at the wall clock; a failed worker throws after the host artifacts are written. */
 export async function launch(o: { root: string; run: string; prereg: Prereg; host: NodeJS.ProcessEnv; runner?: Runner | SyncRunner; dry?: boolean }): Promise<ExecReceipt> {
   const { run, prereg: p, dry = false } = o;
   const work = path.join(run, 'work');
@@ -156,6 +156,10 @@ export async function launch(o: { root: string; run: string; prereg: Prereg; hos
     distro: p.boundary.distro ?? '', root: o.root, run: work, tools, egress: p.boundary.egress ?? '', env, pass: p.allowlist.filter((l) => !l.includes('=')),
     argv: p.recipe.map((a) => vars[a] ?? a), host: o.host,
   });
+  const once = (f: string, text: string) => writeFileSync(path.join(run, f), text, { flag: 'wx' });  // never replaces a file
+  const taken = (f: string) => new Error(`run directory ${run} is taken: it holds ${f}; a new launch needs a new run directory`);
+  for (const f of ['transcript.jsonl', 'launch.json']) if (lstatSync(path.join(run, f), { throwIfNoEntry: false })) throw taken(f);
+  try { once('launch.reserved', `${new Date().toISOString()}\n`); } catch (err) { throw (err as NodeJS.ErrnoException).code === 'EEXIST' ? taken('launch.reserved') : err; }
   const baseline = sh(path.join(work, 'repo'), ['rev-parse', 'HEAD']).trim();
   for (const d of ['wt', 'state', 'home', 'claude']) mkdirSync(path.join(work, d), { recursive: true });
   const at = new Date().toISOString();
@@ -165,8 +169,8 @@ export async function launch(o: { root: string; run: string; prereg: Prereg; hos
   } catch (err) {
     receipt = { command: c.command, args: c.args, cwd: run, exitCode: null, signal: null, timedOut: false, stdout: '', stderr: `not started: ${(err as Error).message}`, startedAt: at, finishedAt: at, durationMs: 0, outputSha256: '' };
   }
-  writeFileSync(path.join(run, 'transcript.jsonl'), receipt.stdout);
-  writeJson(path.join(run, 'launch.json'), { ...receipt, stdout: `${receipt.stdout.length} characters in transcript.jsonl`, baseline });
+  once('transcript.jsonl', receipt.stdout);
+  once('launch.json', `${JSON.stringify({ ...receipt, stdout: `${receipt.stdout.length} characters in transcript.jsonl`, baseline }, null, 2)}\n`);
   if (!ok(receipt)) throw new Error(`the worker ${receipt.timedOut ? 'timed out' : `exited ${receipt.exitCode}`}; launch.json holds the receipt`);
   return receipt;
 }

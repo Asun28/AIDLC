@@ -94,3 +94,45 @@ npm run typecheck && node --test tests/surface/text-pilot.test.ts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1364/`, on 5549e820 with the T0-PILOT-VALID-TASK and T0-PILOT-DOD-PROBE prototypes: `red.txt` (by `excerpt.mjs` from `red-full.txt`), `green.txt` and `dod.txt` (all by `evidence.sh`), `mutants.txt` (by `mutants.mjs`), `proto.diff`, `numstat.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+A second text pilot `launch` in one run directory is now refused. The first launch's transcript, `launch.json` and baseline stay unchanged.
+### Why / Intent
+Issue 1364: a reused run directory lost the evidence of the earlier spend, and a worker's commit became the next baseline. No retry or override path is added.
+### How / Behaviour
+`launch` refuses a directory that holds `transcript.jsonl` or `launch.json`. It then creates `launch.reserved` with the `wx` flag before `rev-parse HEAD` and the worker. It writes both outputs with `wx` and never removes the reservation.
+### System impact
+CLI/API/state compatibility: a run directory with an earlier output or reservation now makes `launch` exit 1; nothing else changes.
+Performance and resource lifetime: one more small file per run directory; no new process.
+Concurrency and locking: the `wx` reservation lets one launch take a directory; an interrupted launch keeps it taken.
+### Security
+Permissions and trust boundaries: Not applicable: the boundary, recipe and caps are unchanged.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: the refusal names only the run directory and a file name.
+Dependency changes: Not applicable: none.
+### Tests and review
+`tests/surface/text-pilot.test.ts` gives each arguments launch a fresh directory, lists `launch.reserved` and adds acceptance 3 and 4.
+Failure cases: refusal after a success, a timeout, a startup failure, a reservation alone, one output alone, a dangling output link and a concurrent launch.
+Evidence and verification limits: the DoD below passes on Windows; no pilot launch or model call ran (issue 914 hold).
+### Risk
+Low: only the eval harness changes, and `eval/` is not in the package.
+Failure and detection: a refused launch exits 1 with `run directory <run> is taken: it holds <file>`.
+Rollback and state recovery: revert the commit; a reservation file can stay in a run directory and is harmless.
+### Ownership
+Card T0-PILOT-LAUNCH-ONCE, goal g-20261221214222-d28e22, issue 1364.
+### Docs
+`eval/text-ablation/pilot/prereg.md` holds the correction line and the Launch recipe rule. No changelog: `eval/` is outside the package.
+
+## Attempt evidence
+RED on f5ec8185 (test only, pass 12, fail 4): each row quotes the `not ok` line and the first error line verbatim.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | harness arguments test listing | pass; RED `not ok 4 - T1-TEXT-PILOT-HARNESS acceptance 2: launch hands the shared runner the boundaryCommand result with the prereg.md parameters, the caps and the wall clock, and keeps the host artifacts outside work/ [R5] [R13]` / `T0-PILOT-LAUNCH-ONCE acceptance 1` |
+| 2 | harness failed-worker test listing | pass; RED `not ok 6 - T1-TEXT-PILOT-HARNESS acceptance 2: a failed, a timed-out and a missing worker make launch fail after it writes the transcript and launch.json [R15]` / `T0-PILOT-LAUNCH-ONCE acceptance 2` |
+| 3 | `T0-PILOT-LAUNCH-ONCE acceptance 3`, a dangling `launch.json` link included | pass; RED `not ok 7 - T0-PILOT-LAUNCH-ONCE acceptance 3: after a success, a timeout, a startup failure or an interruption, or beside one output, launch refuses the run directory before any process and keeps its files byte for byte [R1] [R2] [R3]` / `error: 'Missing expected rejection.'` |
+| 4 | `T0-PILOT-LAUNCH-ONCE acceptance 4` | pass; RED `not ok 8 - T0-PILOT-LAUNCH-ONCE acceptance 4: while a launch waits on its worker, a second launch of the run directory is refused before any process, and the first then writes its own pair [R1] [R2]` / `Expected values to be strictly deep-equal:` |
+| 5-7 | diff: `launch` only, prereg 2 lines, test parts named | R3 |
+| 8 | Mutants M1-M9 each fail the tests the Mutants table names; `existsSync` in place of `lstatSync` fails acceptance 3 | killed 10/10 |
+| 9 | `npm run typecheck` (with `check:tree`) | exit 0 |
