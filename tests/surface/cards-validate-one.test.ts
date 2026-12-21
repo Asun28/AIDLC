@@ -248,7 +248,7 @@ test('T0-CARD-WORD-REPORT acceptance 2: --report adds one row per selected activ
 
 test('T0-CARD-SIZE-ADVISORY acceptance 1: --report gives each active T0 card over 500 words or with a named level-two heading one advisory with every reason [R1] [R2] [R3] [R4] [R5]', async () => {
   const { repo, env } = repository();
-  for (const [id, status, body, filler] of [['T0-ADV-AT', 'todo', '', 487], ['T0-ADV-OVER', 'todo', '## Mutants\n## Draft evidence\n## Design', 481], ['T0-ADV-SHORT', 'todo', '## Size estimate\n```\n## Draft evidence\n```\n### Design\n## Shared hunks\n## mutants', 0], ['T1-ADV', 'todo', '## Design', 600], ['T0-ADV-MERGED', 'merged', '## Design', 600]] as const) {
+  for (const [id, status, body, filler] of [['T0-ADV-AT', 'todo', '', 487], ['T0-ADV-OVER', 'todo', '## Mutants\n## Draft evidence\n## Design', 481], ['T0-ADV-SHORT', 'todo', '## Size estimate\n```\n## Draft evidence\n```\n### Design\n- ~~~md\n  ## Design\n  ~~~\n1.  ```\n\n    ## Mutants\n    ```\n\nx\n    ~~~\n-~~~\n## Shared hunks\n## mutants', 0], ['T1-ADV', 'todo', '## Design', 600], ['T0-ADV-MERGED', 'merged', '## Design', 600]] as const) {
     writeFileSync(path.join(repo, CONFIG.cardsDir, `${id}.md`), `---\nid: ${id}\nstatus: ${status}\nallow_paths:\n  - src/w.ts\ndod_command: node --test w.test.ts\n---\n${body}\n${'w '.repeat(filler)}`);
   }
   const plain = await runCliInProcess(['cards', 'validate'], { cwd: repo, env });

@@ -224,10 +224,20 @@ function cardWords(text: string, fm: string, body: string): NonNullable<ParsedCa
 /** The level-two headings of draft material that the report advisory names, in reason order. */
 const DRAFT_SECTIONS = ['Design', 'Mutants', 'Size estimate', 'Shared hunks', 'Draft evidence'];
 
+/** A list item marker with the spaces after it: the item's lines are read from the column after it until a line that is not blank starts left of it. */
+const LIST_ITEM = /^ *(?:[-*+]|\d{1,9}[.)]) +/;
+
 /** The reasons of a `T0-` card: more than 500 words in the whole file, then each line `## <name>` of `DRAFT_SECTIONS` outside a fenced code block; undefined when none holds. */
 function draftAdvisory(id: string, total: number, body: string): string[] | undefined {
   const kind = lineKinds();
-  const headings = new Set(body.split(/\r?\n/).filter((l) => kind(l) === 'heading').map((l) => l.trim()));
+  const headings = new Set<string>();
+  let pad = 0;
+  for (const line of body.split(/\r?\n/)) {
+    const item = LIST_ITEM.exec(line);
+    if (item) pad = item[0].length;
+    else if (/^ */.exec(line)![0].length < pad && line.trim() !== '') pad = 0;
+    if (kind(line.slice(pad)) === 'heading') headings.add(line.trim());
+  }
   const reasons = [...(total > 500 ? [`words ${total} > 500`] : []), ...DRAFT_SECTIONS.map((s) => `## ${s}`).filter((h) => headings.has(h))];
   return id.startsWith('T0-') && reasons.length > 0 ? reasons : undefined;
 }
