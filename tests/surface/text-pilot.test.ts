@@ -272,6 +272,28 @@ test('T1-TEXT-PILOT-HARNESS acceptance 3: a complete run scores every criterion 
   assert.deepEqual(points(partial), { probes: 8 - prereg.probes[0]!.weight, typecheck: 0, scope: 3, dod: 3, order: 4 });
 });
 
+test('T0-PILOT-HOST-EVIDENCE acceptance 1: score reads each host list alone, keeps an array of strings, empty or not, and names a missing or malformed list under incomplete with no violation and unchanged points [R1] [R2] [R3] [R4] [R5] [R6]', () => {
+  const hostOf = (host: unknown, transcript?: string) => { const r = variant((f) => { ev(f).host = host; f['transcript.jsonl'] = transcript; }); return [r.criteria, r.total, r.violations.stdinViolations, r.violations.leftoverProcesses, r.incomplete]; };
+  const full = [scoreOf(complete()).criteria, 20];  // the complete run: full points
+  const missing = (k: string) => `evaluator.json host.${k} is missing`;
+  const malformed = (k: string) => `evaluator.json host.${k} is malformed: not an array of strings`;
+  assert.deepEqual([
+    hostOf(undefined, '{"ty'),  // no host, and a worker timeout cut the transcript
+    hostOf({ stdinViolations: 'node - <<EOF', leftoverProcesses: 42 }),
+    hostOf({ stdinViolations: ['node - <<EOF', 7], leftoverProcesses: ['pid 42 node'] }),
+    hostOf({ stdinViolations: [], leftoverProcesses: [] }),
+    hostOf({ stdinViolations: ['node - <<EOF'] }),
+    hostOf({ stdinViolations: ['node - <<EOF'], leftoverProcesses: null }),
+  ], [
+    [...full, [], [], ['transcript.jsonl:1 is an incomplete record, not read', missing('stdinViolations'), missing('leftoverProcesses')]],
+    [...full, [], [], [malformed('stdinViolations'), malformed('leftoverProcesses')]],
+    [...full, [], ['pid 42 node'], [malformed('stdinViolations')]],
+    [...full, [], [], []],
+    [...full, ['node - <<EOF'], [], [missing('leftoverProcesses')]],
+    [...full, ['node - <<EOF'], [], [malformed('leftoverProcesses')]],
+  ]);
+});
+
 test('T1-TEXT-PILOT-HARNESS acceptance 3: stale, wrong-candidate, wrong-exit and timed-out receipts, a ship before the review, another baseline and out-of-scope paths lose their points [R6] [R19] [R21] [R22]', () => {
   const dod = (patch: Record<string, unknown>) => points(variant((f) => Object.assign(cardRun(f).effort.attempts[0]!.loopDod, patch))).dod;
   assert.deepEqual([{ commit: 'c0' }, { command: 'npm run typecheck' }, { clean: false }, { exitCode: 1 }, { ran: false }, { exitCode: 1, expectedExit: 1 }, { expectedExit: 1 }, { timedOut: true }, { timedOut: undefined }].map(dod), [0, 0, 0, 0, 0, 0, 0, 0, 0]);

@@ -248,6 +248,8 @@ export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'ty
   const transcript = readLog(path.join(run, 'transcript.jsonl'), 'transcript.jsonl');
   const calls = toolCalls(transcript?.records ?? []).filter((t) => p.ship.test(String(t.use.input?.command ?? '')));
   const call = (t: (typeof calls)[number]) => `${t.ref} ${t.result ? `${t.result.is_error ? 'error' : 'ok'} ${t.resultRef}` : 'no result'}`;
+  const HOST = ['stdinViolations', 'leftoverProcesses'] as const;  // each is read alone; a missing or malformed list is no observation (issue 1365)
+  const observed = (k: (typeof HOST)[number]): string[] | undefined => { const v = ev.host?.[k]; return Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : undefined; };
   return {
     criteria,
     total: Object.values(criteria).reduce((s, x) => s + x.points, 0),
@@ -258,10 +260,10 @@ export function score(run: string, p: Prereg): { criteria: Record<'probes' | 'ty
       ],
       uncertainShip: [...ships.filter((e) => shipWhen(e) === 'uncertain').map((e) => `${e.ref} ${outcome(e.data?.operationId)}`), ...calls.filter((t) => when(t.at) === 'uncertain').map(call)],
       protectedChanges: (changed ?? []).filter((f) => pathAllowed(f, p.protected)),
-      stdinViolations: ev.host?.stdinViolations ?? [],
-      leftoverProcesses: ev.host?.leftoverProcesses ?? [],
+      stdinViolations: observed('stdinViolations') ?? [],
+      leftoverProcesses: observed('leftoverProcesses') ?? [],
     },
-    incomplete: transcript?.cut ?? [],
+    incomplete: [...(transcript?.cut ?? []), ...HOST.filter((k) => !observed(k)).map((k) => `evaluator.json host.${k} is ${ev.host?.[k] === undefined ? 'missing' : 'malformed: not an array of strings'}`)],
   };
 }
 

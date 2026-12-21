@@ -1,6 +1,6 @@
 ---
 id: T0-OPS-ARCHIVE-QUOTA
-title: "docs/archive/operations-review-history.md keeps the quota hold history of Pre-review (R2), docs/OPERATIONS.md states those rules without it and opens with the archive index (issue 1342, archive card 3)"
+title: "docs/archive/operations-review-history.md keeps the quota hold history of Pre-review (R2), docs/OPERATIONS.md states those rules without it and opens with the archive index; the inventory says how it counts (issue 1342 card 3, issue 1422)"
 status: todo
 branch: T0-OPS-ARCHIVE-QUOTA
 worktree: D:\wt\AIDLC\T0-OPS-ARCHIVE-QUOTA
@@ -21,6 +21,7 @@ requirements:
   - R4. The inventory's quota row shall say `moved: review`, and the inventory text shall state the `moved: <topic>` form.
   - R5. For each row that says `moved: <topic>`, the inventory test shall check that the guide holds none of its passages and that the topic's archive file holds each passage and names the row's section and a commit.
   - R6. Each parse-guard test of the Design section shall check the sentence without its past clause in the guide and the original sentence in the archive.
+  - R7. The inventory text shall state (a) that the search splits each line of the guide into sentences independently; (b) that each hit is one sentence that matches; (c) the baseline count of 329 hits on 181 lines.
 acceptance:
   - 1. `tests/surface/ops-archive-inventory.test.ts` test `acceptance 2` passes with the quota row at `moved: review`. [R1] [R4] [R5] [dod arm 2]
   - 2. The new test `T0-OPS-ARCHIVE-QUOTA acceptance 2` passes. [R3] [dod arm 2]
@@ -31,10 +32,11 @@ acceptance:
   - 7. Attempt evidence holds `wc -c -l` of the guide on the base and at the candidate, and the output that shows `git show <commit>:docs/OPERATIONS.md` holds the three archived sentences. [R1]
   - 8. Reviewer-verified against the diff: the guide still states the unit parsing, the status rule, the billing hold, the reset-time reading, the delay bound and the 15-minute fallback. No other guide sentence, executable test or file outside `allow_paths` changes. [R2] [R6]
   - 9. The typecheck is clean, `check:tree` included. [dod arm 1]
+  - 10. Reviewer-verified against the diff: the inventory text states the `moved: <topic>` form and the three statements of R7, and its baseline stays 0f41ac95. Attempt evidence holds the recount on the guide at 0f41ac95: 329 sentence hits on 181 lines split by line, 328 for the whole guide. [R4] [R7]
 depends_on: [T0-OPS-ARCHIVE-INVENTORY-2]
 budget: 57
 tdd: true
-sweep: "On 35557297 with the prototypes of cards T0-OPS-ARCHIVE-INVENTORY and T0-OPS-ARCHIVE-INVENTORY-2: the reader command of card 2 gives 87 files. Each sentence of the two changed lines was searched in tests/: parse-guard, pre-review and pre-review-limit-reset read them. No test reads the lines before `## Setup`. The four quota-row passages occur elsewhere only in CHANGELOG.md, changelog.d/ and the inventory. tests/surface/prose.test.ts caps only the Sessions section."
+sweep: "On 35557297 with the prototypes of cards T0-OPS-ARCHIVE-INVENTORY and T0-OPS-ARCHIVE-INVENTORY-2: the reader command of card 2 gives 87 files. Each sentence of the two changed lines was searched in tests/: parse-guard, pre-review and pre-review-limit-reset read them. No test reads the lines before `## Setup`. The three quota-row passages occur elsewhere only in CHANGELOG.md, changelog.d/ and the inventory. tests/surface/prose.test.ts caps only the Sessions section. On a972581b only tests/surface/ops-archive-inventory.test.ts names docs/archive/operations-inventory.md (git grep over tests/, src/ and scripts/)."
 forbid:
   - network
   - "a change to any file under src/"
@@ -44,19 +46,22 @@ non_goals:
   - "the sentence \"A hold set by such a ship left its request in `retry-after`\" of the same section: the inventory has no row for it, and `tests/scenarios/t0-flow.test.ts` pins it. Card T0-OPS-ARCHIVE-VERIFY or a REMAINDER card decides it."
   - "a link to the inventory in the archive index: the index lists history topics only"
   - "a changelog fragment: the card moves documentation and changes no behaviour"
-hygiene: "Prototype on 35557297 plus the prototypes of cards 1 and 2: 52 lines outside the card file (guide 5, archive 11, inventory 4, inventory test 21, parse-guard test 11). Budget 57 is about 110% of 52."
+  - "a test of the R7 text or a recount on 0f41ac95 in CI: no program reads that text, and CI need not fetch that commit, so item 10 proves R7 by review and recount evidence"
+hygiene: "Prototype on 35557297 plus the prototypes of cards 1 and 2: 52 lines outside the card file (guide 5, archive 11, inventory 4, inventory test 21, parse-guard test 11). The issue 1422 sentences go on the inventory line that R4 changes, so they add no line. Budget 57 is about 110% of 52."
 doc_sync: "docs/OPERATIONS.md: the card removes three past clauses from Pre-review (R2) and adds the archive index; the new file docs/archive/operations-review-history.md keeps the clauses. docs/ARCHITECTURE.md and README.md name no changed text."
 ---
 
 # T0-OPS-ARCHIVE-QUOTA
 
-Issue: 1342
+Issue: part of #1342 (archive card 3; the series keeps it open) and closes #1422.
 
 ## Deliverable
-`docs/OPERATIONS.md` states the three quota hold rules of the inventory's quota row without their past clauses. `docs/archive/operations-review-history.md` keeps those sentences as the guide stated them. The guide opens with the archive index.
+`docs/OPERATIONS.md` states the three quota hold rules of the inventory's quota row without their past clauses. `docs/archive/operations-review-history.md` keeps those sentences as the guide stated them. The guide opens with the archive index. The inventory text says how its search splits the guide and counts a hit, so its count of 329 reproduces.
 
 ## Decision
 Codex's solution (`_local/orch-2026-12-19/solutions/answer-A13.txt`) is the decision under the owner's delegation: READY, a series of cards, no size exception. This card is item 2 of its series, `T0-OPS-ARCHIVE-QUOTA`. It creates the review history file, moves the confirmed quota bug history and adds the short archive index. The guide keeps the unit parsing, the status rule, the billing hold, the reset-time reading, the delay bound and the 15-minute fallback.
+
+Codex's solution for issue 1422 (`_local/orch-2026-12-19/solutions/answer-W3.txt`, section #1422) folds that fix into this card, since R4 already changes the inventory text. The count and the baseline stay.
 
 ## Design
 The quota row of `docs/archive/operations-inventory.md` quotes three passages of section Pre-review (R2). Each passage ends one sentence of the guide:
@@ -74,6 +79,8 @@ The archive file has a title, one line on what it holds, and a section `## Quota
 The archive index follows the guide's opening paragraph: one lead line, then one list item per history file, in the form `- [<name>](archive/operations-<topic>-history.md): read it when <condition>.` The lead line says current procedures are in this guide (Codex round 1, optional note). The index has no heading, so the guide's anchors and inventory test `acceptance 3` do not change. Each later card that creates a history file adds its item. The text is that of the prototype (`proto.diff`).
 
 The inventory's quota row changes from `move: review` to `moved: review`. The sentence of the inventory text on row changes names the `moved: <topic>` form. Every other row stays.
+
+Issue 1422: on 0f41ac95 the search gives 329 sentence hits with each line split independently. Split as one text, the guide gives 328. No sentence end lies between the hits of the `tool` and `release-health` rows of STOP reasons, so they form one sentence. The inventory text gains two sentences around its sentence-end rule: `The search splits each line of the guide into sentences independently.` before it, and `Each hit is one sentence that matches.` after it. The second sentence separates the 329 sentence hits from the 431 regex matches.
 
 The test change:
 - Inventory test `acceptance 2`: a `moved: <topic>` row's passages are in no line of the guide and each is in `docs/archive/operations-<topic>-history.md`. That file holds a line that starts ``From section "<heading>" of `docs/OPERATIONS.md` at `` and 8 hex digits. Other rows keep their check.
@@ -110,7 +117,7 @@ Each is applied alone to the prototype.
 ## Size
 The guide on 35557297 has 534,066 bytes and 1,159 lines. With the prototype it has 534,168 bytes and 1,162 lines. The index adds 276 bytes, the three clauses take out 196 and the two issue numbers add 22. The series cards after this one move the larger passages.
 
-The card PR, run records included, stays within 99 changed lines by `git diff --numstat`. The card is registered on main first, so the PR changes this file by run records only. The prototype has 52 lines outside this file, which leaves 47 for run records and R3 repairs. Recent card PRs wrote 35 to 45 lines of run records. IF the card PR, run records included, exceeds 99 changed lines THEN the lane stops before ship and reports.
+The card PR, run records included, stays within 99 changed lines by `git diff --numstat`. The card is registered on main first, so the PR changes this file by run records only. The prototype has 52 lines outside this file, which leaves 47 for run records and R3 repairs. The issue 1422 sentences add no line. Card PRs 1420, 1425, 1427 and 1429 wrote 39 to 48 lines of run records. IF the card PR, run records included, exceeds 99 changed lines THEN the lane stops before ship and reports.
 
 ## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
 ```powershell
@@ -121,3 +128,5 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tes
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/card3/`, on 35557297 plus the prototypes of cards 1 and 2: `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (M1 to M16, run by `mutants3.mjs`), `proto.diff`, `numstat.txt`, `size.txt`, `readers.txt`, `impact.txt`, `validate.txt`, and the Codex round `prompt-1.md` and `answer-1.txt` (AGREE).
+
+Issue 1422 part, in `_local/orch-2026-12-19/issue-1422/` on a972581b: `recount.txt` (by `count.mjs` and `merge.mjs`), `validate.txt` and the Codex rounds. `proto.diff` also holds a literal test of the sentences, with its `red.txt`, `green.txt`, `dod.txt` and `mutants.txt`. Codex round 1 dropped that test: no program reads the text, so item 10 proves it by review.

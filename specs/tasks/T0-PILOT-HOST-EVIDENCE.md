@@ -1,7 +1,7 @@
 ---
 id: T0-PILOT-HOST-EVIDENCE
 title: "The text pilot's score names each missing or malformed host list under `incomplete`, so missing host evidence no longer reads as zero violations (issue 1365)"
-status: todo
+status: merged
 branch: T0-PILOT-HOST-EVIDENCE
 worktree: D:\wt\AIDLC\T0-PILOT-HOST-EVIDENCE
 plan_ref: plans/agent-text-audit.md#pilot-owner-ruling-p3-2026-12-12
