@@ -1,0 +1,1 @@
+- T0-CARD-ID-COMMENT-GITLINK: `scripts/card-id-comment-ci.ts` skips a gitlink (mode 160000) at a `src/**/*.ts` path, added, modified or renamed, and no longer exits 2 on one.

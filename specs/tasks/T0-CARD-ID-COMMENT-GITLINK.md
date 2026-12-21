@@ -68,3 +68,68 @@ Each is applied alone to `scripts/card-id-comment-ci.ts` of the prototype.
 
 ## Size
 IF the card PR, run records included, exceeds 99 changed lines by `git diff --numstat` THEN the lane stops before ship and reports.
+
+## Attempt evidence
+RED on base 4c5c200c (commit 7f88772e), `node --test tests/surface/card-id-comment-ci.test.ts`, exit 1:
+`not ok 3 - T0-CARD-ID-COMMENT-GITLINK acceptance 1: a gitlink at a src/**/*.ts path, added, modified or renamed, is skipped, and a reference after it still fails (issue 1416) [R1] [R2]`
+First error line: `Expected values to be strictly deep-equal:`, at test line 46 (the first `deepEqual`), actual exit `2` with `fatal: git cat-file <id>: bad file`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-CARD-ID-COMMENT-GITLINK acceptance 1`, lines 46 and 48 | pass; RED above |
+| 2 | the same test, the raw-diff `assert.match` and line 54 | pass |
+| 3 | `T0-CARD-ID-COMMENT-CI acceptance 1` and `2`, unchanged | pass |
+| 4 | each mutant applied alone, then the test file (table below) | 7 of 7 fail |
+| 5 | the destructuring names `mode`; the skip line follows the path index | reviewer |
+| 6 | `tests/surface/changelog-fragments.test.ts` | pass |
+| 7 | `npm run typecheck`, `check:tree` included | exit 0 |
+
+| Mutant | Fails | First difference |
+|---|---|---|
+| G1 | acceptance 1, line 46 | exit `2`, expected `0` |
+| G2 | acceptance 1, line 46 | exit `2`, expected `0` |
+| G3 | acceptance 1, line 48 | exit `2`, expected `0` |
+| G4 | acceptance 1, line 54 | exit `2`, expected `1` |
+| G5 | acceptance 1, line 54 | exit `0`, expected `1` |
+| G6 | acceptance 1, line 54 | exit `2`, expected `1` |
+| G7 | acceptance 1, line 54 | exit `0`, expected `1` |
+
+Guard sweep: the one guard is `mode === '160000'`. G1 removes it, G2 tests the source mode, G3 and G4 narrow it, G5 ends the loop, G6 moves it, G7 widens it; each fails above.
+
+## PR summary
+
+### What
+The card-id comment check skips a gitlink at a `src/**/*.ts` path. Before, it exited 2 on one; now it reads the other records.
+
+### Why / Intent
+Issue 1416: the check sent the gitlink's commit id to `git cat-file blob` and failed the PR check job. Reading the submodule was not taken: the check fetches nothing.
+
+### How / Behaviour
+The loop names the destination mode of each raw diff record. After it reads the record's paths, it skips a record whose mode is `160000`.
+
+### System impact
+CLI/API/state compatibility: Not applicable: no command, option or stored record changes; exit codes keep their meaning.
+Performance and resource lifetime: a gitlink record starts no `git diff` or `git cat-file`; nothing else changes.
+Concurrency and locking: Not applicable: the script takes no lock.
+
+### Security
+Permissions and trust boundaries: Not applicable: the script reads the same repository as before.
+Untrusted input: the mode is compared to one literal and is not passed to any command.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: none.
+
+### Tests and review
+`T0-CARD-ID-COMMENT-GITLINK acceptance 1` commits an added, a modified and a renamed gitlink, and a new reference after the rename.
+Failure cases: the reference in `src/z.ts` still exits 1; mutants G1 to G7 each fail the test.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
+
+### Risk
+Low: one comparison in a CI script; the existing tests pass unchanged.
+Failure and detection: a wrong skip would pass a reference; the PR check job shows exit 0.
+Rollback and state recovery: revert the commit; the script keeps no state.
+
+### Ownership
+Card T0-CARD-ID-COMMENT-GITLINK, goal g-20261221231059-58118a, issue 1416.
+
+### Docs
+The changelog fragment. `docs/OPERATIONS.md` stays: a gitlink is not a `src/**/*.ts` file.
