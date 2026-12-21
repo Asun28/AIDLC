@@ -113,7 +113,7 @@ In `_local/orch-2026-12-19/issue-1393/`: `red.txt` (by `red-excerpt.mjs`) and `r
 | 3 | `T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 3`, `dod-record.test.ts`: refuted, failed and not-counted attempts leave no `attempts` directory; passes on RED too | pass |
 | 4 | Mutants M1 to M11, and F1, F2, F4 and F6 of R3 decisions 1 and 2, each alone (`mutants3.mjs`); guard sweep: `if (written.length)` loosened to `if (true)` fails acceptance 3 and T0-JOURNAL-FAULT-EVENTS acceptance 1 and 5 | 15 of 15 killed |
 | 5 | `node --test tests/scenarios/fault-points.test.ts tests/surface/export-importers.test.ts` | 56 of 56 pass |
-| 6, 7 | DoD: `npm run typecheck` (`check:tree` included), the two test files and `changelog-fragments.test.ts`; row, paragraph and fragment for the reviewer | exit 0; 481 and 76 pass |
+| 6, 7 | DoD: `npm run typecheck` (`check:tree` included), the two test files and `changelog-fragments.test.ts`; row, paragraph and fragment for the reviewer; CI on e83cd9cc failed only the card-id comment step at `card-attempt.ts:141`, and c399394f cites issue 1393 there | exit 0; 481 and 76 pass |
 
 ## PR summary
 ### What
@@ -135,7 +135,7 @@ Dependency changes: Not applicable: no package changes.
 ### Tests and review
 Acceptance 1 and 2 (`journal-owed.test.ts`) prove the event data, the lost-append delivery and the route from PR 42 to its files. Acceptance 3 (`dod-record.test.ts`) proves a refuted success writes nothing.
 Failure cases: a failed save, a lost append, a success with no candidate, an undefined role, and refuted, failed and not-counted attempts each have a test.
-Evidence and verification limits: the DoD passed on Windows with Node 22; 15 mutants fail a test. CI runs the full suite.
+Evidence and verification limits: the DoD passed on Windows with Node 22; 15 mutants fail a test. CI runs the full suite. The first CI run failed the card-id comment check, so the new comment cites issue 1393.
 ### Risk
 Low: no caller passes `artifacts` yet.
 Failure and detection: a refused write throws before the save, and `card attempt` prints the error.
