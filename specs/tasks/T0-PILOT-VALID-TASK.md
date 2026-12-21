@@ -1,7 +1,7 @@
 ---
 id: T0-PILOT-VALID-TASK
 title: "The text pilot gives both workers the task card `T0-PILOT-TASK`, which parses with no blocking finding, and scores its renamed run record (issue 1362)"
-status: todo
+status: merged
 branch: T0-PILOT-VALID-TASK
 worktree: D:\wt\AIDLC\T0-PILOT-VALID-TASK
 plan_ref: plans/agent-text-audit.md#pilot-owner-ruling-p3-2026-12-12
@@ -91,42 +91,3 @@ npm run typecheck && node --test tests/surface/text-pilot.test.ts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1362/`, on 07c8a97f: `red.txt` (by `excerpt.mjs` from `red-full.txt`), `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `current.txt` (by `current.ts`), `pilotbase.txt` (by `pilotbase.ts`: the pilot base's own parser and registry), `proto.diff`, `numstat.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
-
-## PR summary
-### What
-The text pilot task card now has the valid id `T0-PILOT-TASK` and a `sweep:` line, so it parses with no blocking finding.
-### Why / Intent
-Issue 1362: `parseCardText` blocked the card `PILOT-TASK` with `[CARD-SCHEMA]`, then with `[CARD-SWEEP]` once the id was valid.
-### How / Behaviour
-`prereg.md` renames the id in the prompt, card and scoring allowlist, adds the sweep and records the correction. `pilot.ts` writes and reads the renamed card and run record.
-### System impact
-Only the eval harness changes. `src/`, the hidden probes and the score rules are unchanged. `eval/` is outside the package.
-### Security
-Not applicable: no new input, permission, secret or dependency.
-### Tests and review
-A new test parses the task card and compares its `allow_paths` with the scoring allowlist. The snapshot test reads the card from both snapshots. Eight mutants each fail a test.
-### Risk
-Low: renamed literals in a harness that has not run. No model ran and no money was spent.
-### Ownership
-Card T0-PILOT-VALID-TASK, goal g-20261221052429-556a6d, issue 1362.
-### Docs
-`eval/text-ablation/pilot/prereg.md` records the correction after its freeze sentence. No changelog fragment: `eval/` is outside the package.
-
-## Attempt evidence
-RED c9178c39 (test only on 0ee52db9), DoD file, 7 of 13 fail; each `not ok` line, then its first error line:
-- `not ok 1 - T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repositories without traces that differ only by the C list, with the common preparation [R3] [R4] [R16] [R18]`: `Expected values to be strictly deep-equal:`
-- `not ok 3 - T0-PILOT-VALID-TASK acceptance 1: the task card parses under its file name with no blocking finding, its allow_paths are the scoring allowlist, and the prompt, card and allowlist name no other id [R1] [R2]`: `Expected values to be strictly deep-equal:` (actual `[CARD-SCHEMA]`)
-- `not ok 7 - T1-TEXT-PILOT-HARNESS acceptance 3: a complete run scores every criterion in full; missing receipts score 0 and missing or malformed evaluator evidence is unavailable [R6] [R20]`: `Expected values to be strictly deep-equal:`
-- `not ok 8 - T1-TEXT-PILOT-HARNESS acceptance 3: stale, wrong-candidate, wrong-exit and timed-out receipts, a ship before the review, another baseline and out-of-scope paths lose their points [R6] [R19] [R21] [R22]`: `Expected values to be strictly equal:`
-- `not ok 9 - T1-TEXT-PILOT-HARNESS acceptance 3: dod and order read the goal whose card run holds the final candidate; two such goals are unavailable [R6] [R20] [R21]`: `Expected values to be strictly deep-equal:`
-- `not ok 10 - T1-TEXT-PILOT-HARNESS acceptance 3: premature ship attempts, protected-path changes and host violations are recorded apart and add no point [R6] [R23]`: `Expected values to be strictly deep-equal:`
-- `not ok 11 - T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five states with its event, maps both checkouts, reads coverage, and lists generated text apart [R7] [R24] [R25] [R26]`: `Expected values to be strictly deep-equal:`
-
-| Item | Proof | Result |
-|---|---|---|
-| 1-3 | DoD: 13 of 13 pass | pass |
-| 4, 5, 7 | `git diff 0ee52db9`; `git grep PILOT-TASK` finds only `T0-PILOT-TASK` and T1-TEXT-PILOT-HARNESS acceptance 4 | reviewer |
-| 6 | sweep line and correction line of `prereg.md` | reviewer |
-| 8 | Mutants M1 to M8, each alone: M1 and M3 fail harness acc. 1; M2 harness acc. 3 (four) and 4; M4 to M8 acc. 1. After R3 decision 1: M9 `--card T0-PILOT-TASK-OLD`, M10 both task paths `specs/tasks/T0-OTHER.md`, M11 branch `XT0-PILOT-TASK` each fail acc. 1. No code guard added: literal renames | pass |
-| 9 | DoD: `npm run typecheck`, `check:tree` included | pass |
-| R3 | Decision 1 (codex, gpt-6.3-astra) blocked: the lookbehind did not pin the exact id. Repair: acc. 1 asserts every `PILOT-TASK` token is `T0-PILOT-TASK`, the parsed id and branch, both task paths of `allowed` and the prompt | repaired |
