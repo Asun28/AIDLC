@@ -96,3 +96,40 @@ IF the card PR, run records included, exceeds 99 changed lines by `git diff --nu
 
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1386/`, on e52ce5bd plus the prototypes of T0-CARD-DOD-ROUNDTRIP, T0-CARD-SINGLE-DOD and T0-PROJECT-TASK-ANCHOR.
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3 | DoD: card.test.ts and cards-validate-one.test.ts, every test | pass |
+| 4 | RED commit 95738d4c, `node --test tests/surface/card.test.ts tests/surface/cards-validate-one.test.ts`: `not ok 27 - T0-CARD-WORD-REPORT acceptance 1: with report, the parse counts the raw requirements and acceptance blocks, the rest and the whole file [R1] [R2] [R5]`, `Expected values to be strictly deep-equal:`; `not ok 42 - T0-CARD-WORD-REPORT acceptance 2: --report adds one row per selected active card and keeps the rest of the output [R3] [R4]`, `Expected values to be strictly deep-equal:` | fail at the first assertion |
+| 5 | M1 to M15 applied alone, each fails the tests the Mutants table names | 15 killed |
+| 6, 7, 8 | Reviewer check against the diff; changelog-fragments.test.ts | pass; for R3 |
+| 9 | dod_command: typecheck with `check:tree`, then the DoD tests | pass |
+Guard sweep: the key anchor `^`, the empty-token filter, the end of a block at the end of the front matter and the `p.words` filter each fail a test when loosened; acceptance 1 gains `title: "acceptance: none"` for the anchor. `equivalent:` the `at < 0` return, as `slice(-1, end)` is empty when the `id:` line is at column 0. R3 fixes: decision 1, acceptance 1 checks a parse with no options; decision 3, an inline list follows any white space (`\s*`), and a no-break-space case for both keys fails the old `[ \t]*`.
+## PR summary
+### What
+`aidlc cards validate --report` adds word counts per selected active card: the `requirements` and `acceptance` blocks, the rest and the whole file. JSON key `report`; text lines `words <id> ...` before the verdict line.
+### Why / Intent
+Issue 1386: card writers need to see how large the contract blocks are. A finding or threshold was not taken; issues 1387 and 1388 add those.
+### How / Behaviour
+`parseCardText` with the option `report` counts whitespace tokens of the raw blocks and of the file. `cards validate` passes the option and lists the cards that are not archived, merged or superseded.
+### System impact
+CLI/API/state compatibility: one new option and JSON key, present only with `--report`; every other key, line and exit code stays the same.
+Performance and resource lifetime: one line split per card parse with the option; no file or process.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+### Security
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: card text is read by the existing parser; the counts use anchored, linear regexes.
+Secrets and personal data: Not applicable: the output holds card ids and numbers only.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+`card.test.ts` acceptance 1 checks exact counts for six front matter shapes; `cards-validate-one.test.ts` acceptance 2 checks rows, the text line and unchanged output.
+Failure cases: mutants M1 to M15 each fail the test the card names.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
+### Risk
+Low: an opt-in report with no finding or exit code change.
+Failure and detection: a wrong count shows in the `report` rows; no gate reads them.
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-CARD-WORD-REPORT, goal g-20261221122517-b5c44c, issue 1386.
+### Docs
+`docs/OPERATIONS.md` gains one paragraph after "Cards of a worktree"; `changelog.d/T0-CARD-WORD-REPORT.md` added.

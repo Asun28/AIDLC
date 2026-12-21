@@ -227,3 +227,21 @@ test('T0-CARD-SIZE-PATHS acceptance 3: cards validate reads codePaths of aidlc.c
   const doctor = await runCliInProcess(['doctor'], { cwd: repo, env });
   assert.equal((JSON.parse(doctor.stdout) as { cards: string }).cards, '3 cards, 0 unparseable, 1 blocking findings', doctor.stdout);
 });
+
+test('T0-CARD-WORD-REPORT acceptance 2: --report adds one row per selected active card and keeps the rest of the output [R3] [R4]', async () => {
+  const { repo, env } = repository({ broken: true });
+  const words = (id: string, status: string, extra = '') => `---\nid: ${id}\nstatus: ${status}\nallow_paths:\n  - src/w.ts\ndod_command: node --test w.test.ts\nrequirements:\n  - R1. The w shall count.\nacceptance:\n  - 1. It counts. [R1]\n${extra}---\nFour words of body.\n`;
+  for (const [id, status, extra] of [['T0-ONE-WORDS', 'todo'], ['T0-ONE-MERGED', 'merged'], ['T0-ONE-OLD', 'todo', 'superseded_by: T0-ONE-WORDS\n']]) writeFileSync(path.join(repo, CONFIG.cardsDir, `${id}.md`), words(id!, status!, extra));
+  const row = { id: 'T0-ONE-WORDS', requirementsAcceptance: 13, other: 15, total: 30 };
+  for (const [argv, rows] of [[[], [VALID, row.id]], [['--card', row.id], [row.id]], [['--card', 'T0-ONE-MERGED'], []], [['--card', ARCHIVED], []], [['--card', MISSING], []]] as Array<[string[], string[]]>) {
+    const plain = await runCliInProcess(['cards', 'validate', ...argv], { cwd: repo, env });
+    const r = await runCliInProcess(['cards', 'validate', '--report', ...argv], { cwd: repo, env });
+    assert.deepEqual([r.status, r.stderr], [plain.status, plain.stderr], argv.join(' '));
+    const { report, ...rest } = JSON.parse(r.stdout) as { report: Array<{ id: string }> };
+    assert.deepEqual([rest, report.map((x) => x.id)], [JSON.parse(plain.stdout), rows], argv.join(' '));
+    if (rows.includes(row.id)) assert.deepEqual(report.find((x) => x.id === row.id), row);
+  }
+  const text = (await runCliInProcess(['--no-json', 'cards', 'validate', '--card', row.id], { cwd: repo, env })).stdout.split('\n');
+  const reported = await runCliInProcess(['--no-json', 'cards', 'validate', '--report', '--card', row.id], { cwd: repo, env });
+  assert.deepEqual(reported.stdout.split('\n'), [...text.slice(0, -2), `words ${row.id} requirements+acceptance ${row.requirementsAcceptance} other ${row.other} total ${row.total}`, ...text.slice(-2)]);
+});
