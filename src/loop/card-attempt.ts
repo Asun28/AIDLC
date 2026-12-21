@@ -138,7 +138,7 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
     }
     episode = { ...episode, attempts: episode.attempts.map((a) => (a.n === finishedN ? { ...a, loopDod } : a)) };
   }
-  // The files of a success that stands are written before the one save, keyed by its ATTEMPT_FINISHED, which keeps its key and place and names them (card T0-ATTEMPT-ARTIFACT-JOURNAL).
+  // The files of a success that stands are written before the one save, keyed by its ATTEMPT_FINISHED, which keeps its key and place and names them (issue 1393).
   const finished = owed[finishedEvent]!, written = outcome === 'success' ? Object.entries(input.artifacts ?? {}).flatMap(([role, text]) => text === undefined ? [] : [[role, writeAttemptArtifact(deps.paths.evidence, { goalId: goal.id, cardId: card.id, attempt: finished.key, role: role as AttemptArtifactId['role'] }, text, candidate?.digest ?? '', now)] as const]) : [];
   if (written.length) owed[finishedEvent] = cardOwedEvent(finished.key, 'ATTEMPT_FINISHED', goal.generation, { ...finished.data, attempt: finished.key, n: finishedN, candidateSha: candidate?.sha, candidateDigest: candidate?.digest, artifacts: Object.fromEntries(written) });
   // A failed check, or lost checks, leave no DoD evidence: neither the active receipt nor the one a block retained.
