@@ -73,11 +73,11 @@ The card PR, run records included, stays within 99 changed lines by `git diff --
 ## Attempt evidence
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `T0-CARD-ITEM-SENTENCE-REPORT acceptance 1`, `card.test.ts`, with the R3 decision 1 regressions (RED at `[2, 1, 1, 1]`); RED on a49c1fee: `not ok 28 - T0-CARD-ITEM-SENTENCE-REPORT acceptance 1: with report, the parse counts the numbered card-file items and the body sentences over 25 words [R1] [R2] [R3] [R4]`, first error line `Expected values to be strictly deep-equal:` | pass |
+| 1 | `T0-CARD-ITEM-SENTENCE-REPORT acceptance 1`, `card.test.ts`, with the R3 decision 1 and 2 regressions, each RED before its repair; RED on a49c1fee: `not ok 28 - T0-CARD-ITEM-SENTENCE-REPORT acceptance 1: with report, the parse counts the numbered card-file items and the body sentences over 25 words [R1] [R2] [R3] [R4]`, first error line `Expected values to be strictly deep-equal:` | pass |
 | 2 | `T0-CARD-WORD-REPORT acceptance 2`, `cards-validate-one.test.ts`, two changed lines; RED on a49c1fee: `not ok 43 - T0-CARD-WORD-REPORT acceptance 2: --report adds one row per selected active card and keeps the rest of the output [R3] [R4]`, first error line `Expected values to be strictly deep-equal:` | pass |
 | 3 | DoD: every other test of the two files, unchanged | 64 of 64 pass |
 | 4 | The two RED lines above; both fail at a `deepEqual` of the counts, not at load | RED recorded |
-| 5 | Diff: the return line of `parseCardText`, the `report` row and the `words` text part change in place; guard sweep: mutants M1 to M19 and N1 to N9, each alone; N1 to N9 cover the R3 decision 1 repair | 28 of 28 killed |
+| 5 | Diff: the return line of `parseCardText`, the `report` row and the `words` text part change in place; guard sweep: mutants M1 to M19 and N1 to N14, each alone; N1 to N14 cover the R3 decision 1 and 2 repairs | 33 of 33 killed |
 | 6, 7 | One `docs/OPERATIONS.md` paragraph after the Draft advisory paragraph; one changelog line, for the reviewer | for R3 |
 | 8 | DoD: `npm run typecheck` (`check:tree` included) and the three test files | exit 0 |
 
@@ -87,7 +87,7 @@ The card PR, run records included, stays within 99 changed lines by `git diff --
 ### Why / Intent
 Issue 1388: issue 1391 needs one week of item and sentence observations before it chooses an item limit. A finding or limit now was not taken: no data supports one yet.
 ### How / Behaviour
-`cardMeasures` in `src/artifacts/card.ts` counts the item lines of the card file. It splits the body at list markers and blank lines first, then after punctuation. A code span closes only on a backtick run of equal length. `src/cli/main.ts` adds the counts to the row and the `words` line.
+`cardMeasures` in `src/artifacts/card.ts` counts the item lines of the card file. It splits the body at list markers and blank lines first, then after punctuation. A code span closes only on a backtick run of equal length. A fence line, also in a block quote or a list, becomes a blank line. `src/cli/main.ts` adds the counts to the row and the `words` line.
 ### System impact
 Only `--report` output changes; findings, exit codes and output without `--report` stay the same.
 CLI/API/state compatibility: six new keys in each report row; no option, exit code or stored record changes.
@@ -100,8 +100,8 @@ Secrets and personal data: a row holds counts only, no card text.
 Dependency changes: Not applicable: no package changes.
 ### Tests and review
 Acceptance 1 proves each count and sentence break at the parser; acceptance 2 proves the JSON row and the text line.
-Failure cases: a 25-word sentence, a two-word sentence, fenced code, a code span and a URL with punctuation, unnumbered and `4)` items, an inline list, an empty body, a marker after a trailing space, a bare marker, and multi-line, double-backtick and unclosed code spans.
-Evidence and verification limits: the DoD passed on Windows with Node 22; 28 mutants fail a test. CI runs the full suite.
+Failure cases: a 25-word sentence, a two-word sentence, fenced code, a code span and a URL with punctuation, unnumbered and `4)` items, an inline list, an empty body, a marker after a trailing space, a bare marker, multi-line, double-backtick, unclosed, escaped and adjacent code spans, and fences in a block quote or a list.
+Evidence and verification limits: the DoD passed on Windows with Node 22; 33 mutants fail a test. CI runs the full suite.
 ### Risk
 Low: report output only.
 Failure and detection: a wrong count shows in the row; nothing gates on it.
