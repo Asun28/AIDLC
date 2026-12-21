@@ -16,7 +16,10 @@ const O1 =
 const A1 =
   'the loop-run DoD record `loopDod` of an attempt (cards T1-DOD-RECORD-2 and T1-DOD-GATE: commit, clean worktree, exit code or timeout, expected exit, duration, output sha256 and tail, or not run with its reason; a DoD that ran and did not end with `dod_exit` makes the attempt a counted failure),';
 const I1 = [
-  '   Run `aidlc card attempt <id> --outcome success`: the command runs the',
+  '   Record the result with the `aidlc card attempt` command of the build',
+  '   directive and every flag it names: `--dod-receipt` on a success,',
+  '   `--red-receipt` where the directive asks for it, and `--cause` on a',
+  '   failure. On a success the command runs the',
   '   DoD again for up to `loopDod.timeoutMs` of aidlc.config.json, 9 minutes',
   '   when unset, and a call stopped before it ends records nothing. With a',
   "   bound of 540000 ms or less, run it with the shell tool's timeout at its",
@@ -70,6 +73,7 @@ test('both implementer agents run a successful attempt with the 10-minute shell 
   for (const file of ['.claude/agents/implementer.md', 'templates/claude/agents/implementer.md']) {
     const text = read(file);
     assert.match(text, /^[\x00-\x7f]*$/, `${file} is ASCII`);
+    for (const span of text.match(/`aidlc card attempt [^`]*`/g) ?? []) assert.ok(!span.includes('--outcome success') || span.includes('--dod-receipt'), `${file}: ${span} records a success with no --dod-receipt`);
     const lines = text.split('\n');
     const step3 = lines.findIndex((l) => l.startsWith('3. Run'));
     assert.deepEqual(lines.slice(step3 + 1, step3 + 1 + I1.length), I1, `${file}: I1 follows step 3`);

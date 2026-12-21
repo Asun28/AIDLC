@@ -11,7 +11,9 @@ const bytes = (file: string) => readFileSync(path.join(ROOT, file));
 
 const G1 = [
   "   Then sweep each guard the change adds, as the tdd skill's Guards section",
-  "   says, and list the sweep in the card's Attempt evidence table.",
+  "   says. When the build directive asks for the card's Attempt evidence",
+  '   table and allow_paths lists the card file, list the sweep there;',
+  '   otherwise leave the card unchanged. Always list the sweep in the report.',
 ];
 const G2 = [
   '- the guard sweep: each guard the change adds, its loosened form and the',
@@ -55,8 +57,8 @@ test('T0-GUARD-SWEEP acceptance 1 - both implementer copies carry the guard swee
     const lines = bytes(file).toString('latin1').split('\n');
     const s = onlyIndex(lines, STEP2_LINE2, file);
     assert.ok(lines[s - 1]?.startsWith('2. GREEN'), `${file}: the anchor is the second line of step 2`);
-    assert.deepEqual(lines.slice(s + 1, s + 3), G1, `${file}: G1 follows the second line of step 2`);
-    assert.ok(lines[s + 3]?.startsWith('3. Run'), `${file}: step 3 follows G1`);
+    assert.deepEqual(lines.slice(s + 1, s + 1 + G1.length), G1, `${file}: G1 follows the second line of step 2`);
+    assert.ok(lines[s + 1 + G1.length]?.startsWith('3. Run'), `${file}: step 3 follows G1`);
     const r = onlyIndex(lines, REPORT_LAST, file);
     assert.deepEqual(lines.slice(r + 1, r + 3), G2, `${file}: G2 follows the report bullet`);
     assert.equal(lines[r + 3], 'Do not claim done; the loop verifies and ships.', `${file}: the closing line follows G2`);
