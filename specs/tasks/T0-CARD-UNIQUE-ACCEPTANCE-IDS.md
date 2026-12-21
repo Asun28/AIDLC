@@ -104,3 +104,53 @@ The card PR, run records included, stays within 99 changed lines by `git diff --
 
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1381/`, on 24373f91 plus the T0-CARD-SINGLE-DOD, T0-PROJECT-TASK-ANCHOR and T0-CONTEXT-LOCKED-REMEDY prototypes.
+
+## Attempt evidence
+RED: commit b293f06b, `node --test tests/surface/card.test.ts`, exit 1 at the deep-equal, row `issue`; verbatim `not ok` line and first error line:
+
+```
+not ok 12 - T0-CARD-UNIQUE-ACCEPTANCE-IDS acceptance 1: each acceptance number given to more than one item, read as the projection reads it, gives one finding, blocking on an active card and a warning on a merged or superseded one
+    issue
+```
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | card.test.ts, `T0-CARD-UNIQUE-ACCEPTANCE-IDS acceptance 1` | pass |
+| 2 | card.test.ts, `T0-CARD-UNIQUE-ACCEPTANCE-IDS acceptance 2` | pass |
+| 3 | Every other test of card.test.ts, unchanged | pass |
+| 4 | Mutants M1 to M13, each applied alone, fail the test and row their row names | 13 killed |
+| 5 | `node bin/aidlc.js cards validate --worktree`: 1067 cards | 0 `[CARD-ACC-DUPLICATE]`, `blocking` empty |
+| 6, 7, 8 | Reviewer check against the diff; changelog-fragments.test.ts | pass; for R3 |
+| 9 | dod_command: typecheck with `check:tree`, then the DoD tests | pass |
+
+Guard sweep: the regex `^(\d+)\.` and the repeat set. M6 to M12 loosen them; a dropped `^`, `\d*` for `\d+` and `.` for `\.` each fail acceptance 2, row `unnumbered`, which holds `a. 1.` twice and two items that start with `.`.
+
+## PR summary
+### What
+`aidlc cards validate` reports `[CARD-ACC-DUPLICATE]` once for each acceptance item number that two or more items of a card share. Before, `1.` twice gave no finding.
+### Why / Intent
+Issue 1381: the goal's projection reads item numbers with `Number`, so `1.` twice, or `1.` and `01.`, give two items one number. Renumbering cards was not taken; no registered card repeats a number.
+### How / Behaviour
+How it works: the acceptance loop of `parseCardText` reads each number with `/^(\d+)\./` and `Number`, as the projection does. A number seen before gives one finding after the loop, in the order of first repeat.
+### System impact
+A card with a repeated item number now fails `cards validate` while it is active.
+CLI/API/state compatibility: one new finding sentinel; merged and superseded cards get a warning only, so old cards stay valid.
+Performance and resource lifetime: two sets per card parse; no file or process.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+### Security
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: card text is read by the existing parser; the new regex is anchored and linear.
+Secrets and personal data: Not applicable: the message names only the number.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+`card.test.ts` gains acceptance 1 (six rows of exact findings) and acceptance 2 (three rows with no finding).
+Failure cases: mutants M1 to M13 each fail the row the card names.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
+### Risk
+Low: one new finding in the card reader.
+Failure and detection: a wrong block shows as `[CARD-ACC-DUPLICATE]` in `cards validate` output.
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-CARD-UNIQUE-ACCEPTANCE-IDS, goal g-20261221114633-b752bf, issue 1381.
+### Docs
+`docs/OPERATIONS.md`, Ambition assessment, gains one line; `changelog.d/T0-CARD-UNIQUE-ACCEPTANCE-IDS.md` added.

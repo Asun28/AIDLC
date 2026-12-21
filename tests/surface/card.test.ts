@@ -164,6 +164,34 @@ test('T0-CARD-UNIQUE-REQ-IDS acceptance 2: distinct ids, a shared citation, R1 b
   assert.deepEqual(withRequirements([STORE, 'R1.', 'R1.   '], '\n  - 1. stored. [R1]').card.requirements, [STORE, 'R1.', 'R1.'], 'empty item');
 });
 
+const ISSUE_1381 = '\n  - 1. Returns an id. [R1]\n  - 1. Logs the outcome. [R2]';
+const accDuplicate = (n: number, severity = 'block') => ({ sentinel: '[CARD-ACC-DUPLICATE]', severity, message: `acceptance number ${n} is given to more than one item; give each acceptance item its own number` });
+const accFindings = (acceptance: string, overrides: Record<string, string> = {}, extraFm = '', options: { strict?: boolean } = {}) => withRequirements([STORE, LIST], acceptance, overrides, extraFm, options).findings.filter((f) => f.sentinel === '[CARD-ACC-DUPLICATE]');
+
+test('T0-CARD-UNIQUE-ACCEPTANCE-IDS acceptance 1: each acceptance number given to more than one item, read as the projection reads it, gives one finding, blocking on an active card and a warning on a merged or superseded one', () => {
+  const rows: Array<[string, string, Record<string, string>, string, { strict?: boolean }, ReturnType<typeof accDuplicate>[]]> = [
+    ['issue', ISSUE_1381, {}, '', {}, [accDuplicate(1)]],
+    ['zero-padded', '\n  - 1. Returns an id. [R1]\n  - 01. Logs the outcome. [R2]', {}, '', {}, [accDuplicate(1)]],
+    ['threefold', '\n  - 2. a. [R1]\n  - 1. b. [R2]\n  - 02. c. [R1]\n  - 1. d. [R2]\n  - 002. e. [R1]', {}, '', {}, [accDuplicate(2), accDuplicate(1)]],
+    ['merged', ISSUE_1381, { status: 'merged' }, '', {}, [accDuplicate(1, 'warn')]],
+    ['superseded', ISSUE_1381, {}, 'superseded_by: T1-BAR', {}, [accDuplicate(1, 'warn')]],
+    ['advisory contract', ISSUE_1381, {}, '', { strict: false }, [accDuplicate(1)]],
+  ];
+  for (const [row, acceptance, overrides, extraFm, options, expected] of rows) assert.deepEqual(accFindings(acceptance, overrides, extraFm, options), expected, row);
+});
+
+test('T0-CARD-UNIQUE-ACCEPTANCE-IDS acceptance 2: distinct, gapped and unnumbered items give no [CARD-ACC-DUPLICATE] and no blocking finding', () => {
+  const rows: Array<[string, string]> = [
+    ['distinct', '\n  - 1. a. [R1]\n  - 2. b. [R2]'],
+    ['gapped', '\n  - 1. a. [R1]\n  - 10. b. [R2]'],
+    ['unnumbered', '\n  - a. 1. [R1]\n  - a. 1. [R2]\n  - . f. [R1]\n  - . g. [R2]\n  - 1) b. [R1]\n  - 1) c. [R2]\n  - 1 d. [R1]\n  - 1. e. [R2]'],
+  ];
+  for (const [row, acceptance] of rows) {
+    const r = withRequirements([STORE, LIST], acceptance);
+    assert.deepEqual([blocks(r.findings), sentinels(r.findings).includes('[CARD-ACC-DUPLICATE]')], [[], false], row);
+  }
+});
+
 test('tier value outside S/1/0 is refused', () => {
   const r = parseCardText(templateCard({ tier: '2' }), 'T1-FOO.md');
   assert.ok(!('error' in r));

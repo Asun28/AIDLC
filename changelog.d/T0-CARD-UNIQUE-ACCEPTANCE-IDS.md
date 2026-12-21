@@ -1,0 +1,1 @@
+- T0-CARD-UNIQUE-ACCEPTANCE-IDS: `aidlc cards validate` reports one `[CARD-ACC-DUPLICATE]` finding for each acceptance item number that two or more items of a card share, read as the goal's projection reads it; the finding blocks a card that is neither merged nor superseded and warns otherwise.
