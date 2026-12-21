@@ -598,11 +598,12 @@ test('T0-AUDIT-FIXES: a registry without the archive record reads a card as arch
 
 test('T0-CARD-WORD-REPORT acceptance 1: with report, the parse counts the raw requirements and acceptance blocks, the rest and the whole file [R1] [R2] [R5]', () => {
   const card = (fm: string) => `---\nid: T0-W\nstatus: todo\nallow_paths:\n  - src/w.ts\ndod_command: node --test w.test.ts\n${fm}# a comment\n---\nFour words of body.\n`;
-  const words = (fm: string, report = true) => (parseCardText(card(fm), undefined, { report }) as { words?: unknown }).words;
+  const words = (fm: string) => (parseCardText(card(fm), undefined, { report: true }) as { words?: unknown }).words;
   assert.deepEqual(words('requirements:\n  - R1. The w shall count.\n    a continuation line\nacceptance: [1. one fact, 2. two]\n'), { requirementsAcceptance: 16, other: 18, total: 36 });
   assert.deepEqual(words('acceptance: []\nrequirements:\n'), { requirementsAcceptance: 3, other: 18, total: 23 });
   assert.deepEqual(words('acceptance: []\n  # note\n'), { requirementsAcceptance: 2, other: 20, total: 24 });
   assert.deepEqual(words(''), { requirementsAcceptance: 0, other: 18, total: 20 });
   assert.deepEqual(words('title: "acceptance: none"\n'), { requirementsAcceptance: 0, other: 21, total: 23 }, 'a key inside a value starts no block');
-  assert.equal(words('', false), undefined);
+  const plain = parseCardText(card(''));
+  assert.ok('card' in plain && !('words' in plain), 'a parse without the option sets no words');
 });
