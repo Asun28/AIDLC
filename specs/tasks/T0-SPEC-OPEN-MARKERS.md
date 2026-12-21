@@ -129,7 +129,7 @@ Secrets and personal data: Not applicable: the problem text is fixed.
 Dependency changes: Not applicable: none.
 ### Tests and review
 `tests/surface/spec.test.ts` adds acceptance 1: each Test cases row gets exactly its problems.
-Failure cases: bare, colon, unclosed, beside, blank, wrapped, nested and adjacent fail; closed and two closed pass.
+Failure cases: bare, colon, unclosed, beside, blank, wrapped (LF, CR, U+2028, U+2029), nested and adjacent fail; closed and two closed pass.
 Evidence and verification limits: the DoD on this branch, Windows; CI runs the full suite and the build.
 ### Risk
 Low: only a spec with a marker before a colon or a malformed question changes result.
@@ -142,10 +142,11 @@ Card T0-SPEC-OPEN-MARKERS, goal g-20261221003845-ad6fa4, issue 1314.
 
 ## Attempt evidence
 RED on ad508695 (test only, base 6128bb1e): acceptance 1 fails at row `todo colon` (expected `open`, actual none), not at load; 14 existing tests pass.
+R3 decision 1 (block): a span crossed CR, U+2028 or U+2029. Repair: the span excludes all four line terminators; three wrapped rows added.
 
 | Item | Proof | Result |
 |---|---|---|
 | 1, 2, 4, 5 | the DoD: typecheck clean, 19 tests, 19 pass, 0 fail | pass |
-| 3 | M1-M8, each alone, fail acceptance 1 at the row named | pass |
+| 3 | M1-M8, each alone, fail acceptance 1 at the row named; R3 repair mutants M9-M11 (CR, U+2028, U+2029 allowed in a span) fail the matching wrapped row | pass |
 
-Guard sweep: the colon exemption (M1), the blank check (M2), the removal (M3), the line break (M4), the line limit (M5), the `[` limit (M6), the closing `]` (M7), the `g` flag (M8); each loosened form fails acceptance 1. `equivalent:` a space for the line break, as no marker word holds white space; `+` for `*` in the span, as an empty `[TBD:]` stays for the search either way.
+Guard sweep: the colon exemption (M1), the blank check (M2), the removal (M3), the line break (M4), the line limit (M5, M9-M11), the `[` limit (M6), the closing `]` (M7), the `g` flag (M8); each loosened form fails acceptance 1. `equivalent:` a space for the line break, as no marker word holds white space; `+` for `*` in the span, as an empty `[TBD:]` stays for the search either way.
