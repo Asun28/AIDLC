@@ -31,7 +31,7 @@ acceptance:
   - 5. reviewer-verified against the diff: the fragment meets R8, and `tests/surface/changelog-fragments.test.ts` passes. [R8] [dod arm 2]
   - 6. Attempt evidence: on the base, the new test fails at its template assertion for `specs/tasks/_TEMPLATE.md`, not at load. The evidence holds its `not ok` line and first error line, verbatim. [R1]
   - 7. Attempt evidence: each mutant, applied alone, fails the new test. M1: both templates keep the old item 1. M2: both keep `requirements` commented. M3: item 2 is numbered `1.`. M4: item 2 cites `[R1]`. M5: item 2 drops its proof criterion. M6: only `specs/tasks/_TEMPLATE.md` changes. M7: the templates drop `R2.`. M8: item 1 drops ` :: `. M9: `.claude/agents/planner.md` keeps `every acceptance item`. M10: `templates/claude/agents/planner.md` drops the form line. M11: both planner copies drop `stable`. M12: one planner copy drops `observable proof criterion`. [R1] [R2] [R3] [R5] [R6]
-depends_on: [T0-CARD-UNIQUE-ACCEPTANCE-IDS, T0-CARD-COMPACT-EXAMPLE]
+depends_on: [T0-CARD-UNIQUE-ACCEPTANCE-IDS, T0-CARD-COMPACT-EXAMPLE, T0-CARD-ITEM-SENTENCE-REPORT]
 budget: 48
 tdd: true
 sweep: "On the earlier combined prototype c26bbfc2 (the acceptance-form and STE-scope changes together), `git grep -l` of the changed file names in `tests/` plus the `aidlc cards impact` mentions: 49 test files, 1100 pass and 8 skipped with the change; impact also lists T0-LOOP-COMMAND-VALIDATION and T0-PLAN-PROJECT-GUIDANCE, held for issue 1290 and serialized on `templates.test.ts`."

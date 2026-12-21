@@ -22,7 +22,7 @@ acceptance:
   - 4. `tests/surface/claude-md-size.test.ts` and `tests/surface/prose.test.ts` pass inside `check:tree` with no line changed. [R1] [dod arm 1]
   - 5. reviewer-verified against the diff: the fragment meets R2, and `tests/surface/changelog-fragments.test.ts` passes. [R2] [dod arm 2]
   - 6. The typecheck is clean, `check:tree` included. [R1] [R2] [dod arm 1]
-depends_on: [T0-CARD-UNIQUE-ACCEPTANCE-IDS, T0-CARD-COMPACT-EXAMPLE]
+depends_on: [T0-CARD-UNIQUE-ACCEPTANCE-IDS, T0-CARD-COMPACT-EXAMPLE, T0-CARD-ITEM-SENTENCE-REPORT]
 budget: 9
 tdd: false
 forbid:
