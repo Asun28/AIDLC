@@ -153,6 +153,26 @@ describe('templates (Q14 packaging)', () => {
     assert.ok(v.problems.length > 0, 'an untouched intent template must not validate');
   });
 
+  test('T0-CARD-COMPACT-EXAMPLE acceptance 1: both card templates name the draft evidence file and the contract fields, and filled with six paths each parses with its sweep and blocks without it [R1] [R2] [R3] [R4] [R5]', () => {
+    const terms: Array<[RegExp, string[]]> = [
+      [/^# hygiene: /, ['prototype diffs', 'mutation transcripts', 'sizing arithmetic', 'untracked draft evidence file', '_local/']],
+      [/^ {2}# .*fresh checkout/, ['requirements, acceptance, non_goals and forbid', 'behaviour', 'exclusion', 'proof id', 'required edge case', "drafter's local files"]],
+    ];
+    const six = ['src/a.ts', 'src/b.ts', 'tests/a.test.ts', 'tests/b.test.ts', 'docs/a.md', 'changelog.d/T0-EXAMPLE.md'].map((p) => `  - ${p}\n`).join('');
+    for (const rel of ['specs/tasks/_TEMPLATE.md', 'templates/cards/_TEMPLATE.md']) {
+      const text = readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n').replace(/T\?-EXAMPLE/g, 'T0-EXAMPLE');
+      for (const [line, words] of terms) {
+        const hits = text.split('\n').filter((l) => line.test(l));
+        assert.deepEqual([hits.length, words.filter((w) => !hits[0]?.includes(w))], [1, []], `${rel}: ${hits[0]}`);
+      }
+      const filled = text.replace('  - path/to/...\n', six).replace(/^# (budget|sweep|hygiene): /gm, '$1: ');
+      const parse = (t: string) => { const r = parseCardText(t, 'T0-EXAMPLE.md'); assert.ok(!('error' in r), rel); return r; };
+      const r = parse(filled);
+      assert.deepEqual([r.card.allow_paths.length, r.card.budget, /^"git grep [^"]+: [^"]*\bhits\b[^"]*"$/.test(r.card.sweep ?? ''), r.findings.filter((f) => f.severity === 'block')], [6, 150, true, []], `${rel}: ${r.card.sweep}`);
+      assert.deepEqual(parse(filled.replace(/^sweep: .*\n/m, '')).findings.filter((f) => f.severity === 'block').map((f) => f.sentinel), ['[CARD-SWEEP]'], rel);
+    }
+  });
+
   test('companion skills exist, are ASCII, carry frontmatter and attribution, stay under their caps and are wired', () => {
     const COMPANION_CAPS: Record<string, number> = { tdd: 3500, diagnose: 3500, grilling: 2500, 'merge-conflicts': 1500 };
     for (const [name, cap] of Object.entries(COMPANION_CAPS)) {
