@@ -21,10 +21,10 @@ test('T0-ATTEMPT-ARTIFACT-FILES acceptance 1: each attempt and role gets its own
   try { // a failed lookup is not absence (R3); a short write, even with a failed cleanup, leaves no final file, so a retry can write it (R1)
     put('lstatSync', () => { throw Object.assign(new Error('EIO: lookup failed'), { code: 'EIO' }); }); assert.throws(() => writeAttemptArtifact(dir, at('a1'), 'overwrite', 'd2', NOW), /EIO/);
     put('lstatSync', real.lstatSync); put('writeSync', () => 1); assert.throws(() => writeAttemptArtifact(dir, at('a3'), 'abc', 'd3', NOW), /short write/); assert.deepEqual(readdirSync(path.join(dir, 'g-1', 'attempts', 'T0-X', 'a3')), []);
-    put('rmSync', () => { throw new Error('EBUSY: cleanup failed'); }); assert.throws(() => writeAttemptArtifact(dir, at('a3'), 'abc', 'd3', NOW), /EBUSY/);
+    put('rmSync', () => { throw new Error('EBUSY: cleanup failed'); }); assert.throws(() => writeAttemptArtifact(dir, at('a3'), 'abc', 'd3', NOW), /EBUSY/); put('writeSync', real.writeSync);
+    assert.equal(readFileSync(path.join(dir, writeAttemptArtifact(dir, at('a3'), 'abc', 'd3', NOW).path!)).toString('utf8'), 'abc'); // a published write never runs the cleanup
   } finally { put('lstatSync', real.lstatSync); put('writeSync', real.writeSync); put('rmSync', real.rmSync); }
   for (const [ref, text] of [[proof, PROOF], [others[0]!, '### What\nfix\n'], [others[1]!, 'repair']] as const) assert.ok(readFileSync(path.join(dir, ref.path!)).equals(Buffer.from(text)), ref.path);
-  assert.equal(readFileSync(path.join(dir, writeAttemptArtifact(dir, at('a3'), 'abc', 'd3', NOW).path!)).toString('utf8'), 'abc');
   assert.equal(new EvidenceStore(dir, 'g-1').read(), undefined);
 });
 

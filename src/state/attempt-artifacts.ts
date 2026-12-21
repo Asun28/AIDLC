@@ -17,6 +17,6 @@ export function writeAttemptArtifact(evidenceDir: string, id: AttemptArtifactId,
   if (!text.trim() || text.length > LIMITS[id.role] || bytes.toString('utf8') !== text) throw new Error(`${id.role} text refused: blank, over ${LIMITS[id.role]} UTF-16 code units or not well-formed`);
   if (lstatSync(file, { throwIfNoEntry: false })) throw new Error(`${rel} exists: an attempt artifact is written once`);
   const staged = tempName(file); // a short write never reaches the final path, so a retry of the attempt can write it
-  try { if (atomicWriteText(staged, text) !== bytes.length) throw new Error(`${rel}: short write`); renameSync(staged, file); } finally { rmSync(staged, { force: true }); }
+  try { if (atomicWriteText(staged, text) !== bytes.length) throw new Error(`${rel}: short write`); renameSync(staged, file); } catch (err) { rmSync(staged, { force: true }); throw err; }
   return { id: `attempt-${id.attempt}-${id.role}`, kind: 'artifact', path: rel, sha256: createHash('sha256').update(bytes).digest('hex'), candidateDigest, createdAt: now };
 }
