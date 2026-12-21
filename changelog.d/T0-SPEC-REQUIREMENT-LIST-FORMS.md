@@ -1,0 +1,1 @@
+- T0-SPEC-REQUIREMENT-LIST-FORMS: `aidlc spec validate` reads a requirement entry at a `*`, `+`, `1.` or `1)` list mark, at any indent, as it reads one at `-`, so such an entry is no longer dropped without a report.
