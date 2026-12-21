@@ -19,7 +19,7 @@ requirements:
 acceptance:
   - 1. `tests/surface/ops-archive-inventory.test.ts` test `acceptance 2` passes with the four rows at `moved: hook`. [R1] [R3] [dod arm 2]
   - 2. Inventory test `T0-OPS-ARCHIVE-QUOTA acceptance 2` and `tests/surface/hooks.test.ts` pass, unchanged. [R2] [dod arm 2]
-  - 3. RED on the base with the inventory rows alone: `acceptance 2` fails at `"Before this card the entry exited 0" left the guide for moved: hook`, not at module load. Attempt evidence holds the raw TAP. [R2] [R3]
+  - 3. RED on the base with the inventory rows alone: `acceptance 2` fails at `"Before this card the entry exited 0" left the guide for moved: hook`, not at module load. Attempt evidence holds the `not ok` line and the first error line of each failing test, verbatim. The complete TAP is retained in the lane evidence. [R2] [R3]
   - 4. Attempt evidence: each mutant of the Mutants table, applied alone, fails the test it names. [R1] [R2] [R3]
   - 5. Attempt evidence holds `wc -c -l` of the guide on the base and at the candidate, and the output that shows `git show <commit>:docs/OPERATIONS.md` holds all six archived texts whole, `<commit>` read from this card's own `From section` line. [R1]
   - 6. Reviewer-verified against the diff: the guide keeps every sentence of the four paragraphs that the Design table does not move or rewrite, the `Stop` and `UserPromptSubmit` behaviour included. No test, no other guide sentence and no file outside `allow_paths` changes. [R2]
