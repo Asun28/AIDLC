@@ -3,6 +3,7 @@ name: docs
 # Light checks for docs-only pushes to main: the card registry still validates and the documentation
 # statements the tests assert still hold. The test matrix (ci.yml, aidlc-ci.yml) ignores these paths on
 # push; pull requests keep every check.
+# A push of these paths also checks each top-level spec against tests/surface/repository-specs-baseline.json.
 on:
   push:
     branches: [main, master]
@@ -32,3 +33,5 @@ jobs:
         run: npx --no-install aidlc cards validate
       - name: Documentation statements and prose rules the tests assert
         run: node --test tests/surface/templates.test.ts tests/surface/prose.test.ts tests/scenarios/t1-plan.test.ts
+      - name: Each spec has exactly the spec validate problems of its reviewed baseline
+        run: node --test tests/surface/repository-specs.test.ts
