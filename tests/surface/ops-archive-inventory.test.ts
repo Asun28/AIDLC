@@ -1,7 +1,8 @@
 // Card T0-OPS-ARCHIVE-INVENTORY (issue 1342): the inventory names each passage of docs/OPERATIONS.md the archive cards move or keep.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 const read = (rel: string): string => readFileSync(path.join(import.meta.dirname, '..', '..', rel), 'utf8').replace(/\r\n/g, '\n');
 const inventory = read('docs/archive/operations-inventory.md');
@@ -37,6 +38,10 @@ test('T0-OPS-ARCHIVE-INVENTORY-2 acceptance 2: each listed test names the guide,
   assert.ok(m, 'the inventory lists the tests that read the guide');
   const listed: string[] = m[2]!.match(/`tests\/[^`]+\.ts`/g) ?? [];
   assert.equal(listed.length, Number(m[1]), 'the count is the number of listed tests');
-  for (const t of listed) assert.match(read(t.slice(1, -1)), /OPERATIONS\.md['"`]/, `${t} names docs/OPERATIONS.md`);
+  const root = path.join(import.meta.dirname, '..', '..'), tracked = execFileSync('git', ['ls-files', '-z', 'tests'], { cwd: root, encoding: 'utf8' }).split('\0');
+  for (const t of listed.map((l) => l.slice(1, -1))) {
+    assert.ok(tracked.includes(t) && realpathSync(path.join(root, t)).startsWith(realpathSync(path.join(root, 'tests')) + path.sep), `${t} is a tracked test file`);
+    assert.ok(/OPERATIONS\.md['"`]/.test(read(t)), `${t} names docs/OPERATIONS.md`);
+  }
   for (const [, , , , pins = ''] of rows) for (const t of pins.match(/`tests\/[^`]+\.ts`/g) ?? []) assert.ok(listed.includes(t), `${t} is on the list`);
 });

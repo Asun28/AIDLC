@@ -163,14 +163,11 @@ The rows are those of the card's Rows section, unchanged. The test refuses the p
 ### System impact
 None: no source, configuration or stored state changes.
 CLI/API/state compatibility: Not applicable: a planning file and its test change.
-Performance and resource lifetime: Not applicable: no runtime code.
-Concurrency and locking: Not applicable: no runtime code.
+Performance and resource lifetime: Not applicable: no runtime code. Concurrency and locking: Not applicable: no runtime code.
 
 ### Security
-Permissions and trust boundaries: Not applicable: no new path.
-Untrusted input: Not applicable: the test reads repository files only.
-Secrets and personal data: none.
-Dependency changes: none.
+Permissions and trust boundaries: Not applicable: no new path. Untrusted input: Not applicable: the test reads repository files only.
+Secrets and personal data: none. Dependency changes: none.
 
 ### Tests and review
 `tests/surface/ops-archive-inventory.test.ts` changes `acceptance 3` and adds `T0-OPS-ARCHIVE-INVENTORY-2 acceptance 2`.
@@ -178,9 +175,8 @@ Failure cases: mutants M1 to M10 and a line after the list each fail the named t
 Evidence and verification limits: the DoD ran on Windows; CI runs the full suite. The test does not prove the list is complete.
 
 ### Risk
-Low: documentation and one surface test.
-Failure and detection: a stale row or list fails `ops-archive-inventory.test.ts`.
-Rollback and state recovery: revert the commit; no state remains.
+Low: documentation and one surface test; the test runs `git ls-files`.
+Failure and detection: a stale row or list fails `ops-archive-inventory.test.ts`. Rollback and state recovery: revert the commit; no state remains.
 
 ### Ownership
 Card T0-OPS-ARCHIVE-INVENTORY-2, goal g-20261221210033-5c14c0, issue 1342.
@@ -195,5 +191,5 @@ Card T0-OPS-ARCHIVE-INVENTORY-2, goal g-20261221210033-5c14c0, issue 1342.
 | 1, 6 | DoD: `npm run typecheck`, `acceptance 2` and `acceptance 3` | pass |
 | 2 | DoD: `T0-OPS-ARCHIVE-INVENTORY-2 acceptance 2`. The reader command on base cb349f8f gives 89 files: the 84 of the list and the five exclusions of the Design section. | pass |
 | 3 | RED commit 7ce39215, test change alone: `not ok 3 - acceptance 3: each \#\# section of the guide holds a row or is listed without one [R5]` / `error: 'no section waits for a later inventory card'`; `not ok 4 - T0-OPS-ARCHIVE-INVENTORY-2 acceptance 2: each listed test names the guide, and each row names listed tests only [R3] [R4]` / `error: 'the inventory lists the tests that read the guide'`. `acceptance 1` and `acceptance 2` pass. | fail as planned |
-| 4 | M1 to M10, each alone, fail the named test. Guard sweep: the last-line anchor fails the new test with a line after the list. | killed |
+| 4 | M1 to M10, each alone, fail the named test. Guard sweep: a line after the list, and a listed `tests/../package.json`, each fail the new test (R3 decision 2: the test reads tracked test files only and prints no file text). | killed |
 | 5 | Rows copied from the Rows section unchanged. The list has 84 files, not 82: `tests/scenarios/release.test.ts` and `tests/surface/scope-stop-guidance.test.ts` read the guide on the base. | reviewer |
