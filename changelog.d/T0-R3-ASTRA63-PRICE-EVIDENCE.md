@@ -1,0 +1,1 @@
+- T0-R3-ASTRA63-PRICE-EVIDENCE: `bench/outcome/prices.json` prices `gpt-6.3-astra`, the R3 model from card T0-R3-ASTRA63-CONFIG on, at the standard short-context rates of the vendor pricing page read on 2026-12-21.
