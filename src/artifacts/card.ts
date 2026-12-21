@@ -13,6 +13,7 @@ import YAML from 'yaml';
 import { Card, CARD_ID_REGEX, ProjectTier } from '../core/types.ts';
 import { overlappingEntries } from '../core/path-match.ts';
 import { blockList, flowItems, hasKey, referenceCuts, scalar, scalarRange, splitFrontMatter, stripComment } from './frontmatter.ts';
+import { lineKinds } from './run-records.ts';
 
 export interface CardFinding {
   sentinel: string;
@@ -29,6 +30,8 @@ export interface ParsedCard {
   archived?: boolean;
   /** Set with the parse option `report`: whitespace-delimited tokens, as `cardWords` counts them; no contract field. */
   words?: { requirementsAcceptance: number; other: number; total: number };
+  /** Set with `words` on a `T0-` card that has a reason: the reasons of its report advisory, as `draftAdvisory` gives them; no finding. */
+  advisory?: string[];
 }
 
 /**
@@ -201,7 +204,8 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
   for (const r of card.requirements ?? []) {
     if (!/\bshall\b/.test(r)) findings.push({ sentinel: '[CARD-REQ-EARS]', severity: 'warn', message: `requirement lacks a single "shall": "${r.slice(0, 60)}"` });
   }
-  return { card, file, findings, body: doc.body, ...(options.report ? { words: cardWords(text, fm, doc.body) } : {}) };
+  const words = options.report ? cardWords(text, fm, doc.body) : undefined;
+  return { card, file, findings, body: doc.body, ...(words ? { words, advisory: draftAdvisory(card.id, words.total, doc.body) } : {}) };
 }
 
 /** Tokens of each `requirements:` and `acceptance:` key line, with the indented lines after it unless it holds an inline `[` list; of the rest but the two `---` lines; of the whole file. */
@@ -215,6 +219,17 @@ function cardWords(text: string, fm: string, body: string): NonNullable<ParsedCa
   };
   const requirementsAcceptance = block('requirements') + block('acceptance');
   return { requirementsAcceptance, other: count(fm) + count(body) - requirementsAcceptance, total: count(text) };
+}
+
+/** The level-two headings of draft material that the report advisory names, in reason order. */
+const DRAFT_SECTIONS = ['Design', 'Mutants', 'Size estimate', 'Shared hunks', 'Draft evidence'];
+
+/** The reasons of a `T0-` card: more than 500 words in the whole file, then each line `## <name>` of `DRAFT_SECTIONS` outside a fenced code block; undefined when none holds. */
+function draftAdvisory(id: string, total: number, body: string): string[] | undefined {
+  const kind = lineKinds();
+  const headings = new Set(body.split(/\r?\n/).filter((l) => kind(l) === 'heading').map((l) => l.trim()));
+  const reasons = [...(total > 500 ? [`words ${total} > 500`] : []), ...DRAFT_SECTIONS.map((s) => `## ${s}`).filter((h) => headings.has(h))];
+  return id.startsWith('T0-') && reasons.length > 0 ? reasons : undefined;
 }
 
 function parseInlineList(v: string | undefined): string[] | undefined {
