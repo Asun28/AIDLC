@@ -94,3 +94,43 @@ npm run typecheck && node --test tests/surface/scope-stop-guidance.test.ts tests
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1338/`, on the three prototypes over 2055cc61: `red.txt`, `red-2055cc61.txt`, `green.txt`, `dod.txt`, `mutants.txt` (M1 to M8, run by `mutate.mjs`), `impact.txt`, `validate.txt` and `proto.diff`.
+
+## PR summary
+### What
+The `scope` row of the STOP reasons table in `docs/OPERATIONS.md` now says the goal stays stopped unless the user authorizes a continuation. It names `aidlc goal resume <goalId> --text "<revised request>"` or a successor card, not `aidlc goal amend`.
+### Why / Intent
+Issue 1338: a STOP makes the goal terminal, and `aidlc goal amend` refuses a terminal goal. So the old next action failed. The option not taken: a loop change; the guidance was wrong, not the guard.
+### How / Behaviour
+One table cell changes, with a new surface test and a changelog fragment. No code changes.
+### System impact
+CLI/API/state compatibility: no command, option, exit code, configuration key or stored record changes.
+Performance and resource lifetime: Not applicable: text only.
+Concurrency and locking: Not applicable: text only.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none.
+Dependency changes: Not applicable: none.
+### Tests and review
+`tests/surface/scope-stop-guidance.test.ts` reads the one `scope` row and checks the stop clause, the resume command, the successor card and no `goal amend`.
+Failure cases: mutants M1 to M8 each fail it at their assertion.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
+### Risk
+Low: a guidance text change only.
+Failure and detection: a wrong cell fails the new test.
+Rollback and state recovery: revert the commit; no state is left.
+### Ownership
+Card T0-SCOPE-STOP-RESUME-GUIDANCE, goal g-20261221031552-4698fb, issue 1338.
+### Docs
+`docs/OPERATIONS.md` (STOP reasons) and `changelog.d/T0-SCOPE-STOP-RESUME-GUIDANCE.md`.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED 8cdd3395 (test only on aed5640f): the new test fails at line 17, the R1 assertion; GREEN: DoD | pass |
+| 2 | `mutate.mjs` on the candidate: M1, M2 at line 17; M3 18; M4 19; M5 21; M6 13; M7 15; M8 11 | all killed |
+| 3 | `git diff aed5640f -- docs/OPERATIONS.md`: one line, the `scope` next-action cell | reviewer |
+| 4 | DoD: `changelog-fragments.test.ts` passes; fragment is one line | pass |
+| 5 | DoD: `npm run typecheck`, `check:tree` included, exit 0 | pass |
+
+Guards added: none in code (a doc cell); the test's filters are covered by M6 (row count), M7 (cells) and M8 (section).

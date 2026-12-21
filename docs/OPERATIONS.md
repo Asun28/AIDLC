@@ -1016,7 +1016,7 @@ Pull request title (card T0-SHIP-PR-TITLE, issue 1054). When the GitHub ship pat
 |---|---|---|
 | `card` | card contract invalid, unmet dependency, or repair episode exhausted | fix the card or record cause/evidence; no new attempt from another session |
 | `capability` | a required control is missing (no reviewer backend, advisory ship could merge a defect, no evidence that a migration ran) | configure the control (`gateRequired`, reviewer) or choose a blocking path; run and verify a migration outside aidlc under recorded owner authority |
-| `scope` | requested work leaves the accepted scope | amend the goal (`aidlc goal amend`) or split a successor card |
+| `scope` | requested work leaves the accepted scope | the goal stays stopped unless the user authorizes a continuation; continue with `aidlc goal resume <goalId> --text "<revised request>"`, or split a successor card |
 | `risk` | secrets or license gates tripped, a red secret or security scan in CI, or a high-risk operation refused | remove the offending content or dependency; gates are never bypassed |
 | `frozen` | a frozen contract or schema would change | route the change through version review |
 | `checkpoint` | plan/projection checkpoint rejected or planning allowance exhausted | rejected: the goal stays stopped unless the user authorizes a continuation; `aidlc goal resume <goalId> --text "<revised request>"` carries the revision (T2 section); allowance exhausted: revise under a recorded revision or close the goal |
