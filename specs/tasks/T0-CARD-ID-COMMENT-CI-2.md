@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-ID-COMMENT-CI-2
 title: "On a pull request, the `check (ubuntu-latest, 22)` job checks out history depth two and runs `scripts/card-id-comment-ci.ts` after `npm test`, so a new reference in a `src/**/*.ts` comment fails the check (issue 1385, card 2 of 2)"
-status: todo
+status: merged
 branch: T0-CARD-ID-COMMENT-CI-2
 worktree: D:\wt\AIDLC\T0-CARD-ID-COMMENT-CI-2
 allow_paths:
@@ -97,44 +97,3 @@ npm run typecheck && node --test tests/surface/ci-shard.test.ts tests/surface/ci
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1385/`: `card2/red.txt` (excerpt) and `card2/red-full.txt`, `card2/green.txt`, `card2/dod.txt`, `mutants.txt` (rows N1 to N4), `card2/proto.diff`, `card2/numstat.txt`, `card2/impact.txt`, `card2/validate.txt`.
-
-## PR summary
-
-### What
-The `check (ubuntu-latest, 22)` job checks out history depth two. On a pull request it runs `node scripts/card-id-comment-ci.ts` after `npm test`.
-
-### Why / Intent
-Issue 1385 asks CI to stop new card, requirement or acceptance references in `src/**/*.ts` comments. Card 1 added the script; this card runs it.
-
-### How / Behaviour
-A new step with `if: github.event_name == 'pull_request'` sits between `npm test` and `npm run build`. The checkout sets `fetch-depth: 2`, so the first parent of the merge commit is present.
-
-### System impact
-Only the `check` job of `ci.yml` changes. Job ids, names, matrix, triggers and permissions stay the same.
-
-### Security
-The step reads local git objects. It uses no network and no secret.
-
-### Tests and review
-`tests/surface/ci-shard.test.ts` pins the checkout and the new step. Four mutants each fail a named test. R3 review runs through the configured gate.
-
-### Risk
-Low. A git failure in the step exits 2 and fails the check, which a person can see in the log.
-
-### Ownership
-The aidlc maintainers own `ci.yml` and the script.
-
-### Docs
-`docs/OPERATIONS.md`, Ship gates, gains one paragraph. The changelog fragment states the change.
-
-## Attempt evidence
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-CARD-ID-COMMENT-CI-2 acceptance 1` in DoD; RED at c1b7831b failed at `deepEqual` | pass |
-| 2 | `T1-CI-SHARD` 1 to 4, `T0-CI-DUCKDB`, host-contract, facts, node24, permissions tests in DoD | pass |
-| 3 | Mutants N1, N2, N4 fail acceptance 1; N3 fails acceptance 1, `T1-CI-SHARD acceptance 2`, `T0-CI-HOST-CONTRACT-EVIDENCE acceptance 2` | pass |
-| 4 | CI log of the card PR | pending CI |
-| 5 | Reviewer reads the Ship gates paragraph: statements (a) to (g) | pending R3 |
-| 6 | `tests/surface/changelog-fragments.test.ts` in DoD | pass |
-| 7 | `npm run typecheck` in DoD | pass |
