@@ -171,7 +171,7 @@ The changelog fragment. Not applicable for other docs: issues 1385 and 1394 docu
 |---|---|---|
 | 1 | DoD; RED 74b93dd2: `not ok 1 - T0-CARD-ID-COMMENT-DETECTOR acceptance 1: leading, trailing, multiline, JSDoc and end-of-file comments give each id once, on its LF-counted line [R1] [R2] [R3]` / `Expected values to be strictly deep-equal:` | pass |
 | 2 | DoD; RED 74b93dd2: `not ok 2 - T0-CARD-ID-COMMENT-DETECTOR acceptance 2: requirement and acceptance references count, and strings, templates, regex literals, review stages and partial tokens do not [R4] [R5] [R6]` / `Expected values to be strictly deep-equal:` | pass |
-| 3 | Guard sweep: the draft `mutants.mjs` (M10 and M12 retargeted to the work-list loop) on the candidate; M1-M20 each fail the test the Mutants table names; the recursive walk of R3 decision 1 fails acceptance 1 (RangeError) | pass |
+| 3 | Guard sweep: the draft `mutants.mjs` (M10 and M12 retargeted to the work-list loop) on the candidate; M1-M20 each fail the test the Mutants table names; the recursive walk of R3 decision 1 fails acceptance 1 (RangeError); `\s+` after `acceptance` (R3 decision 3) fails acceptance 2 | pass |
 | 4 | Reviewer, against the diff (R7) | R3 |
 | 5 | DoD: `tests/surface/changelog-fragments.test.ts`; reviewer (R8) | pass |
 | 6 | DoD: `npm run typecheck`, `check:tree` included | pass |

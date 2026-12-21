@@ -18,7 +18,7 @@ test('T0-CARD-ID-COMMENT-DETECTOR acceptance 1: leading, trailing, multiline, JS
 test('T0-CARD-ID-COMMENT-DETECTOR acceptance 2: requirement and acceptance references count, and strings, templates, regex literals, review stages and partial tokens do not [R4] [R5] [R6]', () => {
   const text = ["const s = 'T0-STRING [R1] acceptance 4', d = \"// T0-DOUBLE\";", 'const t = `/* T0-TEMPLATE */ ${s /* T0-IN-SUBST */} // T0-TAIL`;',
     'const r = /[//] T0-REGEX/, q = /[/][*] T0-REGEX-2 [*][/]/g;', '// rationale: the receipt binds the candidate sha', '// @ts-expect-error a number', '/* eslint-disable no-console */',
-    '/// <reference types="node" />', '// xT0-PARTIAL T0-LOWER-case T0-HYPHEN- T0_UNDERSCORE xR1 R1x R2D2 acceptance 4a acceptance item 4 acceptances 4 prerequirement R2 non-requirements R3',
-    '// R1 [R3] requirement R2 Requirements R3 acceptance 4 Acceptance\t12 R12', '// R3 decision 1, R2 review, an R3 block, the R2 round, (R3), R3.', '// card T0-EXAMPLE R3; R2 and R4; [R2]'];
+    '/// <reference types="node" />', '// xT0-PARTIAL T0-LOWER-case T0-HYPHEN- T0_UNDERSCORE xR1 R1x R2D2 acceptance 4a acceptance item 4 acceptances 4 prerequirement R2 non-requirements R3 acceptance items 1 to 3',
+    '// R1 [R3] requirement R2 Requirements R3 acceptance 4 Acceptance\t12 R12', '// R3 decision 1, R2 review, an R3 block, the R2 round, (R3), R3.', '// card T0-EXAMPLE R3; R2 and R4; [R2]', '/* acceptance\n5 */'];
   assert.deepEqual(findCardIdComments(text.join('\n')), refs([[2, 'T0-IN-SUBST'], [9, 'R1'], [9, 'R3'], [9, 'R2'], [9, 'R3'], [9, 'acceptance 4'], [9, 'acceptance 12'], [9, 'R12'], [11, 'T0-EXAMPLE'], [11, 'R4'], [11, 'R2']]));
 });
