@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { GitHubShipPath, prBody, shipWroteBody } from '../../src/delivery/github-ship.ts';
+import { prSummaryBody } from '../../src/delivery/github-ship.ts';
 import { scriptedRunner, type ExecReceipt } from '../../src/probes/exec.ts';
 import { tmpDir } from './helpers.ts';
 import { shipPathFor } from '../../src/loop/card-runner.ts';
@@ -70,6 +71,7 @@ describe('T0-PR-SUMMARY: prBody', () => {
     assert.deepEqual(prBody(card(detail), 'T1-A', true), { body: `${detail.join('\n')}\n\n---\n${PASS}` }, 'a line that starts with four hashes, or with three and no space, is text');
     const fenced = swap('Six new tests pass.', ['Six new tests pass.', '```sh', '# a shell comment', '## not a boundary', '### What', '```']);
     for (const eol of ['\n', '\r\n']) assert.deepEqual(prBody(card(fenced, undefined, eol), 'T1-A', true), { body: `${fenced.join('\n')}\n\n---\n${PASS}` }, `a fenced sample is text and stays whole, line end ${JSON.stringify(eol)}`);
+    assert.deepEqual(prSummaryBody(fenced.join('\r\n'), 'specs/tasks/T1-A.md', true), { body: `${fenced.join('\r\n')}\n\n---\n${PASS}` }, 'a CRLF summary with a closed fence, checked as given');
     const full = sized(6000);
     assert.equal(full.join('\n').length, 6000);
     assert.deepEqual(prBody(card(full), 'T1-A', true), { body: `${full.join('\n')}\n\n---\n${PASS}` }, '6000 characters are within the limit');
