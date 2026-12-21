@@ -98,42 +98,33 @@ The card PR, run records included, stays within 99 changed lines by `git diff --
 In `_local/orch-2026-12-19/issue-1368/`, on 5f66e481 plus the T0-CARD-DOD-ROUNDTRIP prototype: `red.txt` (`red-full.txt`), `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `sweep-run.txt` (`sweep-files.txt`), `proto.diff`, `numstat.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
 
 ## PR summary
-
 ### What
 A card that `renderCard` writes, and both card templates, state the DoD once, in the front matter. The card body now ends after the Deliverable section.
-
 ### Why / Intent
 The body repeated the DoD command and assertion in a section that no program reads, so the two copies drifted (issue 1368). Correcting the 10 drifted historical cards was not taken: it changes no behaviour.
-
 ### How / Behaviour
 `renderCard` in `src/artifacts/card.ts` builds the body from the id heading and the Deliverable only. Both templates lose their Acceptance section; their front matter is unchanged.
-
 ### System impact
 New cards are shorter. Historical cards keep their body section and parse to the same findings and contract digests.
 CLI/API/state compatibility: Not applicable: no command, option, exit code, configuration key or stored record changes.
 Performance and resource lifetime: Not applicable: no process, file or resource changes.
 Concurrency and locking: Not applicable: no lock is taken or changed.
-
 ### Security
 No trust boundary changes.
 Permissions and trust boundaries: Not applicable: no new path to run or reach.
 Untrusted input: Not applicable: no new input.
 Secrets and personal data: Not applicable: no new output.
 Dependency changes: Not applicable: no package changes.
-
 ### Tests and review
 `card.test.ts` asserts that a rendered card holds the command and assertion once, and that both templates end after the Deliverable.
 Failure cases: a legacy body with the old Acceptance section gives the same findings and contract digests as the body without it.
 Evidence and verification limits: the DoD passed on Windows 11, Node 22; CI runs the full suite and the build.
-
 ### Risk
 Low: the removed text was read by no program.
 Failure and detection: a reader of the removed section fails `card.test.ts`.
 Rollback and state recovery: revert the commit; no state is left behind.
-
 ### Ownership
 Card T0-CARD-SINGLE-DOD, goal g-20261221075113-1e81fd, issue 1368.
-
 ### Docs
 `changelog.d/T0-CARD-SINGLE-DOD.md`. No passage of `docs/` describes the removed section.
 
