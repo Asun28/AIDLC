@@ -32,7 +32,10 @@ jobs:
         os: [ubuntu-latest]
         node: [22]
     steps:
+      # History depth two: on a pull request the first parent of the merge commit, for the comment check after npm test.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
@@ -50,6 +53,9 @@ jobs:
       - run: npm test
         env:
           AIDLC_REQUIRE_HOST_CONTRACTS: '1'
+      - name: no new card, requirement or acceptance id in a src comment
+        if: github.event_name == 'pull_request'
+        run: node scripts/card-id-comment-ci.ts
       - run: npm run build
       - name: doctor (informational)
         shell: bash

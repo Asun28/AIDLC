@@ -1,0 +1,1 @@
+- T0-CARD-ID-COMMENT-CI-2: On a pull request, the `check (ubuntu-latest, 22)` job runs `scripts/card-id-comment-ci.ts` after `npm test`, so a change that adds a card, requirement or acceptance reference to a `src/**/*.ts` comment fails it.
