@@ -1,7 +1,7 @@
 ---
 id: T0-SPEC-REQUIREMENT-LIST-FORMS
 title: "`aidlc spec validate` reads a requirement entry at a `*`, `+`, `1.` or `1)` list mark as it reads one at `-`, so such an entry is no longer dropped without a report (issue 1326)"
-status: todo
+status: merged
 branch: T0-SPEC-REQUIREMENT-LIST-FORMS
 worktree: D:\wt\AIDLC\T0-SPEC-REQUIREMENT-LIST-FORMS
 allow_paths:
@@ -115,43 +115,3 @@ npm run typecheck && node --test tests/surface/spec.test.ts tests/surface/change
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1326/`, on 06a05925 plus the prototypes of issues 1312, 1313 and 1314 (`issue-<n>/proto.diff`, applied in order with no conflict): `card1-red.txt`, `card1-green.txt`, `card1-dod.txt`, `card1-mutants.txt` (by `mutants.mjs` over `mutants-card1.mjs`), `repo-specs.txt` (by `repo-specs.ts`), `card1-validate.txt` and `card1-proto.diff`.
-
-## PR summary
-### What
-`aidlc spec validate` now reads a requirement at a `*`, `+`, `1.` or `1)` list mark, at any indent, as at `-`.
-### Why / Intent
-Issue 1326: a requirement at another list mark was dropped with no problem. So a spec could pass without it.
-### How / Behaviour
-`parseSpec` widens the list mark that both Requirements passes remove. A line with no mark reads as before.
-### System impact
-A spec with a requirement at another mark now gets its EARS, repeated-id and citation checks. No spec under `specs/` changes result.
-CLI/API/state compatibility: no command, option, exit code or stored record changes.
-Performance and resource lifetime: the same two regular expression passes; no process, file or lock.
-Concurrency and locking: Not applicable: a pure function.
-### Security
-Permissions and trust boundaries: Not applicable: no new path.
-Untrusted input: spec text. Each expression is anchored and has no nested quantifier.
-Secrets and personal data: Not applicable: the problem text is fixed.
-Dependency changes: Not applicable: none.
-### Tests and review
-`tests/surface/spec.test.ts` adds acceptance 1: each Test cases row gets exactly its ids and problems.
-Failure cases: a wrong mark after the id at each list mark, an id list, a range and continuation text.
-Evidence and verification limits: the DoD on this branch, Windows; CI runs the full suite and the build.
-### Risk
-Low: only a spec with a requirement at another list mark changes result.
-Failure and detection: a wrong match shows as an extra or missing requirement or problem.
-Rollback and state recovery: revert the commit; no state is left behind.
-### Ownership
-Card T0-SPEC-REQUIREMENT-LIST-FORMS, goal g-20261221021303-2bd564, issue 1326.
-### Docs
-`changelog.d/T0-SPEC-REQUIREMENT-LIST-FORMS.md` only; `templates/specs/_TEMPLATE.md` shows the `- R<n>.` form, which stays valid.
-
-## Attempt evidence
-RED on d6c3929c (test only, base ec42fb3b): acceptance 1 fails at row `star` (expected ids R1, R2; actual R1), not at load.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2, 4, 5 | the DoD: typecheck clean (`check:tree` 476 pass), 20 tests, 20 pass, 0 fail | pass |
-| 3 | L1-L19 each alone fail acceptance 1 at the row named in Mutants | pass |
-
-Guard sweep: the mark class `[-*+]` (L1-L3, L11, L12), the number mark (L4-L6, L13, L14), the indent (L7, L15), the optional mark (L8, L16), the mark form (L9), the id-list lookahead (L17), the empty space after a mark (L18, L19); each loosened form fails a test. `equivalent:` none found. Over the 34 specs under `specs/`, no problem is added or lost.
