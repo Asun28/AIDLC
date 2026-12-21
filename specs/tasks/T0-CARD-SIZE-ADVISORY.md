@@ -106,14 +106,14 @@ IF the card PR, run records included, exceeds 99 changed lines by `git diff --nu
 | 4 | M1 to M14 applied alone, each fails the tests the Mutants table names | 14 killed |
 | 5, 6, 7, 8 | Reviewer check against the diff; changelog-fragments.test.ts | pass; for R3 |
 | 9 | dod_command: typecheck with `check:tree`, then the DoD tests | pass |
-Guard sweep: the bound `> 500` (M1, M2), the heading filter (M3, M13), the `T0-` prefix (M4), the reason order (M5, M6, M14), the exact name (M7) and the merged-card filter (M12) each fail test 1 when loosened. An empty advisory for a card with no reason and an advisory line on every row each fail test 1 and `T0-CARD-WORD-REPORT acceptance 2`. R3 decision 1 fix: a fence in a list item is read from the item's content column; no list column, no reset left of it, a reset on a blank line and a marker with no space each fail test 1.
+Guard sweep: the bound `> 500` (M1, M2), the heading filter (M3, M13), the `T0-` prefix (M4), the reason order (M5, M6, M14), the exact name (M7) and the merged-card filter (M12) each fail test 1 when loosened. An empty advisory for a card with no reason and an advisory line on every row each fail test 1 and `T0-CARD-WORD-REPORT acceptance 2`. R3 fix, owner ruling: the list-container approximation is removed; `lineKinds` reads the unmodified body lines. A literal `- ~~~` inside a top-level fence leaves the fence open; the approximation fails test 1 on it. Container cases: issue 1418.
 ## PR summary
 ### What
 `aidlc cards validate --report` gives each active `T0-` card over 500 words or with a draft section heading one advisory. JSON key `advisory`; text line `advisory <id> <reasons>` after the card's `words` line.
 ### Why / Intent
 Issue 1387: T0 cards carry draft material and grow long. The advisory names it; it is no finding and no gate.
 ### How / Behaviour
-`parseCardText` with `report` lists the word reason, then the five headings outside fenced code, in a fixed order. It reuses `lineKinds` for the fences, read from a list item's content column.
+`parseCardText` with `report` lists the word reason, then the five headings outside fenced code, in a fixed order. It reuses `lineKinds` on the unmodified body lines for the fences.
 ### System impact
 CLI/API/state compatibility: one new key and line, only with `--report`; every other key, line, finding and exit code stays the same.
 Performance and resource lifetime: one line split per card parse with the option; no file or process.
@@ -124,7 +124,7 @@ Untrusted input: card text goes through the existing parser and fence reader; th
 Secrets and personal data: Not applicable: the output holds card ids, counts and heading names.
 Dependency changes: Not applicable: no package changes.
 ### Tests and review
-`cards-validate-one.test.ts` acceptance 1 checks 500 and 501 words, heading order, fences (in list items too), level and case, T1 and merged cards, and unchanged output.
+`cards-validate-one.test.ts` acceptance 1 checks 500 and 501 words, heading order, fences (a literal `- ~~~` in a fence included), level and case, T1 and merged cards, and unchanged output.
 Failure cases: mutants M1 to M14 each fail the test the card names.
 Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
 ### Risk
