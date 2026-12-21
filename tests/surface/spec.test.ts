@@ -202,6 +202,7 @@ test('T0-SPEC-OPEN-MARKERS acceptance 1', () => {
     ['TODO choose the queue', open],
     ['TODO: choose the queue', open],
     ['FIXME: retry', open],
+    ['todo: choose the queue', []],
     ['TBD: choose the queue', open],
     ['[TBD: choose queue', open],
     ['[TBD: which queue?] TODO: retries', open],
