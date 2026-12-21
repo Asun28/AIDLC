@@ -137,6 +137,21 @@ describe('templates (Q14 packaging)', () => {
     for (const [span, named] of [['aidlc task-loop <id>', 'task-loop'], ['aidlc card launch <id>', 'card launch'], ['aidlc directive', 'directive']] as const) assert.equal(await unregistered(span), named, span);
   });
 
+  test('T0-PLAN-PROJECT-GUIDANCE acceptance 1: both plan guides name the cards project preview, and it previews the installed plan template [R1] [R2]', async () => {
+    for (const guide of [path.join(tpl, 'plans', 'README.md'), path.join(root, 'plans', 'README.md')]) {
+      assert.deepEqual(aidlcSpans(guide, readFileSync(guide, 'utf8')).filter((s) => s.startsWith('aidlc cards project')), ['aidlc cards project --plan <file>'], guide);
+    }
+    // Each placeholder names the installed plan template; the old form is the control.
+    const run = (span: string) => runCliInProcess(span.split(' ').slice(1).map((w) => (/^<.+>$/.test(w) ? path.join(tpl, 'plans', '_TEMPLATE.md') : w)), { cwd: root });
+    const preview = await run('aidlc cards project --plan <file>');
+    // Each draft follows its marker and parses as a card of that id.
+    const parts = preview.stdout.split(/^<!-- (\S+) -->\n/m), drafts: string[][] = [];
+    for (let i = 1; i < parts.length; i += 2) { const card = parseCardText(parts[i + 1]!); drafts.push([parts[i]!, 'error' in card ? card.error : card.card.id]); }
+    assert.deepEqual([preview.status, preview.stderr, drafts], [0, '', [['T1-EXAMPLE-CONTRACT', 'T1-EXAMPLE-CONTRACT'], ['T1-EXAMPLE-IMPL', 'T1-EXAMPLE-IMPL']]]);
+    const old = await run('aidlc cards project <plan>');
+    assert.deepEqual([old.status, old.stderr.trim()], [1, "error: required option '--plan <file>' not specified"]);
+  });
+
   test('agents carry name/description/tools frontmatter and the reviewer is read-only', () => {
     for (const name of ['verifier', 'reviewer', 'planner', 'implementer', 'investigator', 'release-specialist']) {
       const text = readFileSync(path.join(tpl, 'claude', 'agents', `${name}.md`), 'utf8');

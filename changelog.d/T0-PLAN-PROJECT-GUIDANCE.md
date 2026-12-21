@@ -1,0 +1,1 @@
+- T0-PLAN-PROJECT-GUIDANCE: the installed plan guide previews draft cards with `aidlc cards project --plan <file>`, the form the CLI accepts (issue 1308).
