@@ -105,3 +105,43 @@ npm run typecheck && node --test tests/scenarios/journal-owed.test.ts tests/scen
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1393/`: `red.txt` (by `red-excerpt.mjs`) and `red-full.txt`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `fault-points.txt`, `proto.diff`, `numstat.txt`, `impact.txt`, `validate.txt`, `issue.md`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | `T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 1` and `2`, `journal-owed.test.ts`; RED on ebbda5c5 at the last `deepEqual` and at `assert.throws` | pass |
+| 3 | `T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 3`, `dod-record.test.ts`; passes on RED too | pass |
+| 4 | Mutants M1 to M11, each alone (`mutants.mjs`); guard sweep: `if (written.length)` loosened to `if (true)` fails acceptance 3 and T0-JOURNAL-FAULT-EVENTS acceptance 1 and 5 | 11 of 11 killed |
+| 5 | `node --test tests/scenarios/fault-points.test.ts tests/surface/export-importers.test.ts` | 56 of 56 pass |
+| 6 | `changelog-fragments.test.ts`; row, paragraph and fragment for the reviewer | pass |
+| 7 | DoD: `npm run typecheck` (`check:tree` included) and the three files | exit 0; 481 and 76 pass |
+
+## PR summary
+### What
+A successful attempt that carries a review proof or a PR summary writes each text to a file before its card-run save. `CardRun.evidence` and the attempt's `ATTEMPT_FINISHED` name the files.
+### Why / Intent
+Issue 1393: after worktree cleanup, nothing led from a merged PR to the review proof and summary of its attempts. Card T0-ATTEMPT-ARTIFACT-JOURNAL. A reference field on `Attempt` was not taken: the event key names the attempt.
+### How / Behaviour
+`recordAttempt` (`src/loop/card-attempt.ts`) calls `writeAttemptArtifact` after every refusal and the loop DoD, keyed by the `ATTEMPT_FINISHED` key and the final candidate digest. The event keeps its key and place and adds `attempt`, `n`, `candidateSha`, `candidateDigest` and `artifacts`. A failed, not-counted or refuted attempt writes nothing.
+### System impact
+Only a caller that passes `artifacts` sees a change; no command passes them yet.
+CLI/API/state compatibility: no command, option or exit code changes. `ATTEMPT_FINISHED` gains optional fields; older records read as before.
+Performance and resource lifetime: at most two small files for each successful attempt, under `evidence/<goalId>/attempts/`. Cleanup leaves them.
+Concurrency and locking: the files are write-once; a retry writes under a new event key.
+### Security
+Permissions and trust boundaries: the files stay in the state directory of the main checkout.
+Untrusted input: the texts are written as given; `writeAttemptArtifact` validates the path parts and the digest.
+Secrets and personal data: the event and `CardRun.evidence` hold references and SHA-256 values, never the text.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+Acceptance 1 and 2 (`journal-owed.test.ts`) prove the event data, the lost-append delivery and the route from PR 42 to its files. Acceptance 3 (`dod-record.test.ts`) proves a refuted success writes nothing.
+Failure cases: a failed save, a lost append, a success with no candidate and a refuted success each have a test.
+Evidence and verification limits: the DoD passed on Windows with Node 22; 11 mutants fail a test. CI runs the full suite.
+### Risk
+Low: no caller passes `artifacts` yet.
+Failure and detection: a refused write throws before the save, and `card attempt` prints the error.
+Rollback and state recovery: a revert stops the writes; files already written stay and nothing reads them.
+### Ownership
+Card T0-ATTEMPT-ARTIFACT-JOURNAL, issue 1393.
+### Docs
+`docs/ARCHITECTURE.md` Persisted state row, `docs/OPERATIONS.md` Audit paragraph, `changelog.d/T0-ATTEMPT-ARTIFACT-JOURNAL.md`.

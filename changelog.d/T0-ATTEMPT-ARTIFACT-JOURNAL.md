@@ -1,0 +1,1 @@
+- T0-ATTEMPT-ARTIFACT-JOURNAL (issue 1393): a successful attempt writes its review proof and PR summary files before its card-run save, and `CardRun.evidence` and its `ATTEMPT_FINISHED` name them, so a merged PR leads through the journal to the files.
