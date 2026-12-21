@@ -21,8 +21,32 @@ const tpl = path.join(root, 'templates');
 
 /** Plan v5 §4: measured full-file caps for the five lazy modules (R40-R45, Q14). */
 const CAPS: Record<string, number> = { 'SKILL.md': 4500, 'card-loop.md': 6500, 'arc.md': 4500, 'release.md': 4500, 'migrate.md': 3000 };
-/** Each inline code span of `text` that starts with `aidlc `, its white space collapsed (card T0-LOOP-COMMAND-VALIDATION). Each opener is read on its own up to a closing run of its length, so no other text hides a span; a span inside a fenced block is read too. */
-const aidlcSpans = (_file: string, text: string): string[] => [...text.matchAll(/(?<!`)(`+) ?(?=(aidlc\s[\s\S]*?[^`])\1(?!`))/g)].map((m) => m[2]!.replace(/\s+/g, ' ').trim());
+/** Markdown outside the supported subset of the aidlc-loop skill files, by line (card T0-LOOP-COMMAND-VALIDATION, R5): each a pattern and the rule it breaks. */
+const UNSUPPORTED: [RegExp, string][] = [[/``/, 'S1'], [/\\`/, 'S2'], [/~~~|\t| {4}/, 'S3'], [/^\s*(?:(?:[-*+]|\d+[.)])\s+)*(?:>|<(?:[!?/]|[A-Za-z][A-Za-z0-9-]*(?:[\s>/]|$)))/, 'S4'], [/\]:/, 'S5']];
+/** A heading line: `#` after white space and list markers. A block start: blank, a list item, a heading or a break line. */
+const HEADING = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*#/;
+const BLOCK = /^\s*(?:$|(?:[-*+]|\d+[.)])(?:\s|$)|#|[-*_=][-*_=\s]*$)/;
+/** Each code span of `text` that starts with `aidlc ` (R1), its white space collapsed: the backticks of each block pair in order. Fails at the first break of the subset, naming `file:line: S<n>` (R5). */
+function aidlcSpans(file: string, text: string): string[] {
+  const lines = text.split(/\r\n|\r|\n/), spans: string[] = [], fail = (n: number, rule: string) => assert.fail(`${file}:${n}: ${rule}`);
+  const table = new Set<number>();
+  lines.forEach((l, i) => { if (/^[ |:-]*$/.test(l) && l.includes('-')) for (let j = i - 1; j <= i || (j < lines.length && !/^ *$|^(?:- |1\. )\S/.test(lines[j]!)); j++) table.add(j); });
+  let open = 0, span = '';
+  lines.forEach((line, i) => {
+    for (const [re, rule] of UNSUPPORTED) if (re.test(line)) fail(i + 1, rule);
+    if (table.has(i) && line.includes('`')) fail(i + 1, 'S8');
+    if (open && BLOCK.test(line)) fail(open, 'S7');
+    line.split('`').forEach((part, k) => {
+      if (k && open) { if (/^\s|\s$/.test(span)) fail(open, 'S6'); spans.push(span); open = 0; }
+      else if (k) [open, span] = [i + 1, ''];
+      if (open) span += (k ? '' : '\n') + part;
+      else if (/\]\(|:\/\/|www\.|<(?![\w -]*>)/.test(part)) fail(i + 1, 'S5');
+    });
+    if (open && HEADING.test(line)) fail(open, 'S7');
+  });
+  if (open) fail(open, 'S7');
+  return spans.filter((s) => /^aidlc\s/.test(s)).map((s) => s.replace(/\s+/g, ' '));
+}
 const helped = new Map<string, string[]>();
 /** The command names, each alias apart, that the help of `aidlc <words>` lists under `Commands:`; none for a leaf command. */
 async function commandsOf(words: string[]): Promise<string[]> {
