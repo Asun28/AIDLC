@@ -48,6 +48,7 @@ non_goals:
   - "item or sentence counts: issue 1388 extends the row; issue 1391 later adds an item reason to this advisory"
   - "a heading of another case, level or spacing, or with closing `#` marks: it gives no reason"
   - "a card template change: issue 1382 owns the card example"
+  - "Markdown container interpretation, including list items and block quotes. For R2, heading and fenced-code classification shall use the existing lineKinds() traversal on unmodified body lines. Container-aware classification belongs to a separate shared-reader follow-up."
 hygiene: "Prototype: 50 changed lines outside the card file by `git diff --numstat` (card.ts 17, main.ts 4, cards-validate-one.test.ts 17, ste-writing.md 9, OPERATIONS.md 2, fragment 1). Budget 55 is about 110% of 50."
 doc_sync: "docs/OPERATIONS.md, as acceptance 6 states: new line 122 in `## Setup` on the prototype base; no archive card of issue 1342 moves the Word report paragraph or this one. intent/ste-writing.md, as acceptance 7 states. docs/ARCHITECTURE.md line 30 names one reader of `lineKinds` and gives no complete list; README.md and the skill files list no option of `cards validate`."
 ---
