@@ -83,3 +83,46 @@ npm run typecheck && node --test tests/surface/templates.test.ts tests/infra/ini
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1308/`, Windows 11, Node 22.23.1: `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (script `s/mutants.sh`), `validate.txt`, prototype `proto.diff` on top of `issue-1290/proto-2.diff`, Codex round answers `answer-<n>.txt`.
+
+## PR summary
+### What
+Both plan guides now preview draft cards with `aidlc cards project --plan <file>`. Before, they showed `aidlc cards project <plan>`, which exits 1 with `error: required option '--plan <file>' not specified`.
+### Why / Intent
+Issue 1308: the installed guide gave a command form the CLI refuses, and no test read it. The CLI keeps its required `--plan` option. The guide adds no write example and keeps the human sign-off.
+### How / Behaviour
+How it works: a test in `tests/surface/templates.test.ts` reads each guide's `aidlc cards project` spans with `aidlcSpans`. It then runs the expected span in process on `templates/plans/_TEMPLATE.md` and runs the old form as the control.
+### System impact
+CLI/API/state compatibility: Not applicable: two guide lines and a test change, and no command, option or record.
+Performance and resource lifetime: two in-process CLI calls in the test; no process starts.
+Concurrency and locking: Not applicable: the preview writes no state.
+### Security
+Permissions and trust boundaries: unchanged.
+Untrusted input: Not applicable: the test reads repository files only.
+Secrets and personal data: none.
+Dependency changes: none.
+### Tests and review
+Acceptance 1 checks both guides and the preview output. Each mutant P1 to P6 applied alone fails it.
+Failure cases: the old form exits 1 with the required option error; the test asserts that.
+Evidence and verification limits: the DoD ran on Windows with Node 22. CI runs the full suite and the build.
+### Risk
+Low: documentation and a test.
+Failure and detection: acceptance 1 names the guide whose span differs.
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-PLAN-PROJECT-GUIDANCE, goal g-20261221215556-555777, issue 1308.
+### Docs
+`changelog.d/T0-PLAN-PROJECT-GUIDANCE.md` holds the entry. `docs/OPERATIONS.md` already shows `--plan`.
+
+## Attempt evidence
+RED on 8c8813dc: acceptance 1 fails at `templates/plans/README.md`, actual `aidlc cards project <plan>`. GREEN on 85a16ff5. Evidence: `_local/lanes/T0-PLAN-PROJECT-GUIDANCE/red.txt`, `mutants.txt`, `guards.txt`, `dod.txt`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `templates.test.ts` acceptance 1 | pass |
+| 2 | `mutants.txt`: P1 to P6, each alone | each fails acceptance 1 |
+| 3 | the diff: the sign-off sentence moves only at its line wrap; no `--write` | R3 |
+| 4 | the other tests of the DoD files, no line changed | pass |
+| 5 | the fragment; `changelog-fragments.test.ts` | pass |
+| 6 | `npm run typecheck`, `check:tree` included | pass |
+
+Guard sweep: the span filter widened to `aidlc` or to `aidlc plan` fails acceptance 1, and so does a placeholder match of every word or a run of the word `aidlc`. Equivalent: the placeholder match without anchors or with `.*`, since only `<file>` and `<plan>` hold angle brackets. Equivalent: the draft marker match without line anchors, since the preview prints `<!-- ` only at the head of each draft.
