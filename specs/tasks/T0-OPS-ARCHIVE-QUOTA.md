@@ -26,7 +26,7 @@ acceptance:
   - 2. The new test `T0-OPS-ARCHIVE-QUOTA acceptance 2` passes. [R3] [dod arm 2]
   - 3. The three parse-guard tests of the Design section pass; check:tree runs them. [R1] [R2] [R6] [dod arm 1]
   - 4. `tests/surface/pre-review.test.ts` and `tests/surface/pre-review-limit-reset.test.ts` pass, unchanged. [R2] [dod arm 2]
-  - 5. RED on the base with the test change alone: the three parse-guard tests and `T0-OPS-ARCHIVE-QUOTA acceptance 2` fail at the assertions the RED section names, not at module load. Attempt evidence holds the raw TAP. [R2] [R3] [R6]
+  - 5. RED on the base with the test change alone: the three parse-guard tests and `T0-OPS-ARCHIVE-QUOTA acceptance 2` fail at the assertions the RED section names, not at module load. Attempt evidence holds the `not ok` line and the first error line of each failing test, verbatim. The complete TAP is retained in the lane evidence. [R2] [R3] [R6]
   - 6. Attempt evidence: each mutant of the Mutants table, applied alone, fails the test it names. [R1] [R2] [R3] [R4] [R5]
   - 7. Attempt evidence holds `wc -c -l` of the guide on the base and at the candidate, and the output that shows `git show <commit>:docs/OPERATIONS.md` holds the three archived sentences. [R1]
   - 8. Reviewer-verified against the diff: the guide still states the unit parsing, the status rule, the billing hold, the reset-time reading, the delay bound and the 15-minute fallback. No other guide sentence, executable test or file outside `allow_paths` changes. [R2] [R6]

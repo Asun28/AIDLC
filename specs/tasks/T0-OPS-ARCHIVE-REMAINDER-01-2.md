@@ -21,7 +21,7 @@ acceptance:
   - 1. `tests/surface/ops-archive-inventory.test.ts` test `acceptance 2` passes with the three rows at `moved: ship`. [R1] [R4] [dod arm 2]
   - 2. Inventory test `T0-OPS-ARCHIVE-QUOTA acceptance 2` passes with the Ship history item in the index. [R3] [dod arm 2]
   - 3. `tests/infra/github-ship.test.ts`, `tests/infra/github-ship-merge-refused.test.ts`, `tests/scenarios/base-sync-review.test.ts`, `tests/scenarios/dispute-running-attempt.test.ts` and `tests/scenarios/t0-flow.test.ts` pass, unchanged. [R2] [dod arm 2]
-  - 4. RED on the base with the inventory rows and the stand-in of the RED section: `acceptance 2` and `T0-OPS-ARCHIVE-QUOTA acceptance 2` fail at the assertions it names, not at module load. Attempt evidence holds the raw TAP. [R1] [R3] [R4]
+  - 4. RED on the base with the inventory rows and the stand-in of the RED section: `acceptance 2` and `T0-OPS-ARCHIVE-QUOTA acceptance 2` fail at the assertions it names, not at module load. Attempt evidence holds the `not ok` line and the first error line of each failing test, verbatim. The complete TAP is retained in the lane evidence. [R1] [R3] [R4]
   - 5. Attempt evidence: each mutant of the Mutants table, applied alone, fails the test it names. [R1] [R2] [R3] [R4]
   - 6. Attempt evidence holds `wc -c -l` of the guide on the base and at the candidate, and the output that shows `git show <commit>:docs/OPERATIONS.md` holds the three archived texts whole. [R1]
   - 7. Reviewer-verified against the diff: the guide keeps every sentence of the three paragraphs that the Design table does not move or rewrite, the instruction "scan a closure commit with gitleaks before pushing it" included. No test, no other guide sentence and no file outside `allow_paths` changes. [R2]

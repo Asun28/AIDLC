@@ -135,10 +135,89 @@ test('a PreToolUse event that arrives in two parts 3 s apart still blocks throug
   });
 });
 
+// Card T0-HOOK-MAIN-FAIL-CLOSED (issue 1358): an entry module that loads with no callable `main`, as a bare `tsc` rewrite can leave it.
+const noMain = ['', 'export const main = 42;\n'];
+
+test('T0-HOOK-MAIN-FAIL-CLOSED acceptance 1: bin/aidlc-hook.js exits 2 on a PreToolUse event when its entry module has no callable main [R1]', async () => {
+  await withPackage(({ pkg, repo, state }) => {
+    for (const body of noMain) {
+      writeFileSync(path.join(pkg, 'src', 'hooks', 'entry.ts'), body);
+      const r = run(pkg, repo, state, ['aidlc-hook.js'], event(bash, repo));
+      assert.equal(r.status, 2, `${JSON.stringify(body)}: ${r.stderr}`);
+      assert.equal(r.stdout, '');
+      assert.equal(r.stderr, blockLine('mod.main is not a function'));
+    }
+  });
+});
+
+test('T0-HOOK-MAIN-FAIL-CLOSED acceptance 2: other events and other stdin exit 1 when the entry module has no callable main [R2]', async () => {
+  await withPackage(({ pkg, repo, state }) => {
+    const inputs = [event({ hook_event_name: 'Stop' }, repo), event({ hook_event_name: 'UserPromptSubmit', prompt: 'hi' }, repo), '{}', 'not json', ''];
+    for (const body of noMain) {
+      writeFileSync(path.join(pkg, 'src', 'hooks', 'entry.ts'), body);
+      for (const stdin of inputs) {
+        const r = run(pkg, repo, state, ['aidlc-hook.js'], stdin);
+        assert.equal(r.status, 1, `${JSON.stringify(body)} <- ${stdin}: ${r.stderr}`);
+        assert.equal(r.stdout, '');
+        assert.match(r.stderr, /mod\.main is not a function/);
+        assert.ok(!r.stderr.includes('blocked'), r.stderr);
+      }
+    }
+  });
+});
+
+test('T0-HOOK-MAIN-FAIL-CLOSED acceptance 3: a callable main that throws still exits 1 on a PreToolUse event, with no load-failure line [R3]', async () => {
+  await withPackage(({ pkg, repo, state }) => {
+    writeFileSync(path.join(pkg, 'src', 'hooks', 'entry.ts'), "export async function main() { throw new Error('boom'); }\n");
+    const r = run(pkg, repo, state, ['aidlc-hook.js'], event(bash, repo));
+    assert.equal(r.status, 1, r.stderr);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /boom/);
+    assert.ok(!r.stderr.includes('cannot load the hook modules'), r.stderr);
+  });
+});
+
 test('the failure handler is imported only inside the catch of each entry, so an install that loads imports nothing more [R3]', () => {
   for (const entry of ['bin/aidlc.js', 'bin/aidlc-hook.js']) {
     const source = readFileSync(path.join(root, entry), 'utf8');
     assert.ok(!/^import .*hook-load-failure/m.test(source), `${entry} imports the handler statically`);
     assert.match(source, /await import\([^)]*hook-load-failure\.js/, `${entry} does not import the handler in its catch`);
   }
+});
+
+// Card T0-CLI-HOOK-MAIN-FAIL-CLOSED (issue 1360): the CLI module loads with no callable `main`, through bin/aidlc.js.
+const cliHooks = (repo: string) => [['aidlc.js', 'hook', 'auto'], ['aidlc.js', '-C', repo, 'hook', 'production-gate']];
+const outcome = (r: { status: number | null; stdout: string; stderr: string }) => [r.status, r.stdout, r.stderr];
+
+test('T0-CLI-HOOK-MAIN-FAIL-CLOSED acceptance 1: both hook forms exit 2 on a PreToolUse event and 0 with no output on any other stdin when the CLI module has no callable main [R1] [R2]', async () => {
+  await withPackage(({ pkg, repo, state }) => {
+    const others = [event({ hook_event_name: 'Stop' }, repo), event({ hook_event_name: 'UserPromptSubmit', prompt: 'hi' }, repo), '{}', 'not json', ''];
+    for (const body of noMain) {
+      writeFileSync(path.join(pkg, 'src', 'cli', 'main.ts'), body);
+      for (const args of cliHooks(repo)) {
+        const r = run(pkg, repo, state, args, event(bash, repo));
+        assert.equal(r.status, 2, `${JSON.stringify(body)} ${args.join(' ')}: ${r.stderr}`);
+        assert.deepEqual([r.stdout, r.stderr], ['', blockLine('mod.main is not a function')]);
+        for (const stdin of others) assert.deepEqual(outcome(run(pkg, repo, state, args, stdin)), [0, '', ''], `${JSON.stringify(body)} ${args.join(' ')} <- ${stdin}`);
+      }
+    }
+  });
+});
+
+test('T0-CLI-HOOK-MAIN-FAIL-CLOSED acceptance 2: aidlc goal list exits 1 and names the missing main when the CLI module has no callable main [R3]', async () => {
+  await withPackage(({ pkg, repo, state }) => {
+    for (const body of noMain) {
+      writeFileSync(path.join(pkg, 'src', 'cli', 'main.ts'), body);
+      const r = run(pkg, repo, state, ['aidlc.js', 'goal', 'list'], event(bash, repo));
+      assert.equal(r.status, 1, `${JSON.stringify(body)}: ${r.stderr}`);
+      assert.deepEqual([r.stdout, /TypeError: mod\.main is not a function/.test(r.stderr), r.stderr.includes('blocked')], ['', true, false], r.stderr);
+    }
+  });
+});
+
+test('T0-CLI-HOOK-MAIN-FAIL-CLOSED acceptance 3: a callable main that throws still exits 1 with one aidlc line on a PreToolUse event [R4]', async () => {
+  await withPackage(({ pkg, repo, state }) => {
+    writeFileSync(path.join(pkg, 'src', 'cli', 'main.ts'), "export async function main() { throw new Error('boom'); }\n");
+    assert.deepEqual(outcome(run(pkg, repo, state, ['aidlc.js', 'hook', 'auto'], event(bash, repo))), [1, '', 'aidlc: boom\n']);
+  });
 });

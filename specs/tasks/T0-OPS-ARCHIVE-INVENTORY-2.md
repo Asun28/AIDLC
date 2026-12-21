@@ -20,7 +20,7 @@ requirements:
 acceptance:
   - 1. `tests/surface/ops-archive-inventory.test.ts` tests `acceptance 2` and `acceptance 3` pass. This card changes `acceptance 3` to refuse a `Not yet inventoried` line and to read only the `No candidate:` line. [R1] [R2] [dod arm 2]
   - 2. The new test `T0-OPS-ARCHIVE-INVENTORY-2 acceptance 2` passes. Attempt evidence holds the output of the reader command of the Design section on the card's base. [R3] [R4] [dod arm 2]
-  - 3. RED on the base with the test change alone: `acceptance 3` and the new test fail at their first assertion, not at module load. Attempt evidence holds the raw TAP. [R2] [R3]
+  - 3. RED on the base with the test change alone: `acceptance 3` and the new test fail at their first assertion, not at module load. Attempt evidence holds the `not ok` line and the first error line of each failing test, verbatim. The complete TAP is retained in the lane evidence. [R2] [R3]
   - 4. Attempt evidence: each mutant of the Mutants table, applied alone, fails the test it names. [R1] [R2] [R3] [R4]
   - 5. Reviewer-verified against the diff: R1 and R5 hold, attempt evidence states the reason for each row the lane changed, and no file outside `allow_paths` changes, `docs/OPERATIONS.md` included. [R1] [R5]
   - 6. The typecheck is clean, `check:tree` included. [dod arm 1]

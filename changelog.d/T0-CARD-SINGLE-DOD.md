@@ -1,0 +1,1 @@
+- T0-CARD-SINGLE-DOD: a card that `renderCard` writes and both card templates state the DoD once, in the front matter; the body ends after the Deliverable section.

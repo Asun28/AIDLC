@@ -20,6 +20,7 @@ acceptance:            # CLOSED numbered list the reviewer judges against; requi
   # A card for a report script under `bench/` names its input-producing commands, any other input it explicitly supports, and the results it publishes; a required refusal covers a failure one of those commands can produce or an explicit owner requirement, and more input validation is a non-goal.
   # The directive that asks for cards (`plan`, `project-cards`) carries the most recent lessons of `docs/LESSONS.md`; check this card against them before it is registered.
   # State each behaviour once: an item names its proof and its requirement; unique edge cases and rationale stay; fixtures and implementation instructions are not repeated.
+  # requirements, acceptance, non_goals and forbid hold every behaviour, exclusion, proof id and required edge case. A fresh checkout implements and reviews the card from them, without the drafter's local files.
   # A requirement that asks for documentation lists each statement the text must make, as (a), (b) and so on; a reference to another requirement may follow a statement and never replaces the list. Ask for exact wording only where a program or a person reads that wording as an interface.
   # A changelog requirement asks for one line that states the deliverable.
   # No item asks for output the reviewer can derive from the candidate, such as a pasted diff or a file list; ask for evidence of a run result, an external result or a fact the diff does not hold.
@@ -37,14 +38,14 @@ acceptance:            # CLOSED numbered list the reviewer judges against; requi
 # budget: 150          # declared net changed lines (added+deleted) outside the card file; a merge gate only on the scaffold ship path, advisory on github and dry-run
 # size_exception: "<who approved, why>"   # [CARD-SIZE] blocks a card that changes a code path (codePaths of aidlc.config.json, default src/) with a budget over 150 unless this records the approval; split the card instead where you can
 # tier: S              # acceptance tier; computed from allow_paths, may only be RAISED, never lowered
-# sweep: "<the grep you ran and the faces it found>"   # REQUIRED above five allow_paths
+# sweep: "git grep -n '<changed name>': <n> hits, all in allow_paths"   # REQUIRED above five allow_paths: the search and its result, one line
 # forbid: [<hard boundaries only: network, credentials, a frozen API named; no incidental line, function-body or import-line restriction, and none restated in requirements, which state observable behaviour>]
 # non_goals: [<a capability this card deliberately does not build>]
 # diagnosis:           # bugfix cards only: repair the root cause, not the symptom
 #   root_cause: <why it broke, not how it showed>
 #   same_class: <sibling call sites checked too?>
 # dod_assert: <the machine-checkable assertion the command produces, in prose>
-# hygiene: <mutation/test hygiene note>
+# hygiene: "<one outcome line, such as: each mutant fails the test it names>"   # prototype diffs, mutation transcripts and sizing arithmetic go in an untracked draft evidence file under _local/, not in the card
 # doc_sync: <docs to bring back in step after merge>
 # superseded_by: <the later card that deliberately deleted what this card asserted>
 # ------- aidlc extensions (optional)
@@ -58,10 +59,3 @@ acceptance:            # CLOSED numbered list the reviewer judges against; requi
 
 ## Deliverable
 (The single deliverable, matching this card's section of the plan.)
-
-## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
-```powershell
-<dod_command>
-```
-- Expected exit code: 0
-- Assertion: <...>

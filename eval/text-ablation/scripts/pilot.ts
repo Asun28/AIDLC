@@ -112,7 +112,7 @@ export function snapshot(o: { root: string; prereg: Prereg; condition: Condition
   applyEdits(out, p.edits);
   cpSync(o.fixtures, path.join(out, '.pilot'), { recursive: true });
   mkdirSync(path.join(out, 'specs', 'tasks'), { recursive: true });
-  writeFileSync(path.join(out, 'specs', 'tasks', 'PILOT-TASK.md'), p.card);
+  writeFileSync(path.join(out, 'specs', 'tasks', 'T0-PILOT-TASK.md'), p.card);
   if (o.condition === 'C') {
     writeFileSync(path.join(out, 'CLAUDE.md'), p.claudeMd);
     drop(p.cRemove);
@@ -179,10 +179,10 @@ function jsonl(dir: string, prefix: string): (Json & { ref: string })[] {
     readFileSync(path.join(dir, f), 'utf8').split('\n').flatMap((l, i) => (l.trim() ? [{ ...JSON.parse(l), ref: `${prefix}/${f}:${i + 1}` }] : [])));
 }
 const readJson = (f: string): Json | undefined => (existsSync(f) ? json(f) : undefined);
-/** Each card-run record of PILOT-TASK under `<run>/work/state/cards`, with its goal. */
+/** Each card-run record of T0-PILOT-TASK under `<run>/work/state/cards`, with its goal. */
 function cardRuns(run: string): { goal: string; record: Json }[] {
   const cards = path.join(run, 'work', 'state', 'cards');
-  return existsSync(cards) ? readdirSync(cards).flatMap((goal) => { const record = readJson(path.join(cards, goal, 'PILOT-TASK.json')); return record ? [{ goal, record }] : []; }) : [];
+  return existsSync(cards) ? readdirSync(cards).flatMap((goal) => { const record = readJson(path.join(cards, goal, 'T0-PILOT-TASK.json')); return record ? [{ goal, record }] : []; }) : [];
 }
 const sha = (v: unknown) => (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v : undefined);
 /** Each `tool_use` of the transcript with its `tool_result`, by line reference. */

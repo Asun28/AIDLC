@@ -26,7 +26,7 @@ acceptance:
   - 2. Inventory test `T0-OPS-ARCHIVE-QUOTA acceptance 2` passes with the changed Review history item. [R3] [dod arm 2]
   - 3. The three tests of the RED section pass. [R1] [R2] [R5] [dod arm 2]
   - 4. `tests/scenarios/dispute-running-attempt.test.ts` passes, unchanged. [R2] [dod arm 2]
-  - 5. RED on the base with the test change alone: the three tests of the RED section fail at the assertions it names, not at module load. Attempt evidence holds the raw TAP. [R2] [R5]
+  - 5. RED on the base with the test change alone: the three tests of the RED section fail at the assertions it names, not at module load. Attempt evidence holds the `not ok` line and the first error line of each failing test, verbatim. The complete TAP is retained in the lane evidence. [R2] [R5]
   - 6. Attempt evidence: each mutant of the Mutants table, applied alone, fails the test it names. [R1] [R2] [R3] [R4] [R5]
   - 7. Attempt evidence holds `wc -c -l` of the guide on the base and at the candidate, and the output that shows `git show <commit>:docs/OPERATIONS.md` holds each archived text whole. [R1]
   - 8. Reviewer-verified against the diff: the guide keeps every sentence of the two paragraphs that the Design table does not move or rewrite. The Pre-review `From section` line of R1 names a revision that holds both of its texts. Each guide literal that the test change replaces stays, as that test's archive check. No other guide sentence, inventory row, executable test, test name or file outside `allow_paths` changes. [R1] [R2] [R4] [R5]

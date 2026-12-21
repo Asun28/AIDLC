@@ -1,0 +1,1 @@
+- T0-PROJECT-TASK-ANCHOR (issue 1370): `aidlc cards project` drafts `plan_ref` with the anchor `#7-task-split-dependencies-and-parallel-windows`, so the context pack of a projected card holds the plan's task table.

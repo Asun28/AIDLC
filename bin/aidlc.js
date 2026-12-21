@@ -11,16 +11,18 @@ const dist = path.join(here, '..', 'dist', 'cli', 'main.js');
 const src = path.join(here, '..', 'src', 'cli', 'main.ts');
 const chosen = resolveEntry({ dist, src, srcRoot: path.join(here, '..', 'src') });
 if (process.env['AIDLC_ENTRY_DEBUG']) process.stderr.write(`[aidlc entry] target=${chosen.target} reason=${chosen.reason}\n`);
-// `aidlc hook` with modules that fail to load blocks a PreToolUse call (exit 2) and ends as before on any other event
-// (card T0-HOOK-LOAD-FAIL-CLOSED); every other command ends as before and never reads stdin.
+// `aidlc hook` with modules that fail to load, or no callable `main`, blocks a PreToolUse call (exit 2) and ends as
+// before on any other event: exit 1, or exit 0 for no `main`, whose rethrow is dropped (cards T0-HOOK-LOAD-FAIL-CLOSED,
+// T0-CLI-HOOK-MAIN-FAIL-CLOSED). Every other command never reads stdin and exits 1 on either.
 const args = process.argv.slice(2);
 const isHook = args[0] === 'hook' || ((args[0] === '-C' || args[0] === '--cwd') && args[2] === 'hook');
 let mod;
 try {
   mod = await import(pathToFileURL(chosen.target).href);
+  if (typeof mod.main !== 'function') throw new TypeError('mod.main is not a function');
 } catch (err) {
   if (!isHook) throw err;
-  await (await import('./hook-load-failure.js')).failHookLoad(err);
+  await (await import('./hook-load-failure.js')).failHookLoad(err).catch((e) => { if (!mod || e !== err) throw e; });
 }
 if (typeof mod?.main === 'function') {
   // A rejection is one `aidlc: <message>` line, its line breaks joined with ` | `, and exit 1, never a stack trace (card

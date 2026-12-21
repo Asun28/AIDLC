@@ -23,7 +23,7 @@ acceptance:
   - 1. `tests/surface/ops-archive-inventory.test.ts` test `acceptance 1` passes. Attempt evidence holds the output of `git show <commit>:docs/OPERATIONS.md | wc -c -l` for the commit the line names. [R1] [dod arm 2]
   - 2. The new test `acceptance 2` passes. [R2] [R3] [dod arm 2]
   - 3. The new test `acceptance 3` passes. [R5] [dod arm 2]
-  - 4. RED on the base with the stand-in of the RED section: each of the three tests fails at its first assertion, not at module load. Attempt evidence holds the raw TAP. [R1] [R2] [R5]
+  - 4. RED on the base with the stand-in of the RED section: each of the three tests fails at its first assertion, not at module load. Attempt evidence holds the `not ok` line and the first error line of each failing test, verbatim. The complete TAP is retained in the lane evidence. [R1] [R2] [R5]
   - 5. Attempt evidence: each mutant of the Mutants table, applied alone, fails the test it names. [R1] [R2] [R3] [R5]
   - 6. Reviewer-verified against the diff: R4, R6 and R7 hold, and no file outside `allow_paths` changes, `docs/OPERATIONS.md` included. [R4] [R6] [R7]
   - 7. The typecheck is clean, `check:tree` included. [dod arm 1]

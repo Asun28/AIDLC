@@ -9,6 +9,21 @@ const HEADING = /^ {0,3}#{1,2}(?:[ \t]|$)/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/s;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
+/** A reader of the lines of a Markdown text in order, each without its line end: `fence` in a fenced code block, fence lines included, `heading` for a level 1 or 2 heading outside one, else `text` (card T0-PR-SUMMARY-FENCES). */
+export function lineKinds(): (bare: string) => 'fence' | 'heading' | 'text' {
+  let fence: string | undefined;
+  return (bare) => {
+    if (fence !== undefined) {
+      const close = FENCE_CLOSE.exec(bare)?.[1];
+      if (close !== undefined && close[0] === fence[0] && close.length >= fence.length) fence = undefined;
+      return 'fence';
+    }
+    const open = FENCE_OPEN.exec(bare);
+    if (open && !(open[1]![0] === '`' && open[2]!.includes('`'))) fence = open[1];
+    return fence !== undefined ? 'fence' : HEADING.test(bare) ? 'heading' : 'text';
+  };
+}
+
 /**
  * The text with each `## Attempt evidence` and `## PR summary` section removed when its front matter `status` reads `merged`;
  * any other text unchanged. A section runs to the next level 1 or 2 heading outside a fenced code block, or to the end of the
@@ -18,18 +33,11 @@ export function stripRunRecords(text: string): string {
   const doc = splitFrontMatter(text);
   if (!doc || scalar(doc.frontMatter, 'status') !== 'merged') return text;
   const kept: string[] = [];
-  let fence: string | undefined;
+  const kind = lineKinds();
   let removing = false;
   for (const line of doc.body.match(/[^\n]*\n|[^\n]+/g) ?? []) {
     const bare = line.replace(/\r?\n?$/, '');
-    if (fence !== undefined) {
-      const close = FENCE_CLOSE.exec(bare)?.[1];
-      if (close !== undefined && close[0] === fence[0] && close.length >= fence.length) fence = undefined;
-    } else {
-      const open = FENCE_OPEN.exec(bare);
-      if (open && !(open[1]![0] === '`' && open[2]!.includes('`'))) fence = open[1];
-      else if (HEADING.test(bare)) removing = STARTS.has(bare.trimEnd());
-    }
+    if (kind(bare) === 'heading') removing = STARTS.has(bare.trimEnd());
     if (!removing) kept.push(line);
   }
   if (removing) while (kept.length > 0 && /^[ \t]*\r?\n?$/.test(kept.at(-1)!)) kept.pop();

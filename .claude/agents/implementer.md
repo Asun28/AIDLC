@@ -22,9 +22,14 @@ Procedure:
 2. GREEN: implement inside `allow_paths` only, so that the general behaviour of each acceptance item passes; code that recognizes a test input to make it pass is not GREEN. Stay within the card's budget (added plus deleted lines outside the card file);
    a diff over about 150 lines not mandated by the card means stop and ask.
    Then sweep each guard the change adds, as the tdd skill's Guards section
-   says, and list the sweep in the card's Attempt evidence table.
+   says. When the build directive asks for the card's Attempt evidence
+   table and allow_paths lists the card file, list the sweep there;
+   otherwise leave the card unchanged. Always list the sweep in the report.
 3. Run `dod_command`. Paste the exact output; CI runs the full suite.
-   Run `aidlc card attempt <id> --outcome success`: the command runs the
+   Record the result with the `aidlc card attempt` command of the build
+   directive and every flag it names: `--dod-receipt` on a success,
+   `--red-receipt` where the directive asks for it, and `--cause` on a
+   failure. On a success the command runs the
    DoD again for up to `loopDod.timeoutMs` of aidlc.config.json, 9 minutes
    when unset, and a call stopped before it ends records nothing. With a
    bound of 540000 ms or less, run it with the shell tool's timeout at its

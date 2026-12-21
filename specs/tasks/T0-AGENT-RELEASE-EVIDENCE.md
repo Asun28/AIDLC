@@ -27,7 +27,7 @@ requirements:
   - R10. `changelog.d/T0-AGENT-RELEASE-EVIDENCE.md` shall hold one line that states the deliverable.
 acceptance:
   - 1. New test `T0-AGENT-RELEASE-EVIDENCE acceptance 1` of `tests/surface/command-lines.test.ts` passes. In both texts it finds the R1 (d) command, and it parses the record line into the four states and the seven fields in R4 order. [R1] [R4] [dod arm 2]
-  - 2. RED on the base with the test change alone: the new test fails at `evals/README.md: the command`, not at module load, and the other 12 tests of the file pass. Attempt evidence holds the raw TAP. [R1] [R4]
+  - 2. RED on the base with the test change alone: the new test fails at `evals/README.md: the command`, not at module load, and the other 12 tests of the file pass. Attempt evidence holds the `not ok` line and the first error line of each failing test, verbatim. The complete TAP is retained in the lane evidence. [R1] [R4]
   - 3. `T1-EVALS-NO-KEY acceptance 2` passes unchanged, so the template README equals the README. [R8] [dod arm 2]
   - 4. Every existing test of the DoD files passes with no line of it changed. `T1-REVIEW-BENCH acceptance 9` still finds its README sentence whole. `tests/surface/ops-archive-inventory.test.ts` still finds the Evals section on its `No candidate:` line. [R8] [R9] [dod arm 2]
   - 5. Attempt evidence: each mutant of the Mutants table, applied alone, fails the test it names. [R1] [R4] [R8]

@@ -27,6 +27,8 @@ export interface ParsedCard {
   body: string;
   /** Set by `loadCardRegistry`: whether the card was read from the archive directory. */
   archived?: boolean;
+  /** Set with the parse option `report`: whitespace-delimited tokens, as `cardWords` counts them; no contract field. */
+  words?: { requirementsAcceptance: number; other: number; total: number };
 }
 
 /**
@@ -84,6 +86,8 @@ export interface CardParseOptions {
   strict?: boolean;
   /** The configured `codePaths` (card T0-CARD-SIZE-PATHS); absent = `src/` alone. */
   codePaths?: readonly string[];
+  /** Count the words of the card into `ParsedCard.words`. */
+  report?: boolean;
 }
 
 export function parseCardText(text: string, file?: string, options: CardParseOptions = {}): ParsedCard | { error: string; findings: CardFinding[] } {
@@ -181,16 +185,36 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
     reqIds.add(m[1]!);
   }
   for (const id of repeated) findings.push({ sentinel: '[CARD-REQ-DUPLICATE]', severity: 'block', message: `requirement R${id} is declared more than once; give each requirement its own id` });
+  // An item number is read as the goal's cards-projected step reads it: the digits before the first `.`, as a number.
+  const itemNumbers = new Set<number>();
+  const repeatedNumbers = new Set<number>();
   for (const acc of card.acceptance) {
+    const digits = /^(\d+)\./.exec(acc)?.[1];
+    if (digits !== undefined && itemNumbers.has(Number(digits))) repeatedNumbers.add(Number(digits));
+    if (digits !== undefined) itemNumbers.add(Number(digits));
     for (const m of acc.matchAll(CARD_RULES.reqCitation)) {
       if (!reqIds.has(m[1]!)) findings.push({ sentinel: '[CARD-REQ-DANGLING]', severity: 'block', message: `acceptance cites [R${m[1]}] but no such requirement is declared` });
     }
     if (/^\s*\d+\.\s*(verify|test|confirm|check|ensure)\b/i.test(acc)) findings.push({ sentinel: '[CARD-ACC-VERB]', severity: 'warn', message: `acceptance item is an instruction, not a fact: "${acc.slice(0, 60)}"` });
   }
+  for (const n of repeatedNumbers) findings.push({ sentinel: '[CARD-ACC-DUPLICATE]', severity: active ? 'block' : 'warn', message: `acceptance number ${n} is given to more than one item; give each acceptance item its own number` });
   for (const r of card.requirements ?? []) {
     if (!/\bshall\b/.test(r)) findings.push({ sentinel: '[CARD-REQ-EARS]', severity: 'warn', message: `requirement lacks a single "shall": "${r.slice(0, 60)}"` });
   }
-  return { card, file, findings, body: doc.body };
+  return { card, file, findings, body: doc.body, ...(options.report ? { words: cardWords(text, fm, doc.body) } : {}) };
+}
+
+/** Tokens of each `requirements:` and `acceptance:` key line, with the indented lines after it unless it holds an inline `[` list; of the rest but the two `---` lines; of the whole file. */
+function cardWords(text: string, fm: string, body: string): NonNullable<ParsedCard['words']> {
+  const count = (s: string) => s.split(/\s+/).filter(Boolean).length;
+  const lines = fm.split(/\r?\n/);
+  const block = (key: string) => {
+    const at = lines.findIndex((l) => new RegExp(`^${key}[ \\t]*:`).test(l));
+    const end = /^[^:]*:\s*\[/.test(lines[at] ?? '') ? at + 1 : lines.findIndex((l, i) => i > at && !/^\s/.test(l));
+    return at < 0 ? 0 : count(lines.slice(at, end < 0 ? undefined : end).join(' '));
+  };
+  const requirementsAcceptance = block('requirements') + block('acceptance');
+  return { requirementsAcceptance, other: count(fm) + count(body) - requirementsAcceptance, total: count(text) };
 }
 
 function parseInlineList(v: string | undefined): string[] | undefined {
@@ -336,7 +360,7 @@ export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: st
       }
       // The pack refuses a card whose mandatory fields alone exceed the default budget, but only at dispatch.
       const contextBytes = Buffer.byteLength(JSON.stringify(mandatoryContextPack(parsed.card)), 'utf8');
-      if (contextBytes > CONTEXT_PACK_BUDGET) findings.push({ sentinel: '[CARD-CONTEXT-SIZE]', severity: parsed.card.status !== 'merged' && !parsed.card.superseded_by ? 'block' : 'warn', message: `the context pack of ${parsed.card.id} takes at least ${contextBytes} bytes, over the limit of ${CONTEXT_PACK_BUDGET}; move case detail from acceptance and non_goals into a Test cases section of the card body` });
+      if (contextBytes > CONTEXT_PACK_BUDGET) findings.push({ sentinel: '[CARD-CONTEXT-SIZE]', severity: parsed.card.status !== 'merged' && !parsed.card.superseded_by ? 'block' : 'warn', message: `the context pack of ${parsed.card.id} takes at least ${contextBytes} bytes, over the limit of ${CONTEXT_PACK_BUDGET}; shorten acceptance and non_goals, keeping each required behaviour, proof id, edge case and exclusion in the card's contract fields; move only examples and supporting evidence to the card body; split the card if its binding terms still exceed the limit` });
       // Each declared id once, its cards in registry order, the declaring card left out.
       const declared = [...new Set(parsed.card.parallelizable_with)].flatMap((id) => byId.get(id) ?? []).sort((a, b) => a[0] - b[0]);
       for (const [, other] of declared) {
@@ -435,11 +459,14 @@ export function renderCard(input: NewCardInput): string {
   if (input.freeze) data['freeze'] = true;
   if (input.migrationPhase) data['migration_phase'] = input.migrationPhase;
   if (input.resources?.length) data['resources'] = input.resources;
-  const body = `\n# ${input.id}\n\n## Deliverable\n${input.deliverable}\n\n## Acceptance (DoD = command + exit code + assertion; paired with the closed \`acceptance:\` list)\n\`\`\`powershell\n${input.dodCommand}\n\`\`\`\n- Expected exit code: 0\n- Assertion: ${input.dodAssert ?? 'the command exits 0 and its assertions hold'}\n`;
-  // A nonempty list is written one item to a line, as `blockList` reads it; every other value as YAML writes it.
+  // The DoD is stated once, in the front matter; the body ends after the deliverable.
+  const body = `\n# ${input.id}\n\n## Deliverable\n${input.deliverable}\n`;
+  // A nonempty list is written one item to a line, as `blockList` reads it; `dod_command` as given, as `scalar` reads it; every other value as YAML writes it.
   const isList = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0;
-  const text = Object.entries(data).map(([key, value]) => (isList(value) ? `${key}:\n${value.map((item) => `  - ${item}\n`).join('')}` : YAML.stringify({ [key]: value }, { lineWidth: 0 }))).join('').trimEnd();
-  // An item the reader would return changed (a line break, a comment, an outer space) is refused, never written.
+  const text = Object.entries(data).map(([key, value]) => (isList(value) ? `${key}:\n${value.map((item) => `  - ${item}\n`).join('')}` : key === 'dod_command' ? `${key}: ${input.dodCommand}\n` : YAML.stringify({ [key]: value }, { lineWidth: 0 }))).join('').trimEnd();
+  // An item or a command the reader would return changed (a line break, a comment, an outer space) is refused, never written.
+  // The command's error names the field only, so a command is never echoed (T0-CARD-DOD-ROUNDTRIP).
+  if (scalar(text, 'dod_command') !== input.dodCommand) throw new Error('renderCard: dod_command cannot be written to a card unchanged');
   for (const [key, value] of Object.entries(data)) {
     if (isList(value) && JSON.stringify(blockList(text, key)) !== JSON.stringify(value)) throw new Error(`renderCard: an item of ${key} cannot be written to a card unchanged`);
   }
