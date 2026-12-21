@@ -1,0 +1,1 @@
+- T0-ATTEMPT-ARTIFACT-READ (issue 1392): `readAttemptArtifact` of `src/state/attempt-artifacts.ts` returns the text of an attempt artifact only for the same identity, role, candidate, reference and SHA-256 of the bytes, and refuses a missing or altered file.
