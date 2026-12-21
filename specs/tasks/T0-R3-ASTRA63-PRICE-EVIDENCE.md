@@ -1,7 +1,7 @@
 ---
 id: T0-R3-ASTRA63-PRICE-EVIDENCE
 title: "`bench/outcome/prices.json` prices `gpt-6.3-astra` at the vendor's standard short-context rates, and the card quotes a configured R3 decision on `gpt-6.3-astra` (issue 1056, card 2 of 2)"
-status: todo
+status: merged
 branch: T0-R3-ASTRA63-PRICE-EVIDENCE
 worktree: D:\wt\AIDLC\T0-R3-ASTRA63-PRICE-EVIDENCE
 allow_paths:
@@ -110,92 +110,3 @@ npm run typecheck && node --test tests/surface/outcome-usage.test.ts tests/surfa
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1056/`, on 0b02eb16 plus the prototype of T0-R3-ASTRA63-CONFIG: `price-rows.txt` (the page read), `price-red.txt`, `price-green.txt`, `price-dod.txt`, `price-mutants.txt` (P1 to P7, by `tools/price-mutants.mjs`), `price-proto.diff`, `price-numstat.txt`, `price-impact.txt`, `price-validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
-
-
-## PR summary
-### What
-`bench/outcome/prices.json` gains a `gpt-6.3-astra` row at the standard short-context rates of the vendor page, read 2026-12-21.
-### Why / Intent
-Issue 1056: R3 runs on `gpt-6.3-astra` from T0-R3-ASTRA63-CONFIG on, and the outcome benchmark had no price for it.
-### How / Behaviour
-One price row, its README sentence, the acceptance 7 assertions and a changelog fragment. No code changes.
-### System impact
-`priceOf` now prices a `gpt-6.3-astra` row, not null; no stored row, command, option, exit code or record changes; no performance, process or locking effect.
-### Security
-Not applicable: no new path, input, secret or dependency; the rates were read by hand from the vendor page.
-### Tests and review
-Acceptance 7 of `tests/surface/outcome-usage.test.ts` pins the eight ids, the row and its date; mutants P1 to P7 each fail it. DoD on Windows; CI runs the full suite and the build.
-### Risk
-Low: a wrong rate changes only benchmark cost estimates; acceptance 2 records the page read. Rollback: revert the commit.
-### Ownership
-Card T0-R3-ASTRA63-PRICE-EVIDENCE, goal g-20261221023905-09ff15, issue 1056.
-### Docs
-`bench/outcome/README.md` and `changelog.d/T0-R3-ASTRA63-PRICE-EVIDENCE.md`.
-
-## Attempt evidence
-Page read (item 2): https://developers.openai.com/api/docs/pricing, HTTP 200, 2026-12-21T02:40:14Z. Standard table, first row as rendered: `gpt-6.3-astra | Short $8.00 Long $16.00 | Short $40.00 Long $60.00 | Short $0.40 Long $0.80 | Short $10.00 Long $20.00 | Short $20.00 Long $40.00` (Input, Output, Cached input, 30m write, 12h write). The short values equal R1.
-R3 quote (item 7), files `T0-SPEC-REQUIREMENT-LIST-FORMS.r3.1.d282966f.log` and `.result.json` under `.aidlc/evidence/g-20261221021303-2bd564/review/T0-SPEC-REQUIREMENT-LIST-FORMS/` of the main checkout. Log line 1: `# review codex exit=0 timedOut=false durationMs=79301 outputSha256=3ebea150cb782a4ed73ecb47326e9feddaf22ce4c8b297bcda64f1e808474d76 outcome=pass runStatus=success`. Log line 14 (stderr): `model: gpt-6.3-astra`. Envelope: `invocationId` `r3:T0-SPEC-REQUIREMENT-LIST-FORMS.r3.1.d282966f`, `candidateSha` `862c059a1febaf39cc31f8449bed354de4cb3f71`, `outcome` `pass`.
-Items 1, 5, 6 on a86781fa: the DoD exit 0, typecheck clean (`check:tree` 476 pass), 15 tests, 15 pass, 0 fail; P1 to P7 each alone fail acceptance 7 only. Guards added: none (a data row, a README sentence, test assertions).
-R3 decision 1 on a86781fa (codex, `model: gpt-6.3-astra`): block, the RED TAP was an excerpt; repair: the unedited TAP below.
-RED (item 4) on f9bdfcdd, test only, base ee289de5: `node --test --test-name-pattern "acceptance 7" tests/surface/outcome-usage.test.ts`, exit 1, unedited TAP:
-```
-TAP version 13
-# Subtest: T1-OUTCOME-USAGE acceptance 7: priceOf returns the list-price cost of a row with 5-minute and 1-hour cache writes, null for an unknown model and for a review-log row, and prices.json holds the six models with five prices, a source and the date read [R7]
-not ok 1 - T1-OUTCOME-USAGE acceptance 7: priceOf returns the list-price cost of a row with 5-minute and 1-hour cache writes, null for an unknown model and for a review-log row, and prices.json holds the six models with five prices, a source and the date read [R7]
-  ---
-  duration_ms: 4.4358
-  type: 'test'
-  location: 'D:\\wt\\AIDLC\\T0-R3-ASTRA63-PRICE-EVIDENCE\\tests\\surface\\outcome-usage.test.ts:210:1'
-  failureType: 'testCodeFailure'
-  error: |-
-    Expected values to be strictly deep-equal:
-    + actual - expected
-    ... Skipped lines
-    
-      [
-        'claude-fable-5-2',
-        'claude-haiku-5-5',
-        'claude-opus-5-5',
-        'claude-sonnet-5-5',
-    ...
-        'gpt-6.2-sol',
-    -   'gpt-6.3-astra'
-      ]
-    
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  expected:
-    0: 'claude-fable-5-2'
-    1: 'claude-haiku-5-5'
-    2: 'claude-opus-5-5'
-    3: 'claude-sonnet-5-5'
-    4: 'gpt-5.6-sol'
-    5: 'gpt-6-astra'
-    6: 'gpt-6.2-sol'
-    7: 'gpt-6.3-astra'
-  actual:
-    0: 'claude-fable-5-2'
-    1: 'claude-haiku-5-5'
-    2: 'claude-opus-5-5'
-    3: 'claude-sonnet-5-5'
-    4: 'gpt-5.6-sol'
-    5: 'gpt-6-astra'
-    6: 'gpt-6.2-sol'
-  operator: 'deepStrictEqual'
-  stack: |-
-    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-R3-ASTRA63-PRICE-EVIDENCE/tests/surface/outcome-usage.test.ts:223:10)
-    Test.runInAsyncScope (node:async_hooks:214:14)
-    Test.run (node:internal/test_runner/test:1047:25)
-    Test.start (node:internal/test_runner/test:944:17)
-    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
-  ...
-1..1
-# tests 1
-# suites 0
-# pass 0
-# fail 1
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 528.3809
-```
