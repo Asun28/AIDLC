@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { makeFixture, writeCard, goalForCards, driveCardToDone, opsConfigured, opsNotConfigured, opsRunner, candidateShaFor, T0 } from './_harness.ts';
@@ -361,6 +362,27 @@ test('Q22: a BREACH with a real recovery pre-authorization recovers, verifies an
     assert.notEqual(r.attempt.disposition, 'delivered');
   } finally {
     fx.cleanup();
+  }
+});
+
+test('T0-RECOVERY-AUTH-EXAMPLE acceptance 1: the recovery example of docs/OPERATIONS.md, run as written, recovers a BREACH of its candidate and refuses another digest', async (t) => {
+  const example = /`aidlc (authorize recovery [^`]+)`/.exec(readFileSync(path.resolve('docs/OPERATIONS.md'), 'utf8'))?.[1];
+  assert.ok(example, 'docs/OPERATIONS.md holds an `aidlc authorize recovery` example');
+  for (const [digest, recovers] of [['c1', true], ['c0', false]] as const) {
+    await t.test(`<digest> ${digest} for candidate c1`, (st) => {
+      const fx = makeFixture();
+      st.after(() => fx.cleanup());
+      writeCard(fx, { id: 'T1-HELLO', title: 'print hello' });
+      const goal = goalForCards(fx, ['T1-HELLO'], { target: 'production' });
+      const args = example.match(/'[^']*'|\S+/g)!.map((a) => a.replace(/^'(.*)'$/, '$1').replace('<goalId>', goal.id).replace('<digest>', digest));
+      const recorded = spawnSync(process.execPath, [path.resolve('src/cli/main.ts'), ...args], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root }, encoding: 'utf8', timeout: 60_000 });
+      assert.equal(recorded.status, 0, recorded.stderr);
+      const r = releaseRunner(fx, opsConfigured(), () => [signal(7.5, fx.now())]).next(fx.goal(goal.id), observing(fx, goal.id));
+      assert.equal(r.directive.kind, recovers ? 'recover' : 'stop', r.directive.narration);
+      assert.equal(fx.ops.list({ goalId: goal.id, kind: 'rollback' }).length, recovers ? 1 : 0);
+      // Only the digest differs: the example's environment, operations and recovery specifics match.
+      if (!recovers) assert.ok(r.attempt.stop?.reason === 'rollback-auth' && r.attempt.stop.detail.endsWith('mismatches: candidate digest differs'), r.attempt.stop?.detail);
+    });
   }
 });
 

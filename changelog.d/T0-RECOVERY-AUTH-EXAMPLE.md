@@ -1,0 +1,1 @@
+- T0-RECOVERY-AUTH-EXAMPLE: The recovery authorization example in docs/OPERATIONS.md names the attempt's candidate digest and the `recover` operation, so a BREACH it covers recovers instead of stopping with STOP/rollback-auth (issue 1299).
