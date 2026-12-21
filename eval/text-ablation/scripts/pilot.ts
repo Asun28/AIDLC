@@ -72,14 +72,16 @@ export function traceHits(dir: string, traces: string[]): string[] {
   });
 }
 
-/** Applies each `<file>:<first>-<last> | <C text> | <JSON replacement>` line, the highest first line first; no replacement removes the lines. */
+/** Applies each `<file>:<first>-<last> | <C text> | <JSON replacement> | <JSON pilot-base text>` line, the highest first line first; no replacement removes the lines, and lines that differ from a given pilot-base text throw. */
 function applyEdits(out: string, edits: string[]): void {
   const parsed = edits.map((l) => {
-    const [at = '', , rep] = l.split(' | ');
+    const [at = '', , ...json] = l.split(' | ');
+    const [, rep, was] = /^(?:("(?:[^"\\]|\\.)*")(?: \| ("(?:[^"\\]|\\.)*"))?)?$/.exec(json.join(' | ')) ?? [];  // JSON fields, which can hold ' | '
     const m = /^(.+):(\d+)-(\d+)$/.exec(at);
-    if (!m || Number(m[2]) < 1 || Number(m[3]) < Number(m[2])) throw new Error(`prereg.md: malformed edit "${l}"`);
-    return { file: path.join(out, m[1]!), first: Number(m[2]), last: Number(m[3]), lines: rep === undefined ? [] : String(JSON.parse(rep)).split('\n') };
+    if (!m || (json.length && rep === undefined) || Number(m[2]) < 1 || Number(m[3]) < Number(m[2])) throw new Error(`prereg.md: malformed edit "${l}"`);
+    return { file: path.join(out, m[1]!), first: Number(m[2]), last: Number(m[3]), lines: rep === undefined ? [] : String(JSON.parse(rep)).split('\n'), was: was === undefined ? undefined : String(JSON.parse(was)) };
   });
+  for (const e of parsed) if (e.was !== undefined) { const base = statSync(e.file, { throwIfNoEntry: false })?.isFile() ? readFileSync(e.file, 'utf8').split('\n') : []; if (e.last >= base.length || base.slice(e.first - 1, e.last).join('\n') !== e.was) throw new Error(`prereg.md: ${e.file}:${e.first}-${e.last} is not the pilot-base text ${JSON.stringify(e.was)}`); }  // before any edit writes
   for (const e of parsed.sort((a, b) => b.first - a.first)) {
     const lines = readFileSync(e.file, 'utf8').split('\n');
     if (e.last >= lines.length) throw new Error(`prereg.md: ${e.file} has no line ${e.last}`);

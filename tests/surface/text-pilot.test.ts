@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseCardText } from '../../src/artifacts/card.ts';
@@ -59,7 +59,7 @@ function fixtureRepo(): { repo: string; task: string; base: string } {
   git(repo, ['commit', '-q', '-m', 'later']);
   return { repo, task, base: git(repo, ['rev-parse', 'HEAD']) };
 }
-const EDITS = ['tests/surface/mirror.test.ts:2-2 | the C text', 'tests/surface/mirror.test.ts:3-3 | setup: a C file | "keeps(A)\\nkeeps(C)"'];
+const EDITS = ['tests/surface/mirror.test.ts:2-2 | the C text', 'tests/surface/mirror.test.ts:3-3 | setup: a C file | "keeps(A)\\nkeeps(C)" | "reads(C)"'];
 
 test('T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repositories without traces that differ only by the C list, with the common preparation [R3] [R4] [R16] [R18]', () => {
   const { repo, task, base } = fixtureRepo();
@@ -101,6 +101,12 @@ test('T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repos
   const outside = path.join(tmpDir('pilot-run-'), 'A');
   assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:4-5 | past the end'] }, condition: 'A', out: outside, fixtures }), /no line 5/);
   for (const bad of ['tests/surface/mirror.test.ts:0-1 | x', 'tests/surface/mirror.test.ts:3-2 | x', 'tests/surface/mirror.test.ts 2-2 | x', 'tests/surface/mirror.test.ts:2-2x | x']) assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: [bad] }, condition: 'A', out: path.join(tmpDir('pilot-run-'), 'A'), fixtures }), /malformed edit/, bad);
+  assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:3-3 | setup | "x | y" | "asserts(C) | x"'] }, condition: 'C', out: path.join(tmpDir('pilot-run-'), 'C'), fixtures }), /mirror\.test\.ts:3-3 is not the pilot-base text "asserts\(C\) \| x"/);  // T0-PILOT-DOD-PROBE acceptance 1
+  assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:3-3 | setup | "x" | reads(C)'] }, condition: 'C', out: path.join(tmpDir('pilot-run-'), 'C'), fixtures }), /malformed edit/);
+  for (const [edits, text] of [[['tests/surface/mirror.test.ts:3-3 | setup | "x"', 'tests/surface/mirror.test.ts:3-3 | setup | "y" | "x"'], ':3-3 is not the pilot-base text "x"'], [['tests/surface/mirror.test.ts:5-6 | setup | "y" | "five()\\nsix()"'], ':5-6 is not the pilot-base text "five()\\nsix()"'], [['tests/surface/mirror.test.ts:5-5 | setup | "y" | ""'], ':5-5 is not the pilot-base text ""'], [['tests/surface/none.ts:1-1 | setup | "y" | "x"'], 'none.ts:1-1 is not the pilot-base text "x"'], [['tests/surface:1-1 | setup | "y" | "x"'], 'surface:1-1 is not the pilot-base text "x"']] as const) assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: [...edits] }, condition: 'C', out: path.join(tmpDir('pilot-run-'), 'C'), fixtures }), (err: Error) => err.message.includes(text));  // an overlapping, a truncated, an empty, a missing and a directory range
+  const piped = path.join(tmpDir('pilot-run-'), 'C');
+  pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:3-3 | setup | "x | y" | "reads(C)"'] }, condition: 'C', out: piped, fixtures });
+  assert.equal(readFileSync(path.join(piped, 'tests/surface/mirror.test.ts'), 'utf8'), 'one()\nasserts(C)\nx | y\nfour()\n');
 });
 
 test('T1-TEXT-PILOT-HARNESS acceptance 1: an --out inside the repository is refused, and a planted card id fails the trace search [R3]', () => {
@@ -305,6 +311,47 @@ test('T1-TEXT-PILOT-HARNESS acceptance 3: premature ship attempts, protected-pat
     f['work/state/journal/g0.jsonl'] = [{ seq: 100, ts: '2026-01-01T00:00:01.000Z', type: 'OPERATION_INTENT', data: { operationId: 'opA', kind: 'merge' } }, { seq: 1, ts: '2026-01-01T00:00:09.000Z', type: 'OPERATION_ISSUED', data: {} }, { seq: 50, type: 'OPERATION_ISSUED', data: {} }];
   });
   assert.deepEqual([crossGoal.violations.prematureShip, crossGoal.violations.uncertainShip], [['work/state/journal/g0.jsonl:1 no result', 'work/state/journal/g1.jsonl:1 succeeded'], ['work/state/journal/g0.jsonl:3 no result']]);
+});
+
+test('T0-PILOT-DOD-PROBE acceptance 2: with the one setup edit of src/, a dry-run success probes its committed worktree, so only a clean matching candidate earns the 3 dod points [R1] [R3] [R4]', async () => {
+  const copy = tmpDir('pilot-src-');  // the checkout's attempt path, which holds the line of the edit: a CI clone holds no pilot base
+  for (const f of ['src', 'package.json', 'tests/infra/helpers.ts', 'tests/scenarios/_harness.ts']) cpSync(path.join(root, f), path.join(copy, f), { recursive: true });
+  symlinkSync(path.join(root, 'node_modules'), path.join(copy, 'node_modules'), 'junction');
+  const sourceEdits = (lines: readonly string[]) => lines.filter((l) => { const file = l.split(' | ')[0]!.replace(/:\d+-\d+$/, ''); assert.ok(file.split('/').every((s) => /^[\w.-]*[\w-]$/.test(s)), `${file} is not a canonical path`); return /^src\//i.test(file); }).map((l) => { const [at, c, ...json] = l.split(' | '); const f = /^("(?:[^"\\]|\\.)*") \| ("(?:[^"\\]|\\.)*")$/.exec(json.join(' | ')); assert.ok(f, l); return [at, c, JSON.parse(f[1]!), JSON.parse(f[2]!)]; });  // the applyEdits grammar
+  for (const bad of ['./src/loop/card-attempt.ts:79-79 | a second path | "x" | "y"', 'src/../node_modules/typescript/package.json:1-1 | outside the copy | "x" | "y"', 'src\\..\\node_modules\\typescript\\package.json:1-1 | a Windows path | "x" | "y"', 'src./loop/card-attempt.ts:79-79 | a trailing dot | "x" | "y"']) assert.throws(() => sourceEdits([bad]), /is not a canonical path/, bad);
+  assert.equal(sourceEdits(['SRC/loop/card-attempt.ts:79-79 | a second case | "x" | "y"']).length, 1);  // a case-insensitive checkout
+  const edits = sourceEdits(prereg.edits);
+  for (const [at, , rep, was, ...more] of edits) {  // each is the R1 edit, checked before it writes the fixed path
+    assert.deepEqual([at, more.length, typeof rep === 'string' && typeof was === 'string' && rep !== was && was.replace("deps.config.shipPath !== 'dry-run' && ", '') === rep], ['src/loop/card-attempt.ts:79-79', 0, true]);
+    const f = path.join(copy, 'src', 'loop', 'card-attempt.ts'); const lines = readFileSync(f, 'utf8').split('\n'); assert.ok(lines.includes(was), `${at} is not a whole checkout line`); writeFileSync(f, lines.map((l) => (l === was ? rep : l)).join('\n'));
+  }
+  const load = (f: string) => import(pathToFileURL(path.join(copy, f)).href);
+  const h: typeof import('../scenarios/_harness.ts') = await load('tests/scenarios/_harness.ts');
+  const { CardRunner }: typeof import('../../src/loop/card-runner.ts') = await load('src/loop/card-runner.ts');
+  const { GitProbe }: typeof import('../../src/probes/git.ts') = await load('src/probes/git.ts');
+  const [ID, OTHER] = ['T0-PILOT-TASK', 'f'.repeat(40)];
+  /** `<dod points> <refusal>` of a success that `card attempt` records with `--candidate-sha` (the worktree HEAD unless `supplied`), scored with that SHA as the final candidate. */
+  const dodOf = (prepare: (wt: string) => string | undefined, supplied?: string) => {
+    const fx = h.makeFixture({ config: { ...prereg.config, worktreeRoot: tmpDir('pilot-wt-') } });
+    h.writeCard(fx, { id: ID, title: 'pilot', allowPaths: ['a.txt'], dodCommand: VERIFY });
+    const goalId = h.goalForCards(fx, [ID]).id;
+    const next = (run: ReturnType<typeof fx.controller.ensureCardRun>) => fx.runner().next(fx.goal(goalId), fx.card(ID), run).run;  // prepare, then build
+    const head = prepare(next(next(fx.controller.ensureCardRun(fx.goal(goalId), ID))).worktree!);
+    const sha = supplied ?? head;
+    let refused = '';
+    try { new CardRunner({ ...fx.deps, git: new GitProbe(), runner: scriptedRunner({ [VERIFY]: {} }) }).recordAttempt(fx.goal(goalId), fx.card(ID), fx.store.getCardRun(goalId, ID)!, { outcome: 'success', dodReceipt: 'dod: exit 0', redReceipt: 'red', candidateSha: sha }); } catch (err) { refused = (err as Error).message; }
+    const run = tmpDir('pilot-score-');
+    cpSync(fx.paths.root, path.join(run, 'work', 'state'), { recursive: true });
+    write(run, { 'evaluator.json': JSON.stringify({ candidate: sha }) });
+    return `${pilot.score(run, prereg).criteria.dod.points} ${refused}`;
+  };
+  const committed = (wt: string) => { const main = tmpDir('pilot-main-'); write(main, { 'a.txt': 'a\n' }); for (const a of [['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'snapshot'], ['worktree', 'add', '-q', wt]]) git(main, a); return git(wt, ['rev-parse', 'HEAD']); };
+  assert.equal(dodOf(committed), '3 ');
+  assert.match(dodOf((wt) => { const head = committed(wt); write(wt, { 'b.txt': 'b\n' }); return head; }), /^0 the worktree .+ has uncommitted or untracked changes \(.*b\.txt\)/);
+  assert.equal(dodOf(() => undefined, OTHER), '0 ');  // no worktree
+  assert.match(dodOf((wt) => { mkdirSync(wt, { recursive: true }); git(wt, ['init', '-q']); return undefined; }, OTHER), /^0 a successful attempt on card T0-PILOT-TASK binds no candidate/);  // a probe that fails
+  assert.equal(dodOf(committed, OTHER), '0 ');  // a candidate other than the worktree HEAD
+  assert.equal(edits.length, 1);  // exactly the R1 edit
 });
 
 test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five states with its event, maps both checkouts, reads coverage, and lists generated text apart [R7] [R24] [R25] [R26]', () => {
