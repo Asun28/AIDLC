@@ -105,3 +105,43 @@ npm run typecheck && node --test tests/surface/text-pilot.test.ts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1365/`, on e52ce5bd with the T0-PILOT-DOD-PROBE and T0-PILOT-LAUNCH-ONCE prototypes (scratch commit 67ee5209): `red.txt` (by `excerpt.mjs` from `red-full.txt`), `green.txt` and `dod.txt` (all by `evidence.sh`; `dod.txt` with this card in `specs/tasks/`), `mutants.txt` (by `mutants.mjs`), `proto.diff`, `numstat.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+The text pilot's `score` now tells a missing or malformed host list from an observed empty one. `incomplete` names each such list, and it records no violation.
+### Why / Intent
+Issue 1365: a missing `host.stdinViolations` or `host.leftoverProcesses` read as zero violations. A string or number passed into the violations. No criterion or point changes.
+### How / Behaviour
+`score` reads each list alone. An array of strings, empty or not, is the observation. Any other value reports `[]`, and `incomplete` adds `evaluator.json host.<list> is missing` or `is malformed: not an array of strings` after the cut transcript lines.
+### System impact
+CLI/API/state compatibility: `score` output gains `incomplete` entries; criteria, points and `total` stay. A run with no `evaluator.json` now names both lists missing.
+Performance and resource lifetime: Not applicable: no new file, process or read.
+Concurrency and locking: Not applicable: `score` is a pure read of the run directory.
+### Security
+Permissions and trust boundaries: Not applicable: no boundary changes.
+Untrusted input: `evaluator.json` host lists are now checked as arrays of strings before use.
+Secrets and personal data: the entries name only the key path.
+Dependency changes: Not applicable: none.
+### Tests and review
+`tests/surface/text-pilot.test.ts` adds `T0-PILOT-HOST-EVIDENCE acceptance 1` with six host cases.
+Failure cases: no host with a cut transcript, scalars, a mixed list beside a valid one, empty lists, a list absent or `null` beside a genuine one.
+Evidence and verification limits: the DoD below passes on Windows. No pilot launch, model call or paid API call ran (issue 914 hold).
+### Risk
+Low: only the eval harness changes, and `eval/` is not in the package.
+Failure and detection: a wrong read shows as an unexpected `incomplete` entry in the score output.
+Rollback and state recovery: revert the commit; it leaves no state.
+### Ownership
+Card T0-PILOT-HOST-EVIDENCE, goal g-20261221224907-72cf89, issue 1365.
+### Docs
+`eval/text-ablation/pilot/prereg.md` holds the correction line. No changelog: `eval/` is outside the package.
+
+## Attempt evidence
+RED on 8525099c (test only, pass 16, fail 1): the row quotes the `not ok` line and the first error line verbatim.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-PILOT-HOST-EVIDENCE acceptance 1`, six cases | pass; RED `not ok 10 - T0-PILOT-HOST-EVIDENCE acceptance 1: score reads each host list alone, keeps an array of strings, empty or not, and names a missing or malformed list under incomplete with no violation and unchanged points [R1] [R2] [R3] [R4] [R5] [R6]` / `Expected values to be strictly deep-equal:` |
+| 2 | `T1-TEXT-PILOT-HARNESS acceptance 3` (host violations), unchanged | pass |
+| 3-5 | diff: `score` only, prereg 1 line, test adds one test | R3 |
+| 6 | Mutants M1-M9 each fail the tests the Mutants table names | killed 9/9 |
+| 7 | `npm run typecheck` (with `check:tree`) | exit 0 |
