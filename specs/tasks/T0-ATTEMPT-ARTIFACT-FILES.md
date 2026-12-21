@@ -95,3 +95,39 @@ npm run typecheck && node --test tests/infra/attempt-artifacts.test.ts tests/sur
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1392/`: `red.txt` (excerpt) and `red-full.txt`, `red-stand-in.ts`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `collide-probe.txt` (by `collide-probe.mjs`), `proto.diff`, `numstat.txt`, the whole-module measure `proto-full.diff` and `numstat-full.txt`, `impact.txt`, `validate.txt`, `issue.md`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+## PR summary
+### What
+New `writeAttemptArtifact` writes the review proof or the PR summary of one card attempt once, to its own file under the evidence directory. No caller uses it yet.
+### Why / Intent
+Issue 1392, card 1 of 2. Attempt texts need a file each, outside the goal manifest, so closure cannot count them as evidence.
+### How / Behaviour
+The path is `<goalId>/attempts/<cardId>/<attempt>/<role>.md`, built only from checked ids and a fixed role. The text goes through `atomicWriteText`, and the reference holds the SHA-256 of the written bytes.
+### System impact
+CLI/API/state compatibility: one new export; no command, record or manifest changes.
+Performance and resource lifetime: one file write for each call; no process.
+Concurrency and locking: Not applicable: each attempt has its own key; two writers of one key are a card non-goal.
+### Security
+Permissions and trust boundaries: writes only below the evidence directory given by the caller.
+Untrusted input: ids must match fixed patterns, so no `..` or slash reaches the path; blank, oversized or ill-formed text is refused.
+Secrets and personal data: Not applicable: the caller supplies the text; nothing is logged.
+Dependency changes: Not applicable: none.
+### Tests and review
+`tests/infra/attempt-artifacts.test.ts`: acceptance 1 checks paths, the reference, a refused rewrite and no manifest; acceptance 2 checks the limits and 9 refused inputs.
+Failure cases: each refusal of R3 to R5 has a row; 15 mutants each fail a test.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
+### Risk
+Low: a new module with no caller.
+Failure and detection: a refused write throws an error that names the reason.
+Rollback and state recovery: revert the commit; no state is left.
+### Ownership
+Card T0-ATTEMPT-ARTIFACT-FILES, goal g-20261221075222-e2a203, issue 1392.
+### Docs
+`docs/ARCHITECTURE.md` (module map, `src/state/`), `changelog.d/T0-ATTEMPT-ARTIFACT-FILES.md`.
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED 41e8e98c: `not ok 1 - T0-ATTEMPT-ARTIFACT-FILES acceptance 1: each attempt and role gets its own file, written once with its bytes and outside the goal manifest [R1] [R2] [R3]`, `Expected values to be strictly deep-equal:`; GREEN: DoD | pass |
+| 2 | RED 41e8e98c: `not ok 2 - T0-ATTEMPT-ARTIFACT-FILES acceptance 2: a write refuses blank, oversized or ill-formed text, a blank candidate and an identity that is not plain, and writes nothing [R4]`, `Missing expected exception: [{"goalId":"g-1","cardId":"T0-X","attempt":"a2","role":"review-proof"}," \\r\\n\\t","d1"]`; GREEN: DoD | pass |
+| 3 | `mutants.mjs`: M1, M2 fail acceptance 1 and 2; M3, M14, M15 fail acceptance 1; M4 to M13 fail acceptance 2. Guard sweep: each guard of the module is one of M3 to M13; not caught: the `{0,79}` length cap and the leading-character class of the plain pattern, which no acceptance row exercises | pass |
+| 4 | `git diff origin/main` of `docs/`, `changelog.d/`; DoD: changelog-fragments | reviewer |
+| 5 | DoD: `npm run typecheck`, `check:tree` included; module-map and export-importers pass | pass |
