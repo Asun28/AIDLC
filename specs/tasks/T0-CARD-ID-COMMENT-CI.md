@@ -130,3 +130,41 @@ npm run typecheck && node --test tests/surface/card-id-comment-ci.test.ts tests/
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1385/`, on 0bde0716 with the T0-CARD-ID-COMMENT-DETECTOR prototype: `card1/red.txt` (excerpt) and `card1/red-full.txt`, `red-stand-in.ts`, `card1/green.txt`, `card1/dod.txt`, `mutants.txt` (by `mutants.mjs`), `history.txt` (by `history.sh`), `card1/proto.diff`, `card1/numstat.txt`, `card1/impact.txt`, `card1/validate.txt`, `issue.md`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/card-id-comment-ci.test.ts`; RED on b16b3fc6 (`_local/lanes/T0-CARD-ID-COMMENT-CI/red-full.txt`): `not ok 1 - T0-CARD-ID-COMMENT-CI acceptance 1: only references on lines HEAD adds to a comment of src/**/*.ts fail, each with file, line and id [R1] [R2] [R3]` / `Expected values to be strictly deep-equal:` | pass |
+| 2 | the same file; RED on b16b3fc6: `not ok 2 - T0-CARD-ID-COMMENT-CI acceptance 2: with no first parent of HEAD the check errs with exit 2, and with no added reference it exits 0 [R4] [R5]` / `Expected values to be strictly deep-equal:` | pass |
+| 3 | `mutants.mjs` on the candidate; guard sweep: loop bound `i <` fails 1, 2; unanchored `/0+/` fails 1, 2; `includes('R')` equivalent: with `AMR` only an `R` status holds R. R3 repairs, each removed: the fetch env fails 2; `--inter-hunk-context=0`, `--text`, the LF anchor, each `--no-relative` fail 1; the `GIT_DIFF_OPTS` filter, or its `i` flag on Windows, fails 1, 2; with the test's `GIT_` filter removed, a parent's `GIT_DIR` fails 1, 2; one fetch variable alone equivalent: each stops a fetch from a file remote, and `GIT_ALLOW_PROTOCOL=''` stops every transport | M1 to M17 each fail the tests of their row |
+| 4 | the diff: one import of `findCardIdComments`; `execFileSync('git', args)` | for review |
+| 5 | `tests/surface/changelog-fragments.test.ts` | pass |
+| 6 | `npm run typecheck` | exit 0 |
+## PR summary
+### What
+`node scripts/card-id-comment-ci.ts` prints `<file>:<line>: <id>` for each reference that HEAD adds to a `src/**/*.ts` comment. It exits 1 on one, 2 on a git error, else 0.
+### Why / Intent
+Issue 1385: new card, requirement and acceptance references in source comments must fail a check. A grep of the diff was not taken: it reads strings and old lines.
+### How / Behaviour
+A NUL-delimited, rename-aware raw diff against `HEAD^1` lists files. `findCardIdComments` reads each new blob; a finding counts only on a line of the zero-context blob diff.
+### System impact
+CLI/API/state compatibility: A new script; nothing runs it until T0-CARD-ID-COMMENT-CI-2 adds the CI step.
+Performance and resource lifetime: It ignores `GIT_DIFF_OPTS` and `diff.relative`. Two git calls per changed source file; each call ends before the next. A missing object exits 2; git fetches none.
+Concurrency and locking: Not applicable: it only reads git objects.
+### Security
+Permissions and trust boundaries: It reads local git objects only; no network and no secret.
+Untrusted input: Paths and blobs come from git as data; git runs from argv arrays, never a shell.
+Secrets and personal data: Not applicable: it prints paths, line numbers and ids only.
+Dependency changes: Not applicable: no package change.
+### Tests and review
+`tests/surface/card-id-comment-ci.test.ts` builds temporary repositories: acceptance 1 checks added, deleted, renamed and out-of-scope files; acceptance 2 checks exits 2 and 0.
+Failure cases: A deleted line, a pure rename, a string, `x.ts`, `src/x.md`, a merged hunk, a forged `@@` line, `--unified=3` and a run from `src/` give nothing new; a NUL still diffs; 17 mutants each fail a test.
+Evidence and verification limits: The DoD passed on Windows with Node 22. The full suite and build run in CI.
+### Risk
+Low: a new script that nothing calls yet.
+Failure and detection: A wrong result shows as a failed assertion in the card's tests.
+Rollback and state recovery: Revert the commit; the change leaves no state.
+### Ownership
+Card T0-CARD-ID-COMMENT-CI, goal g-20261221071519-d13ce9, issue 1385.
+### Docs
+The changelog fragment. T0-CARD-ID-COMMENT-CI-2 documents the CI step in docs/OPERATIONS.md.
