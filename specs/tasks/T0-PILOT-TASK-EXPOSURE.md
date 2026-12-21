@@ -156,3 +156,7 @@ Mutants, each applied alone to the candidate `pilot.ts`, all fail:
 | 7 | `npm run typecheck` (with `check:tree`) | exit 0 |
 
 DoD: `npm run typecheck && node --test tests/surface/text-pilot.test.ts`: exit 0, check:tree 481/481, text-pilot 18/18.
+
+R3 decision 1 repair: `exposureManifest` reads counts only when `git cat-file -t` names `baseline` a commit. Acceptance 1 also asserts the task key with no count for the snapshot tree ID, a missing 40-hex ID and the fixture base commit, which lacks the card. RED of the extended test on the attempt 1 `pilot.ts`:
+- `not ok 1 - T0-PILOT-TASK-EXPOSURE acceptance 1: in snapshots A and C the manifest adds the task card once with its snapshot line count, so exposure reports its whole Read, partial Read and missing transcript [R1] [R2] [R3]`
+- First error line: `error: 'git ls-tree ffffffffffffffffffffffffffffffffffffffff failed'`

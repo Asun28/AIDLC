@@ -343,9 +343,10 @@ export function exposure(run: string, manifest: Record<string, number | undefine
   };
 }
 
-/** The manifest paths of the pilot base and, once, the task card that `snapshot` adds (issue 1366), each with its line count in snapshot commit `baseline` of `repo`; a path that commit lacks, or every path without a baseline, has no count. */
+/** The manifest paths of the pilot base and, once, the task card that `snapshot` adds (issue 1366), each with its line count in snapshot commit `baseline` of `repo`; a path that commit lacks, or every path when `baseline` names no commit, has no count. */
 export function exposureManifest(root: string, base: string, repo: string, baseline: unknown): Record<string, number | undefined> {
-  const snap = sha(baseline) ? readTree(repo, baseline as string) : [];
+  const commit = sha(baseline) && runSync('git', ['cat-file', '-t', baseline as string], { cwd: repo }).stdout.trim() === 'commit';
+  const snap = commit ? readTree(repo, baseline as string) : [];
   const lines = new Map(snap.map((f) => [f.path, f.data.toString('utf8').replace(/\n$/, '').split('\n').length]));
   return Object.fromEntries([...new Set([...discover(readTree(root, base)).map((r) => r.file), TASK])].map((f) => [f, lines.get(f)]));
 }

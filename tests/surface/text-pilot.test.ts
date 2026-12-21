@@ -491,6 +491,8 @@ test('T0-PILOT-TASK-EXPOSURE acceptance 1: in snapshots A and C the manifest add
       n, discover(readTree(repo, base)).map((r) => r.file), ['whole transcript.jsonl:2'], ['excerpt transcript.jsonl:2'], ['unknown transcript.jsonl missing work/instructions.jsonl missing'],
       true, ['unknown transcript.jsonl:2 transcript.jsonl:1-2 work/instructions.jsonl missing'],
     ], `snapshot ${c}`);
+    const noCommit = [git(out, ['rev-parse', 'HEAD^{tree}']), 'f'.repeat(40)].map((b) => pilot.exposureManifest(repo, base, out, b));
+    assert.deepEqual([...noCommit, pilot.exposureManifest(repo, base, repo, base)].map((x) => [TASK in x, x[TASK]]), [[true, undefined], [true, undefined], [true, undefined]], `no commit or no card ${c}`);
   }
 });
 
