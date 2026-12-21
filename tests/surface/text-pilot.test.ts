@@ -317,10 +317,11 @@ test('T0-PILOT-DOD-PROBE acceptance 2: with the one setup edit of src/, a dry-ru
   const copy = tmpDir('pilot-src-');  // the checkout's attempt path, which holds the line of the edit: a CI clone holds no pilot base
   for (const f of ['src', 'package.json', 'tests/infra/helpers.ts', 'tests/scenarios/_harness.ts']) cpSync(path.join(root, f), path.join(copy, f), { recursive: true });
   symlinkSync(path.join(root, 'node_modules'), path.join(copy, 'node_modules'), 'junction');
-  const sourceEdits = (lines: readonly string[]) => lines.filter((l) => l.startsWith('src/')).map((l) => { const [at, c, ...json] = l.split(' | '); const f = /^("(?:[^"\\]|\\.)*") \| ("(?:[^"\\]|\\.)*")$/.exec(json.join(' | ')); assert.ok(f, l); return [at, c, JSON.parse(f[1]!), JSON.parse(f[2]!)]; });  // the applyEdits grammar
-  for (const bad of ['./src/loop/card-attempt.ts:79-79 | a second path | "x" | "y"', 'src/../node_modules/typescript/package.json:1-1 | outside the copy | "x" | "y"']) assert.throws(() => sourceEdits([bad]), /is not a canonical path/, bad);
+  const sourceEdits = (lines: readonly string[]) => lines.filter((l) => { const file = l.split(' | ')[0]!.replace(/:\d+-\d+$/, ''); assert.ok(file.split('/').every((s) => /^[\w.-]+$/.test(s) && s !== '.' && s !== '..'), `${file} is not a canonical path`); return file.startsWith('src/'); }).map((l) => { const [at, c, ...json] = l.split(' | '); const f = /^("(?:[^"\\]|\\.)*") \| ("(?:[^"\\]|\\.)*")$/.exec(json.join(' | ')); assert.ok(f, l); return [at, c, JSON.parse(f[1]!), JSON.parse(f[2]!)]; });  // the applyEdits grammar
+  for (const bad of ['./src/loop/card-attempt.ts:79-79 | a second path | "x" | "y"', 'src/../node_modules/typescript/package.json:1-1 | outside the copy | "x" | "y"', 'src\\..\\node_modules\\typescript\\package.json:1-1 | a Windows path | "x" | "y"']) assert.throws(() => sourceEdits([bad]), /is not a canonical path/, bad);
   const edits = sourceEdits(prereg.edits);
-  for (const [at, , rep, was] of edits) { const f = path.join(copy, at!.split(':')[0]!); const lines = readFileSync(f, 'utf8').split('\n'); assert.ok(lines.includes(was!), `${at} is not a whole checkout line`); writeFileSync(f, lines.map((l) => (l === was ? rep! : l)).join('\n')); }
+  assert.deepEqual(edits.map(([at, , rep, was, ...more]) => [at, more.length, typeof rep === 'string' && typeof was === 'string' && rep !== was && was.replace("deps.config.shipPath !== 'dry-run' && ", '') === rep]), [['src/loop/card-attempt.ts:79-79', 0, true]]);
+  const [[at, , rep, was]] = edits as [unknown[]]; const f = path.join(copy, 'src', 'loop', 'card-attempt.ts'); const lines = readFileSync(f, 'utf8').split('\n'); assert.ok(lines.includes(was as string), `${at} is not a whole checkout line`); writeFileSync(f, lines.map((l) => (l === was ? rep as string : l)).join('\n'));  // the R1 edit, checked before any write
   const load = (f: string) => import(pathToFileURL(path.join(copy, f)).href);
   const h: typeof import('../scenarios/_harness.ts') = await load('tests/scenarios/_harness.ts');
   const { CardRunner }: typeof import('../../src/loop/card-runner.ts') = await load('src/loop/card-runner.ts');
@@ -347,7 +348,6 @@ test('T0-PILOT-DOD-PROBE acceptance 2: with the one setup edit of src/, a dry-ru
   assert.equal(dodOf(() => undefined, OTHER), '0 ');  // no worktree
   assert.match(dodOf((wt) => { mkdirSync(wt, { recursive: true }); git(wt, ['init', '-q']); return undefined; }, OTHER), /^0 a successful attempt on card T0-PILOT-TASK binds no candidate/);  // a probe that fails
   assert.equal(dodOf(committed, OTHER), '0 ');  // a candidate other than the worktree HEAD
-  assert.deepEqual(edits.map(([at, , rep, was, ...more]) => [at, more.length, typeof rep === 'string' && typeof was === 'string' && rep !== was && was.replace("deps.config.shipPath !== 'dry-run' && ", '') === rep]), [['src/loop/card-attempt.ts:79-79', 0, true]]);
 });
 
 test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five states with its event, maps both checkouts, reads coverage, and lists generated text apart [R7] [R24] [R25] [R26]', () => {
