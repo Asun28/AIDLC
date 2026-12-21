@@ -1109,11 +1109,12 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .command('validate')
     .option('--card <id>')
     .option('--worktree', 'read the cards of the checkout the command runs in; the configuration stays the main checkout\'s')
-    .action((o: { card?: string; worktree?: boolean }) => {
+    .option('--report', 'add the word counts of each selected card that is not archived, merged or superseded')
+    .action((o: { card?: string; worktree?: boolean; report?: boolean }) => {
       const c = ctx(g());
       // Card T0-CARDS-VALIDATE-WORKTREE: the card files of this checkout, named in the output; without the option, main's.
       const root = o.worktree ? c.repo.worktreeRoot : c.root;
-      const registry = loadCardRegistry(path.join(root, c.config.cardsDir), path.join(root, c.config.archiveDir), { codePaths: c.config.codePaths });
+      const registry = loadCardRegistry(path.join(root, c.config.cardsDir), path.join(root, c.config.archiveDir), { codePaths: c.config.codePaths, report: o.report });
       const validation = validateRegistry(registry, c.config.tierPaths, { root, plansDir: c.config.plansDir });
       const entries = [...validation.entries()].filter(([id]) => o.card === undefined || id === o.card);
       // An id no card has (an empty one too) is a refusal of its own, not an empty PASS (card T0-VALIDATE-ONE-CARD).
@@ -1122,7 +1123,8 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const blocking = [...(notFound ? [`${o.card}: [CARD-NOT-FOUND] no card has this id`] : []), ...entries.flatMap(([id, fs]) => fs.filter((f) => f.severity === 'block').map((f) => `${id}: ${f.sentinel} ${f.message}`))];
       const errors = registry.errors.map((e) => `${path.basename(e.file)}: ${e.error} ${e.findings.map((f) => f.sentinel).join(' ')}`);
       const ok = blocking.length === 0 && errors.length === 0;
-      out(c, { ok, cards: entries.length, blocking, errors, findings: Object.fromEntries(entries), ...(o.worktree ? { checkout: root } : {}) }, () => [...(o.worktree ? [`checkout: ${root}`] : []), ...missing, ...entries.flatMap(([id, fs]) => fs.map((f) => `${f.severity === 'block' ? 'BLOCK' : 'warn '} ${id} ${f.sentinel} ${f.message}`)), ...errors.map((e) => `ERROR ${e}`), ok ? `check-cards: PASS (${entries.length} cards)` : 'check-cards: FAIL'].join('\n'));
+      const report = registry.cards.flatMap((p) => (p.words && !p.archived && p.card.status !== 'merged' && !p.card.superseded_by && (o.card === undefined || p.card.id === o.card) ? [{ id: p.card.id, ...p.words }] : []));
+      out(c, { ok, cards: entries.length, blocking, errors, findings: Object.fromEntries(entries), ...(o.worktree ? { checkout: root } : {}), ...(o.report ? { report } : {}) }, () => [...(o.worktree ? [`checkout: ${root}`] : []), ...missing, ...entries.flatMap(([id, fs]) => fs.map((f) => `${f.severity === 'block' ? 'BLOCK' : 'warn '} ${id} ${f.sentinel} ${f.message}`)), ...errors.map((e) => `ERROR ${e}`), ...report.map((r) => `words ${r.id} requirements+acceptance ${r.requirementsAcceptance} other ${r.other} total ${r.total}`), ok ? `check-cards: PASS (${entries.length} cards)` : 'check-cards: FAIL'].join('\n'));
       if (!ok) process.exitCode = 1;
     });
   cards

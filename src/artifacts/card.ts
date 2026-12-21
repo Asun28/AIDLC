@@ -27,6 +27,8 @@ export interface ParsedCard {
   body: string;
   /** Set by `loadCardRegistry`: whether the card was read from the archive directory. */
   archived?: boolean;
+  /** Set with the parse option `report`: whitespace-delimited tokens, as `cardWords` counts them; no contract field. */
+  words?: { requirementsAcceptance: number; other: number; total: number };
 }
 
 /**
@@ -84,6 +86,8 @@ export interface CardParseOptions {
   strict?: boolean;
   /** The configured `codePaths` (card T0-CARD-SIZE-PATHS); absent = `src/` alone. */
   codePaths?: readonly string[];
+  /** Count the words of the card into `ParsedCard.words`. */
+  report?: boolean;
 }
 
 export function parseCardText(text: string, file?: string, options: CardParseOptions = {}): ParsedCard | { error: string; findings: CardFinding[] } {
@@ -197,7 +201,20 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
   for (const r of card.requirements ?? []) {
     if (!/\bshall\b/.test(r)) findings.push({ sentinel: '[CARD-REQ-EARS]', severity: 'warn', message: `requirement lacks a single "shall": "${r.slice(0, 60)}"` });
   }
-  return { card, file, findings, body: doc.body };
+  return { card, file, findings, body: doc.body, ...(options.report ? { words: cardWords(text, fm, doc.body) } : {}) };
+}
+
+/** Tokens of each `requirements:` and `acceptance:` key line, with the indented lines after it unless it holds an inline `[` list; of the rest but the two `---` lines; of the whole file. */
+function cardWords(text: string, fm: string, body: string): NonNullable<ParsedCard['words']> {
+  const count = (s: string) => s.split(/\s+/).filter(Boolean).length;
+  const lines = fm.split(/\r?\n/);
+  const block = (key: string) => {
+    const at = lines.findIndex((l) => new RegExp(`^${key}[ \\t]*:`).test(l));
+    const end = /^[^:]*:[ \t]*\[/.test(lines[at] ?? '') ? at + 1 : lines.findIndex((l, i) => i > at && !/^\s/.test(l));
+    return at < 0 ? 0 : count(lines.slice(at, end < 0 ? undefined : end).join(' '));
+  };
+  const requirementsAcceptance = block('requirements') + block('acceptance');
+  return { requirementsAcceptance, other: count(fm) + count(body) - requirementsAcceptance, total: count(text) };
 }
 
 function parseInlineList(v: string | undefined): string[] | undefined {
