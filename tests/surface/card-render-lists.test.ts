@@ -60,10 +60,23 @@ test('acceptance 3: every generated list is refused or reads back equal, in ever
 test('acceptance 4: a card with plain values in every field renders the front matter main renders', () => {
   const full: NewCardInput = { ...base, worktreeRoot: 'D:\\wt', reviewGate: 'codex {verdict:pass}', requirements: ['R1. The system shall hold.'], dependsOn: ['T1-B'], planRef: 'plans/a.md#a', budget: 120, nonGoals: ['no UI'], diagnosis: { root_cause: 'the cause', same_class: 'none' }, dodAssert: 'it holds', tdd: false, freeze: true, migrationPhase: 'expand', resources: ['port:8080'] };
   assert.deepEqual(frontMatter(full), ['---', 'id: T1-A', 'title: a card', 'status: todo', 'branch: T1-A', 'worktree: D:\\wt\\T1-A', 'allow_paths:', '  - src/a.ts', 'dod_command: node --test tests/a.test.ts', 'dod_exit: 0', 'review_gate: codex {verdict:pass}', 'acceptance:', '  - 1. It holds. [dod arm 1]', 'requirements:', '  - R1. The system shall hold.', 'depends_on:', '  - T1-B', 'plan_ref: plans/a.md#a', 'budget: 120', 'non_goals:', '  - no UI', 'diagnosis:', '  root_cause: the cause', '  same_class: none', 'dod_assert: it holds', 'tdd: false', 'freeze: true', 'migration_phase: expand', 'resources:', '  - port:8080']);
-  // Empty lists and scalars YAML quotes are written as main writes them.
+  // Empty lists and scalars YAML quotes are written as main writes them; dod_command is written as given (T0-CARD-DOD-ROUNDTRIP).
   const empty = frontMatter({ ...base, title: 'a: card #1', dodCommand: 'x: y', allowPaths: [], acceptance: [], requirements: [], dependsOn: [], nonGoals: [], resources: [] });
-  assert.deepEqual(empty, ['---', 'id: T1-A', 'title: "a: card #1"', 'status: todo', 'branch: T1-A', 'worktree: C:\\wt\\T1-A', 'allow_paths: []', 'dod_command: "x: y"', 'dod_exit: 0', 'acceptance: []', 'budget: 150']);
+  assert.deepEqual(empty, ['---', 'id: T1-A', 'title: "a: card #1"', 'status: todo', 'branch: T1-A', 'worktree: C:\\wt\\T1-A', 'allow_paths: []', 'dod_command: x: y', 'dod_exit: 0', 'acceptance: []', 'budget: 150']);
   // A scalar that ends in line feeds keeps its whole YAML block, blank lines included (R3 decision 1).
-  const kept = frontMatter({ ...base, title: 'a\n\n', dodCommand: 'x\n', acceptance: ['1. It holds.'], dodAssert: 'it holds\n\n\n', resources: ['port:8080'] });
-  assert.deepEqual(kept, ['---', 'id: T1-A', 'title: |+', '  a', '', 'status: todo', 'branch: T1-A', 'worktree: C:\\wt\\T1-A', 'allow_paths:', '  - src/a.ts', 'dod_command: |', '  x', 'dod_exit: 0', 'acceptance:', '  - 1. It holds.', 'budget: 150', 'dod_assert: |+', '  it holds', '', '', 'resources:', '  - port:8080']);
+  const kept = frontMatter({ ...base, title: 'a\n\n', acceptance: ['1. It holds.'], dodAssert: 'it holds\n\n\n', resources: ['port:8080'] });
+  assert.deepEqual(kept, ['---', 'id: T1-A', 'title: |+', '  a', '', 'status: todo', 'branch: T1-A', 'worktree: C:\\wt\\T1-A', 'allow_paths:', '  - src/a.ts', 'dod_command: node --test tests/a.test.ts', 'dod_exit: 0', 'acceptance:', '  - 1. It holds.', 'budget: 150', 'dod_assert: |+', '  it holds', '', '', 'resources:', '  - port:8080']);
+});
+
+test('T0-CARD-DOD-ROUNDTRIP acceptance 1: a one-line dod_command the reader can hold is written and read back byte for byte', () => {
+  for (const cmd of ['node --test --test-name-pattern="A: B" tests/x.test.ts', 'node --test tests/a.test.ts', 'x: y', "'npm test'", '"C:/Program Files/nodejs/node.exe" --test a#b.ts']) {
+    assert.equal(read({ ...base, dodCommand: cmd }).dod_command, cmd);
+    assert.ok(frontMatter({ ...base, dodCommand: cmd }).includes(`dod_command: ${cmd}`), cmd);
+  }
+});
+
+test('T0-CARD-DOD-ROUNDTRIP acceptance 2: a dod_command the reader would return changed is refused, and the error holds none of it', () => {
+  for (const cmd of ['node --test a.ts # note', ' node --test a.ts', 'node --test a.ts ', 'node\n--test a.ts', 'node\r--test a.ts', 'node --test a.ts\n']) {
+    assert.throws(() => renderCard({ ...base, dodCommand: cmd }), (err: Error) => err.message === 'renderCard: dod_command cannot be written to a card unchanged', JSON.stringify(cmd));
+  }
 });
