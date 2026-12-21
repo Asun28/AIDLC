@@ -1,7 +1,7 @@
 ---
 id: T0-PLAN-CLOSED-TBD
 title: "`aidlc plan check` exempts only a nonblank `[TBD: ...]` on one line with no bracket inside, as `aidlc spec validate` does (issue 1326)"
-status: todo
+status: merged
 branch: T0-PLAN-CLOSED-TBD
 worktree: D:\wt\AIDLC\T0-PLAN-CLOSED-TBD
 allow_paths:
@@ -110,44 +110,3 @@ npm run typecheck && node --test tests/surface/plan.test.ts tests/surface/change
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1326/`, on 06a05925 plus the prototypes of issues 1312, 1313 and 1314: `card2-red.txt`, `card2-green.txt`, `card2-dod.txt`, `card2-rows.txt` (by `rows-card2.ts`: each row on the base and on the prototype), `card2-mutants.txt` (by `mutants.mjs` over `mutants-card2.mjs`), `repo-plans.txt` (by `repo-plans.ts`), `card2-validate.txt` and `card2-proto.diff`. `card2-proto.diff` applies to the base without the T0-SPEC-REQUIREMENT-LIST-FORMS prototype.
-
-## PR summary
-### What
-`aidlc plan check` now exempts only a nonblank `[TBD: ...]` on one line with no bracket inside. Other `[TBD:` spans fail gate 3.
-### Why / Intent
-Issue 1326: the closed-question pattern passed a blank question and ran across lines and brackets. So a light plan with an open question passed.
-### How / Behaviour
-Gate 3 removes each closed question and leaves a line break. A blank, wrapped, unclosed or nested span stays, so the marker search finds its `TBD`.
-### System impact
-A plan with a malformed `[TBD:` span now needs clarification. No plan under `plans/` holds `[TBD:`.
-CLI/API/state compatibility: no command, option, exit code or stored record changes.
-Performance and resource lifetime: the same single regular expression pass; no process, file or lock.
-Concurrency and locking: Not applicable: a pure function.
-### Security
-Permissions and trust boundaries: Not applicable: no new path.
-Untrusted input: plan text. The expression has one negated character class and no nested quantifier.
-Secrets and personal data: Not applicable: the finding text is fixed.
-Dependency changes: Not applicable: none.
-### Tests and review
-`tests/surface/plan.test.ts` adds acceptance 1: each Test cases row gets exactly its verdict and finding.
-Failure cases: blank, white space, empty, wrapped (LF, CRLF, CR, U+2028, U+2029), unclosed, nested, inner bracket, lowercase and adjacent fail; closed and two closed pass.
-Evidence and verification limits: the DoD on this branch, Windows; CI runs the full suite and the build.
-### Risk
-Low: only a plan with a malformed `[TBD:` span changes result.
-Failure and detection: a wrong match shows as an extra or missing open-marker finding.
-Rollback and state recovery: revert the commit; no state is left behind.
-### Ownership
-Card T0-PLAN-CLOSED-TBD, goal g-20261221013006-38cc63, issue 1326.
-### Docs
-`changelog.d/T0-PLAN-CLOSED-TBD.md` only; `templates/plans/README.md:12-14` says the check fails open TBD/TODO markers, which stays true.
-
-## Attempt evidence
-RED on 30848558 (test only, base b0f3b12f): acceptance 1 fails at row `blank` (expected `needs-clarification`, actual `admit`), not at load; 12 existing tests pass.
-The span also excludes CR, U+2028 and U+2029, as spec.ts does since its R3 repair; rows CR, U+2028 and U+2029 pin it (R1 "on one line").
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2, 4, 5 | the DoD: typecheck clean (check:tree 476 pass), 17 tests, 17 pass, 0 fail | pass |
-| 3 | P1-P9 each alone fail the test and row named in Mutants; P10-P12 (CR, U+2028, U+2029 allowed) fail their wrapped row | pass |
-
-Guard sweep: the blank check (P1), the line limit (P2, P3, P10-P12), the `[` limit (P4), the closing `]` (P5), the `g` flag (P6), the letter case (P7), the removal (P8), the line break (P9); each loosened form fails a test. `equivalent:` none found.
