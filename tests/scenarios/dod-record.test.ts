@@ -327,9 +327,6 @@ describe('T0-LOOP-DOD-TIMEOUT-KEY', () => {
 });
 
 it('T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 3 - a success the loop DoD refutes, a failed and a not-counted attempt write no attempt file and journal no reference [R7]', async () => {
-  await withCtx(() => atBuild('node dod.mjs 3'), (c) => {
-    const artifacts = { 'review-proof': 'proof', 'pr-summary': 'summary' };
-    const runs = [c.succeed({ ...SUCCESS, artifacts }), c.succeed({ outcome: 'fail', cause: 'red', artifacts }), c.succeed({ outcome: 'not-counted', notCountedReason: 'quota', artifacts })];
-    assert.deepEqual([runs.map((r) => r.evidence), c.fx.events(c.goalId).filter((e) => e.type === 'ATTEMPT_FINISHED').map((e) => e.data['artifacts']), existsSync(path.join(c.fx.paths.evidence, c.goalId, 'attempts'))], [[[], [], []], [undefined, undefined, undefined], false]);
-  });
+  const artifacts = { 'review-proof': 'proof', 'pr-summary': 'summary' };
+  await withCtx(() => atBuild('node dod.mjs 3'), (c) => assert.deepEqual([[c.succeed({ ...SUCCESS, artifacts }), c.succeed({ outcome: 'fail', cause: 'red', artifacts }), c.succeed({ outcome: 'not-counted', notCountedReason: 'quota', artifacts })].map((r) => r.evidence), c.fx.events(c.goalId).filter((e) => e.type === 'ATTEMPT_FINISHED').map((e) => e.data['artifacts']), existsSync(path.join(c.fx.paths.evidence, c.goalId, 'attempts'))], [[[], [], []], [undefined, undefined, undefined], false]));
 });

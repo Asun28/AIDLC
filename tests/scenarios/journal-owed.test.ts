@@ -836,6 +836,6 @@ describe('T0-ATTEMPT-ARTIFACT-JOURNAL: the files of a successful attempt are rea
     fs.rmSync(path.join(c.fx.config.worktreeRoot, CARD), { recursive: true });
     const merge = ofType(c, 'OPERATION_RESULT').find((e) => e.data['pr'] === 42)!, attempts = ofType(c, 'ATTEMPT_FINISHED').filter((e) => e.cardId === merge.cardId && e.data['artifacts']);
     assert.deepEqual(attempts.map((e) => [e.data['n'], e.data['candidateSha'], readBack(c, e)]), [[1, 'e'.repeat(40), { 'review-proof': 'first' }], [2, merge.data['headSha'], TEXTS]]);
-    assert.deepEqual(new Set(c.run().evidence.filter((r) => r.id.startsWith('attempt-'))), new Set(attempts.flatMap((e) => Object.values(e.data['artifacts'] as object))));
+    assert.deepEqual(c.run().evidence.filter((r) => r.id.startsWith('attempt-')), attempts.flatMap((e) => Object.keys(TEXTS).flatMap((role) => (e.data['artifacts'] as Record<string, unknown>)[role] ?? [])));
   });
 });
