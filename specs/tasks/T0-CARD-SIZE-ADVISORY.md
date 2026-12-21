@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-SIZE-ADVISORY
 title: "`aidlc cards validate --report` gives each active `T0-` card over 500 words or with a draft section heading one advisory that lists every reason (issue 1387)"
-status: todo
+status: merged
 branch: T0-CARD-SIZE-ADVISORY
 worktree: D:\wt\AIDLC\T0-CARD-SIZE-ADVISORY
 allow_paths:
