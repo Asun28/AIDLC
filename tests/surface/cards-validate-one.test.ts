@@ -245,3 +245,20 @@ test('T0-CARD-WORD-REPORT acceptance 2: --report adds one row per selected activ
   const reported = await runCliInProcess(['--no-json', 'cards', 'validate', '--report', '--card', row.id], { cwd: repo, env });
   assert.deepEqual(reported.stdout.split('\n'), [...text.slice(0, -2), `words ${row.id} requirements+acceptance ${row.requirementsAcceptance} other ${row.other} total ${row.total}`, ...text.slice(-2)]);
 });
+
+test('T0-CARD-SIZE-ADVISORY acceptance 1: --report gives each active T0 card over 500 words or with a named level-two heading one advisory with every reason [R1] [R2] [R3] [R4] [R5]', async () => {
+  const { repo, env } = repository();
+  for (const [id, status, body, filler] of [['T0-ADV-AT', 'todo', '', 487], ['T0-ADV-OVER', 'todo', '## Mutants\n## Draft evidence\n## Design', 481], ['T0-ADV-SHORT', 'todo', '## Size estimate\n```\n## Draft evidence\n```\n### Design\n## Shared hunks\n## mutants', 0], ['T1-ADV', 'todo', '## Design', 600], ['T0-ADV-MERGED', 'merged', '## Design', 600]] as const) {
+    writeFileSync(path.join(repo, CONFIG.cardsDir, `${id}.md`), `---\nid: ${id}\nstatus: ${status}\nallow_paths:\n  - src/w.ts\ndod_command: node --test w.test.ts\n---\n${body}\n${'w '.repeat(filler)}`);
+  }
+  const plain = await runCliInProcess(['cards', 'validate'], { cwd: repo, env });
+  const r = await runCliInProcess(['cards', 'validate', '--report'], { cwd: repo, env });
+  const { report, ...rest } = JSON.parse(r.stdout) as { report: Array<{ id: string; total: number; advisory?: string[] }> };
+  assert.deepEqual([r.status, r.stderr, rest], [plain.status, plain.stderr, JSON.parse(plain.stdout)]);
+  const over = ['words 501 > 500', '## Design', '## Mutants', '## Draft evidence'];
+  assert.deepEqual(report.map((x) => [x.id, x.id === 'T0-ADV-AT' ? x.total : x.advisory]), [['T0-ADV-AT', 500], ['T0-ADV-OVER', over], ['T0-ADV-SHORT', ['## Size estimate', '## Shared hunks']], [VALID, undefined], ['T1-ADV', undefined]]);
+  const text = await runCliInProcess(['--no-json', 'cards', 'validate'], { cwd: repo, env });
+  const lines = (await runCliInProcess(['--no-json', 'cards', 'validate', '--report'], { cwd: repo, env })).stdout.split('\n');
+  assert.equal(lines.filter((l) => !/^(words|advisory) /.test(l)).join('\n'), text.stdout);
+  assert.deepEqual(lines.filter((l) => /^(words|advisory) /.test(l)).map((l) => (l.startsWith('words') ? l.split(' ', 2).join(' ') : l)), ['words T0-ADV-AT', 'words T0-ADV-OVER', `advisory T0-ADV-OVER ${over.join('; ')}`, 'words T0-ADV-SHORT', 'advisory T0-ADV-SHORT ## Size estimate; ## Shared hunks', `words ${VALID}`, 'words T1-ADV']);
+});
