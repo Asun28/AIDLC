@@ -1,7 +1,7 @@
 ---
 id: T0-PROJECT-TASK-ANCHOR
 title: "`aidlc cards project` drafts `plan_ref` with the anchor of the task-split heading, so the context pack holds the plan's task table (issue 1370)"
-status: todo
+status: merged
 branch: T0-PROJECT-TASK-ANCHOR
 worktree: D:\wt\AIDLC\T0-PROJECT-TASK-ANCHOR
 allow_paths:
@@ -93,48 +93,3 @@ The card PR, run records included, stays within 99 changed lines by `git diff --
 
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1370/`, on 4e2bb11d plus the T0-CARD-DOD-ROUNDTRIP and T0-CARD-SINGLE-DOD prototypes.
-
-## Attempt evidence
-RED: commit 8dbb7e51, `node --test tests/surface/cli-cwd-paths.test.ts`, exit 1, pass 18, fail 5, skipped 3: the five `not ok` lines and first error lines of the RED section, verbatim, except the 8.3 short name `AI5678~1`.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | cli-cwd-paths.test.ts, `T0-PROJECT-TASK-ANCHOR acceptance 1` | pass |
-| 2 | Same file, the five `plan_ref` tests; one skips on Windows without the link privilege | pass |
-| 3 | Reviewer check against the diff | for R3 |
-| 4 | Reviewer check against the diff | for R3 |
-| 5 | changelog-fragments.test.ts; reviewer check of the fragment | pass |
-| 6 | Mutants M1 to M8, each applied alone, fail the tests the Mutants table names | pass |
-| 7 | dod_command: typecheck with `check:tree` (481 pass), then the DoD tests (27 pass, 3 skipped, 0 fail) | pass, DoD receipt |
-
-Guard sweep: the change adds no guard; it replaces one string literal, and mutants M1 to M7 loosen it.
-
-## PR summary
-### What
-`aidlc cards project` now drafts `plan_ref` as `plans/p.md#7-task-split-dependencies-and-parallel-windows`, not `plans/p.md#7`. The context pack of a projected card then holds the plan's task table.
-### Why / Intent
-Issue 1370: the context pack matches an anchor exactly against heading slugs, so `#7` matched no heading. The pack had an empty plan section and listed the reference as missing. An alias or prefix match in the reader was not taken, because it changes the meaning of every stored anchor.
-### How / Behaviour
-The projection in `src/cli/main.ts` appends the slug of the task-split heading, the only heading the plan parser drafts rows from. Path and `-C` rules are unchanged.
-### System impact
-New drafts carry the new anchor; stored cards are not rewritten.
-CLI/API/state compatibility: no command, option or exit code changes. A stored card with `#7` still gets an empty plan section and a `missingSources` entry.
-Performance and resource lifetime: Not applicable: one string literal changes.
-Concurrency and locking: Not applicable: no lock or shared state changes.
-### Security
-Permissions and trust boundaries: Not applicable: no new path or permission.
-Untrusted input: Not applicable: the anchor is a constant.
-Secrets and personal data: Not applicable: the draft holds a plan path and an anchor.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-A new test projects the installed plan template in preview and with `--write`, parses each draft and reads its context pack. Seven `plan_ref` expectations take the new anchor.
-Failure cases: eight mutants, among them `#7`, a slug prefix, no anchor and a preview-only or write-only anchor, each fail a named test.
-Evidence and verification limits: the DoD ran on Windows; one link test skips there and CI on Linux runs it.
-### Risk
-Low: one literal changes, and the reader is unchanged.
-Failure and detection: a wrong anchor gives an empty plan section and a `missingSources` entry in the context pack.
-Rollback and state recovery: revert the commit; drafts written in the meantime keep the full anchor, which resolves.
-### Ownership
-Card T0-PROJECT-TASK-ANCHOR, goal g-20261221093826-9021f9, issue 1370.
-### Docs
-`docs/OPERATIONS.md` (one paragraph after Plan references) and `changelog.d/T0-PROJECT-TASK-ANCHOR.md`.
