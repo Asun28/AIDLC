@@ -1,0 +1,1 @@
+- T0-PLAN-CLOSED-TBD: `aidlc plan check` exempts only a nonblank `[TBD: ...]` on one line with no bracket inside, as `aidlc spec validate` does, so a blank, wrapped, unclosed or nested question fails the open-marker gate.
