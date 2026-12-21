@@ -60,8 +60,8 @@ export interface PlanReadiness {
 
 /** `???` stands outside the word group: `\b` needs a word character beside it, which a punctuation marker does not have. */
 const MARKERS = /\b(TBD|TODO|XXX|FIXME|not sure|decide later|to be determined|placeholder)\b|\?\?\?/i;
-/** A closed question, `[TBD: which backend?]`: the one marker a ready plan may carry. */
-const CLOSED_TBD = /\[TBD:[^\]]+\]/g;
+/** A closed question, `[TBD: which backend?]`: the one marker a ready plan may carry. Its text is on one line, holds no bracket and is not blank. */
+const CLOSED_TBD = /\[TBD:([^[\]\n\r\u2028\u2029]*)\]/g;
 /** The list prompts and example task rows of templates/plans/_TEMPLATE.md, which count as no content. Each is matched whole: an item without its `-` or `1.` mark, a row without the spaces around its pipes. */
 const SHIPPED_DEFAULTS = new Set(['<path/to/file.ts>', '<path/to/new-file.ts> (new)', '<first bounded step; freeze/interface work first>', '<next step>', '<what could break: shared resources, rate limits, data contracts>',
   '<test / screenshot / measurement per outcome>', '|T1-EXAMPLE-CONTRACT|MUST|<one-line output>|-|-|yes|', '|T1-EXAMPLE-IMPL|MUST|<one-line output>|T1-EXAMPLE-CONTRACT|W1|-|']);
@@ -84,7 +84,7 @@ export function evaluatePlanReadiness(text: string, options: { fileExists?: (p: 
 
   // Each closed question is removed before the search, so it exempts itself and no other marker of the plan. It leaves a
   // line break, as a fence does: a space would join `not` and `sure` on its two sides into the marker `not sure`.
-  const marker = stripped.replace(CLOSED_TBD, '\n').match(MARKERS);
+  const marker = stripped.replace(CLOSED_TBD, (span, q: string) => (q.trim() ? '\n' : span)).match(MARKERS);
   gates.push({ gateId: 3, name: 'no open markers', verdict: marker ? 'fail' : 'pass', severity: 'block', finding: marker ? `open marker "${marker[0]}"` : undefined, clarificationQuestion: marker ? `Resolve "${marker[0]}" or convert it to a closed [TBD: question]` : undefined });
 
   const proof = (sections.get('proof') ?? '').split('\n').map((l) => l.replace(/^\s*-\s*/, '').trim()).filter((l) => l && !l.startsWith('(') && !SHIPPED_DEFAULTS.has(l));
