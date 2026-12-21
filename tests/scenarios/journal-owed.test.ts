@@ -816,19 +816,20 @@ describe('T0-ATTEMPT-ARTIFACT-JOURNAL: the files of a successful attempt are rea
   const fileBacked = (c: Ctx) => c.runner.recordAttempt(c.g(), c.card, c.run(), { ...FINISHED, dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'sha-jo', artifacts: TEXTS });
   const readBack = (c: Ctx, e: JournalEvent) => Object.fromEntries(Object.entries((e.data['artifacts'] ?? {}) as object).map(([role, ref]) => [role, readAttemptArtifact(c.fx.paths.evidence, { goalId: c.goalId, cardId: CARD, attempt: String(e.data['attempt']), role: role as AttemptArtifactId['role'] }, String(e.data['candidateDigest']), ref)]));
   it('T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 1: a failed save journals no reference, and a lost append is made once by card next with the references the save recorded [R2] [R3] [R4] [R5]', async () => {
-    const c = atBuild();
+    const c = atBuild(), DIGEST = '18e1f068d1803a54b3be7ed3e8d42f524e6f721d0bf680baa295f268cdb36204';
+    c.fx.store.updateCardRun(c.goalId, CARD, (r) => ({ ...r!, amendments: [{ at: '2026-01-01T00:00:00.000Z', by: 'owner', reason: 'digest', revision: 1, changed: ['requirements'], invalidated: ['review'] }] }));
     const lost = await faulted(c, { call: 'renameSync' }, () => fileBacked(c));
     assert.deepEqual([lost.error, ofType(c, 'ATTEMPT_FINISHED'), c.run().evidence], [lost.injected, [], []]);
     const { error, injected } = await faulted(c, { call: 'appendFileSync', event: 'ATTEMPT_FINISHED' }, () => fileBacked(c));
     const key = owedOf(c.run())[0]!.key, refs = c.run().evidence;
     assert.deepEqual([error, next(c).directive.kind, next(c).directive.kind], [injected, 'pre-review', 'pre-review']);
     const finished = ofType(c, 'ATTEMPT_FINISHED');
-    assert.deepEqual([finished.map((e) => e.data), readBack(c, finished[0]!)], [[{ ...FINISHED, attempt: key, n: 1, candidateSha: 'sha-jo', candidateDigest: 'sha-jo', artifacts: { 'review-proof': refs[0], 'pr-summary': refs[1] }, eventKey: key, completed: true }], TEXTS]);
+    assert.deepEqual([finished.map((e) => e.data), readBack(c, finished[0]!)], [[{ ...FINISHED, attempt: key, n: 1, candidateSha: 'sha-jo', candidateDigest: DIGEST, artifacts: { 'review-proof': refs[0], 'pr-summary': refs[1] }, eventKey: key, completed: true }], TEXTS]);
   });
   it('T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 2: after PR 42 merges and its worktree is removed, its card and head lead to the event of the merged attempt, and the files of both attempts read back [R1] [R2] [R6]', () => {
     const c = shipWithFacts((dry, g, card, run, head) => {
       assert.throws(() => dry.recordAttempt(g(), card, run, { outcome: 'success', dodReceipt: 'dod:0', redReceipt: 'red:1', artifacts: TEXTS }), /refused/);
-      dry.withdrawCandidate(g(), card, dry.recordAttempt(g(), card, run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'e'.repeat(40), artifacts: { 'review-proof': 'first' } }), 'repair');
+      dry.withdrawCandidate(g(), card, dry.recordAttempt(g(), card, run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'e'.repeat(40), artifacts: { 'review-proof': 'first', 'pr-summary': undefined } }), 'repair');
       return dry.recordAttempt(g(), card, run, { outcome: 'success', dodReceipt: 'dod:2', redReceipt: 'red:1', candidateSha: head, artifacts: TEXTS });
     });
     assert.equal(next(c).directive.kind, 'close');
