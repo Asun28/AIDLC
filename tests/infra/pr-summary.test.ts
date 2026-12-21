@@ -44,6 +44,8 @@ const swap = (at: string, put: string[], lines: string[] = LINES): string[] => l
 const sized = (total: number, fill = 'x'): string[] => [...LINES, fill.repeat(total - SUMMARY.length - 1)];
 const exchanged = swap('### Risk', ['### Security'], swap('### Security', ['### Risk']));
 const noSecurityText = swap('The text can notify no account.', ['', '  \t']);
+/** A whole example summary, under its `## PR summary` line, in a fenced code block that `fence` opens and closes (card T0-PR-SUMMARY-FENCES). */
+const example = (fence: string): string => [fence, '## PR summary', ...swap('Card T1-A.', ['EXAMPLE']), fence].join('\n');
 
 describe('T0-PR-SUMMARY: prBody', () => {
   test('acceptance 1: a valid summary is the body, then a rule and the line that names the card and the review [R1]', () => {
@@ -55,6 +57,8 @@ describe('T0-PR-SUMMARY: prBody', () => {
       ['a level-1 heading follows', card(LINES, ['# Other', 'x'])],
       ['the heading line has trailing white space', card(LINES, undefined, '\n', '## PR summary \t')],
       ['a second summary follows the first', card(LINES, ['## PR summary', '### What', 'Other.'])],
+      ...['  ## Attempt evidence', '   # Other', '##\tAttempt evidence', '##', '#'].flatMap((h): Array<[string, string]> => [[`${JSON.stringify(h)} follows`, card(LINES, [h, 'INTERNAL'])], [`CRLF, and ${JSON.stringify(h)} follows`, card(LINES, [h, 'INTERNAL'], '\r\n')]]),
+      ...['~~~', '```'].map((f): [string, string] => [`a summary in a ${f} fence comes first`, card(LINES).replace('## PR summary', `${example(f)}\n\n## PR summary`)]),
     ];
     for (const [name, text] of texts) {
       assert.deepEqual(prBody(text, 'T1-A', true), { body: `${SUMMARY}\n\n---\n${PASS}` }, name);
@@ -64,6 +68,8 @@ describe('T0-PR-SUMMARY: prBody', () => {
     assert.deepEqual(prBody(card(swap('### Risk', ['### Risk  '])), 'T1-A', true), { body: `${swap('### Risk', ['### Risk  ']).join('\n')}\n\n---\n${PASS}` }, 'a heading with trailing white space is that heading');
     const detail = swap('Card T1-A.', ['Card T1-A.', '#### Detail', '###x']);
     assert.deepEqual(prBody(card(detail), 'T1-A', true), { body: `${detail.join('\n')}\n\n---\n${PASS}` }, 'a line that starts with four hashes, or with three and no space, is text');
+    const fenced = swap('Six new tests pass.', ['Six new tests pass.', '```sh', '# a shell comment', '## not a boundary', '### What', '```']);
+    for (const eol of ['\n', '\r\n']) assert.deepEqual(prBody(card(fenced, undefined, eol), 'T1-A', true), { body: `${fenced.join('\n')}\n\n---\n${PASS}` }, `a fenced sample is text and stays whole, line end ${JSON.stringify(eol)}`);
     const full = sized(6000);
     assert.equal(full.join('\n').length, 6000);
     assert.deepEqual(prBody(card(full), 'T1-A', true), { body: `${full.join('\n')}\n\n---\n${PASS}` }, '6000 characters are within the limit');
@@ -76,6 +82,7 @@ describe('T0-PR-SUMMARY: prBody', () => {
       ['no summary line', HEAD_LINES.join('\n'), 'no PR summary section'],
       ['an indented summary line', card(LINES, undefined, '\n', '  ## PR summary'), 'no PR summary section'],
       ['a summary line with more text', card(LINES, undefined, '\n', '## PR summary notes'), 'no PR summary section'],
+      ...['~~~', '```'].map((f): [string, string, string] => [`only a summary in a ${f} fence`, `${HEAD_LINES.join('\n')}\n${example(f)}\n`, 'no PR summary section']),
       ['no Risk heading', card(LINES.filter((l) => l !== '### Risk')), 'the headings are not the nine in order'],
       ['no Docs heading', card(LINES.slice(0, -2)), 'the headings are not the nine in order'],
       ['no heading', card(['Text alone.']), 'the headings are not the nine in order'],
