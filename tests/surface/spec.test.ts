@@ -218,3 +218,29 @@ test('T0-SPEC-OPEN-MARKERS acceptance 1', () => {
   ];
   for (const [design, want] of cases) assert.deepEqual(problemsOf(design), want, design);
 });
+
+test('T0-SPEC-REQUIREMENT-LIST-FORMS acceptance 1', () => {
+  const list = 'R2. The service shall list each order.';
+  const undeclared = (id: string) => `requirement ${id} is not declared: write "${id}." before its text`;
+  const parsedOf = (lines: string, cites = '[R1]') => specOf([`${store}\n${lines}`], [`The order is stored. ${cites}`]);
+  const cases: Array<[string, string[], string[]]> = [
+    [`* ${list}`, ['R1', 'R2'], []],
+    [`+ ${list}`, ['R1', 'R2'], []],
+    [`1. ${list}`, ['R1', 'R2'], []],
+    [`10) ${list}`, ['R1', 'R2'], []],
+    [`  * ${list}\n   2. R3. The service shall delete each order.`, ['R1', 'R2', 'R3'], []],
+    ['+ R2. The service should respond quickly.', ['R1', 'R2'], ['R2: expected exactly one "shall", found 0', 'R2: vague wording: should', 'R2: does not match an EARS pattern (Ubiquitous / WHEN / WHILE / IF…THEN / WHERE)']],
+    ['* R1. The service shall list each order.', ['R1', 'R1'], ['requirement R1 is declared more than once']],
+    [`- ${list}\n* R3. The service shall delete each order.\n2) R4: The service shall keep each order.`, ['R1', 'R2', 'R3'], [undeclared('R4')]],
+    ['* R6, R7. Dropped.\n2. R8-R9. Dropped.\n+ See R2: below.', ['R1'], []],
+    [list, ['R1', 'R2'], []],
+    ['  R2: is kept apart from R1.', ['R1'], []],
+    ['-R2. The service shall list each order.\n*R3: The service shall keep each order.', ['R1', 'R2'], [undeclared('R3')]],
+  ];
+  for (const [lines, ids, want] of cases) {
+    const parsed = parsedOf(lines);
+    assert.deepEqual([parsed.requirements.map((r) => r.id), parsed.problems], [ids, want], lines);
+  }
+  for (const mark of ['*', '+', '1.', '1)', '  +']) assert.deepEqual(parsedOf(`${mark} R2: The service shall list each order.`).problems, [undeclared('R2')], mark);
+  assert.deepEqual(parsedOf(`1) ${list}`, '[R1] [R2]').problems, [], 'cited');
+});
