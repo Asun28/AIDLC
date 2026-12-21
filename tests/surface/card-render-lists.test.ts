@@ -80,3 +80,9 @@ test('T0-CARD-DOD-ROUNDTRIP acceptance 2: a dod_command the reader would return 
     assert.throws(() => renderCard({ ...base, dodCommand: cmd }), (err: Error) => err.message === 'renderCard: dod_command cannot be written to a card unchanged', JSON.stringify(cmd));
   }
 });
+
+test('T0-CARD-DOD-ROUNDTRIP non-goal: an empty dod_command is written empty, and the card reader rejects the card at its dod_command (R3 decision 2)', () => {
+  assert.ok(frontMatter({ ...base, dodCommand: '' }).includes('dod_command: '));
+  const r = parseCardText(renderCard({ ...base, dodCommand: '' }), 'D:/x/T1-A.md');
+  assert.ok('error' in r && r.findings.some((f) => f.sentinel === '[CARD-SCHEMA]' && f.message.startsWith('dod_command:')), JSON.stringify(r));
+});

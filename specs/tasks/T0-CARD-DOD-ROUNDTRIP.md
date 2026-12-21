@@ -124,7 +124,7 @@ Untrusted input: the command is compared with its read-back value and refused wh
 Secrets and personal data: the refusal message holds no part of the command.
 Dependency changes: Not applicable: none.
 ### Tests and review
-`tests/surface/card-render-lists.test.ts`: two new tests (five commands read back equal; six refused) and an updated `acceptance 4`.
+`tests/surface/card-render-lists.test.ts`: three new tests (five commands read back equal; six refused; an empty command written empty and rejected by the reader) and an updated `acceptance 4`.
 Failure cases: a comment, outer spaces, LF, CR and a trailing line feed are each refused; mutants M1 to M6 each fail.
 Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
 ### Risk
@@ -142,7 +142,7 @@ Card T0-CARD-DOD-ROUNDTRIP, goal g-20261221061503-cfd417, issue 1369.
 | 1 | RED 2f8a2337: `not ok 5 - T0-CARD-DOD-ROUNDTRIP acceptance 1: a one-line dod_command the reader can hold is written and read back byte for byte`, `Expected values to be strictly equal:` (line 73); GREEN: DoD | pass |
 | 2 | RED 2f8a2337: `not ok 6 - T0-CARD-DOD-ROUNDTRIP acceptance 2: a dod_command the reader would return changed is refused, and the error holds none of it`, `error: 'Missing expected exception: "node --test a.ts # note"'`; GREEN: DoD | pass |
 | 3 | RED 2f8a2337: `not ok 4 - acceptance 4: a card with plain values in every field renders the front matter main renders`, `Expected values to be strictly deep-equal:` (line 65); GREEN: DoD | pass |
-| 4 | DoD: tests `acceptance 1` to `3` and the other DoD files, no line changed | pass |
+| 4 | DoD: tests `acceptance 1` to `3` and the other DoD files, no line changed; R3 decision 2 F1: the empty-command test (M7, refusing an empty command, fails it) | pass |
 | 5 | `git diff origin/main -- src/artifacts/card.ts src/artifacts/frontmatter.ts` | reviewer |
 | 6 | `mutants.mjs`: M1, M3, M4, M5 fail acceptance 2; M2 fails acceptance 1 and 4; M6 fails acceptance 1 | pass |
 | 7 | `git diff origin/main -- changelog.d/`; DoD: changelog-fragments | pass |
