@@ -110,3 +110,57 @@ npm run typecheck && node --test tests/surface/outcome-usage.test.ts tests/surfa
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1056/`, on 0b02eb16 plus the prototype of T0-R3-ASTRA63-CONFIG: `price-rows.txt` (the page read), `price-red.txt`, `price-green.txt`, `price-dod.txt`, `price-mutants.txt` (P1 to P7, by `tools/price-mutants.mjs`), `price-proto.diff`, `price-numstat.txt`, `price-impact.txt`, `price-validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+`bench/outcome/prices.json` gains a `gpt-6.3-astra` row at the standard short-context rates of the vendor page, read 2026-12-21.
+### Why / Intent
+Issue 1056: R3 runs on `gpt-6.3-astra` from T0-R3-ASTRA63-CONFIG on, and the outcome benchmark had no price for it.
+### How / Behaviour
+One price row, its README sentence, the acceptance 7 assertions and a changelog fragment. No code changes.
+### System impact
+`priceOf` now prices a `gpt-6.3-astra` row; before, it returned null for it. No stored row changes.
+CLI/API/state compatibility: no command, option, exit code or stored record changes.
+Performance and resource lifetime: Not applicable: one more JSON key.
+Concurrency and locking: Not applicable: a static file.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: Not applicable: the rates are read once by hand from the vendor page.
+Secrets and personal data: Not applicable: none.
+Dependency changes: Not applicable: none.
+### Tests and review
+`tests/surface/outcome-usage.test.ts` acceptance 7 pins the eight model ids, the new row and its date.
+Failure cases: mutants P1 to P7 each fail acceptance 7.
+Evidence and verification limits: the DoD on this branch, Windows; CI runs the full suite and the build.
+### Risk
+Low: a wrong rate changes only benchmark cost estimates.
+Failure and detection: a rate the page does not state; acceptance 2 records the page read.
+Rollback and state recovery: revert the commit; no state is left behind.
+### Ownership
+Card T0-R3-ASTRA63-PRICE-EVIDENCE, goal g-20261221023905-09ff15, issue 1056.
+### Docs
+`bench/outcome/README.md` and `changelog.d/T0-R3-ASTRA63-PRICE-EVIDENCE.md`.
+
+## Attempt evidence
+Page read (item 2): https://developers.openai.com/api/docs/pricing, HTTP 200, 2026-12-21T02:40:14Z. Standard table, first row as rendered: `gpt-6.3-astra | Short $8.00 Long $16.00 | Short $40.00 Long $60.00 | Short $0.40 Long $0.80 | Short $10.00 Long $20.00 | Short $20.00 Long $40.00` (Input, Output, Cached input, 30m write, 12h write). The short values equal R1.
+
+R3 quote (item 7), from `.aidlc/evidence/g-20261221021303-2bd564/review/T0-SPEC-REQUIREMENT-LIST-FORMS/` of the main checkout, files `T0-SPEC-REQUIREMENT-LIST-FORMS.r3.1.d282966f.log` and `T0-SPEC-REQUIREMENT-LIST-FORMS.r3.1.d282966f.result.json`:
+- log line 1: `# review codex exit=0 timedOut=false durationMs=79301 outputSha256=3ebea150cb782a4ed73ecb47326e9feddaf22ce4c8b297bcda64f1e808474d76 outcome=pass runStatus=success`
+- log line 14 (stderr): `model: gpt-6.3-astra`
+- envelope: `invocationId` `r3:T0-SPEC-REQUIREMENT-LIST-FORMS.r3.1.d282966f`, `candidateSha` `862c059a1febaf39cc31f8449bed354de4cb3f71`, `outcome` `pass`.
+
+RED (item 4) on f9bdfcdd, test only, base ee289de5, raw TAP excerpt:
+```
+not ok 1 - T1-OUTCOME-USAGE acceptance 7: priceOf returns the list-price cost of a row [...]
+    -   'gpt-6.3-astra'
+  operator: 'deepStrictEqual'
+    TestContext.<anonymous> (file:///D:/wt/AIDLC/T0-R3-ASTRA63-PRICE-EVIDENCE/tests/surface/outcome-usage.test.ts:223:10)
+# pass 0
+# fail 1
+```
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 6 | the DoD: typecheck clean (`check:tree` 476 pass), 15 tests, 15 pass, 0 fail | pass |
+| 5 | P1 to P7 each alone fail acceptance 7 only (exit 1) | pass |
+| guards | none added: a data row, a README sentence and test assertions | n/a |
