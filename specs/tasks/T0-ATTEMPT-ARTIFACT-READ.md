@@ -1,7 +1,7 @@
 ---
 id: T0-ATTEMPT-ARTIFACT-READ
 title: "`readAttemptArtifact` returns the text of an attempt artifact only for the same identity, role, candidate, reference and bytes (issue 1392, card 2 of 2)"
-status: todo
+status: merged
 branch: T0-ATTEMPT-ARTIFACT-READ
 worktree: D:\wt\AIDLC\T0-ATTEMPT-ARTIFACT-READ
 allow_paths:
@@ -87,41 +87,3 @@ npm run typecheck && node --test tests/infra/attempt-artifacts.test.ts tests/sur
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1392/`: `red-read.txt` (excerpt) and `red-read-full.txt`, `red-read-stand-in.ts`, `green-read.txt`, `dod-read.txt`, `mutants-read.txt` (by `mutants.mjs`), `proto-read.diff`, `numstat-read.txt`, `impact-read.txt`, `validate-read.txt`.
-
-## PR summary
-### What
-New `readAttemptArtifact` returns the text of an attempt artifact only for the same identity, role, candidate, reference and bytes. No caller uses it yet.
-### Why / Intent
-Issue 1392, card 2 of 2. A reader must not get text from a reference of another attempt, role or candidate, or from a changed file.
-### How / Behaviour
-A private `expected` gives the reference fields of an identity and candidate; `writeAttemptArtifact` and the read both use it. The read compares `id`, `kind`, `path` and `candidateDigest` first, reads the derived path, and checks the SHA-256 of the bytes.
-### System impact
-CLI/API/state compatibility: one new export; no command, record or manifest changes.
-Performance and resource lifetime: one file read for each call; no process.
-Concurrency and locking: Not applicable: a file changed during the read fails the digest check.
-### Security
-Permissions and trust boundaries: reads only the path built from checked ids, never a path the reference holds.
-Untrusted input: a reference that differs from the expected fields is refused before any file read.
-Secrets and personal data: Not applicable: nothing is logged.
-Dependency changes: Not applicable: none.
-### Tests and review
-`tests/infra/attempt-artifacts.test.ts` acceptance 1 reads two attempts back and refuses 3 identities, 4 altered references, an LF rewrite and a removed file.
-Failure cases: 7 mutants each fail that test.
-Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
-### Risk
-Low: a new read with no caller; the write keeps its tests.
-Failure and detection: a refused read throws an error that names the reason; a missing file throws `ENOENT`.
-Rollback and state recovery: revert the commit; no state is left.
-### Ownership
-Card T0-ATTEMPT-ARTIFACT-READ, goal g-20261221090133-74ff84, issue 1392.
-### Docs
-`docs/ARCHITECTURE.md` (module map, `src/state/`), `changelog.d/T0-ATTEMPT-ARTIFACT-READ.md`.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | RED ed6d5deb: `not ok 3 - T0-ATTEMPT-ARTIFACT-READ acceptance 1: a read returns the text of each attempt for its own identity, role, candidate, reference and bytes, and refuses any other [R1] [R2] [R3]`, `Expected values to be strictly deep-equal:`; GREEN: DoD | pass |
-| 2 | DoD: FILES acceptance 1 and 2, test lines unchanged; `expected` in the diff | pass |
-| 3 | Mutants N1 to N7 each fail READ acceptance 1. Guard sweep: the four field comparisons, the digest check and the `expected` call are N1 to N6; the read of the derived path is N7 | pass |
-| 4 | `git diff origin/main` of `docs/`, `changelog.d/`; DoD: changelog-fragments | reviewer |
-| 5 | DoD: `npm run typecheck`, `check:tree` included; export-importers passes | pass |
