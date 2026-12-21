@@ -1,7 +1,7 @@
 ---
 id: T0-SPEC-OPEN-MARKERS
 title: "`aidlc spec validate` fails a spec with `TODO:`, `FIXME:` or another open marker before a colon, and exempts only a complete nonblank `[TBD: ...]` (issue 1314)"
-status: todo
+status: merged
 branch: T0-SPEC-OPEN-MARKERS
 worktree: D:\wt\AIDLC\T0-SPEC-OPEN-MARKERS
 allow_paths:
@@ -109,45 +109,3 @@ npm run typecheck && node --test tests/surface/spec.test.ts tests/surface/change
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1314/`, on 4098683f plus `issue-1311/chain-1309-1311.diff` and the two prototypes before it: `red.txt` (by `issue-1312/red.mjs`), `green.txt`, `dod.txt`, `mutants.txt` (by `issue-1312/mutants.mjs` over `mutants-list.mjs`), `equivalent.txt` (over `equivalent-list.mjs`), `validate.txt` and `proto.diff`. `issue-1312/repro.txt` and `issue-1312/repo-specs.txt` cover all three cards.
-
-## PR summary
-### What
-`aidlc spec validate` now fails a spec with `TODO:`, `FIXME:`, `TBD:` or `XXX:` before a colon. Only a complete, nonblank `[TBD: ...]` on one line counts as a closed question.
-### Why / Intent
-Issue 1314: the marker search exempted every marker before a colon. So `TODO:`, an unclosed `[TBD:` and a blank `[TBD: ]` all passed.
-### How / Behaviour
-`parseSpec` replaces each closed question with a line break. Then it searches the rest for a marker word, with no colon exemption. A blank, unclosed, wrapped or nested span stays, so its `TBD` is found.
-### System impact
-A spec with an open marker before a colon now fails validation. No spec under `specs/` and no installed template gets the new problem.
-CLI/API/state compatibility: no command, option, exit code or stored record changes; only the problem list of `spec validate` grows.
-Performance and resource lifetime: one more linear regular expression pass over the body; no process, file or lock.
-Concurrency and locking: Not applicable: a pure function.
-### Security
-Permissions and trust boundaries: Not applicable: no new path.
-Untrusted input: spec text. The new expression has one negated character class and no nested quantifier.
-Secrets and personal data: Not applicable: the problem text is fixed.
-Dependency changes: Not applicable: none.
-### Tests and review
-`tests/surface/spec.test.ts` adds acceptance 1: each Test cases row gets exactly its problems.
-Failure cases: bare, colon, unclosed, beside, blank, wrapped (LF, CR, U+2028, U+2029), nested and adjacent fail; closed, two closed and lowercase `todo:` pass.
-Evidence and verification limits: the DoD on this branch, Windows; CI runs the full suite and the build.
-### Risk
-Low: only a spec with a marker before a colon or a malformed question changes result.
-Failure and detection: a wrong match shows as an extra or missing open-marker problem.
-Rollback and state recovery: revert the commit; no state is left behind.
-### Ownership
-Card T0-SPEC-OPEN-MARKERS, goal g-20261221003845-ad6fa4, issue 1314.
-### Docs
-`changelog.d/T0-SPEC-OPEN-MARKERS.md` only; `templates/specs/README.md:8` already asks for a closed `[TBD: question]`.
-
-## Attempt evidence
-RED on ad508695 (test only, base 6128bb1e): acceptance 1 fails at row `todo colon` (expected `open`, actual none), not at load; 14 existing tests pass.
-R3 decision 1 (block): a span crossed CR, U+2028 or U+2029. Repair: the span excludes all four line terminators; three wrapped rows added.
-Second R3 pass (block): no row held a lowercase marker. Repair: row `todo: choose the queue` expects no problem.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2, 4, 5 | the DoD: typecheck clean, 19 tests, 19 pass, 0 fail | pass |
-| 3 | M1-M8, each alone, fail acceptance 1 at the row named; R3 repair mutants M9-M11 (CR, U+2028, U+2029 allowed in a span) fail the matching wrapped row, and M12 (case-insensitive search) fails the lowercase row | pass |
-
-Guard sweep: the colon exemption (M1), the blank check (M2), the removal (M3), the line break (M4), the line limit (M5, M9-M11), the `[` limit (M6), the closing `]` (M7), the `g` flag (M8), the letter case (M12); each loosened form fails acceptance 1. `equivalent:` a space for the line break, as no marker word holds white space; `+` for `*` in the span, as an empty `[TBD:]` stays for the search either way.
