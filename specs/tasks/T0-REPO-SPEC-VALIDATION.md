@@ -1,7 +1,7 @@
 ---
 id: T0-REPO-SPEC-VALIDATION
 title: "The test suite and the docs workflow fail when a top-level spec gains or loses an `aidlc spec validate` problem against a reviewed baseline (issue 1322)"
-status: todo
+status: merged
 branch: T0-REPO-SPEC-VALIDATION
 worktree: D:\wt\AIDLC\T0-REPO-SPEC-VALIDATION
 allow_paths:
@@ -140,44 +140,3 @@ npm run typecheck && node --test tests/surface/repository-specs.test.ts tests/su
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1322/card2/`, on a80c979d plus the prototypes `issue-1312/proto.diff`, `issue-1313/proto.diff`, `issue-1314/proto.diff`, `issue-1326/card1-proto.diff` and `issue-1322/proto.diff`: `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `stack-vs-main.txt` (by `issue-1326/repo-specs.ts`), `gen-baseline.ts`, `validate.txt`, `impact.txt`, `numstat.txt` and `proto.diff`.
-
-## Attempt evidence
-RED 716f7f07: acceptance 1 fails at its `deepEqual` with 49 `+` lines; the four citation-fix tests pass. Guard sweep: C1-C8 of item 3.
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `node --test tests/surface/repository-specs.test.ts` on 2995fc10 | pass, 5 of 5 |
-| 2 | Reviewed baseline block written byte for byte on base d5b2d470; equals `spec validate` output there | pass |
-| 3 | drafter `mutants.mjs` on 2995fc10: S1-S9 and C1-C8 | each row as named; all 8 code mutants killed |
-| 4 | `node --test tests/surface/ci-facts.test.ts`; new last step of the `docs` job | pass |
-| 5 | `ci.yml` `pull_request` runs `npm test`; `test` script runs `tests/**/*.test.ts` | reviewer |
-| 6 | `node --test tests/surface/changelog-fragments.test.ts` | pass |
-| 7 | `npm run typecheck`, `check:tree` included | pass, 481 of 481 |
-
-## PR summary
-### What
-A new test compares the `spec validate` problems of each top-level spec with a reviewed baseline. CI and the docs workflow run it.
-### Why / Intent
-Issue 1322: spec problems grew with no check. Repairing all 49 legacy problems now was not taken; each repair is separate work.
-### How / Behaviour
-The test runs `parseSpec` on each `specs/*.md` except `README.md` and `_SPEC-TEMPLATE.md`. One `deepEqual` compares sorted `specs/<file>.md: <problem>` lines with `tests/surface/repository-specs-baseline.json`.
-### System impact
-CLI/API/state compatibility: Not applicable: only tests, a workflow step and a script list change.
-Performance and resource lifetime: the test reads 34 small files once; it starts no process.
-Concurrency and locking: Not applicable: the test only reads files.
-### Security
-Permissions and trust boundaries: Not applicable: no new runtime path.
-Untrusted input: the test reads repository files only.
-Secrets and personal data: none reach logs or records.
-Dependency changes: none.
-### Tests and review
-`repository-specs.test.ts` gains acceptance 1. A `+` line is a new problem; a `-` line is a stale baseline entry.
-Failure cases: the card's Mutants tables, nine inputs and eight code mutants, all give the named result.
-Evidence and verification limits: the DoD passed on Windows, Node 22. CI runs the full suite.
-### Risk
-Low: test and workflow only.
-Failure and detection: a spec change without a baseline change fails `npm test` with the changed lines.
-Rollback and state recovery: revert the commit; no state remains.
-### Ownership
-Card T0-REPO-SPEC-VALIDATION, issue 1322 part 2 of 2.
-### Docs
-The changelog fragment and the header comment of `docs-check.yml`.
