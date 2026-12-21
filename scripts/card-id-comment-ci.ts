@@ -1,1 +1,24 @@
-// Card T0-CARD-ID-COMMENT-CI (issue 1385): RED stand-in; it finds nothing and exits 0.
+// Card T0-CARD-ID-COMMENT-CI (issue 1385): in a checkout of HEAD and its first parent, prints `<file>:<line>: <id>` for each reference
+// that HEAD adds to a comment of a `src/**/*.ts` file, on a line of the zero-context diff, and exits 1 on one; a git error exits 2.
+import { execFileSync } from 'node:child_process';
+import { findCardIdComments } from './card-id-comments.ts';
+
+const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30, stdio: 'pipe' });
+try {
+  const found: string[] = [];
+  // Records `:<mode> <mode> <old blob> <new blob> <status>`, then the path, or the old and the new path of a rename; -z keeps paths as stored.
+  const fields = git('diff', '-z', '--raw', '--no-abbrev', '-M', '--diff-filter=AMR', git('rev-parse', '--verify', '--end-of-options', 'HEAD^1^{commit}').trim(), 'HEAD').split('\0');
+  for (let i = 0; i + 1 < fields.length;) {
+    const [, , from, to, status] = fields[i]!.split(' ') as [string, string, string, string, string];
+    const file = fields[(i += status.startsWith('R') ? 3 : 2) - 1]!;
+    if (!file.startsWith('src/') || !file.endsWith('.ts')) continue; // a path may hold any character but NUL
+    const hunks = /^0+$/.test(from) ? null : git('diff', '-U0', '--no-color', '--no-ext-diff', from, to).matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm);
+    const added = hunks && new Set([...hunks].flatMap(([, start, count = '1']) => Array.from({ length: Number(count) }, (_, n) => Number(start) + n)));
+    for (const { line, id } of findCardIdComments(git('cat-file', 'blob', to))) if (!added || added.has(line)) found.push(`${file}:${line}: ${id}\n`);
+  }
+  process.stdout.write(found.join(''));
+  process.exitCode = found.length > 0 ? 1 : 0;
+} catch (error) {
+  process.stderr.write(`card-id comment check error: ${(error as Error).message}\n`);
+  process.exitCode = 2;
+}

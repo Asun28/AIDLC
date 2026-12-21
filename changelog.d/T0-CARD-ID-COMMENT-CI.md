@@ -1,0 +1,1 @@
+- T0-CARD-ID-COMMENT-CI: `scripts/card-id-comment-ci.ts` prints the file, line and id of each card, requirement or acceptance reference that HEAD adds to a comment of a `src/**/*.ts` file against its first parent, and exits 1 on one and 2 on a git error.
