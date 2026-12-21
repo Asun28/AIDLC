@@ -13,6 +13,7 @@ import { parseIntent } from '../../src/artifacts/intent.ts';
 import { templatesDir } from '../../src/scaffold/init.ts';
 import { cardFamily } from '../infra/card-family.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -20,6 +21,53 @@ const tpl = path.join(root, 'templates');
 
 /** Plan v5 §4: measured full-file caps for the five lazy modules (R40-R45, Q14). */
 const CAPS: Record<string, number> = { 'SKILL.md': 4500, 'card-loop.md': 6500, 'arc.md': 4500, 'release.md': 4500, 'migrate.md': 3000 };
+/** Markdown outside the supported subset of the aidlc-loop skill files, by line (card T0-LOOP-COMMAND-VALIDATION, R5): each a pattern and the rule it breaks. */
+const UNSUPPORTED: [RegExp, string][] = [[/``/, 'S1'], [/\\`/, 'S2'], [/~~~|\t| {4}/, 'S3'], [/^\s*(?:(?:[-*+]|\d+[.)])\s+)*(?:>|<(?:[!?/]|[A-Za-z][A-Za-z0-9-]*(?:[\s>/]|$)))/, 'S4'], [/\]:/, 'S5']];
+/** A heading line: `#` after white space and list markers. A block start: blank, a list item, a heading or a break line. */
+const HEADING = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*#/;
+const BLOCK = /^\s*(?:$|(?:[-*+]|\d+[.)])(?:\s|$)|#|[-*_=][-*_=\s]*$)/;
+/** Each code span of `text` that starts with `aidlc ` (R1), its white space collapsed: the backticks of each block pair in order. Fails at the first break of the subset, naming `file:line: S<n>` (R5). */
+function aidlcSpans(file: string, text: string): string[] {
+  const lines = text.split(/\r\n|\r|\n/), spans: string[] = [], fail = (n: number, rule: string) => assert.fail(`${file}:${n}: ${rule}`);
+  const table = new Set<number>();
+  lines.forEach((l, i) => { if (/^[ |:-]*$/.test(l) && l.includes('-')) for (let j = i - 1; j <= i || (j < lines.length && !/^ *$|^(?:- |1\. )\S/.test(lines[j]!)); j++) table.add(j); });
+  let open = 0, span = '';
+  lines.forEach((line, i) => {
+    for (const [re, rule] of UNSUPPORTED) if (re.test(line)) fail(i + 1, rule);
+    if (table.has(i) && line.includes('`')) fail(i + 1, 'S8');
+    if (open && BLOCK.test(line)) fail(open, 'S7');
+    line.split('`').forEach((part, k) => {
+      if (k && open) { if (/^\s|\s$/.test(span)) fail(open, 'S6'); spans.push(span); open = 0; }
+      else if (k) [open, span] = [i + 1, ''];
+      if (open) span += (k ? '' : '\n') + part;
+      else if (/\]\(|:\/\/|www\.|<(?![\w -]+>)/.test(part)) fail(i + 1, 'S5');
+    });
+    if (open && HEADING.test(line)) fail(open, 'S7');
+  });
+  if (open) fail(open, 'S7');
+  return spans.filter((s) => /^aidlc\s/.test(s)).map((s) => s.replace(/\s+/g, ' '));
+}
+const helped = new Map<string, string[]>();
+/** The command names, each alias apart, that the help of `aidlc <words>` lists under `Commands:`; none for a leaf command. */
+async function commandsOf(words: string[]): Promise<string[]> {
+  if (!helped.has(words.join(' '))) {
+    const help = await runCliInProcess([...words, '--help'], { cwd: root });
+    assert.equal(help.status, 0, help.stderr);
+    const list = /\nCommands:\n([\s\S]*?)(?:\n\n|$)/.exec(help.stdout)?.[1] ?? '';
+    helped.set(words.join(' '), [...list.matchAll(/^ {2}(\S+)/gm)].flatMap((m) => m[1]!.split('|')));
+  }
+  return helped.get(words.join(' '))!;
+}
+/** The words of `span` after `aidlc` through the first that names no registered command, read up to a leaf command; undefined when all are registered. */
+async function unregistered(span: string): Promise<string | undefined> {
+  const words = span.split(' ').slice(1);
+  for (let i = 0; i < words.length; i++) {
+    const names = await commandsOf(words.slice(0, i));
+    if (!names.length) return undefined;
+    if (!names.includes(words[i]!)) return words.slice(0, i + 1).join(' ');
+  }
+  return undefined;
+}
 
 describe('templates (Q14 packaging)', () => {
   test('templatesDir resolves to the repository templates', () => {
@@ -62,6 +110,31 @@ describe('templates (Q14 packaging)', () => {
       assert.ok(read('arc.md').includes('- Tier S / scaffold-core cards use `aidlc card next <id>` under the same shared admission; missing capabilities block.'), `${dir}: arc.md Tier S`);
       for (const name of Object.keys(CAPS)) assert.deepEqual([...read(name).matchAll(/task-loop|aidlc card ship/g)].map((m) => m[0]), [], `${dir}: ${name}`);
     }
+  });
+
+  test('T0-LOOP-COMMAND-VALIDATION acceptance 1: every aidlc command path of the five aidlc-loop skill files, both copies, is registered [R1] [R2]', async () => {
+    for (const dir of [path.join(tpl, 'claude'), path.join(root, '.claude')]) {
+      for (const name of Object.keys(CAPS)) {
+        const file = path.join(dir, 'skills', 'aidlc-loop', name);
+        const spans = aidlcSpans(path.relative(root, file), readFileSync(file, 'utf8'));
+        assert.ok(spans.length > 0, `${dir}: ${name} names an aidlc command`);
+        for (const span of spans) assert.equal(await unregistered(span), undefined, `${dir}: ${name}: \`${span}\``);
+      }
+    }
+  });
+
+  test('T0-LOOP-COMMAND-VALIDATION acceptance 2: the check joins a wrapped span, reads an alias, stops at a leaf and names an invented command or subcommand [R1] [R2] [R3]', async () => {
+    for (const [text, want] of [['`aidlc op\n  intent` beside `aidlc.ops.json`, `aidlc` and `git status`', ['aidlc op intent']], ['`aidlc\nnext`', ['aidlc next']], ['| a |\n|---|\n- `aidlc next`\n\n| b |\n|---|\n\n`aidlc doctor`', ['aidlc next', 'aidlc doctor']],
+      ['- `aidlc next` and\n  `aidlc\nreview r3`, F<n> [x]\n\n## `aidlc doctor`\n| a |\n|---|\nb\n1. `aidlc goal\n<a|b>`', ['aidlc next', 'aidlc review r3', 'aidlc doctor', 'aidlc goal <a|b>']]] as const) assert.deepEqual(aidlcSpans('t', text), want, text);
+    // Outside the subset (R5 to R9), the R3 decision 1 to 4 examples included, the check fails at the line and reads no span.
+    for (const [text, at] of [['`aidlc next`\n```sh', '2: S1'], ['``echo `aidlc doctors` ``', '1: S1'], ['`aidlc next`\n\n\\`literal', '3: S2'], ['~~~\n`aidlc doctors`', '1: S3'], ['    `a`', '1: S3'], ['\t`a`', '1: S3'],
+      ['> `a`', '1: S4'], ['- <div>', '1: S4'], ['<a b="`a`">', '1: S4'], ['<!-- `a` -->', '1: S4'], ['<?x', '1: S4'], ['</p>', '1: S4'], ['<br/>', '1: S4'], ['<p', '1: S4'],
+      ['[a](b`a`)', '1: S5'], ['[a]: b `a`', '1: S5'], ['[x `a]: /u\nb`aidlc doctors`c`', '1: S5'], ['[x `aidlc doctors ]: /u\nx`', '1: S5'], ['http://x`a`', '1: S5'], ['www.x`a`', '1: S5'], ['a <b="`a`">', '1: S5'], ['Use <> beside `aidlc next`', '1: S5'], ['` aidlc doctors`', '1: S6'], ['`aidlc doctors `', '1: S6'],
+      ['`aidlc next`\n\nUnmatched ` text\n\n`aidlc doctors`', '3: S7'], ['- `x\n- `a`', '1: S7'], ['`x\n1. `a`', '1: S7'], ['`x\n# `a`', '1: S7'], ['# `x\n` `a`', '1: S7'], ['`x\n***\n` `a`', '1: S7'], ['- # `aidlc\n  doctors`', '1: S7'], ['- # `x\n  y`aidlc doctors`z`', '1: S7'], ['`aidlc doctors', '1: S7'],
+      ['a | `a`\n--|--', '1: S8'], ['| a |\n|---|\n| `a` |', '3: S8'], ['| a |\n|---|\nb `a`', '3: S8'], ['| h |\n|---|\n#x `aidlc\ndoctors`', '3: S8'], ['| h |\n:---:\n`aidlc\ndoctors`', '3: S8'], ['a\r> `aidlc doctors`', '2: S4']] as const) assert.throws(() => aidlcSpans('t', text), { message: `t:${at}` }, text);
+    for (const span of ['aidlc op intent', 'aidlc card ship <id>', 'aidlc next --goal <id>', 'aidlc review r3 status']) assert.equal(await unregistered(span), undefined, span);
+    // `directive` begins a wrapped description line of the top-level help, never a command entry.
+    for (const [span, named] of [['aidlc task-loop <id>', 'task-loop'], ['aidlc card launch <id>', 'card launch'], ['aidlc directive', 'directive']] as const) assert.equal(await unregistered(span), named, span);
   });
 
   test('agents carry name/description/tools frontmatter and the reviewer is read-only', () => {
