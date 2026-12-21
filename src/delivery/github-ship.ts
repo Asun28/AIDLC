@@ -25,6 +25,7 @@ import { classifyShipOutput, encodeUntrusted, formatMergeToken, mergeTokenPath, 
 import { PrInfo, type ShipMode, type Verdict } from '../core/types.ts';
 import { cardWorktreePath } from './worktree.ts';
 import { scalar, splitFrontMatter } from '../artifacts/frontmatter.ts';
+import { lineKinds } from '../artifacts/run-records.ts';
 import { DEFAULT_CARDS_DIR, DEFAULT_CI_POLL_MS, DEFAULT_CI_TIMEOUT_MS } from '../config.ts';
 
 /**
@@ -260,7 +261,7 @@ const PR_SUMMARY_MAX = 6000;
 /**
  * The text of a new pull request (card T0-PR-SUMMARY): the `## PR summary` section of the card file, which the author
  * writes for a person, then a rule and one line that names the card and the formal review. The section runs from the
- * first line that reads `## PR summary` (trailing white space ignored) to the next line that starts with `# ` or `## `.
+ * first line outside a fence that reads `## PR summary` (trailing white space ignored) to the next level 1 or 2 heading outside one.
  * Any other text gets the fixed line and the first reason that applies; with no `@` in the text GitHub notifies no account.
  * Both lines name `<cardsDir>/<cardId>.md`, `cardsDir` as given and `specs/tasks` when undefined (card T0-PR-SUMMARY-CARDS-DIR).
  */
@@ -269,13 +270,21 @@ export function prBody(cardText: string | undefined, cardId: string, reviewed: b
   const fixed = (reason: string) => ({ body: `Closed loop: worktree + TDD + independent review. DoD in ${card}.`, reason });
   if (cardText === undefined) return fixed('no card file');
   const text = cardText.replace(/\r\n/g, '\n').split('\n');
-  const start = text.findIndex((l) => l.trimEnd() === '## PR summary');
+  const kinds = text.map(lineKinds());
+  const start = text.findIndex((l, i) => kinds[i] === 'heading' && l.trimEnd() === '## PR summary');
   if (start < 0) return fixed('no PR summary section');
   const after = text.slice(start + 1);
-  const end = after.findIndex((l) => /^##? /.test(l));
+  const end = after.findIndex((_, i) => kinds[start + 1 + i] === 'heading');
   const summary = (end < 0 ? after : after.slice(0, end)).join('\n').trim();
-  const lines = summary.split('\n');
-  const heads = lines.flatMap((l, i) => (l.startsWith('### ') ? [i] : []));
+  return prSummaryBody(summary, card, reviewed);
+}
+
+/** The text and reason of `prBody` for a whole summary, checked as given: no extraction, line-end change or trimming. A `### ` line in a fenced code block is no heading (card T0-PR-SUMMARY-FENCES). */
+export function prSummaryBody(summary: string, card: string, reviewed: boolean): { body: string; reason?: string } {
+  const fixed = (reason: string) => ({ body: `Closed loop: worktree + TDD + independent review. DoD in ${card}.`, reason });
+  const lines = summary.split(/\r?\n/);
+  const inner = lines.map(lineKinds());
+  const heads = lines.flatMap((l, i) => (inner[i] !== 'fence' && l.startsWith('### ') ? [i] : []));
   if (heads.length !== PR_SUMMARY_HEADINGS.length || heads.some((at, n) => lines[at]!.trimEnd() !== PR_SUMMARY_HEADINGS[n])) return fixed('the headings are not the nine in order');
   if (heads.some((at, n) => lines.slice(at + 1, heads[n + 1]).every((l) => l.trim() === ''))) return fixed('no text under a heading');
   if (summary.length > PR_SUMMARY_MAX) return fixed(`over ${PR_SUMMARY_MAX} characters`);
