@@ -135,3 +135,47 @@ npm run typecheck && node --test tests/surface/templates.test.ts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1290/`, Windows 11, Node 22.23.1: `red-2.txt`, `green-2.txt`, `dod-2.txt`, `mutants-2.txt` (script `s/mutants-2.sh`), `validate-2.txt`, prototype `proto-2.diff` on top of `proto-1.diff`, Codex round answers `answer-2-<n>.txt`. Amendment, in `_local/orch-2026-12-19/issue-1290-amend/`: prototype `proto.diff` on fa0ecaba, `proto-dod.txt`, `proto-mutants.txt`, `validate.txt`, Codex round answers `answer-<n>.txt`.
+
+## PR summary
+### What
+`tests/surface/templates.test.ts` fails when an aidlc-loop skill file names an `aidlc` command path that the CLI does not register. Example: a span `aidlc task-loop <id>` fails with `task-loop`. It also fails with `<file>:<line>: S<n>` on Markdown outside the supported subset.
+### Why / Intent
+Issue 1290: the skill named `task-loop`, and no test caught it. A handwritten command list would drift from the CLI. A Markdown parser was not added; the owner chose a fixed subset after four R3 decisions.
+### How / Behaviour
+How it works: `aidlcSpans` checks each line against rules S1 to S8, then pairs the backticks in order. `commandsOf` reads the `Commands:` list of `aidlc <words> --help` in process. `unregistered` walks the words to the first leaf command.
+### System impact
+CLI/API/state compatibility: Not applicable: a test changes, and no command, option or record.
+Performance and resource lifetime: one in-process help call for each command path, cached; no process starts.
+Concurrency and locking: Not applicable: each help call runs in the test process and writes no state.
+### Security
+Permissions and trust boundaries: unchanged.
+Untrusted input: Not applicable: the test reads repository files only.
+Secrets and personal data: none.
+Dependency changes: none.
+### Tests and review
+Acceptance 1 checks the ten skill files. Acceptance 2 checks the card's test cases, each subset rule included.
+Failure cases: each of 46 mutant forms, V1 to V20, applied alone fails a named test.
+Evidence and verification limits: the DoD ran on Windows with Node 22. CI runs the full suite and the build.
+### Risk
+Low: test only. A skill file edit must stay in the subset and name registered commands.
+Failure and detection: acceptance 1 names the file and the span, or the file, the line and the rule.
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-LOOP-COMMAND-VALIDATION, goal g-20261220180938-55ed2f, issue 1290.
+### Docs
+Not applicable: no loop behaviour changes, so no changelog fragment (non_goals).
+
+## Attempt evidence
+RED of the amendment on 3b640eb5: acceptance 2 fails at its first subset case (`Missing expected exception`, expected `t:2: S1`). GREEN on 8ff6d5fb. Evidence: `_local/lanes/T0-LOOP-COMMAND-VALIDATION/red5.txt`, `green5.txt`, `mutants5.txt` (script `mutants5.sh`).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `templates.test.ts` acceptance 1 | pass |
+| 2 | acceptance 2; RED 5f2d68cb and 3b640eb5 | pass |
+| 3 | `mutants5.txt`: V1 to V20, 46 forms, each alone | each fails the named test |
+| 4 | names come only from `runCliInProcess` help | R3 |
+| 5 | the other 104 tests, no line changed | pass |
+| 6 | `npm run typecheck`, `check:tree` included | pass |
+| 7 | the diff: opener scan gone, `commandsOf` and `unregistered` unchanged | R3 |
+
+Guard sweep: each guard of the subset reader is a mutant form of V11 to V20; each fails acceptance 2. Equivalent: the help status assertion (every call names listed commands) and the cache (speed only).
