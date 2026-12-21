@@ -40,7 +40,7 @@ function aidlcSpans(file: string, text: string): string[] {
       if (k && open) { if (/^\s|\s$/.test(span)) fail(open, 'S6'); spans.push(span); open = 0; }
       else if (k) [open, span] = [i + 1, ''];
       if (open) span += (k ? '' : '\n') + part;
-      else if (/\]\(|:\/\/|www\.|<(?![\w -]*>)/.test(part)) fail(i + 1, 'S5');
+      else if (/\]\(|:\/\/|www\.|<(?![\w -]+>)/.test(part)) fail(i + 1, 'S5');
     });
     if (open && HEADING.test(line)) fail(open, 'S7');
   });
