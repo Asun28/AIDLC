@@ -154,7 +154,7 @@ Secrets and personal data: none.
 Dependency changes: none.
 ### Tests and review
 Acceptance 1 checks the ten skill files. Acceptance 2 checks the card's test cases, each subset rule included.
-Failure cases: each of 46 mutant forms, V1 to V20, applied alone fails a named test.
+Failure cases: each of 47 mutant forms, V1 to V20, applied alone fails a named test.
 Evidence and verification limits: the DoD ran on Windows with Node 22. CI runs the full suite and the build.
 ### Risk
 Low: test only. A skill file edit must stay in the subset and name registered commands.
@@ -166,13 +166,13 @@ Card T0-LOOP-COMMAND-VALIDATION, goal g-20261220180938-55ed2f, issue 1290.
 Not applicable: no loop behaviour changes, so no changelog fragment (non_goals).
 
 ## Attempt evidence
-RED of the amendment on 3b640eb5: acceptance 2 fails at its first subset case (`Missing expected exception`, expected `t:2: S1`). GREEN on 8ff6d5fb. Evidence: `_local/lanes/T0-LOOP-COMMAND-VALIDATION/red5.txt`, `green5.txt`, `mutants5.txt` (script `mutants5.sh`).
+RED of the amendment on 3b640eb5: acceptance 2 fails at its first subset case (`Missing expected exception`, expected `t:2: S1`). GREEN on 8ff6d5fb. R3 decision 5 found that S5 accepted an empty `<>`: RED 0776f497, fix bcff3c40. Evidence: `_local/lanes/T0-LOOP-COMMAND-VALIDATION/red5.txt`, `red6.txt`, `green6.txt`, `mutants6.txt` (script `mutants6.sh`).
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `templates.test.ts` acceptance 1 | pass |
-| 2 | acceptance 2; RED 5f2d68cb and 3b640eb5 | pass |
-| 3 | `mutants5.txt`: V1 to V20, 46 forms, each alone | each fails the named test |
+| 2 | acceptance 2; RED 5f2d68cb, 3b640eb5 and 0776f497 | pass |
+| 3 | `mutants6.txt`: V1 to V20, 47 forms, each alone | each fails the named test |
 | 4 | names come only from `runCliInProcess` help | R3 |
 | 5 | the other 104 tests, no line changed | pass |
 | 6 | `npm run typecheck`, `check:tree` included | pass |
