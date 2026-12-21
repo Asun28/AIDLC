@@ -79,3 +79,43 @@ npm run typecheck && node --test tests/surface/templates.test.ts tests/surface/c
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-468/`, on 561e9e2b: `proto.diff`, `numstat.txt`, `dod.txt`, `mutants.txt`, `mutants-lane-check.txt`, `merge/`, `impact.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+A Conventions bullet of `CLAUDE.md` asks each card to name replaced code and its removal or retention in its acceptance list.
+### Why / Intent
+Issue 468: PR 470 kept `createIssue` as a wrapper, and only PR 789 found and removed it. Downstream repositories do not get the line.
+### How / Behaviour
+The bullet above the new line is rewrapped word for word from 8 lines to 7. `CLAUDE.md` keeps 198 lines, below the bound of 199.
+### System impact
+CLI/API/state compatibility: Not applicable: text only.
+Performance and resource lifetime: Not applicable: no code changes.
+Concurrency and locking: Not applicable: no code changes.
+### Security
+Permissions and trust boundaries: Not applicable: text only.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none written.
+Dependency changes: none.
+### Tests and review
+No test changes; the reviewer checks the new line against the diff.
+Failure cases: seven mutants of the card's Mutants table give the results the table names.
+Evidence and verification limits: DoD exit 0 on Windows. The full suite runs in CI.
+### Risk
+Low: one line of guidance and a rewrap.
+Failure and detection: a longer file fails `claude-md-dupes.test.ts`; a changed word shows in `git diff -w --word-diff`.
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-REPLACED-CODE-ACCEPTANCE, goal g-20261221021952-983f16, issue 468.
+### Docs
+`CLAUDE.md` and `changelog.d/T0-REPLACED-CODE-ACCEPTANCE.md`; `templates/CLAUDE.aidlc.md` stays unchanged.
+
+## Attempt evidence
+`tdd: false`; the mutants replace RED. Guard sweep: the change adds no guard, only text. Mutant log: `_local/lanes/T0-REPLACED-CODE-ACCEPTANCE/mutants.txt`.
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `npm run typecheck` with `check:tree` | pass, 476 of 476 |
+| 2 | the four DoD test files | pass, 131 pass, 1 skipped, 0 fail |
+| 3 | R1 line at `CLAUDE.md:108`, before `- Record a behaviour change` | reviewer |
+| 4 | `git diff -w --word-diff origin/main -- CLAUDE.md`: one change; bullet lines 54 to 80 characters; 198 lines | reviewer |
+| 5 | `changelog.d/T0-REPLACED-CODE-ACCEPTANCE.md` | reviewer |
+| 6 | `mutants468.mjs --base=origin/main`: M1, M2, M4, M6, M7 fail the named tests; M3 and M5 pass, M3 outside allow_paths, M5 in the word diff | as the table says |

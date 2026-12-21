@@ -1,0 +1,1 @@
+- T0-REPLACED-CODE-ACCEPTANCE: A Conventions bullet of `CLAUDE.md` asks cards to name replaced code and its removal or retention in their acceptance lists; `templates/CLAUDE.aidlc.md` stays unchanged.
