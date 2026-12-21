@@ -125,3 +125,52 @@ npm run typecheck && node --test tests/surface/config.test.ts tests/scenarios/ba
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1056/`, on 0b02eb16: `model-check.log` and `model-check.answer.txt` (the trivial run on `gpt-6.3-astra`), `schema-check.log` and `schema-check.answer.txt` (the R3 argv with the verdict schema), `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (M1 to M12, by `tools/mutants.mjs`), `proto.diff`, `numstat.txt`, `impact.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+This repository runs R3, the base-sync reviewer and `aidlc orch agree` on Codex `gpt-6.3-astra`. Claude Opus 5.5 stays the R3 fallback.
+### Why / Intent
+Issue 1056: the owner accepted the move to `gpt-6.3-astra` and kept the fallback. Pricing of the new model is card T0-R3-ASTRA63-PRICE-EVIDENCE.
+### How / Behaviour
+Read `aidlc.config.json` first: `-m` names `gpt-6.3-astra` in three command arrays. Then `docs/OPERATIONS.md`, `CLAUDE.md` and the `src/review/pre-review.ts` header.
+### System impact
+CLI/API/state compatibility: no key or schema changes; only three model arguments change.
+Performance and resource lifetime: Not applicable: the same `codex exec` process runs.
+Concurrency and locking: Not applicable: no lock changes.
+### Security
+Permissions and trust boundaries: unchanged; each command keeps `--sandbox read-only`.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none written.
+Dependency changes: none.
+### Tests and review
+Five configuration and doc tests pin `gpt-6.3-astra`; the fallback test stays unchanged.
+Failure cases: twelve mutants, each restoring `gpt-6-astra` in one place; eleven fail a named test.
+Evidence and verification limits: DoD exit 0 on Windows. The tests check the argv, not a run; the first R3 on the new model runs after merge.
+### Risk
+Low: configuration and text only.
+Failure and detection: a refused model gives an R3 run with no verdict, which never passes; `aidlc review r3` reports it.
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-R3-ASTRA63-CONFIG, goal g-20261221012059-162e9c, issue 1056.
+### Docs
+`docs/OPERATIONS.md` (R3 as a command, base-sync, Agreement), `CLAUDE.md`, `changelog.d/T0-R3-ASTRA63-CONFIG.md`.
+
+## Attempt evidence
+RED: commit 076ce047 on 2ec85548; five tests fail at assertions naming `gpt-6.3-astra` (148 pass, 5 fail); `test-audit.test.ts` passes. Guard sweep: the change adds no guard, only data and text. Raw TAP:
+```
+not ok 5 - acceptance 6: docs/OPERATIONS.md and the CHANGELOG Unreleased section state when a base-sync decision runs, who runs it and what its outcomes do
+not ok 2 - aidlc.config.json runs R3 on a read-only Codex gpt-6.3-astra at medium effort [T0-R3-ASTRA63-CONFIG R1]
+not ok 4 - docs/OPERATIONS.md, CLAUDE.md and the pre-review header name Codex gpt-6.3-astra as the R3 reviewer and Opus 5.5 as its fallback; CHANGELOG.md keeps the gpt-6-astra entry [T0-R3-ASTRA63-CONFIG R3]
+not ok 3 - aidlc.config.json names Codex gpt-6.3-astra at {effort} with effort default medium as the base-sync reviewer codex-base-sync; the template has none [R1] [T0-R3-ASTRA63-CONFIG R1]
+not ok 105 - repository config
+```
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `config.test.ts` R1 and base-sync repository tests; `orch-cli.test.ts` `repository config` | pass |
+| 2 | `config.test.ts` fallback test `[T0-R3-CODEX-ASTRA R2]`, no line changed | pass |
+| 3 | renamed doc test; `base-sync-review.test.ts` `acceptance 6` | pass |
+| 4 | Agreement sentence of `docs/OPERATIONS.md`; `gpt-6-astra` left only in line 743's history clause | reviewer |
+| 5 | `changelog.d/T0-R3-ASTRA63-CONFIG.md` | reviewer |
+| 6 | RED above | fail as expected |
+| 7 | `tools/mutants.mjs` of the draft evidence: M1 to M7 and M9 to M12 each fail the named test; M8 passes | as the table says |
+| 8 | `npm run typecheck` with `check:tree`; `test-audit.test.ts` 8/8 | pass; DoD exit 0, 476 and 153 tests pass, 0 fail |

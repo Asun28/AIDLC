@@ -1,0 +1,1 @@
+- T0-R3-ASTRA63-CONFIG: this repository runs R3, the base-sync reviewer and `aidlc orch agree` on Codex `gpt-6.3-astra` in place of `gpt-6-astra`, with Claude Opus 5.5 still the R3 fallback.
