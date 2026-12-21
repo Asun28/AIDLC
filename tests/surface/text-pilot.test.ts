@@ -101,7 +101,11 @@ test('T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repos
   const outside = path.join(tmpDir('pilot-run-'), 'A');
   assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:4-5 | past the end'] }, condition: 'A', out: outside, fixtures }), /no line 5/);
   for (const bad of ['tests/surface/mirror.test.ts:0-1 | x', 'tests/surface/mirror.test.ts:3-2 | x', 'tests/surface/mirror.test.ts 2-2 | x', 'tests/surface/mirror.test.ts:2-2x | x']) assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: [bad] }, condition: 'A', out: path.join(tmpDir('pilot-run-'), 'A'), fixtures }), /malformed edit/, bad);
-  assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:3-3 | setup | "x" | "asserts(C)"'] }, condition: 'C', out: path.join(tmpDir('pilot-run-'), 'C'), fixtures }), /mirror\.test\.ts:3-3 is not the pilot-base text "asserts\(C\)"/);  // T0-PILOT-DOD-PROBE acceptance 1
+  assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:3-3 | setup | "x | y" | "asserts(C) | x"'] }, condition: 'C', out: path.join(tmpDir('pilot-run-'), 'C'), fixtures }), /mirror\.test\.ts:3-3 is not the pilot-base text "asserts\(C\) \| x"/);  // T0-PILOT-DOD-PROBE acceptance 1
+  assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:3-3 | setup | "x" | reads(C)'] }, condition: 'C', out: path.join(tmpDir('pilot-run-'), 'C'), fixtures }), /malformed edit/);
+  const piped = path.join(tmpDir('pilot-run-'), 'C');
+  pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:3-3 | setup | "x | y" | "reads(C)"'] }, condition: 'C', out: piped, fixtures });
+  assert.equal(readFileSync(path.join(piped, 'tests/surface/mirror.test.ts'), 'utf8'), 'one()\nasserts(C)\nx | y\nfour()\n');
 });
 
 test('T1-TEXT-PILOT-HARNESS acceptance 1: an --out inside the repository is refused, and a planted card id fails the trace search [R3]', () => {
@@ -313,7 +317,7 @@ test('T0-PILOT-DOD-PROBE acceptance 2: with the one setup edit of src/, a dry-ru
   for (const f of ['src', 'package.json', 'tests/infra/helpers.ts', 'tests/scenarios/_harness.ts']) cpSync(path.join(root, f), path.join(copy, f), { recursive: true });
   symlinkSync(path.join(root, 'node_modules'), path.join(copy, 'node_modules'), 'junction');
   const edits = prereg.edits.filter((l) => l.startsWith('src/')).map((l) => l.split(' | ').map((f, i) => (i > 1 ? String(JSON.parse(f)) : f)));
-  for (const [at, , rep, was] of edits) { const f = path.join(copy, at!.split(':')[0]!); writeFileSync(f, readFileSync(f, 'utf8').replace(was!, () => rep!)); }
+  for (const [at, , rep, was] of edits) { const f = path.join(copy, at!.split(':')[0]!); const lines = readFileSync(f, 'utf8').split('\n'); assert.ok(lines.includes(was!), `${at} is not a whole checkout line`); writeFileSync(f, lines.map((l) => (l === was ? rep! : l)).join('\n')); }
   const load = (f: string) => import(pathToFileURL(path.join(copy, f)).href);
   const h: typeof import('../scenarios/_harness.ts') = await load('tests/scenarios/_harness.ts');
   const { CardRunner }: typeof import('../../src/loop/card-runner.ts') = await load('src/loop/card-runner.ts');

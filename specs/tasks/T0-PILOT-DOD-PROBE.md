@@ -96,7 +96,7 @@ The text pilot's common setup now lets a dry-run attempt probe its worktree. A c
 ### Why / Intent
 Issue 1363. On the dry-run ship path the pilot base skipped the candidate probe, so no DoD record held a commit, and dod always scored 0. Production `card-attempt.ts` stays unchanged: issue 1378 owns it.
 ### How / Behaviour
-`prereg.md` adds one setup edit of `src/loop/card-attempt.ts:79` that removes only the dry-run exclusion. An optional fourth field holds the pilot-base text, and `applyEdits` in `pilot.ts` throws when the lines differ.
+`prereg.md` adds one setup edit of `src/loop/card-attempt.ts:79` that removes only the dry-run exclusion. An optional fourth field holds the pilot-base text, and `applyEdits` in `pilot.ts` throws when the lines differ. The JSON fields can hold ` | `.
 ### System impact
 CLI/API/state compatibility: Not applicable: only the eval harness and its pre-registration change; `eval/` is not in the package.
 Performance and resource lifetime: one string compare for each edit with a fourth field.
@@ -108,7 +108,7 @@ Secrets and personal data: Not applicable: none.
 Dependency changes: Not applicable: none.
 ### Tests and review
 `tests/surface/text-pilot.test.ts`: acceptance 1 gains a drift refusal; the new acceptance 2 runs the real `CardRunner` with the edit on a committed worktree.
-Failure cases: dirty, missing, failed-probe and mismatched candidates score 0; 7 mutants each fail a test.
+Failure cases: dirty, missing, failed-probe and mismatched candidates score 0; 10 mutants each fail a test.
 Evidence and verification limits: the DoD ran on Windows. The edit fails two pilot-base tests inside the snapshot; `prereg.md` records them.
 ### Risk
 Low: the pilot is on hold (issue 914) and no model runs.
@@ -123,5 +123,5 @@ Not applicable: `prereg.md` records the correction; no `docs/` text describes th
 | Item | Proof | Result |
 |---|---|---|
 | 1, 2 | RED 1e2f1ff7: `not ok 1 - T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repositories without traces that differ only by the C list, with the common preparation [R3] [R4] [R16] [R18]`, `error: 'Missing expected exception.'`; `not ok 11 - T0-PILOT-DOD-PROBE acceptance 2: with the one setup edit of src/, a dry-run success probes its committed worktree, so only a clean matching candidate earns the 3 dod points [R1] [R3] [R4]`, `Expected values to be strictly equal:`; GREEN: DoD | pass |
-| 3 to 6 | `mutants.mjs`: M1, M2 fail acceptance 1; M3 to M7 fail acceptance 2. Guard sweep: the pilot-base check is M1, its range M2 | pass |
+| 3 to 6 | `mutants.mjs`: M1, M2 fail acceptance 1; M3 to M7 fail acceptance 2. R3 decision 1 repairs: M8 a non-JSON tail is applied and M9 a field split at ` \| ` fail acceptance 1; M10 a partial-line fourth field fails acceptance 2. Guard sweep: the pilot-base check is M1, its range M2, the field parse M8 and M9 | pass |
 | 7 | DoD: `npm run typecheck` with `check:tree` | pass |
