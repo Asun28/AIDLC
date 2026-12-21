@@ -30,11 +30,13 @@ try {
 } catch {
   /* no lookup started: the guards ask git when they need the root */
 }
-// Modules that fail to load block a PreToolUse call (exit 2) and end as before on any other event (card
-// T0-HOOK-LOAD-FAIL-CLOSED).
+// Modules that fail to load, or an entry module with no callable `main`, block a PreToolUse call (exit 2) and end as
+// before on any other event (cards T0-HOOK-LOAD-FAIL-CLOSED, T0-HOOK-MAIN-FAIL-CLOSED). `main` runs outside the catch.
 let mod;
 try {
-  mod = await import(pathToFileURL(chosen.target).href);
+  const entry = await import(pathToFileURL(chosen.target).href);
+  if (typeof entry.main !== 'function') throw new TypeError('mod.main is not a function');
+  mod = entry;
 } catch (err) {
   await (await import('./hook-load-failure.js')).failHookLoad(err, text);
 }

@@ -135,6 +135,48 @@ test('a PreToolUse event that arrives in two parts 3 s apart still blocks throug
   });
 });
 
+// Card T0-HOOK-MAIN-FAIL-CLOSED (issue 1358): an entry module that loads with no callable `main`, as a bare `tsc` rewrite can leave it.
+const noMain = ['', 'export const main = 42;\n'];
+
+test('T0-HOOK-MAIN-FAIL-CLOSED acceptance 1: bin/aidlc-hook.js exits 2 on a PreToolUse event when its entry module has no callable main [R1]', async () => {
+  await withPackage(({ pkg, repo, state }) => {
+    for (const body of noMain) {
+      writeFileSync(path.join(pkg, 'src', 'hooks', 'entry.ts'), body);
+      const r = run(pkg, repo, state, ['aidlc-hook.js'], event(bash, repo));
+      assert.equal(r.status, 2, `${JSON.stringify(body)}: ${r.stderr}`);
+      assert.equal(r.stdout, '');
+      assert.equal(r.stderr, blockLine('mod.main is not a function'));
+    }
+  });
+});
+
+test('T0-HOOK-MAIN-FAIL-CLOSED acceptance 2: other events and other stdin exit 1 when the entry module has no callable main [R2]', async () => {
+  await withPackage(({ pkg, repo, state }) => {
+    const inputs = [event({ hook_event_name: 'Stop' }, repo), event({ hook_event_name: 'UserPromptSubmit', prompt: 'hi' }, repo), '{}', 'not json', ''];
+    for (const body of noMain) {
+      writeFileSync(path.join(pkg, 'src', 'hooks', 'entry.ts'), body);
+      for (const stdin of inputs) {
+        const r = run(pkg, repo, state, ['aidlc-hook.js'], stdin);
+        assert.equal(r.status, 1, `${JSON.stringify(body)} <- ${stdin}: ${r.stderr}`);
+        assert.equal(r.stdout, '');
+        assert.match(r.stderr, /mod\.main is not a function/);
+        assert.ok(!r.stderr.includes('blocked'), r.stderr);
+      }
+    }
+  });
+});
+
+test('T0-HOOK-MAIN-FAIL-CLOSED acceptance 3: a callable main that throws still exits 1 on a PreToolUse event, with no load-failure line [R3]', async () => {
+  await withPackage(({ pkg, repo, state }) => {
+    writeFileSync(path.join(pkg, 'src', 'hooks', 'entry.ts'), "export async function main() { throw new Error('boom'); }\n");
+    const r = run(pkg, repo, state, ['aidlc-hook.js'], event(bash, repo));
+    assert.equal(r.status, 1, r.stderr);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /boom/);
+    assert.ok(!r.stderr.includes('cannot load the hook modules'), r.stderr);
+  });
+});
+
 test('the failure handler is imported only inside the catch of each entry, so an install that loads imports nothing more [R3]', () => {
   for (const entry of ['bin/aidlc.js', 'bin/aidlc-hook.js']) {
     const source = readFileSync(path.join(root, entry), 'utf8');
