@@ -16,6 +16,7 @@ import { CardRunner } from '../../src/loop/card-runner.ts';
 import { verifyAudit } from '../../src/audit/verifier.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 import { CardRun, type Card, type Goal, type JournalEvent } from '../../src/core/types.ts';
+import { type AttemptArtifactId, readAttemptArtifact } from '../../src/state/attempt-artifacts.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -80,7 +81,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
  * A card at SHIP whose next `card next` merges on the GitHub ship path and reads the merge's ShippedFacts from gh and git
  * (the setup of T1-AUDIT-FACTS-2 acceptance 1 in tests/scenarios/t0-flow.test.ts): PR 42, head a..a, merge b..b, tree c..c.
  */
-function shipWithFacts(): Ctx {
+function shipWithFacts(record = (dry: CardRunner, g: () => Goal, card: Card, run: CardRun, head: string): unknown => dry.recordAttempt(g(), card, run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: head })): Ctx {
   const [HEAD, MERGE, TREE] = ['a', 'b', 'c'].map((ch) => ch.repeat(40)) as [string, string, string];
   const fx = makeFixture();
   writeCard(fx, { id: CARD, title: 'journal owed facts' });
@@ -90,7 +91,7 @@ function shipWithFacts(): Ctx {
   const dry = fx.runner();
   let r = dry.next(g(), card, fx.controller.ensureCardRun(g(), CARD));
   r = dry.next(g(), card, r.run);
-  dry.recordAttempt(g(), card, r.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: HEAD });
+  record(dry, g, card, r.run, HEAD);
   mkdirSync(path.join(fx.config.worktreeRoot, CARD, '.review'), { recursive: true });
   let merged = false;
   const script = scriptedRunner({
@@ -807,5 +808,33 @@ describe('T0-SHIP-REFUTE-OWED: the refutation events of a failed ship are owed i
     } finally {
       c.fx.cleanup();
     }
+  });
+});
+
+describe('T0-ATTEMPT-ARTIFACT-JOURNAL: the files of a successful attempt are reachable from its ATTEMPT_FINISHED event', () => {
+  const TEXTS = { 'review-proof': '| 1 | tests/a.test.ts | pass |\r\nnaïve 證據\r\n', 'pr-summary': '### What\nfix\n' };
+  const fileBacked = (c: Ctx) => c.runner.recordAttempt(c.g(), c.card, c.run(), { ...FINISHED, dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'sha-jo', artifacts: TEXTS });
+  const readBack = (c: Ctx, e: JournalEvent) => Object.fromEntries(Object.entries((e.data['artifacts'] ?? {}) as object).map(([role, ref]) => [role, readAttemptArtifact(c.fx.paths.evidence, { goalId: c.goalId, cardId: CARD, attempt: String(e.data['attempt']), role: role as AttemptArtifactId['role'] }, String(e.data['candidateDigest']), ref)]));
+  it('T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 1: a failed save journals no reference, and a lost append is made once by card next with the references the save recorded [R2] [R3] [R4] [R5]', async () => {
+    const c = atBuild();
+    const lost = await faulted(c, { call: 'renameSync' }, () => fileBacked(c));
+    assert.deepEqual([lost.error, ofType(c, 'ATTEMPT_FINISHED'), c.run().evidence], [lost.injected, [], []]);
+    const { error, injected } = await faulted(c, { call: 'appendFileSync', event: 'ATTEMPT_FINISHED' }, () => fileBacked(c));
+    const key = owedOf(c.run())[0]!.key, refs = c.run().evidence;
+    assert.deepEqual([error, next(c).directive.kind, next(c).directive.kind], [injected, 'pre-review', 'pre-review']);
+    const finished = ofType(c, 'ATTEMPT_FINISHED');
+    assert.deepEqual([finished.map((e) => e.data), readBack(c, finished[0]!)], [[{ ...FINISHED, attempt: key, n: 1, candidateSha: 'sha-jo', candidateDigest: 'sha-jo', artifacts: { 'review-proof': refs[0], 'pr-summary': refs[1] }, eventKey: key, completed: true }], TEXTS]);
+  });
+  it('T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 2: after PR 42 merges and its worktree is removed, its card and head lead to the event of the merged attempt, and the files of both attempts read back [R1] [R2] [R6]', () => {
+    const c = shipWithFacts((dry, g, card, run, head) => {
+      assert.throws(() => dry.recordAttempt(g(), card, run, { outcome: 'success', dodReceipt: 'dod:0', redReceipt: 'red:1', artifacts: TEXTS }), /refused/);
+      dry.withdrawCandidate(g(), card, dry.recordAttempt(g(), card, run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'e'.repeat(40), artifacts: { 'review-proof': 'first' } }), 'repair');
+      return dry.recordAttempt(g(), card, run, { outcome: 'success', dodReceipt: 'dod:2', redReceipt: 'red:1', candidateSha: head, artifacts: TEXTS });
+    });
+    assert.equal(next(c).directive.kind, 'close');
+    fs.rmSync(path.join(c.fx.config.worktreeRoot, CARD), { recursive: true });
+    const merge = ofType(c, 'OPERATION_RESULT').find((e) => e.data['pr'] === 42)!, attempts = ofType(c, 'ATTEMPT_FINISHED').filter((e) => e.cardId === merge.cardId && e.data['artifacts']);
+    assert.deepEqual(attempts.map((e) => [e.data['n'], e.data['candidateSha'], readBack(c, e)]), [[1, 'e'.repeat(40), { 'review-proof': 'first' }], [2, merge.data['headSha'], TEXTS]]);
+    assert.deepEqual(new Set(c.run().evidence.filter((r) => r.id.startsWith('attempt-'))), new Set(attempts.flatMap((e) => Object.values(e.data['artifacts'] as object))));
   });
 });

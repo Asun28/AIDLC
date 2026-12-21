@@ -325,3 +325,7 @@ describe('T0-LOOP-DOD-TIMEOUT-KEY', () => {
     });
   });
 });
+
+it('T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 3 - a success the loop DoD refutes writes no attempt file and journals no reference [R7]', async () => {
+  await withCtx(() => atBuild('node dod.mjs 3'), (c) => assert.deepEqual([c.succeed({ ...SUCCESS, artifacts: { 'review-proof': 'proof' } }).evidence, c.fx.events(c.goalId).filter((e) => e.type === 'ATTEMPT_FINISHED').map((e) => e.data['artifacts'])], [[], [undefined]]));
+});
