@@ -1,0 +1,1 @@
+- T0-REPO-SPEC-VALIDATION (tests): `tests/surface/repository-specs.test.ts`, run by CI on pull requests and by `docs-check.yml` on docs-only pushes, fails when a top-level spec under `specs/` has a `spec validate` problem that `tests/surface/repository-specs-baseline.json` does not list, or lacks one it lists.
