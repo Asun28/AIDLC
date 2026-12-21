@@ -12,6 +12,8 @@ import { cleanup, tmpDir } from '../infra/helpers.ts';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import * as cli from '../../src/cli/main.ts';
 import * as envNames from '../../src/core/env-name.ts';
+import { parseCardText } from '../../src/artifacts/card.ts';
+import { loadContextPack } from '../../src/loop/context-pack.ts';
 
 const main = path.resolve(import.meta.dirname, '..', '..', 'src', 'cli', 'main.ts');
 /** The CLI entry every child process runs. */
@@ -613,7 +615,7 @@ describe('T0-CLI-CWD-FILE-ARGS-2', () => {
     for (const [label, args, cwd] of runs) {
       const r = await fx.run(args, undefined, cwd);
       assert.equal(r.status, 0, `${label}: ${r.stderr}`);
-      assert.match(r.stdout, /^plan_ref: plans\/p\.md#7$/m, `${label}: ${r.stdout}`);
+      assert.match(r.stdout, /^plan_ref: plans\/p\.md#7-task-split-dependencies-and-parallel-windows$/m, `${label}: ${r.stdout}`);
     }
   });
 
@@ -626,7 +628,7 @@ describe('T0-CLI-CWD-FILE-ARGS-2', () => {
     if (!short) return t.skip('this volume keeps no 8.3 short names');
     const r = await fx.run(['-C', short, 'cards', 'project', '--plan', 'plans/p.md']);
     assert.equal(r.status, 0, `${short}: ${r.stderr}`);
-    assert.match(r.stdout, /^plan_ref: plans\/p\.md#7$/m, `${short}: ${r.stdout}`);
+    assert.match(r.stdout, /^plan_ref: plans\/p\.md#7-task-split-dependencies-and-parallel-windows$/m, `${short}: ${r.stdout}`);
   });
 
   test('-C selects the same repository and state directory in every form of the same directory [R1]', async () => {
@@ -740,13 +742,13 @@ describe('T0-CLI-CWD-FILE-ARGS-2', () => {
     for (const [label, args] of runs) {
       const r = await fx.run(args);
       assert.equal(r.status, 0, `${label}: ${r.stderr}`);
-      assert.match(r.stdout, /^plan_ref: plans\/p\.md#7$/m, `${label}: ${r.stdout}`);
+      assert.match(r.stdout, /^plan_ref: plans\/p\.md#7-task-split-dependencies-and-parallel-windows$/m, `${label}: ${r.stdout}`);
     }
   });
 
   test('plan_ref without -C is the one main drafts, and with -C both sides are canonical [R7] [R9]', async () => {
     const fx = fixture();
-    // Without -C, from inside a repository, a plan typed through a directory link to it: main drafts `../link/plans/p.md#7` (its output
+    // Without -C, from inside a repository, a plan typed through a directory link to it: main drafts `../link/plans/p.md#7-task-split-dependencies-and-parallel-windows` (its output
     // is recorded in the card), the relative path of the value as typed.
     const repo = path.join(fx.root, 'repo');
     write(path.join(repo, 'plans', 'p.md'), PLAN);
@@ -755,7 +757,7 @@ describe('T0-CLI-CWD-FILE-ARGS-2', () => {
     symlinkSync(repo, link, process.platform === 'win32' ? 'junction' : 'dir');
     const plain = await fx.run(['cards', 'project', '--plan', path.join(link, 'plans', 'p.md')], undefined, repo);
     assert.equal(plain.status, 0, plain.stderr);
-    assert.match(plain.stdout, /^plan_ref: \.\.\/link\/plans\/p\.md#7$/m, plain.stdout);
+    assert.match(plain.stdout, /^plan_ref: \.\.\/link\/plans\/p\.md#7-task-split-dependencies-and-parallel-windows$/m, plain.stdout);
     // With -C through a link to a directory that is no repository, where the context root is the lexical -C directory.
     const dir = path.join(fx.root, 'plain');
     write(path.join(dir, 'plans', 'p.md'), PLAN);
@@ -763,7 +765,7 @@ describe('T0-CLI-CWD-FILE-ARGS-2', () => {
     symlinkSync(dir, dirLink, process.platform === 'win32' ? 'junction' : 'dir');
     const viaLink = await fx.run(['-C', dirLink, 'cards', 'project', '--plan', 'plans/p.md']);
     assert.equal(viaLink.status, 0, viaLink.stderr);
-    assert.match(viaLink.stdout, /^plan_ref: plans\/p\.md#7$/m, viaLink.stdout);
+    assert.match(viaLink.stdout, /^plan_ref: plans\/p\.md#7-task-split-dependencies-and-parallel-windows$/m, viaLink.stdout);
   });
 
   test('the CLI changes neither the process directory nor the environment [R1] [R8]', () => {
@@ -912,10 +914,28 @@ describe('T0-CLI-CWD-FILE-ARGS-2', () => {
     // With -C the plan is named by its target; without -C by the value as typed, as main drafts it.
     const withC = await fx.run(['-C', repo, 'cards', 'project', '--plan', 'plans/link.md']);
     assert.equal(withC.status, 0, withC.stderr);
-    assert.match(withC.stdout, /^plan_ref: plans\/real\.md#7$/m, withC.stdout);
+    assert.match(withC.stdout, /^plan_ref: plans\/real\.md#7-task-split-dependencies-and-parallel-windows$/m, withC.stdout);
     const plain = await fx.run(['cards', 'project', '--plan', 'plans/link.md'], undefined, repo);
     assert.equal(plain.status, 0, plain.stderr);
-    assert.match(plain.stdout, /^plan_ref: plans\/link\.md#7$/m, plain.stdout);
+    assert.match(plain.stdout, /^plan_ref: plans\/link\.md#7-task-split-dependencies-and-parallel-windows$/m, plain.stdout);
+  });
+
+  test('T0-PROJECT-TASK-ANCHOR acceptance 1: a previewed and a written draft read the task table of the installed plan heading', async () => {
+    const fx = fixture();
+    const repo = path.join(fx.root, 'repo');
+    write(path.join(repo, 'plans', 'p.md'), readFileSync(new URL('../../templates/plans/_TEMPLATE.md', import.meta.url), 'utf8'));
+    gitInit(repo);
+    const preview = await fx.run(['cards', 'project', '--plan', 'plans/p.md'], undefined, repo);
+    const written = await fx.run(['-C', repo, 'cards', 'project', '--plan', 'plans/p.md', '--write']);
+    assert.deepEqual([preview.status, written.status], [0, 0], preview.stderr + written.stderr);
+    for (const text of [preview.stdout.split('\n<!-- T1-EXAMPLE-IMPL -->\n')[1]!, readFileSync(path.join(repo, 'specs', 'tasks', 'T1-EXAMPLE-IMPL.md'), 'utf8')]) {
+      const parsed = parseCardText(text);
+      assert.ok('card' in parsed, text);
+      const pack = JSON.parse(loadContextPack(parsed.card, repo, [])) as { planSection: string; missingSources: string[] };
+      assert.match(pack.planSection, /^\| T1-EXAMPLE-IMPL \| MUST \| <one-line output> \|/m);
+      assert.doesNotMatch(pack.planSection, /^## Risks/m);
+      assert.ok(!pack.missingSources.includes(parsed.card.plan_ref!), pack.missingSources.join(', '));
+    }
   });
 
   test('without -C a value is passed as given [R6] [R9]', async () => {
