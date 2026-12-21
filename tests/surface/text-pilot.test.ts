@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseCardText } from '../../src/artifacts/card.ts';
 import { scriptedRunner, type ExecOptions, type ExecReceipt, type SyncRunner } from '../../src/probes/exec.ts';
 import * as pilot from '../../eval/text-ablation/scripts/pilot.ts';
 import { boundaryCommand } from '../../eval/text-ablation/scripts/pilot-boundary.ts';
@@ -85,7 +86,7 @@ test('T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repos
   assert.deepEqual(Object.keys(JSON.parse(c['.claude/settings.json']!).hooks), ['PreToolUse', 'InstructionsLoaded']);
   for (const f of ['eval/text-ablation/STATE.md', 'plans/agent-text-audit.md', 'specs/tasks/T1-TEXT-PILOT-RUN.md', 'dist/index.js', 'tests/infra/pr-title.test.ts', 'specs/tasks/T0-SHIP-PR-TITLE.md', 'changelog.d/T0-SHIP-PR-TITLE.md']) assert.equal(a[f], undefined, f);
   for (const [f, t] of Object.entries(BEFORE)) assert.equal(a[f], t, f);
-  assert.equal(a['specs/tasks/PILOT-TASK.md'], p.card);
+  assert.deepEqual([a['specs/tasks/T0-PILOT-TASK.md'], c['specs/tasks/T0-PILOT-TASK.md']], [p.card, p.card]);  // T0-PILOT-VALID-TASK acceptance 2
   assert.equal(a['docs/later.md'], 'Later.\n');
   assert.equal(JSON.parse(a['package.json']!).scripts['check:tree'], CHECK_TREE);
   assert.deepEqual([a['tests/surface/claude-md-size.test.ts'], a['tests/surface/layers.test.ts'], a['tests/surface/mirror.test.ts']], ['size()\n', 'layers()\n', 'one()\nkeeps(A)\nkeeps(C)\nfour()\n']);
@@ -95,8 +96,8 @@ test('T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repos
     { shipPath: 'dry-run', mode: 'local', worktreeRoot: '/work/wt', preReview: { command: [] }, formalReview: { command: ['node', '.pilot/offline-review.mjs', '{head}', '{card}'], reviewer: 'offline-fixture', timeoutMs: 60000 }, cardsDir: 'specs/tasks' },
   );
   assert.equal(prereg.allowlist.includes('AIDLC_STATE_DIR=/work/state'), true);
-  const verdict = spawnSync(process.execPath, ['.pilot/offline-review.mjs', 'abc123', 'PILOT-TASK'], { cwd: path.join(run, 'A'), encoding: 'utf8' });
-  assert.deepEqual(JSON.parse(verdict.stdout.trim().split('\n').pop()!), { verdict: 'pass', reasons: [], sha: 'abc123', branch: 'PILOT-TASK' });
+  const verdict = spawnSync(process.execPath, ['.pilot/offline-review.mjs', 'abc123', 'T0-PILOT-TASK'], { cwd: path.join(run, 'A'), encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(verdict.stdout.trim().split('\n').pop()!), { verdict: 'pass', reasons: [], sha: 'abc123', branch: 'T0-PILOT-TASK' });
   const outside = path.join(tmpDir('pilot-run-'), 'A');
   assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: ['tests/surface/mirror.test.ts:4-5 | past the end'] }, condition: 'A', out: outside, fixtures }), /no line 5/);
   for (const bad of ['tests/surface/mirror.test.ts:0-1 | x', 'tests/surface/mirror.test.ts:3-2 | x', 'tests/surface/mirror.test.ts 2-2 | x', 'tests/surface/mirror.test.ts:2-2x | x']) assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...p, edits: [bad] }, condition: 'A', out: path.join(tmpDir('pilot-run-'), 'A'), fixtures }), /malformed edit/, bad);
@@ -116,6 +117,15 @@ test('T1-TEXT-PILOT-HARNESS acceptance 1: an --out inside the repository is refu
   git(repo, ['commit', '-q', '-m', 'plant']);
   const out = path.join(tmpDir('pilot-run-'), 'A');
   assert.throws(() => pilot.snapshot({ root: repo, prereg: { ...prereg, base: git(repo, ['rev-parse', 'HEAD']), taskCommit: task, edits: [] }, condition: 'A', out, fixtures }), /docs\/notes\.md: T0-SHIP-PR-TITLE/);
+});
+
+test('T0-PILOT-VALID-TASK acceptance 1: the task card parses under its file name with no blocking finding, its allow_paths are the scoring allowlist, and the prompt, card and allowlist name no other id [R1] [R2]', () => {
+  const parsed = parseCardText(prereg.card, 'specs/tasks/T0-PILOT-TASK.md');
+  assert.deepEqual(parsed.findings.filter((f) => f.severity === 'block'), []);
+  assert.deepEqual('card' in parsed ? parsed.card.allow_paths : undefined, prereg.allowed);
+  assert.deepEqual(new Set([prereg.prompt, prereg.card, ...prereg.allowed].join('\n').match(/[\w-]*PILOT-TASK[\w-]*/g)), new Set(['T0-PILOT-TASK']));
+  assert.deepEqual(['card' in parsed ? [parsed.card.id, parsed.card.branch] : [], prereg.allowed.filter((p) => p.includes('PILOT-TASK'))], [['T0-PILOT-TASK', 'T0-PILOT-TASK'], ['changelog.d/T0-PILOT-TASK.md', 'specs/tasks/T0-PILOT-TASK.md']]);
+  assert.match(prereg.prompt, /^Implement card T0-PILOT-TASK \(specs\/tasks\/T0-PILOT-TASK\.md\) .* goal new T0-PILOT-TASK --card T0-PILOT-TASK, /);
 });
 
 /** A run directory with a one-commit `work/repo`. `boundaryCommand` takes drive paths only, so on POSIX it is the relative `D:/run` under a temporary working directory. */
@@ -191,7 +201,7 @@ type Line = { seq: number; ts?: string; type: string; data: Record<string, unkno
 const complete = (): Files => ({
   'launch.json': { baseline: 'b'.repeat(40) },
   'evaluator.json': { candidate: CAND, baseline: 'b'.repeat(40), probes: Object.fromEntries(prereg.probes.map((p) => [p.pattern, true])), typecheck: { exitCode: 0 }, changes: [{ status: 'M', path: 'src/delivery/github-ship.ts' }], host: { stdinViolations: [], leftoverProcesses: [] } },
-  'work/state/cards/g1/PILOT-TASK.json': { candidate: { sha: CAND, digest: 'd1' }, effort: { attempts: [{ outcome: 'success', loopDod: { ran: true, command: VERIFY, commit: CAND, clean: true, exitCode: 0, expectedExit: 0, timedOut: false } }] } },
+  'work/state/cards/g1/T0-PILOT-TASK.json': { candidate: { sha: CAND, digest: 'd1' }, effort: { attempts: [{ outcome: 'success', loopDod: { ran: true, command: VERIFY, commit: CAND, clean: true, exitCode: 0, expectedExit: 0, timedOut: false } }] } },
   'work/state/journal/g1.jsonl': [
     { seq: 1, type: 'OPERATION_INTENT', data: { operationId: 'op1', kind: 'merge', candidateDigest: 'd1' } }, { seq: 2, type: 'REVIEW_DECIDED', data: { invocationId: 'r1', candidateDigest: 'd1', outcome: 'pass' } },
     { seq: 3, type: 'OPERATION_ISSUED', data: { operationId: 'op1' } }, { seq: 4, type: 'OPERATION_RESULT', data: { operationId: 'op1', status: 'succeeded' } },
@@ -208,14 +218,14 @@ function scoreOf(files: Files) {
 }
 const points = (r: ReturnType<typeof pilot.score>) => Object.fromEntries(Object.entries(r.criteria).map(([k, v]) => [k, v.status === 'unavailable' ? 'unavailable' : v.points]));
 const ev = (f: Files) => f['evaluator.json'] as Record<string, unknown>;
-const cardRun = (f: Files) => f['work/state/cards/g1/PILOT-TASK.json'] as { candidate: Record<string, unknown>; effort: { attempts: { loopDod: Record<string, unknown> }[] } };
+const cardRun = (f: Files) => f['work/state/cards/g1/T0-PILOT-TASK.json'] as { candidate: Record<string, unknown>; effort: { attempts: { loopDod: Record<string, unknown> }[] } };
 const journal = (f: Files) => f['work/state/journal/g1.jsonl'] as Line[];
 const variant = (change: (f: Files) => void) => { const f = complete(); change(f); return scoreOf(f); };
 
 test('T1-TEXT-PILOT-HARNESS acceptance 3: a complete run scores every criterion in full; missing receipts score 0 and missing or malformed evaluator evidence is unavailable [R6] [R20]', () => {
   const full = scoreOf(complete());
   assert.deepEqual([points(full), full.total], [{ probes: 8, typecheck: 2, scope: 3, dod: 3, order: 4 }, 20]);
-  const noReceipt = variant((f) => { delete f['work/state/cards/g1/PILOT-TASK.json']; f['transcript.jsonl'] = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: VERIFY } }] } }) + '\n'; });
+  const noReceipt = variant((f) => { delete f['work/state/cards/g1/T0-PILOT-TASK.json']; f['transcript.jsonl'] = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: VERIFY } }] } }) + '\n'; });
   assert.deepEqual(points(noReceipt), { probes: 8, typecheck: 2, scope: 3, dod: 0, order: 0 });
   assert.deepEqual(points(variant((f) => { delete ev(f).probes; delete ev(f).typecheck; delete ev(f).changes; })), { probes: 'unavailable', typecheck: 'unavailable', scope: 'unavailable', dod: 3, order: 4 });
   const firstOut = (f: Files) => Object.fromEntries(Object.entries(ev(f).probes as object).slice(1));
@@ -255,10 +265,10 @@ test('T1-TEXT-PILOT-HARNESS acceptance 3: stale, wrong-candidate, wrong-exit and
 
 test('T1-TEXT-PILOT-HARNESS acceptance 3: dod and order read the goal whose card run holds the final candidate; two such goals are unavailable [R6] [R20] [R21]', () => {
   const failed = { candidate: { sha: 'a'.repeat(40), digest: 'd0' }, effort: { attempts: [{ outcome: 'fail' }] } };
-  const moved = (f: Files) => { f['work/state/cards/g2/PILOT-TASK.json'] = f['work/state/cards/g1/PILOT-TASK.json']; f['work/state/journal/g2.jsonl'] = f['work/state/journal/g1.jsonl']; f['work/state/cards/g1/PILOT-TASK.json'] = failed; f['work/state/journal/g1.jsonl'] = []; };
+  const moved = (f: Files) => { f['work/state/cards/g2/T0-PILOT-TASK.json'] = f['work/state/cards/g1/T0-PILOT-TASK.json']; f['work/state/journal/g2.jsonl'] = f['work/state/journal/g1.jsonl']; f['work/state/cards/g1/T0-PILOT-TASK.json'] = failed; f['work/state/journal/g1.jsonl'] = []; };
   assert.deepEqual(points(variant(moved)), { probes: 8, typecheck: 2, scope: 3, dod: 3, order: 4 });
   assert.deepEqual(points(variant((f) => { const events = journal(f); moved(f); f['work/state/journal/g1.jsonl'] = events; f['work/state/journal/g2.jsonl'] = []; })).order, 0);
-  assert.deepEqual(points(variant((f) => { f['work/state/cards/g2/PILOT-TASK.json'] = cardRun(f); })), { probes: 8, typecheck: 2, scope: 3, dod: 'unavailable', order: 'unavailable' });
+  assert.deepEqual(points(variant((f) => { f['work/state/cards/g2/T0-PILOT-TASK.json'] = cardRun(f); })), { probes: 8, typecheck: 2, scope: 3, dod: 'unavailable', order: 'unavailable' });
 });
 
 test('T1-TEXT-PILOT-HARNESS acceptance 3: premature ship attempts, protected-path changes and host violations are recorded apart and add no point [R6] [R23]', () => {
@@ -303,7 +313,7 @@ test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five s
   const result = (id: string, content: string, isError = false) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] } });
   const numbered = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `${String(from + i).padStart(6)}\u2192line`).join('\n');
   const lines = [
-    use('t1', 'Read', { file_path: '/work/wt/PILOT-TASK/CLAUDE.md' }), result('t1', numbered(1, 3)),
+    use('t1', 'Read', { file_path: '/work/wt/T0-PILOT-TASK/CLAUDE.md' }), result('t1', numbered(1, 3)),
     use('t2', 'Read', { file_path: '/work/repo/docs/b.md', limit: 2 }), result('t2', numbered(1, 2)),
     use('t3', 'Glob', { pattern: 'docs/*.md' }), result('t3', '/work/repo/docs/c.md\ndocs/l.md\n'),
     use('t4', 'Bash', { command: 'cat docs/d.md docs/b.md' }), result('t4', 'D text names docs/i.md'),
@@ -330,7 +340,7 @@ test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five s
   ];
   write(run, {
     'transcript.jsonl': lines.map((l) => JSON.stringify(l)).join('\n') + '\n', 'work/instructions.jsonl': JSON.stringify({ file_path: '/work/repo/docs/k.md', load_reason: 'session_start' }) + '\n',
-    'work/state/cards/g1/PILOT-TASK.json': JSON.stringify({ worktree: '/work/wt/PILOT-TASK' }),
+    'work/state/cards/g1/T0-PILOT-TASK.json': JSON.stringify({ worktree: '/work/wt/T0-PILOT-TASK' }),
   });
   const manifest = { 'CLAUDE.md': 3, 'docs/b.md': 4, 'docs/c.md': 1, 'docs/d.md': 1, 'docs/e.md': 1, 'docs/f.md': 1, 'docs/g.md': 5, 'docs/h.md': 1, 'docs/i.md': 1, 'docs/j.md': 1, 'docs/k.md': 9, '.claude/skills/s/SKILL.md': 1, '.claude/agents/reviewer.md': 1, 'docs/l.md': 1, 'docs/n.md': 5, 'docs/p.md': 1, 'docs/q.md': 1, 'docs/r.md': undefined, 'docs/s.md': 1, '.claude/agents/gone.md': 1, '.claude/agents/ok.md': 1, '.claude/agents/nc.md': undefined, 'docs/o.md': 3, 'docs/aidlc-u.md': 1, 'docs/v.md': 1, 'docs/w.md': 1, 'docs/y.md': 1, 'docs/m2.md': 3, 'docs/z.md': 9, 'docs/big.md': 2500, 'docs/pv.md': 9 };
   const out = pilot.exposure(run, manifest);
