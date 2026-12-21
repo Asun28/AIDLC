@@ -100,3 +100,59 @@ npm run typecheck && node --test tests/surface/text-pilot.test.ts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1366/`, on 3ca37d7f with the T0-PILOT-DOD-PROBE, T0-PILOT-LAUNCH-ONCE and T0-PILOT-HOST-EVIDENCE prototypes (scratch commit b41bc939): `red.txt` (by `excerpt.mjs` from `red-full.txt`), `green.txt` and `dod.txt` (all by `evidence.sh`; `dod.txt` with this card in `specs/tasks/`), `mutants.txt` (by `mutants.mjs`), `proto.diff`, `numstat.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+The text pilot's exposure manifest now holds the task card `specs/tasks/T0-PILOT-TASK.md` once. The card has its line count in the snapshot commit.
+
+### Why / Intent
+`exposure` gave the task card no row, also when the worker read it (issue 1366). The manifest took its paths from the pilot base, which lacks the card.
+
+### How / Behaviour
+`exposureManifest` joins the base paths and the new `TASK` constant in a set. The card count comes from the snapshot line counts. `snapshot` writes the card through `TASK`.
+
+### System impact
+Only the eval harness changes. `score`, `decide`, the outcome rules and `files.csv` are unchanged.
+
+### Security
+No secret, network or permission change. No model launch, paid call or pilot run.
+
+### Tests and review
+A new test covers snapshots A and C: a whole Read, a partial Read, a missing transcript and no count. R3 reviews the candidate.
+
+### Risk
+Low. The base paths keep their order and counts.
+
+### Ownership
+The eval harness owner. The pilot stays under the issue 914 hold.
+
+### Docs
+`prereg.md` records the correction and the manifest change. No changelog fragment: `eval/` is outside the package.
+
+## Attempt evidence
+RED on d1f202c1 (test only, base `pilot.ts`), `node --test tests/surface/text-pilot.test.ts`, 17 pass, 1 fail:
+- `not ok 16 - T0-PILOT-TASK-EXPOSURE acceptance 1: in snapshots A and C the manifest adds the task card once with its snapshot line count, so exposure reports its whole Read, partial Read and missing transcript [R1] [R2] [R3]`
+- First error line: `snapshot A`
+
+Mutants, each applied alone to the candidate `pilot.ts`, all fail:
+
+| Id | Result |
+|---|---|
+| M1 no task path | exit 1; acceptance 1 fails |
+| M2 old name `PILOT-TASK` | exit 1; acceptance 1 fails |
+| M3 count not read | exit 1; acceptance 1 fails |
+| M4 missing count becomes 0 | exit 1; harness acceptance 1 and acceptance 1 fail |
+| M5 count one short | exit 1; acceptance 1 fails |
+| M6 task path replaces first base path | exit 1; acceptance 1 fails |
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-PILOT-TASK-EXPOSURE acceptance 1` | pass; RED on base at its one assertion |
+| 2 | `T1-TEXT-PILOT-HARNESS acceptance 1` and `acceptance 4` | pass unchanged |
+| 3 | `git diff` of `pilot.ts`: `TASK`, `snapshot` write line, `exposureManifest` and its comment | reviewer |
+| 4 | `git diff` of `prereg.md`: correction line and two manifest sentences | reviewer |
+| 5 | `git diff` of the test file: new test and `inventory.ts` import | reviewer |
+| 6 | this section | recorded |
+| 7 | `npm run typecheck` (with `check:tree`) | exit 0 |
+
+DoD: `npm run typecheck && node --test tests/surface/text-pilot.test.ts`: exit 0, check:tree 481/481, text-pilot 18/18.

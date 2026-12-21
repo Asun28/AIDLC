@@ -90,6 +90,7 @@ function applyEdits(out: string, edits: string[]): void {
   }
 }
 
+const TASK = 'specs/tasks/T0-PILOT-TASK.md';  // the task card: `snapshot` writes it, the pilot base lacks it
 /** Exports the pilot base into `out` as a one-commit repository with the common preparation and, for C, the C transformations. */
 export function snapshot(o: { root: string; prereg: Prereg; condition: Condition; out: string; fixtures: string }): void {
   const { root, prereg: p, out } = o;
@@ -114,7 +115,7 @@ export function snapshot(o: { root: string; prereg: Prereg; condition: Condition
   applyEdits(out, p.edits);
   cpSync(o.fixtures, path.join(out, '.pilot'), { recursive: true });
   mkdirSync(path.join(out, 'specs', 'tasks'), { recursive: true });
-  writeFileSync(path.join(out, 'specs', 'tasks', 'T0-PILOT-TASK.md'), p.card);
+  writeFileSync(path.join(out, TASK), p.card);
   if (o.condition === 'C') {
     writeFileSync(path.join(out, 'CLAUDE.md'), p.claudeMd);
     drop(p.cRemove);
@@ -342,11 +343,11 @@ export function exposure(run: string, manifest: Record<string, number | undefine
   };
 }
 
-/** The manifest paths of the pilot base, each with its line count in snapshot commit `baseline` of `repo`; a path that commit lacks, or every path without a baseline, has no count. */
+/** The manifest paths of the pilot base and, once, the task card that `snapshot` adds (issue 1366), each with its line count in snapshot commit `baseline` of `repo`; a path that commit lacks, or every path without a baseline, has no count. */
 export function exposureManifest(root: string, base: string, repo: string, baseline: unknown): Record<string, number | undefined> {
   const snap = sha(baseline) ? readTree(repo, baseline as string) : [];
   const lines = new Map(snap.map((f) => [f.path, f.data.toString('utf8').replace(/\n$/, '').split('\n').length]));
-  return Object.fromEntries(discover(readTree(root, base)).map((r) => [r.file, lines.get(r.file)]));
+  return Object.fromEntries([...new Set([...discover(readTree(root, base)).map((r) => r.file), TASK])].map((f) => [f, lines.get(f)]));
 }
 
 const CRITERIA = ['probes', 'typecheck', 'scope', 'dod', 'order'];
