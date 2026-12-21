@@ -1177,7 +1177,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const dir = path.join(c.root, c.config.cardsDir);
       const drafted: string[] = [];
       for (const row of rows) {
-        const text = renderCard({ id: row.id, title: row.output || row.id, allowPaths: ['path/to/change'], dodCommand: o.dod, acceptance: [`1. ${row.output || 'the requested behaviour holds'}. [dod arm 1]`], dependsOn: row.dependsOn, planRef: `${planRef.replace(/\\/g, '/')}#7`, worktreeRoot: resolveWorktreeRoot(c.config, c.root), deliverable: row.output, freeze: row.freezePoint });
+        const text = renderCard({ id: row.id, title: row.output || row.id, allowPaths: ['path/to/change'], dodCommand: o.dod, acceptance: [`1. ${row.output || 'the requested behaviour holds'}. [dod arm 1]`], dependsOn: row.dependsOn, planRef: `${planRef.replace(/\\/g, '/')}#7-task-split-dependencies-and-parallel-windows`, worktreeRoot: resolveWorktreeRoot(c.config, c.root), deliverable: row.output, freeze: row.freezePoint });
         const file = path.join(dir, `${row.id}.md`);
         if (o.write && !existsSync(file)) {
           mkdirSync(dir, { recursive: true });
