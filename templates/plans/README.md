@@ -7,8 +7,8 @@ codebase) and approved by an engineer before any implementation.
   Proof). One card.
 - T1 / T2: the full form with sections 1-10 and the task split table
   `| Card | Priority | Output | depends_on | Parallel window | Freeze point |`.
-  Cards are projected from that table (`aidlc cards project <plan>`), then a
-  human signs off before they are written to `specs/tasks/`.
+  Cards are projected from that table (`aidlc cards project --plan <file>`),
+  then a human signs off before they are written to `specs/tasks/`.
 - `aidlc plan check <file>` runs Definition-of-Ready gates: files named,
   ordered steps, no open TBD/TODO markers, proof stated, existing files
   resolve, task split present. `needs-clarification` lists the questions.
