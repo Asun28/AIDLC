@@ -96,3 +96,41 @@ Each applied alone fails test 1; M12 also fails `T0-CARD-WORD-REPORT acceptance 
 
 ## Size
 IF the card PR, run records included, exceeds 99 changed lines by `git diff --numstat` THEN the lane stops before ship and reports.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | DoD: card.test.ts, cards-validate-one.test.ts and changelog-fragments.test.ts, every test | pass |
+| 3 | RED commit 08ae9a5e, `node --test tests/surface/cards-validate-one.test.ts`: `not ok 16 - T0-CARD-SIZE-ADVISORY acceptance 1: --report gives each active T0 card over 500 words or with a named level-two heading one advisory with every reason [R1] [R2] [R3] [R4] [R5]`, `Expected values to be strictly deep-equal:` (line 259, the advisory of each row) | fail at the advisory assertion |
+| 4 | M1 to M14 applied alone, each fails the tests the Mutants table names | 14 killed |
+| 5, 6, 7, 8 | Reviewer check against the diff; changelog-fragments.test.ts | pass; for R3 |
+| 9 | dod_command: typecheck with `check:tree`, then the DoD tests | pass |
+Guard sweep: the bound `> 500` (M1, M2), the heading filter (M3, M13), the `T0-` prefix (M4), the reason order (M5, M6, M14), the exact name (M7) and the merged-card filter (M12) each fail test 1 when loosened. An empty advisory for a card with no reason and an advisory line on every row each fail test 1 and `T0-CARD-WORD-REPORT acceptance 2`.
+## PR summary
+### What
+`aidlc cards validate --report` gives each active `T0-` card over 500 words or with a draft section heading one advisory. JSON key `advisory`; text line `advisory <id> <reasons>` after the card's `words` line.
+### Why / Intent
+Issue 1387: T0 cards carry draft material and grow long. The advisory names it; it is no finding and no gate.
+### How / Behaviour
+`parseCardText` with `report` lists the word reason, then the five headings outside fenced code, in a fixed order. It reuses `lineKinds` for the fences.
+### System impact
+CLI/API/state compatibility: one new key and line, only with `--report`; every other key, line, finding and exit code stays the same.
+Performance and resource lifetime: one line split per card parse with the option; no file or process.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+### Security
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: card text goes through the existing parser and fence reader; the heading match is exact string equality.
+Secrets and personal data: Not applicable: the output holds card ids, counts and heading names.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+`cards-validate-one.test.ts` acceptance 1 checks 500 and 501 words, heading order, fences, level and case, T1 and merged cards, and unchanged output.
+Failure cases: mutants M1 to M14 each fail the test the card names.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
+### Risk
+Low: an opt-in report line with no finding or exit code change.
+Failure and detection: a wrong reason shows in the `report` rows; no gate reads them.
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-CARD-SIZE-ADVISORY, goal g-20261221135427-964313, issue 1387.
+### Docs
+`docs/OPERATIONS.md` gains one paragraph after "Word report"; `intent/ste-writing.md` gains the T0 draft trial section; `changelog.d/T0-CARD-SIZE-ADVISORY.md` added.
