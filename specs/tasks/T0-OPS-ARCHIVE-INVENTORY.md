@@ -128,10 +128,12 @@ Card T0-OPS-ARCHIVE-INVENTORY, goal g-20261221034957-3923a0, issue 1342.
 ## Attempt evidence
 ```tap
 not ok 1 - acceptance 1: the inventory records the size of the guide at its baseline commit [R1]
+  error: |-
     The input did not match the regular expression /^Baseline: `docs\/OPERATIONS\.md` at [0-9a-f]{8}, [\d,]+ bytes, [\d,]+ lines\.$/m. Input:
 not ok 2 - acceptance 2: each row names a heading of the guide, quotes passages of its section and says move or keep [R2] [R3]
   error: 'the inventory has rows'
 not ok 3 - acceptance 3: each \#\# section of the guide holds a row or is listed without one [R5]
+  error: |-
     Expected values to be strictly deep-equal:
 ```
 | Item | Proof | Result |
@@ -139,7 +141,7 @@ not ok 3 - acceptance 3: each \#\# section of the guide holds a row or is listed
 | 1 | `git show 0f41ac95:docs/OPERATIONS.md \| wc -c -l`: `1159  535412`; the drafter's 1fb6d8aa had 533,010 bytes, 1,159 lines. DoD | pass |
 | 2 | DoD. One row corrected: R6 names the passage start "A whitespace-only `preReview.answerMarker` used to", so the row quotes it from there | pass |
 | 3 | DoD; the pending line lists the same 21 headings as on 1fb6d8aa | pass |
-| 4 | RED c8ce1da7, title-only stand-in: TAP excerpt above (`not ok` and first error line per test; acceptance 3 lists all 22 `##` headings) | fail as planned |
+| 4 | RED c8ce1da7, title-only stand-in: above, the `not ok` line and first error line of each test, verbatim. The complete 131-line TAP is `_local/lanes/T0-OPS-ARCHIVE-INVENTORY/red.txt`; acceptance 3 lists all 22 `##` headings | fail as planned |
 | 5 | M1 to M10 each fail the test they name. Guard sweep: loosened [0-9a-f]{8} lets M2 pass, no ^ anchor lets "See Baseline:" pass, passage count >= 0 lets M6, whole-guide search and level < let M4, disposition anchors off lets "keep later", any pending label lets M9, M10; rows >= 0 is caught by the RED run; a missing heading throws at h.text (equivalent); no level-2 filter fails the green inventory | all killed |
 | 6 | `git diff --stat origin/main`: only the two allow_paths files and this card. Regex hits on 0f41ac95, a sentence ending at `.`, `!` or `?`: 329 on 181 lines; the drafter's split gave 339 on the same 181 lines | reviewer |
 | 7 | DoD: `npm run typecheck`, `check:tree` included | pass |
