@@ -1,7 +1,7 @@
 ---
 id: T0-PILOT-DOD-PROBE
 title: "The text pilot's common snapshot preparation lets a dry-run attempt probe its worktree, so a clean matching success earns the three dod points (issue 1363)"
-status: todo
+status: merged
 branch: T0-PILOT-DOD-PROBE
 worktree: D:\wt\AIDLC\T0-PILOT-DOD-PROBE
 plan_ref: plans/agent-text-audit.md#pilot-owner-ruling-p3-2026-12-12
@@ -89,39 +89,3 @@ npm run typecheck && node --test tests/surface/text-pilot.test.ts
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1363/`, on cdb563b1 with the T0-PILOT-VALID-TASK prototype: `red.txt` (by `excerpt.mjs` from `red-full.txt`), `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `proto.diff`, `numstat.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
 Pilot base: `snapA-verify.txt` (the verification command in snapshot A made with the edit: `check:tree` 470 of 470, the DoD files 159 of 159). `pinned-cases.txt`, by `pinned-cases.test.mjs` (the five cases on that snapshot's own attempt path: 3, 0, 0, 0, 0; with line 79 restored the clean case gives 0). `snapA-affected.txt`, `snapA-extra.txt` and `snapA-two-unprepared.txt` (the two tests the edit fails, and that they pass with line 79 restored). The 73 MB snapshot directory was removed after the runs.
-
-## PR summary
-### What
-The text pilot's common setup now lets a dry-run attempt probe its worktree. A clean success bound to the final candidate can then earn the 3 dod points.
-### Why / Intent
-Issue 1363. On the dry-run ship path the pilot base skipped the candidate probe, so no DoD record held a commit, and dod always scored 0. Production `card-attempt.ts` stays unchanged: issue 1378 owns it.
-### How / Behaviour
-`prereg.md` adds one setup edit of `src/loop/card-attempt.ts:79` that removes only the dry-run exclusion. An optional fourth field holds the pilot-base text, and `applyEdits` in `pilot.ts` throws when the original lines differ or are missing, or the path is not a file, before any edit writes. The JSON fields can hold ` | `.
-### System impact
-CLI/API/state compatibility: Not applicable: only the eval harness and its pre-registration change; `eval/` is not in the package.
-Performance and resource lifetime: one string compare for each edit with a fourth field.
-Concurrency and locking: Not applicable: no lock or shared state.
-### Security
-Permissions and trust boundaries: Not applicable: no new path, process or permission.
-Untrusted input: the fourth field is parsed as JSON from the frozen `prereg.md`, as the replacement already is.
-Secrets and personal data: Not applicable: none.
-Dependency changes: Not applicable: none.
-### Tests and review
-`tests/surface/text-pilot.test.ts`: acceptance 1 gains a drift refusal; the new acceptance 2 refuses a non-canonical edit path, selects `src/` edits in any case, then runs the real `CardRunner` with the edit on a committed worktree.
-Failure cases: dirty, missing, failed-probe and mismatched candidates score 0; 21 mutants each fail a test.
-Evidence and verification limits: the DoD ran on Windows. The edit fails two pilot-base tests inside the snapshot; `prereg.md` records them.
-### Risk
-Low: the pilot is on hold (issue 914) and no model runs.
-Failure and detection: a drifted pilot base makes `snapshot` throw with the file, range and text.
-Rollback and state recovery: revert the commit; no state is left.
-### Ownership
-Card T0-PILOT-DOD-PROBE, goal g-20261221091703-02671c, issue 1363.
-### Docs
-Not applicable: `prereg.md` records the correction; no `docs/` text describes the pilot setup edits.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2 | RED 1e2f1ff7: `not ok 1 - T1-TEXT-PILOT-HARNESS acceptance 1: snapshots A and C are one-commit repositories without traces that differ only by the C list, with the common preparation [R3] [R4] [R16] [R18]`, `error: 'Missing expected exception.'`; `not ok 11 - T0-PILOT-DOD-PROBE acceptance 2: with the one setup edit of src/, a dry-run success probes its committed worktree, so only a clean matching candidate earns the 3 dod points [R1] [R3] [R4]`, `Expected values to be strictly equal:`. R3 decision 4 RED ec8e61ca: `not ok 1` (as above), `The validation function is expected to return "true". Received false`; `not ok 11` (as above), `Missing expected exception: ./src/loop/card-attempt.ts:79-79 \| a second path \| "x" \| "y"`. R3 decision 5 RED eddca9ed: `not ok 11` (as above), `Missing expected exception: src./loop/card-attempt.ts:79-79 \| a trailing dot \| "x" \| "y"`; GREEN: DoD | pass |
-| 3 to 6 | `mutants.mjs`: M1, M2 fail acceptance 1; M3 to M7 fail acceptance 2. R3 decision 1 repairs: M8 a non-JSON tail is applied and M9 a field split at ` \| ` fail acceptance 1; M10 a partial-line fourth field fails acceptance 2. R3 decision 2 repairs: M11 the check after earlier edits fails acceptance 1; M12 a JSON array field fails acceptance 2. R3 decision 3 repairs: M13 no bound and M14 a missing-file read fail acceptance 1; M15 an extra space fails acceptance 2. R3 decision 4 and 5 repairs: M16 `existsSync` and M17 any entry fail acceptance 1; M18 a trailing dot, M19 any segment character, M20 `some` and M21 case-sensitive selection fail acceptance 2, and M6 fails at the clean case. Guard sweep: the file check M16 and M17, the path check M18 to M20, the selection M21, the edit count `equivalent:` a second R1 edit fails the whole-line check, the pilot-base check is M1 and M11, its range M2, its bound M13, its file check M14, the field parse M8 and M9 | pass |
-| 7 | DoD: `npm run typecheck` with `check:tree` | pass |
