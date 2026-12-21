@@ -32,6 +32,8 @@ export interface ParsedCard {
   words?: { requirementsAcceptance: number; other: number; total: number };
   /** Set with `words` on a `T0-` card that has a reason: the reasons of its report advisory, as `draftAdvisory` gives them; no finding. */
   advisory?: string[];
+  /** Set with `words`: the numbered card-file items and the body sentences, as `cardMeasures` counts them; no finding. */
+  measures?: { requirementItems: number; acceptanceItems: number; items: number; sentences: number; sentencesOver25: number; shareOver25: number | null };
 }
 
 /**
@@ -205,7 +207,21 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
     if (!/\bshall\b/.test(r)) findings.push({ sentinel: '[CARD-REQ-EARS]', severity: 'warn', message: `requirement lacks a single "shall": "${r.slice(0, 60)}"` });
   }
   const words = options.report ? cardWords(text, fm, doc.body) : undefined;
-  return { card, file, findings, body: doc.body, ...(words ? { words, advisory: draftAdvisory(card.id, words.total, doc.body) } : {}) };
+  return { card, file, findings, body: doc.body, ...(words ? { words, advisory: draftAdvisory(card.id, words.total, doc.body), measures: cardMeasures(text, doc.body) } : {}) };
+}
+
+/**
+ * The card-file lines `  - R<digits>. ` and `  - <digits>. `, and the body sentences by the recipe of `intent/ste-writing.md`: fenced
+ * code dropped, an inline code span or an http(s) URL one word, a break after `.`, `;`, `!` or `?` before white space, at a list
+ * marker and at a blank line, and sentences under three words dropped. The share is null when no sentence is left.
+ */
+function cardMeasures(text: string, body: string): NonNullable<ParsedCard['measures']> {
+  const [requirementItems, acceptanceItems] = [/^ {2}- R[0-9]+\. /gm, /^ {2}- [0-9]+\. /gm].map((re) => text.match(re)?.length ?? 0) as [number, number];
+  const kind = lineKinds();
+  const prose = body.split(/\r?\n/).filter((l) => kind(l) !== 'fence').join('\n').replace(/`[^`\n]+`|https?:\/\/\S+/g, 'x');
+  const lengths = `\n${prose}`.split(/\n[ \t]*(?:[-*+]|[0-9]+\.)[ \t]+|\n[ \t]*(?=\n)|(?<=[.;!?])\s+/).map((s) => s.split(/\s+/).filter(Boolean).length).filter((n) => n >= 3);
+  const sentencesOver25 = lengths.filter((n) => n > 25).length;
+  return { requirementItems, acceptanceItems, items: requirementItems + acceptanceItems, sentences: lengths.length, sentencesOver25, shareOver25: lengths.length > 0 ? sentencesOver25 / lengths.length : null };
 }
 
 /** Tokens of each `requirements:` and `acceptance:` key line, with the indented lines after it unless it holds an inline `[` list; of the rest but the two `---` lines; of the whole file. */

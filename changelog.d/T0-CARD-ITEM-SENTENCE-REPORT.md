@@ -1,0 +1,1 @@
+- T0-CARD-ITEM-SENTENCE-REPORT: `aidlc cards validate --report` adds to each row the counts of numbered requirement and acceptance items with their sum, and the count of body sentences with the number and share over 25 words.
