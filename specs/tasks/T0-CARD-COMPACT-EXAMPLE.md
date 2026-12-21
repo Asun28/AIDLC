@@ -71,11 +71,12 @@ not ok 1 - T0-CARD-COMPACT-EXAMPLE acceptance 1: both card templates name the dr
 `_local/orch-2026-12-19/issue-1382/`, on 251ae709 plus the T0-CARD-SINGLE-DOD prototype: `proto.diff`, `numstat.txt`, `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `sweep-run.txt`, `validate.txt` and the Codex rounds.
 
 ## Attempt evidence
-RED: commit a109ffee, `node --test tests/surface/templates.test.ts`, exit 1 at the hygiene assertion for `specs/tasks/_TEMPLATE.md`:
+RED: commit a109ffee, `node --test --test-name-pattern "T0-CARD-COMPACT-EXAMPLE" tests/surface/templates.test.ts`, exit 1 at the hygiene assertion for `specs/tasks/_TEMPLATE.md`; verbatim `not ok` line and first error lines:
 
 ```
-not ok 1 - T0-CARD-COMPACT-EXAMPLE acceptance 1: both card templates name the draft evidence file and the contract fields, and filled with six paths each parses with its sweep and blocks without it [R1] [R2] [R3] [R4] [R5]
-    specs/tasks/_TEMPLATE.md: # hygiene: <mutation/test hygiene note>
+    not ok 1 - T0-CARD-COMPACT-EXAMPLE acceptance 1: both card templates name the draft evidence file and the contract fields, and filled with six paths each parses with its sweep and blocks without it [R1] [R2] [R3] [R4] [R5]
+      error: |-
+        specs/tasks/_TEMPLATE.md: # hygiene: <mutation/test hygiene note>
 ```
 
 | Item | Proof | Result |
