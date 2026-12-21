@@ -92,7 +92,9 @@ export function parseSpec(text: string): SpecValidation {
     for (const m of a.matchAll(/\[(R\d+)\]/g)) if (!ids.has(m[1]!)) problems.push(`acceptance cites ${m[1]} which is not declared`);
   }
   if (acc.length === 0) problems.push('no acceptance items');
-  if (/\b(TBD|TODO|FIXME|XXX)\b(?!:)/.test(doc.body)) problems.push('unresolved TBD/TODO marker without a closed question');
+  // A closed question is a nonblank `[TBD: ...]` on one line. Its removal leaves a line break, which keeps the words beside it apart.
+  const open = doc.body.replace(/\[TBD:([^[\]\n\r\u2028\u2029]*)\]/g, (span, q: string) => (q.trim() ? '\n' : span));
+  if (/\b(TBD|TODO|FIXME|XXX)\b/.test(open)) problems.push('unresolved TBD/TODO marker without a closed question');
   if (/<(?:system|observable response|fact that means done|trigger|state|condition|feature)>/i.test(doc.body)) problems.push('template placeholders (<system>, <observable response>, <fact that means done>) still present');
   for (const r of requirements) for (const p of r.problems) problems.push(`${r.id}: ${p}`);
   return { ok: problems.length === 0, problems, requirements };

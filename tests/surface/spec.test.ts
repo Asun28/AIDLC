@@ -194,3 +194,27 @@ test('T0-SPEC-DESIGN-CONTENT acceptance 1', () => {
   ];
   for (const [design, want] of cases) assert.deepEqual(problemsOf(design), want, String(JSON.stringify(design)));
 });
+
+test('T0-SPEC-OPEN-MARKERS acceptance 1', () => {
+  const open = ['unresolved TBD/TODO marker without a closed question'];
+  const problemsOf = (design: string) => parseSpec(renderSpec({ ...spec, requirements: [store], acceptance: ['The order is stored. [R1]'], design })).problems;
+  const cases: Array<[string, string[]]> = [
+    ['TODO choose the queue', open],
+    ['TODO: choose the queue', open],
+    ['FIXME: retry', open],
+    ['todo: choose the queue', []],
+    ['TBD: choose the queue', open],
+    ['[TBD: choose queue', open],
+    ['[TBD: which queue?] TODO: retries', open],
+    ['[TBD: which queue?]', []],
+    ['[TBD: \t ]', open],
+    ['[TBD: choose\nqueue]', open],
+    ['[TBD: choose\rqueue]', open],
+    ['[TBD: choose\u2028queue]', open],
+    ['[TBD: choose\u2029queue]', open],
+    ['[TBD: choose queue [TBD: which store?]', open],
+    ['retries[TBD: which queue?]TODO', open],
+    ['[TBD: which queue?][TBD: which store?] for the orders', []],
+  ];
+  for (const [design, want] of cases) assert.deepEqual(problemsOf(design), want, design);
+});
