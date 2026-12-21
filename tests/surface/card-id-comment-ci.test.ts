@@ -7,8 +7,8 @@ import path from 'node:path';
 import { git, tmpDir } from '../infra/helpers.ts';
 
 const script = path.resolve(import.meta.dirname, '..', '..', 'scripts', 'card-id-comment-ci.ts');
-const run = (cwd: string) => { const r = spawnSync(process.execPath, [script], { cwd, encoding: 'utf8' }); return [r.status, r.stdout, r.stderr]; };
-const repo = () => { const dir = tmpDir('aidlc-id-ci-'); git(dir, ['init', '-q']); git(dir, ['config', 'diff.interHunkContext', '9']); mkdirSync(path.join(dir, 'src')); return dir; };
+const run = (cwd: string) => { const r = spawnSync(process.execPath, [script], { cwd: path.join(cwd, 'src'), encoding: 'utf8', env: { ...process.env, [process.platform === 'win32' ? 'Git_Diff_Opts' : 'GIT_DIFF_OPTS']: '--unified=3' } }); return [r.status, r.stdout, r.stderr]; };
+const repo = () => { const dir = tmpDir('aidlc-id-ci-'); git(dir, ['init', '-q']); git(dir, ['config', 'diff.interHunkContext', '9']); git(dir, ['config', 'diff.relative', 'true']); mkdirSync(path.join(dir, 'src')); return dir; };
 const commit = (dir: string, files: Record<string, string>) => { for (const [f, t] of Object.entries(files)) writeFileSync(path.join(dir, f), t); git(dir, ['add', '-A']); git(dir, ['commit', '-qm', 'c']); };
 
 test('T0-CARD-ID-COMMENT-CI acceptance 1: only references on lines HEAD adds to a comment of src/**/*.ts fail, each with file, line and id [R1] [R2] [R3]', () => {
