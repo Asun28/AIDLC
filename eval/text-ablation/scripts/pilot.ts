@@ -158,7 +158,7 @@ export async function launch(o: { root: string; run: string; prereg: Prereg; hos
   });
   const once = (f: string, text: string) => writeFileSync(path.join(run, f), text, { flag: 'wx' });  // never replaces a file
   const taken = (f: string) => new Error(`run directory ${run} is taken: it holds ${f}; a new launch needs a new run directory`);
-  for (const f of ['transcript.jsonl', 'launch.json']) if (existsSync(path.join(run, f))) throw taken(f);
+  for (const f of ['transcript.jsonl', 'launch.json']) if (lstatSync(path.join(run, f), { throwIfNoEntry: false })) throw taken(f);
   try { once('launch.reserved', `${new Date().toISOString()}\n`); } catch (err) { throw (err as NodeJS.ErrnoException).code === 'EEXIST' ? taken('launch.reserved') : err; }
   const baseline = sh(path.join(work, 'repo'), ['rev-parse', 'HEAD']).trim();
   for (const d of ['wt', 'state', 'home', 'claude']) mkdirSync(path.join(work, d), { recursive: true });

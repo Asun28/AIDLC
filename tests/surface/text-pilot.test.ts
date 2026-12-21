@@ -210,6 +210,10 @@ test('T0-PILOT-LAUNCH-ONCE acceptance 3: after a success, a timeout, a startup f
     await assert.rejects(pilot.launch({ root, run, prereg, host: HOST, runner: again.runner }), taken(run, typeof first === 'string' ? first : 'transcript.jsonl'));
     assert.deepEqual([again.seen.length, hostFiles(run)], [0, before]);
   }
+  const { run } = runDir(), dangling = recorder({ stdout: 'again\n' });
+  symlinkSync(path.join(run, 'absent'), path.join(run, 'launch.json'), 'junction');
+  await assert.rejects(pilot.launch({ root, run, prereg, host: HOST, runner: dangling.runner }), taken(run, 'launch.json'));
+  assert.deepEqual([dangling.seen.length, readdirSync(run).sort()], [0, ['launch.json', 'work']]);
 });
 
 test('T0-PILOT-LAUNCH-ONCE acceptance 4: while a launch waits on its worker, a second launch of the run directory is refused before any process, and the first then writes its own pair [R1] [R2]', async () => {
