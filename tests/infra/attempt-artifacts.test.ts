@@ -1,11 +1,11 @@
 // Card T0-ATTEMPT-ARTIFACT-FILES (issue 1392): the review proof and PR summary files of card attempts, in temporary storage.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { readdirSync, readFileSync } from 'node:fs';
+import fs, { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { EvidenceStore } from '../../src/audit/manifest.ts';
-import { type AttemptArtifactId, writeAttemptArtifact } from '../../src/state/attempt-artifacts.ts';
+import { type AttemptArtifactId, readAttemptArtifact, writeAttemptArtifact } from '../../src/state/attempt-artifacts.ts';
 import { tmpDir } from './helpers.ts';
 
 const LIMITS = [['review-proof', 4096], ['pr-summary', 6000]] as const, NOW = '2026-12-21T00:00:00.000Z', PROOF = '| 1 | tests/a.test.ts | pass |\r\nnaïve — 證據 🧪\r\n';
@@ -36,4 +36,16 @@ test('T0-ATTEMPT-ARTIFACT-FILES acceptance 2: a write refuses blank, oversized o
   for (const [id, text, candidate] of bad) assert.throws(() => writeAttemptArtifact(dir, id, text, candidate, NOW), /refused/, JSON.stringify([id, text.slice(0, 9), candidate]));
   assert.deepEqual(readdirSync(path.join(dir, 'g-1', 'attempts', 'T0-X')), ['a1']);
   for (const [role, n] of LIMITS) assert.equal(readFileSync(path.join(dir, 'g-1', 'attempts', 'T0-X', 'a1', `${role}.md`), 'utf8'), 'x'.repeat(n));
+});
+
+test('T0-ATTEMPT-ARTIFACT-READ acceptance 1: a read returns the text of each attempt for its own identity, role, candidate, reference and bytes, and refuses any other [R1] [R2] [R3]', () => {
+  const dir = tmpDir(), ref = writeAttemptArtifact(dir, at('a1'), PROOF, 'd1', NOW), later = writeAttemptArtifact(dir, at('a2'), 'repair', 'd2', NOW);
+  assert.deepEqual([readAttemptArtifact(dir, at('a1'), 'd1', ref), readAttemptArtifact(dir, at('a2'), 'd2', later)], [PROOF, 'repair']);
+  const refused = (id: AttemptArtifactId, candidate: string, r: typeof ref, why: RegExp | { code: string }) => assert.throws(() => readAttemptArtifact(dir, id, candidate, r), why);
+  for (const [id, candidate] of [[at('a1', 'pr-summary'), 'd1'], [at('a2'), 'd1'], [at('a1'), 'd2']] as const) refused(id, candidate, ref, /is not the/);
+  for (const bad of [{ id: 'x' }, { kind: 'other' as const }, { path: 'x' }, { candidateDigest: 'd2' }]) refused(at('a1'), 'd1', { ...ref, ...bad }, /is not the/);
+  writeFileSync(path.join(dir, ref.path!), PROOF.replaceAll('\r\n', '\n'));
+  refused(at('a1'), 'd1', ref, /bytes/);
+  rmSync(path.join(dir, ref.path!));
+  refused(at('a1'), 'd1', ref, { code: 'ENOENT' });
 });

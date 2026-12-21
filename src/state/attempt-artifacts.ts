@@ -20,3 +20,6 @@ export function writeAttemptArtifact(evidenceDir: string, id: AttemptArtifactId,
   try { if (atomicWriteText(staged, text) !== bytes.length) throw new Error(`${rel}: short write`); renameSync(staged, file); } catch (err) { rmSync(staged, { force: true }); throw err; }
   return { id: `attempt-${id.attempt}-${id.role}`, kind: 'artifact', path: rel, sha256: createHash('sha256').update(bytes).digest('hex'), candidateDigest, createdAt: now };
 }
+
+/** RED stand-in (card T0-ATTEMPT-ARTIFACT-READ). */
+export function readAttemptArtifact(_evidenceDir: string, _id: AttemptArtifactId, _candidateDigest: string, _ref: EvidenceRef): string { return ''; }
