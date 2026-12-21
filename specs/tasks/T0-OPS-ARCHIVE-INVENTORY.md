@@ -1,7 +1,7 @@
 ---
 id: T0-OPS-ARCHIVE-INVENTORY
 title: "docs/archive/operations-inventory.md records the baseline size of docs/OPERATIONS.md and names, by heading and quoted text, each Setup passage the archive cards move or keep (issue 1342, inventory part 1 of 2)"
-status: todo
+status: merged
 branch: T0-OPS-ARCHIVE-INVENTORY
 worktree: D:\wt\AIDLC\T0-OPS-ARCHIVE-INVENTORY
 allow_paths:
@@ -97,51 +97,3 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/`, on 1fb6d8aa: `red.txt`, `red-no-standin.txt`, `green.txt`, `dod.txt`, `mutants.txt` (M1 to M10, run by `tools/mutants.mjs`), `proto.diff`, `numstat.txt`, `sweep.txt`, `impact.txt` and `validate.txt`. `part2-rows.md`, `inventory-full.md` and `green-full.txt` hold the 27 rows drafted for part 2, checked by this test.
-## PR summary
-### What
-`docs/archive/operations-inventory.md` records the size of `docs/OPERATIONS.md` at 0f41ac95 and names each Setup passage that the archive cards move or keep. A new test checks its form.
-### Why / Intent
-Issue 1342 asks to trim the guide and move old guidance to `docs/archive/`. Later cards measure against this baseline and resolve these rows. It moves no text.
-### How / Behaviour
-Each row names a guide heading, quotes passages of that section, and gives `move: <topic>` or `keep` with its evidence. The test checks the baseline line, each row, and that every `##` section is covered or listed as pending.
-### System impact
-CLI/API/state compatibility: Not applicable: a new document and a test only.
-Performance and resource lifetime: Not applicable: the test reads two files.
-Concurrency and locking: Not applicable: no shared state.
-### Security
-Permissions and trust boundaries: Not applicable: no new path runs.
-Untrusted input: Not applicable: the test reads repository files only.
-Secrets and personal data: Not applicable: none.
-Dependency changes: Not applicable: none.
-### Tests and review
-`tests/surface/ops-archive-inventory.test.ts` has three tests, one for each of acceptance items 1 to 3.
-Failure cases: mutants M1 to M10 of the card each fail the test they name.
-Evidence and verification limits: the DoD ran on Windows on the candidate; CI runs the full suite and the build.
-### Risk
-Low: a planning document and a test.
-Failure and detection: a later guide edit that removes a quoted passage or a `##` heading fails the test.
-Rollback and state recovery: revert the commit; no state is left.
-### Ownership
-Card T0-OPS-ARCHIVE-INVENTORY, goal g-20261221034957-3923a0, issue 1342.
-### Docs
-`docs/archive/operations-inventory.md` is new. Not applicable for other documents: no behaviour changes.
-## Attempt evidence
-```tap
-not ok 1 - acceptance 1: the inventory records the size of the guide at its baseline commit [R1]
-  error: |-
-    The input did not match the regular expression /^Baseline: `docs\/OPERATIONS\.md` at [0-9a-f]{8}, [\d,]+ bytes, [\d,]+ lines\.$/m. Input:
-not ok 2 - acceptance 2: each row names a heading of the guide, quotes passages of its section and says move or keep [R2] [R3]
-  error: 'the inventory has rows'
-not ok 3 - acceptance 3: each \#\# section of the guide holds a row or is listed without one [R5]
-  error: |-
-    Expected values to be strictly deep-equal:
-```
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `git show 0f41ac95:docs/OPERATIONS.md \| wc -c -l`: `1159  535412`; the drafter's 1fb6d8aa had 533,010 bytes, 1,159 lines. DoD | pass |
-| 2 | DoD. One row corrected: R6 names the passage start "A whitespace-only `preReview.answerMarker` used to", so the row quotes it from there | pass |
-| 3 | DoD; the pending line lists the same 21 headings as on 1fb6d8aa | pass |
-| 4 | RED c8ce1da7, title-only stand-in: above, the `not ok` line and first error line of each test, verbatim. The complete 131-line TAP is `_local/lanes/T0-OPS-ARCHIVE-INVENTORY/red.txt`; acceptance 3 lists all 22 `##` headings | fail as planned |
-| 5 | M1 to M10 each fail the test they name. Guard sweep: loosened [0-9a-f]{8} lets M2 pass, no ^ anchor lets "See Baseline:" pass, passage count >= 0 lets M6, whole-guide search and level < let M4, disposition anchors off lets "keep later", any pending label lets M9, M10; rows >= 0 is caught by the RED run; a missing heading throws at h.text (equivalent); no level-2 filter fails the green inventory | all killed |
-| 6 | `git diff --stat origin/main`: only the two allow_paths files and this card. Regex hits on 0f41ac95, a sentence ending at `.`, `!` or `?`: 329 on 181 lines; the drafter's split gave 339 on the same 181 lines | reviewer |
-| 7 | DoD: `npm run typecheck`, `check:tree` included | pass |
