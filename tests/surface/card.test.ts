@@ -604,6 +604,7 @@ test('T0-CARD-WORD-REPORT acceptance 1: with report, the parse counts the raw re
   assert.deepEqual(words('acceptance: []\n  # note\n'), { requirementsAcceptance: 2, other: 20, total: 24 });
   assert.deepEqual(words(''), { requirementsAcceptance: 0, other: 18, total: 20 });
   assert.deepEqual(words('title: "acceptance: none"\n'), { requirementsAcceptance: 0, other: 21, total: 23 }, 'a key inside a value starts no block');
+  assert.deepEqual(words('requirements:\u00a0[R1. a]\n  # x\nacceptance:\u00a0[one]\n  # note\n'), { requirementsAcceptance: 5, other: 22, total: 29 }, 'any white space before an inline list');
   const plain = parseCardText(card(''));
   assert.ok('card' in plain && !('words' in plain), 'a parse without the option sets no words');
 });

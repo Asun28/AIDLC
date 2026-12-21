@@ -210,7 +210,7 @@ function cardWords(text: string, fm: string, body: string): NonNullable<ParsedCa
   const lines = fm.split(/\r?\n/);
   const block = (key: string) => {
     const at = lines.findIndex((l) => new RegExp(`^${key}[ \\t]*:`).test(l));
-    const end = /^[^:]*:[ \t]*\[/.test(lines[at] ?? '') ? at + 1 : lines.findIndex((l, i) => i > at && !/^\s/.test(l));
+    const end = /^[^:]*:\s*\[/.test(lines[at] ?? '') ? at + 1 : lines.findIndex((l, i) => i > at && !/^\s/.test(l));
     return at < 0 ? 0 : count(lines.slice(at, end < 0 ? undefined : end).join(' '));
   };
   const requirementsAcceptance = block('requirements') + block('acceptance');

@@ -104,7 +104,7 @@ IF the card PR, run records included, exceeds 99 changed lines by `git diff --nu
 | 5 | M1 to M15 applied alone, each fails the tests the Mutants table names | 15 killed |
 | 6, 7, 8 | Reviewer check against the diff; changelog-fragments.test.ts | pass; for R3 |
 | 9 | dod_command: typecheck with `check:tree`, then the DoD tests | pass |
-Guard sweep: the key anchor `^`, the empty-token filter, the end of a block at the end of the front matter and the `p.words` filter each fail a test when loosened; acceptance 1 gains `title: "acceptance: none"` for the anchor. `equivalent:` the `at < 0` return, as `slice(-1, end)` is empty when the `id:` line is at column 0. R3 decision 1 fix: acceptance 1 now checks a parse with no options at all; an omitted option read as true fails it.
+Guard sweep: the key anchor `^`, the empty-token filter, the end of a block at the end of the front matter and the `p.words` filter each fail a test when loosened; acceptance 1 gains `title: "acceptance: none"` for the anchor. `equivalent:` the `at < 0` return, as `slice(-1, end)` is empty when the `id:` line is at column 0. R3 fixes: decision 1, acceptance 1 checks a parse with no options; decision 3, an inline list follows any white space (`\s*`), and a no-break-space case for both keys fails the old `[ \t]*`.
 ## PR summary
 ### What
 `aidlc cards validate --report` adds word counts per selected active card: the `requirements` and `acceptance` blocks, the rest and the whole file. JSON key `report`; text lines `words <id> ...` before the verdict line.
