@@ -6,11 +6,12 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GI
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30, stdio: 'pipe', env: { ...env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }); // no fetch of a missing object
 try {
   const found: string[] = [];
-  // Records `:<mode> <mode> <old blob> <new blob> <status>`, then the path, or the old and the new path of a rename; -z keeps paths as stored.
+  // Records `:<old mode> <new mode> <old blob> <new blob> <status>`, then the path, or the old and the new path of a rename; -z keeps paths as stored.
   const fields = git('diff', '-z', '--raw', '--no-abbrev', '--no-relative', '-M', '--diff-filter=AMR', git('rev-parse', '--verify', '--end-of-options', 'HEAD^1^{commit}').trim(), 'HEAD').split('\0');
   for (let i = 0; i + 1 < fields.length;) {
-    const [, , from, to, status] = fields[i]!.split(' ') as [string, string, string, string, string];
+    const [, mode, from, to, status] = fields[i]!.split(' ') as [string, string, string, string, string];
     const file = fields[(i += status.startsWith('R') ? 3 : 2) - 1]!;
+    if (mode === '160000') continue; // a gitlink (issue 1416) names a commit of a submodule, not a blob
     if (!file.startsWith('src/') || !file.endsWith('.ts')) continue; // a path may hold any character but NUL
     const hunks = /^0+$/.test(from) ? null : git('diff', '-U0', '--no-relative', '--inter-hunk-context=0', '--text', '--no-textconv', '--no-color', '--no-ext-diff', from, to).matchAll(/\n@@ -\S+ \+(\d+)(?:,(\d+))? @@/g);
     const added = hunks && new Set([...hunks].flatMap(([, start, count = '1']) => Array.from({ length: Number(count) }, (_, n) => Number(start) + n)));

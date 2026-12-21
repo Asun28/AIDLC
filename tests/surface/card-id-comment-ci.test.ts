@@ -34,3 +34,19 @@ test('T0-CARD-ID-COMMENT-CI acceptance 2: with no first parent of HEAD the check
   const clone = tmpDir('aidlc-id-ci-'); git(dir, ['config', 'uploadpack.allowFilter', 'true']); git(clone, ['clone', '-q', '--no-local', '--filter=blob:none', dir, '.']);
   assert.deepEqual(run(clone).slice(0, 2), [2, '']); // a partial clone lacks the blobs, and the check fetches none
 });
+
+test('T0-CARD-ID-COMMENT-GITLINK acceptance 1: a gitlink at a src/**/*.ts path, added, modified or renamed, is skipped, and a reference after it still fails (issue 1416) [R1] [R2]', () => {
+  const dir = repo();
+  commit(dir, { 'src/a.ts': '// T0-OLD\n' });
+  const link = (file: string, id: string) => { git(dir, ['update-index', '--add', '--cacheinfo', `160000,${id},${file}`]); git(dir, ['commit', '-qm', 'g']); }; // a gitlink names a commit
+  link('src/sub.ts', git(dir, ['rev-parse', 'HEAD']));
+  assert.deepEqual(run(dir), [0, '', '']);
+  link('src/sub.ts', git(dir, ['rev-parse', 'HEAD']));
+  assert.deepEqual(run(dir), [0, '', '']);
+  writeFileSync(path.join(dir, 'src', 'z.ts'), '// T0-NEW\n');
+  git(dir, ['update-index', '--add', '--chmod=+x', 'src/z.ts']);
+  git(dir, ['update-index', '--force-remove', 'src/sub.ts']);
+  link('src/moved.ts', git(dir, ['rev-parse', 'HEAD:src/sub.ts']));
+  assert.match(git(dir, ['diff', '--raw', '-M', 'HEAD^1', 'HEAD']), /^:160000 160000 \S+ \S+ R100\tsrc\/sub\.ts\tsrc\/moved\.ts\n:000000 100755 /);
+  assert.deepEqual(run(dir), [1, 'src/z.ts:1: T0-NEW\n', '']);
+});
