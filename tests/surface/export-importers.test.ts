@@ -22,7 +22,7 @@ const TEST_ONLY: Group[] = [
   { module: 'src/probes/toolchain.ts', reason: 'the toolchain-probe test pins this timeout', names: ['TOOLCHAIN_PROBE_TIMEOUT_MS'] },
   { module: 'src/review/bench.ts', reason: 'the review-bench tests read a checkout with this function', names: ['checkoutLines'] },
   { module: 'src/review/pre-review.ts', reason: 'the review tests pin these contracts and limits and call these steps of a review on fixture verdicts', names: ['SURVIVING_MUTANTS_MAX_BYTES', 'ruleFilesIn', 'ADVISORY_TAG', 'preExistingAdvisory', 'renderPriorFindings', 'VERDICT_CONTRACT', 'COVERAGE_CONTRACT', 'VERDICT_SCHEMA', 'expandCommand', 'PERSPECTIVES', 'readVerdict', 'citedReason', 'enforceCitations', 'classifyPreReview', 'finalizeReview', 'reviewerEnv', 'validatePerspectives', 'joinCoverage', 'aggregateVerdicts'] },
-  { module: 'src/state/attempt-artifacts.ts', reason: 'the attempt-artifact tests write files with it until card T0-ATTEMPT-ARTIFACT-JOURNAL (issue 1393) calls it', names: ['writeAttemptArtifact'] },
+  { module: 'src/state/attempt-artifacts.ts', reason: 'the attempt-artifact tests write and read files with them until card T0-ATTEMPT-ARTIFACT-JOURNAL (issue 1393) calls them', names: ['writeAttemptArtifact', 'readAttemptArtifact'] },
   { module: 'src/state/bounds.ts', reason: 'the bounds test imports the module as a namespace and reads none of it by this name', names: ['BOUNDS'] },
   { module: 'src/state/claims.ts', reason: 'the claims tests call these path and listing helpers', names: ['checkoutRelative', 'formatWorkingTree'] },
 ];
