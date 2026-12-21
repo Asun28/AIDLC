@@ -1,0 +1,1 @@
+- T0-ARC-MISSING-ACTIVE-CARD: `aidlc next` waits on `registry:<ids>` instead of dispatching a card while a projected card missing from the registry has a started run that is neither merge-verified nor stopped, so that run keeps its worker slot (issue 1296).

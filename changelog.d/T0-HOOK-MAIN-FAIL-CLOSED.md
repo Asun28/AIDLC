@@ -1,0 +1,1 @@
+- T0-HOOK-MAIN-FAIL-CLOSED (bugfix): `bin/aidlc-hook.js` blocks a `PreToolUse` event, exit 2, when its entry module loads with no callable `main`, as it does when the module fails to load; before, it exited 1 and the tool call ran.

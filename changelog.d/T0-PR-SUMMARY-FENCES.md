@@ -1,0 +1,1 @@
+- T0-PR-SUMMARY-FENCES: The GitHub ship path takes the pull request text from the first `## PR summary` section outside a fenced code block and ends it at the next level 1 or 2 heading outside one, so it no longer publishes a fenced example or the next section (issue 1374).

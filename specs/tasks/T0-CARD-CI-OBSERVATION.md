@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-CI-OBSERVATION
 title: "The card runner classifies a GitHub CI failure, and takes its rerun run id, from the typed ciObservation alone (issue 1116)"
-status: todo
+status: merged
 branch: T0-CARD-CI-OBSERVATION
 worktree: D:\wt\AIDLC\T0-CARD-CI-OBSERVATION
 allow_paths:

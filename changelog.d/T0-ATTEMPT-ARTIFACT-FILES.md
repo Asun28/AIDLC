@@ -1,0 +1,1 @@
+- T0-ATTEMPT-ARTIFACT-FILES (issue 1392): `writeAttemptArtifact` of `src/state/attempt-artifacts.ts` writes the review proof and the PR summary of each card attempt once, each to its own file under the evidence directory and outside the goal manifest, and returns a reference with the SHA-256 of the bytes and the candidate digest.

@@ -214,7 +214,9 @@ export class GoalController {
     // A text naming several cards is an arc too, whatever --card names: --card sets the cards, not the deadline (T0-GOAL-CARD-COUNT-3).
     const cardCount = arcBySize || namesSeveral ? 'unknown' : explicitCards.length ? explicitCards.length : routing.cardCount;
     // A standalone release keeps the one-card limit only without an explicit T1 or T2 (R3 decision 1).
-    const deadlines = computeGoalDeadlines(now, { cardCount, standaloneRelease: routing.kind === 'release' && !arcBySize, userLimitMs: options.userLimitMs ?? this.config.userLimitMs });
+    // The shorter positive limit of the request and the project applies, and the built-in limit caps it (card T0-GOAL-LIMIT-PRECEDENCE).
+    const limits = [options.userLimitMs, this.config.userLimitMs].filter((ms): ms is number => ms !== undefined && ms > 0);
+    const deadlines = computeGoalDeadlines(now, { cardCount, standaloneRelease: routing.kind === 'release' && !arcBySize, userLimitMs: limits.length ? Math.min(...limits) : undefined });
     const id = `g-${now.replace(/[-:.TZ]/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}`;
     const roleProfiles = Role.options.map((role) => resolveRoleProfile({ role, family: this.config.family }));
     const authorizations: AuthorizationRecord[] = [
@@ -459,7 +461,9 @@ export class GoalController {
     const absent = goal.cards.filter((id) => !cards.some((c) => c.id === id) && !runs.find((r) => r.cardId === id)?.mergeVerified);
     // A stop with no stopped card, missing ones included, where a waiting card depends on such a card, waits on it as well (card T0-ARC-MISSING-DEPENDENCY-WAIT).
     const blockedByAbsent = arc.verdict === 'stop' && !Object.values(outcomes).includes('stopped') && !runs.some((r) => absent.includes(r.cardId) && r.state === 'STOP') && cards.some((c) => arc.waitingOn.includes(c.id) && c.depends_on.some((d) => absent.includes(d)));
-    if (absent.length && (arc.verdict === 'done' || blockedByAbsent)) return Directive.parse({ kind: 'wait', ...base, on: `registry:${absent.join(',')}`, pollSeconds: 90, narration: `Projected card(s) ${absent.join(', ')} not in the card registry: restore each card file in ${this.config.cardsDir} (aidlc cards validate names a file that does not parse), or remove the card by a revision (aidlc goal amend ${goal.id} --text "<request>" --cards <ids>).` });
+    // A missing card whose run started and is not stopped holds a worker slot with resources the registry cannot show, so no wave starts beside it (card T0-ARC-MISSING-ACTIVE-CARD).
+    const activeAbsent = runs.some((r) => absent.includes(r.cardId) && r.state !== 'STOP' && (r.state !== 'PREPARE' || Boolean(r.worktree)));
+    if (absent.length && (arc.verdict === 'done' || blockedByAbsent || (arc.verdict === 'dispatch' && activeAbsent))) return Directive.parse({ kind: 'wait', ...base, on: `registry:${absent.join(',')}`, pollSeconds: 90, narration: `Projected card(s) ${absent.join(', ')} not in the card registry: restore each card file in ${this.config.cardsDir} (aidlc cards validate names a file that does not parse), or remove the card by a revision (aidlc goal amend ${goal.id} --text "<request>" --cards <ids>).` });
     if (arc.verdict === 'done') {
       // A goal parked in WAIT (polled while its cards were running) resumes to RUN first: the diagram
       // derives VERIFY_ARC from RUN only, never from WAIT.
@@ -822,7 +826,7 @@ export class GoalController {
       case 'rejected': {
         const detail = typeof d['detail'] === 'string' ? d['detail'] : 'checkpoint rejected';
         if (goal.state === 'CARDS' || goal.state === 'PLAN') {
-          stop(makeStop('checkpoint', detail, 'revise the plan/projection under a recorded revision (aidlc goal amend) or close the goal', { at: now, global: false }));
+          stop(makeStop('checkpoint', detail, `the goal stays stopped unless the user authorizes a continuation; a continuation that revises the plan/projection is aidlc goal resume ${goal.id} --text "<revised request>"`, { at: now, global: false }));
         } else {
           stop(makeStop('release-auth', detail, 'prepare the concrete evidence and request the missing authorization; no automatic retry', { at: now, global: false }));
         }

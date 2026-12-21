@@ -1,7 +1,7 @@
 ---
 id: T0-INIT-CARDS-DIR-VALIDATION
 title: "`aidlc init` refuses a blank `--cards-dir`, which the config schema refuses, before it writes anything (issue 1331)"
-status: todo
+status: merged
 branch: T0-INIT-CARDS-DIR-VALIDATION
 worktree: D:\wt\AIDLC\T0-INIT-CARDS-DIR-VALIDATION
 allow_paths:

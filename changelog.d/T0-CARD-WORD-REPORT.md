@@ -1,0 +1,1 @@
+- T0-CARD-WORD-REPORT: `aidlc cards validate --report` adds the word counts of each selected active card: its `requirements` and `acceptance` blocks, the rest of the card and the whole file.

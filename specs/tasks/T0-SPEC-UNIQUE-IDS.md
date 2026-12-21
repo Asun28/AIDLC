@@ -1,7 +1,7 @@
 ---
 id: T0-SPEC-UNIQUE-IDS
 title: "`aidlc spec validate` fails a spec that declares one requirement id twice (issue 1310)"
-status: todo
+status: merged
 branch: T0-SPEC-UNIQUE-IDS
 worktree: D:\wt\AIDLC\T0-SPEC-UNIQUE-IDS
 allow_paths:

@@ -1,0 +1,1 @@
+- T0-CARD-SIZE-ADVISORY: `aidlc cards validate --report` gives each active `T0-` card over 500 words or with a `Design`, `Mutants`, `Size estimate`, `Shared hunks` or `Draft evidence` heading one advisory that lists every reason.

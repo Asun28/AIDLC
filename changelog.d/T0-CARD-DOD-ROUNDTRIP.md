@@ -1,0 +1,1 @@
+- T0-CARD-DOD-ROUNDTRIP: `renderCard` writes a one-line `dod_command` as given, and throws, naming only the field, for a command the card reader would return changed.

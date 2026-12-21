@@ -82,6 +82,15 @@ sentences under 3 words. Items: lines that match `^  - (R[0-9]+|[0-9]+)\. ` in t
 files; words = fields after the marker. Cohort: `git log --since=<date> --diff-filter=A`
 on `specs/tasks/`, which filters by committer date; use the same filter when comparing.
 
+## T0 draft trial (issue 1387)
+A new T0 card starts a small patch with a failing test and prototypes only for unresolved
+feasibility. Prototype diffs, mutant transcripts and sizing arithmetic stay in a draft file
+outside the tracked card, such as under the ignored `_local/` (issue 1382). The card keeps its
+scope, binding requirements and evidence checks. The trial changes no registered card and adds
+no gate. For two weeks after the merge, compare short and full T0 cards on first-pass R3, STOP
+rate and tokens per merge, and record each card's advisory apart from its length. A blocking
+rule needs a separate owner decision.
+
 ## Cut or deferred
 - A rewrite of existing cards, docs or templates: the owner excluded existing text, and
   the templates already meet the targets.

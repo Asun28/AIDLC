@@ -9,6 +9,7 @@ import { changelogSince010 } from '../infra/changelog.ts';
 import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadProjectConfig } from '../../src/config.ts';
 
@@ -321,5 +322,32 @@ test('T0-INIT-SHIP-PATH-VALIDATION acceptance 2: each ship path, no --ship-path,
     const r = initCli('init', target, '--json', ...args);
     assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
     assert.equal(loadProjectConfig(target).config.shipPath, shipPath, args.join(' '));
+  }
+});
+
+/** Card T0-INIT-CARDS-DIR-VALIDATION: the refusal of a blank `--cards-dir` (R1), and a digest of each path and file byte under a target. */
+const BAD_CARDS_DIR = (value: string) => `aidlc: init: --cards-dir must not be blank, not ${JSON.stringify(value)}\n`;
+const digest = (target: string) => (existsSync(target) ? createHash('sha256').update(JSON.stringify((readdirSync(target, { recursive: true }) as string[]).sort().map((f) => [f, statSync(path.join(target, f)).isFile() ? readFileSync(path.join(target, f), 'base64') : '']))).digest('hex') : 'absent');
+
+for (const value of ['', '   ', '\t\n']) {
+  test(`T0-INIT-CARDS-DIR-VALIDATION acceptance 1: init exits 1 with the R1 text for --cards-dir ${JSON.stringify(value)}, with or without --dry-run, and an absent target stays absent and an initialized one byte-identical, also with --force [R1]`, () => {
+    const initialized = tmpDir('aidlc-cards-dir-');
+    initProject({ target: initialized });
+    for (const dry of [[], ['--dry-run']]) {
+      for (const [target, force] of [[freshTarget(), []], [initialized, []], [initialized, ['--force']]] as const) {
+        const before = digest(target);
+        const r = initCli('init', target, '--json', '--cards-dir', value, ...dry, ...force);
+        assert.deepEqual([r.status, r.stdout, r.stderr, digest(target)], [1, '', BAD_CARDS_DIR(value), before], JSON.stringify([value, dry, target === initialized, force]));
+      }
+    }
+  });
+}
+
+test('T0-INIT-CARDS-DIR-VALIDATION acceptance 2: no --cards-dir and each accepted one, an untrimmed one included, write that cardsDir and its card template as on main [R2]', () => {
+  for (const [args, cardsDir] of [[[], 'specs/tasks'], [['--cards-dir', 'specs/tasks'], 'specs/tasks'], [['--cards-dir', 'docs/cards'], 'docs/cards'], [['--cards-dir', ' docs/cards'], ' docs/cards']] as const) {
+    const target = freshTarget();
+    const r = initCli('init', target, '--json', ...args);
+    assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
+    assert.deepEqual([loadProjectConfig(target).config.cardsDir, existsSync(path.join(target, cardsDir, '_TEMPLATE.md'))], [cardsDir, true], args.join(' '));
   }
 });

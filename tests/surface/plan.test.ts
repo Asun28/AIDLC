@@ -168,3 +168,28 @@ test('T0-PLAN-TABLE-ESCAPED-PIPES acceptance 1: an escaped pipe stays in its cel
   ]);
   assert.deepEqual(fields(installed), [['T1-EXAMPLE-CONTRACT', '<one-line output>', [], undefined, true], ['T1-EXAMPLE-IMPL', '<one-line output>', ['T1-EXAMPLE-CONTRACT'], 'W1', false]]);
 });
+
+test('T0-PLAN-CLOSED-TBD acceptance 1', () => {
+  const outcome = (risks: string[]) => {
+    const r = evaluatePlanReadiness(renderPlan({ ...base, risks }), { light: true });
+    return [r.overall, r.gates.find((g) => g.gateId === 3)?.finding];
+  };
+  const cases: Array<[string[], string | undefined]> = [
+    [['cache size [TBD: ]'], 'TBD'],
+    [['cache size [TBD: \t ]'], 'TBD'],
+    [['cache size [TBD:]'], 'TBD'],
+    [['cache size [TBD: which\ncache backend?]'], 'TBD'],
+    [['cache size [TBD: which\r\ncache backend?]'], 'TBD'],
+    [['cache size [TBD: which\rcache backend?]'], 'TBD'],
+    [['cache size [TBD: which\u2028cache backend?]'], 'TBD'],
+    [['cache size [TBD: which\u2029cache backend?]'], 'TBD'],
+    [['cache size [TBD: which cache backend?', 'the [L2] cache can go stale.'], 'TBD'],
+    [['cache size [TBD: which [TBD: cache backend?]'], 'TBD'],
+    [['cache size [TBD: which [L2] cache?]'], 'TBD'],
+    [['cache size [tbd: which cache backend?]'], 'tbd'],
+    [['[TBD: which backend?]FIXME'], 'FIXME'],
+    [['cache size [TBD: which cache backend?]'], undefined],
+    [['[TBD: which backend?][TBD: which size?] for the cache'], undefined],
+  ];
+  for (const [risks, marker] of cases) assert.deepEqual(outcome(risks), marker ? ['needs-clarification', `open marker "${marker}"`] : ['admit', undefined], JSON.stringify(risks));
+});

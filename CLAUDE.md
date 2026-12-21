@@ -57,7 +57,7 @@ Review before ship. SHIP requires an R3 formal review pass on the current
 candidate, and a fresh R2 pre-review pass before it only when `preReview.command` is set.
 This repository leaves it empty, so a candidate goes from the DoD to R3. Both
 are external commands configured in `aidlc.config.json` (`preReview`,
-`formalReview`; this repo uses Codex gpt-6-astra for R3, with Claude Opus 5.5
+`formalReview`; this repo uses Codex gpt-6.3-astra for R3, with Claude Opus 5.5
 as the fallback) and can be run by hand with `aidlc review pre <card>` /
 `aidlc review r3 <card>`. Allowances are constants in `core/types.ts` enforced
 by `core/review-policy.ts`, and a missing or malformed verdict fails closed;
@@ -98,14 +98,14 @@ Some tests read real time to measure or bound a wait, or for a file time.
   `tests/core/_fixtures.ts`, `tests/infra/helpers.ts`, and `makeFixture` in
   `tests/scenarios/_harness.ts` for end-to-end goal and card runs. Use fixed
   ISO timestamps.
-- `templates/claude/**` and `.claude/**` are kept identical apart from the
-  hook command in `settings.json`; edit both.
-  `.claude/skills/verify-*/` holds this repository's own verify skills,
-  which have no copy under `templates/claude/` and which `aidlc init` does
-  not install. The five `aidlc-loop` skill files are ASCII-only with byte
-  caps asserted by `tests/surface/templates.test.ts`. The section below is
-  `templates/CLAUDE.aidlc.md`, which `aidlc init` appends to a downstream
-  repo's CLAUDE.md; keep the two identical.
+- `templates/claude/**` and `.claude/**` are kept identical apart from the hook
+  command in `settings.json`; edit both. `.claude/skills/verify-*/` holds this
+  repository's own verify skills, which have no copy under `templates/claude/`
+  and which `aidlc init` does not install. The five `aidlc-loop` skill files are
+  ASCII-only with byte caps asserted by `tests/surface/templates.test.ts`. The
+  section below is `templates/CLAUDE.aidlc.md`, which `aidlc init` appends to a
+  downstream repo's CLAUDE.md; keep the two identical.
+- Name replaced code and its removal or retention in the card's acceptance list.
 - Record a behaviour change in a new file `changelog.d/<card id>.md`, not
   in `CHANGELOG.md` (the form: `changelog.d/README.md`), and, where it
   touches the loop, in `docs/ARCHITECTURE.md` and `docs/OPERATIONS.md`.

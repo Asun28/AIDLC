@@ -1,7 +1,7 @@
 ---
 id: T0-SPEC-OPEN-MARKERS
 title: "`aidlc spec validate` fails a spec with `TODO:`, `FIXME:` or another open marker before a colon, and exempts only a complete nonblank `[TBD: ...]` (issue 1314)"
-status: todo
+status: merged
 branch: T0-SPEC-OPEN-MARKERS
 worktree: D:\wt\AIDLC\T0-SPEC-OPEN-MARKERS
 allow_paths:

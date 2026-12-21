@@ -89,7 +89,7 @@ test('acceptance 4: a goal whose card has a refused plan_ref stays in project-ca
 // T0-CARD-CONTEXT-MINIMUM (issue 1198): with one empty acceptance item, the smallest pack of this card takes 194 bytes.
 const packCard = (item: string, extra: Record<string, unknown> = {}) => card('T0-PACK', { plan_ref: 'plans/test.md', allow_paths: ['src/x.ts'], acceptance: [item], ...extra });
 const sizeFindings = (c: ReturnType<typeof card>, archived?: boolean) => (validateRegistry({ dir: 'specs/tasks', cards: [{ card: c, findings: [], body: '', archived }], errors: [] }).get('T0-PACK') ?? []).filter((f) => f.sentinel === '[CARD-CONTEXT-SIZE]');
-const over = (bytes: number, severity = 'block') => [{ sentinel: '[CARD-CONTEXT-SIZE]', severity, message: `the context pack of T0-PACK takes at least ${bytes} bytes, over the limit of 8192; move case detail from acceptance and non_goals into a Test cases section of the card body` }];
+const over = (bytes: number, severity = 'block') => [{ sentinel: '[CARD-CONTEXT-SIZE]', severity, message: `the context pack of T0-PACK takes at least ${bytes} bytes, over the limit of 8192; shorten acceptance and non_goals, keeping each required behaviour, proof id, edge case and exclusion in the card's contract fields; move only examples and supporting evidence to the card body; split the card if its binding terms still exceed the limit` }];
 
 test('T0-CARD-CONTEXT-MINIMUM acceptance 1: a card whose smallest context pack is over 8192 bytes blocks, or warns once merged or superseded', () => {
   assert.deepEqual(sizeFindings(packCard(`1. ${'界'.repeat(2800)} [dod arm 1]`)), over(8609), 'the issue card');

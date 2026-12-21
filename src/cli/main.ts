@@ -447,6 +447,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .action((dir: string | undefined, o: { force?: boolean; cardsDir: string; shipPath?: string; dryRun?: boolean; hooks: boolean; profile?: string; reviewerModel?: string }) => {
       // Card T0-INIT-SHIP-PATH-VALIDATION: a given ship path is checked before anything is written, since the config refuses any other.
       const shipPath = o.shipPath === undefined ? undefined : (ProjectConfig.shape.shipPath.unwrap().options.find((p) => p === o.shipPath) ?? fail(`init: --ship-path must be scaffold, github or dry-run, not ${JSON.stringify(o.shipPath)}`));
+      // Card T0-INIT-CARDS-DIR-VALIDATION: the card registry is checked by the config schema before anything is written; an accepted value is passed on as given.
+      const cardsDir = ProjectConfig.shape.cardsDir.safeParse(o.cardsDir);
+      if (!cardsDir.success) fail(`init: --cards-dir ${cardsDir.error.issues.map((i) => i.message).join('; ')}, not ${JSON.stringify(o.cardsDir)}`);
       // The same relative path holds from src/cli/main.ts and dist/cli/main.js.
       const target = dir === undefined ? (g().cwd ?? process.cwd()) : fileArg(dir, '[dir]');
       const hookEntry = fileURLToPath(new URL('../../bin/aidlc-hook.js', import.meta.url));
@@ -1106,11 +1109,12 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .command('validate')
     .option('--card <id>')
     .option('--worktree', 'read the cards of the checkout the command runs in; the configuration stays the main checkout\'s')
-    .action((o: { card?: string; worktree?: boolean }) => {
+    .option('--report', 'add the word counts of each selected card that is not archived, merged or superseded')
+    .action((o: { card?: string; worktree?: boolean; report?: boolean }) => {
       const c = ctx(g());
       // Card T0-CARDS-VALIDATE-WORKTREE: the card files of this checkout, named in the output; without the option, main's.
       const root = o.worktree ? c.repo.worktreeRoot : c.root;
-      const registry = loadCardRegistry(path.join(root, c.config.cardsDir), path.join(root, c.config.archiveDir), { codePaths: c.config.codePaths });
+      const registry = loadCardRegistry(path.join(root, c.config.cardsDir), path.join(root, c.config.archiveDir), { codePaths: c.config.codePaths, report: o.report });
       const validation = validateRegistry(registry, c.config.tierPaths, { root, plansDir: c.config.plansDir });
       const entries = [...validation.entries()].filter(([id]) => o.card === undefined || id === o.card);
       // An id no card has (an empty one too) is a refusal of its own, not an empty PASS (card T0-VALIDATE-ONE-CARD).
@@ -1119,7 +1123,8 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const blocking = [...(notFound ? [`${o.card}: [CARD-NOT-FOUND] no card has this id`] : []), ...entries.flatMap(([id, fs]) => fs.filter((f) => f.severity === 'block').map((f) => `${id}: ${f.sentinel} ${f.message}`))];
       const errors = registry.errors.map((e) => `${path.basename(e.file)}: ${e.error} ${e.findings.map((f) => f.sentinel).join(' ')}`);
       const ok = blocking.length === 0 && errors.length === 0;
-      out(c, { ok, cards: entries.length, blocking, errors, findings: Object.fromEntries(entries), ...(o.worktree ? { checkout: root } : {}) }, () => [...(o.worktree ? [`checkout: ${root}`] : []), ...missing, ...entries.flatMap(([id, fs]) => fs.map((f) => `${f.severity === 'block' ? 'BLOCK' : 'warn '} ${id} ${f.sentinel} ${f.message}`)), ...errors.map((e) => `ERROR ${e}`), ok ? `check-cards: PASS (${entries.length} cards)` : 'check-cards: FAIL'].join('\n'));
+      const report = registry.cards.flatMap((p) => (p.words && !p.archived && p.card.status !== 'merged' && !p.card.superseded_by && (o.card === undefined || p.card.id === o.card) ? [{ id: p.card.id, ...p.words, advisory: p.advisory }] : []));
+      out(c, { ok, cards: entries.length, blocking, errors, findings: Object.fromEntries(entries), ...(o.worktree ? { checkout: root } : {}), ...(o.report ? { report } : {}) }, () => [...(o.worktree ? [`checkout: ${root}`] : []), ...missing, ...entries.flatMap(([id, fs]) => fs.map((f) => `${f.severity === 'block' ? 'BLOCK' : 'warn '} ${id} ${f.sentinel} ${f.message}`)), ...errors.map((e) => `ERROR ${e}`), ...report.flatMap((r) => [`words ${r.id} requirements+acceptance ${r.requirementsAcceptance} other ${r.other} total ${r.total}`, ...(r.advisory ? [`advisory ${r.id} ${r.advisory.join('; ')}`] : [])]), ok ? `check-cards: PASS (${entries.length} cards)` : 'check-cards: FAIL'].join('\n'));
       if (!ok) process.exitCode = 1;
     });
   cards
@@ -1174,7 +1179,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const dir = path.join(c.root, c.config.cardsDir);
       const drafted: string[] = [];
       for (const row of rows) {
-        const text = renderCard({ id: row.id, title: row.output || row.id, allowPaths: ['path/to/change'], dodCommand: o.dod, acceptance: [`1. ${row.output || 'the requested behaviour holds'}. [dod arm 1]`], dependsOn: row.dependsOn, planRef: `${planRef.replace(/\\/g, '/')}#7`, worktreeRoot: resolveWorktreeRoot(c.config, c.root), deliverable: row.output, freeze: row.freezePoint });
+        const text = renderCard({ id: row.id, title: row.output || row.id, allowPaths: ['path/to/change'], dodCommand: o.dod, acceptance: [`1. ${row.output || 'the requested behaviour holds'}. [dod arm 1]`], dependsOn: row.dependsOn, planRef: `${planRef.replace(/\\/g, '/')}#7-task-split-dependencies-and-parallel-windows`, worktreeRoot: resolveWorktreeRoot(c.config, c.root), deliverable: row.output, freeze: row.freezePoint });
         const file = path.join(dir, `${row.id}.md`);
         if (o.write && !existsSync(file)) {
           mkdirSync(dir, { recursive: true });

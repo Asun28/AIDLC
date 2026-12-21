@@ -1,7 +1,7 @@
 ---
 id: T0-SPEC-REQUIREMENT-SYNTAX
 title: "`aidlc spec validate` fails a spec whose requirement entry puts `:` or another mark in place of the `.` after its id (issue 1312)"
-status: todo
+status: merged
 branch: T0-SPEC-REQUIREMENT-SYNTAX
 worktree: D:\wt\AIDLC\T0-SPEC-REQUIREMENT-SYNTAX
 allow_paths:

@@ -1,0 +1,1 @@
+- T0-SPEC-OPEN-MARKERS: `aidlc spec validate` fails a spec with `TODO:`, `FIXME:` or another marker followed by a colon; only a nonblank `[TBD: ...]` on one line counts as a closed question.

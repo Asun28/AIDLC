@@ -47,6 +47,33 @@ test('acceptance 2: a T2 goal whose plan checkpoint was rejected resumes in CARD
   assert.equal(fx.store.getCardRun(g.id, 'T2-A'), undefined);
 }));
 
+test('T0-CHECKPOINT-RESUME-GUIDANCE acceptance 1: a rejected T2 plan checkpoint names the resume that carries a revision, and that resume needs the checkpoint again', () => {
+  onFixture((fx) => {
+    writeCard(fx, { id: 'T2-A', title: 'a', allowPaths: ['src/a.ts'] });
+    const g = goalForCards(fx, ['T2-A'], { size: 'T2', text: 'build the alpha subsystem' });
+    assert.equal(fx.controller.next(g.id).kind, 'checkpoint');
+    const { nextAction } = fx.controller.report({ goalId: g.id, generation: 0, result: 'rejected', data: { detail: 'no' } }).goal.stop!;
+    assert.ok(nextAction.startsWith('the goal stays stopped unless the user authorizes a continuation;'), nextAction);
+    const named = /aidlc goal resume (\S+) --text "<revised request>"/.exec(nextAction);
+    assert.equal(named?.[1], g.id, nextAction);
+    assert.ok(!nextAction.includes('goal amend'), nextAction);
+    // The terminal guard stands: the revision `aidlc goal amend` reports is refused.
+    assert.throws(() => fx.controller.report({ goalId: g.id, generation: 0, result: 'revision', data: { text: 'build the revised alpha subsystem' } }), /is terminal \(STOP\)/);
+    // The named command: `aidlc goal resume <id> --text` reports this resume (src/cli/main.ts).
+    const r = fx.controller.report({ goalId: named![1]!, generation: 0, result: 'resume', data: { text: 'build the revised alpha subsystem' } });
+    assert.deepEqual([r.goal.generation, r.goal.revision, r.goal.state], [1, 1, 'CARDS']);
+    assert.equal(fx.controller.next(g.id).kind, 'checkpoint');
+    assert.equal(fx.store.getCardRun(g.id, 'T2-A'), undefined);
+  });
+  // A rejection outside PLAN and CARDS keeps its release-auth stop and next action.
+  onFixture((fx) => {
+    writeCard(fx, { id: 'T1-A', title: 'a', allowPaths: ['src/a.ts'] });
+    const g = goalForCards(fx, ['T1-A'], { size: 'T1', text: 'build the hello feature' });
+    const { stop } = fx.controller.report({ goalId: g.id, generation: 0, result: 'rejected', data: { detail: 'no' } }).goal;
+    assert.deepEqual([stop?.reason, stop?.nextAction], ['release-auth', 'prepare the concrete evidence and request the missing authorization; no automatic retry']);
+  });
+});
+
 test('acceptance 2: a T2 goal with an approved checkpoint for its revision resumes through CARDS to its card [R3] [R4]', () => onFixture((fx) => {
   writeCard(fx, { id: 'T2-A', title: 'a', allowPaths: ['src/a.ts'] });
   const g = goalForCards(fx, ['T2-A'], { size: 'T2', text: 'build the alpha subsystem' });

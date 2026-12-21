@@ -1,7 +1,7 @@
 ---
 id: T0-RECOVERY-AUTH-EXAMPLE
 title: "The recovery authorization example in docs/OPERATIONS.md names the candidate digest and the `recover` operation, and a test runs it against the Q22 BREACH (issue 1299)"
-status: todo
+status: merged
 branch: T0-RECOVERY-AUTH-EXAMPLE
 worktree: D:\wt\AIDLC\T0-RECOVERY-AUTH-EXAMPLE
 allow_paths:

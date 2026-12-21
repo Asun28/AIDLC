@@ -1,7 +1,7 @@
 ---
 id: T0-SPEC-ACCEPTANCE-CITATIONS
 title: "`aidlc spec validate` fails an acceptance item that cites no requirement as `[R<n>]` (issue 1311)"
-status: todo
+status: merged
 branch: T0-SPEC-ACCEPTANCE-CITATIONS
 worktree: D:\wt\AIDLC\T0-SPEC-ACCEPTANCE-CITATIONS
 allow_paths:

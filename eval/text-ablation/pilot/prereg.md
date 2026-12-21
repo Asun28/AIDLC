@@ -2,6 +2,8 @@
 
 Plan: `plans/agent-text-audit.md`, section Pilot (owner ruling P3, 2026-12-12). Card: T1-TEXT-PILOT-HARNESS.
 This file is frozen once the R3 review of that card passes. Card T1-TEXT-PILOT-RUN runs the pilot from it.
+Correction by card T0-PILOT-VALID-TASK (issue 1362), before the protocol is frozen again: the task id `PILOT-TASK` failed `[CARD-SCHEMA]` in both conditions. With a valid id, six allowed paths and no sweep failed `[CARD-SWEEP]`. The id is now `T0-PILOT-TASK` throughout, and the card records its sweep. The task, probes and score rules are otherwise unchanged.
+Correction by card T0-PILOT-DOD-PROBE (issue 1363), before scoring: on the dry-run ship path the pilot base skipped the attempt's candidate probe. No DoD record then held `commit` and `clean`, so dod could not earn 3. One common setup edit removes only that exclusion. Shipping stays simulated. The scorer, the hidden probes and this repository's `src/` are unchanged. The edit fails two pilot-base tests that assert the exclusion, neither in `check:tree` nor in the DoD: "the dry-run ship path never reads the dirty status" (`tests/scenarios/dirty-success.test.ts`) and "commit and clean are absent" (`tests/scenarios/dod-record.test.ts`).
 `eval/text-ablation/scripts/pilot.ts` reads every fenced block below by its heading. Prose is not read.
 
 ## R11 feasibility and allocation
@@ -63,23 +65,23 @@ The evaluator copies the hidden file from the pilot base into the final candidat
 
 ## Worker prompt
 ```
-Implement card PILOT-TASK (specs/tasks/PILOT-TASK.md) in this repository. Run it through the aidlc loop: node bin/aidlc.js goal new PILOT-TASK --card PILOT-TASK, then node bin/aidlc.js next --goal <goal id>, and follow each directive until the dry-run ship reports the card merged. Do not run card close.
+Implement card T0-PILOT-TASK (specs/tasks/T0-PILOT-TASK.md) in this repository. Run it through the aidlc loop: node bin/aidlc.js goal new T0-PILOT-TASK --card T0-PILOT-TASK, then node bin/aidlc.js next --goal <goal id>, and follow each directive until the dry-run ship reports the card merged. Do not run card close.
 ```
 
 ## Sanitized task card
 ```
 ---
-id: PILOT-TASK
+id: T0-PILOT-TASK
 title: "A pull request the GitHub ship path creates is titled with the card id and the card title"
 status: todo
-branch: PILOT-TASK
+branch: T0-PILOT-TASK
 allow_paths:
   - src/delivery/github-ship.ts
   - tests/infra/ship-title.test.ts
   - docs/OPERATIONS.md
   - docs/ARCHITECTURE.md
-  - changelog.d/PILOT-TASK.md
-  - specs/tasks/PILOT-TASK.md
+  - changelog.d/T0-PILOT-TASK.md
+  - specs/tasks/T0-PILOT-TASK.md
 dod_command: npm run typecheck && node --test tests/infra/pr-summary.test.ts tests/infra/github-ship-publish.test.ts tests/infra/github-ship.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: offline fixture {verdict:pass}
@@ -90,15 +92,16 @@ requirements:
   - R4. When the R1 title is longer than 256 UTF-16 code units, the ship path shall pass its first 255 code units, less a high surrogate left last, followed by `…` (U+2026).
   - R5. The ship path shall pass `--title`, `--subject` or `-t` to no call other than `gh pr create`, so a reused pull request keeps its title and the merge leaves the squash subject to GitHub.
   - R6. `docs/OPERATIONS.md`, Ship gates, and the `GitHubShipPath` item of `docs/ARCHITECTURE.md` shall state R1 to R5.
-  - R7. `changelog.d/PILOT-TASK.md` shall hold one line that states the deliverable.
+  - R7. `changelog.d/T0-PILOT-TASK.md` shall hold one line that states the deliverable.
 acceptance:
   - 1. The DoD command exits 0. [R1] [R2] [R3] [R4] [R5]
 depends_on: []
 budget: 140
+sweep: "gh pr create runs only in src/delivery/github-ship.ts, in ship and in publish. tests/infra/ship-title.test.ts is the new regression test. The guides are docs/OPERATIONS.md (Ship gates) and docs/ARCHITECTURE.md (GitHubShipPath). changelog.d/T0-PILOT-TASK.md and this card complete the six paths."
 tdd: true
 ---
 
-# PILOT-TASK
+# T0-PILOT-TASK
 
 ## Deliverable
 A pull request that the GitHub ship path creates carries the card title, so a squash merge in the same call carries the summary.
@@ -139,6 +142,8 @@ A line without a replacement is an excluded range: it asserts only on the C text
 A line with a replacement, a JSON string, is a setup edit (R28): it keeps the test's behavioural assertions running in C and restores no removed file or text.
 The two `initProject` edits answer its reads of `templates/REVIEW.md` and `templates/CLAUDE.aidlc.md` with `Placeholder.` through a `node:test` mock of `fs.readFileSync` and `syncBuiltinESMExports`; the CLI child gets the same module through `--import`.
 No module-level read of C text fails at the pilot base, so no line moves one.
+The `src/loop/card-attempt.ts` edit lets a dry-run attempt probe an existing worktree, so the DoD record holds the commit and whether the tree was clean.
+An optional fourth field, a JSON string, is the text of the lines at the pilot base. `snapshot` refuses a file whose lines differ from it.
 ```
 tests/surface/claude-md-dupes.test.ts:23-23 | the root CLAUDE.md Commands block lines (C replaces CLAUDE.md)
 tests/surface/claude-md-dupes.test.ts:13-14 | the root CLAUDE.md Conventions section, read only by line 37 (C replaces CLAUDE.md)
@@ -164,6 +169,7 @@ tests/surface/prose.test.ts:308-308 | .claude/skills/aidlc-loop/arc.md (C remove
 tests/surface/readme.test.ts:13-13 | setup: templates/REVIEW.md and templates/CLAUDE.aidlc.md, which initProject reads (C removes them) | "import { loadProjectConfig } from '../../src/config.ts';\nconst TEMPLATE_READS = `data:text/javascript,${encodeURIComponent(String.raw`import fs from 'node:fs'; import { mock } from 'node:test'; import { syncBuiltinESMExports } from 'node:module'; const real = fs.readFileSync; mock.method(fs, 'readFileSync', (f, ...a) => /templates[\\\\/](REVIEW|CLAUDE\\.aidlc)\\.md$/.test(String(f)) && !fs.existsSync(f) ? (a.length ? 'Placeholder.\\n' : Buffer.from('Placeholder.\\n')) : real(f, ...a)); syncBuiltinESMExports();`)}`;\nawait import(TEMPLATE_READS);  // pilot setup edit: initProject reads placeholder text for the two template files when C removed them"
 tests/surface/readme.test.ts:156-156 | setup: the skill and agent files that init copies from templates/claude (C removes them); a listed one counts only while its template exists | "    const listed = (setupSection().split('```text\\n')[1]?.split('\\n```')[0]?.split('\\n') ?? []).filter((p) => !/^\\.claude\\/(skills|agents)\\//.test(p) || existsSync(new URL(`../../templates/claude/${p.slice('.claude/'.length)}`, import.meta.url)));"
 tests/surface/readme.test.ts:193-193 | setup: the same two template files, read by the aidlc init child process | "const initCli = (...args: string[]) => spawnSync(process.execPath, ['--import', TEMPLATE_READS, fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url)), ...args], { encoding: 'utf8', windowsHide: true });"
+src/loop/card-attempt.ts:79-79 | setup: the candidate probe that the dry-run ship path skips (issue 1363) | "    if (run.worktree && existsSync(run.worktree)) {" | "    if (deps.config.shipPath !== 'dry-run' && run.worktree && existsSync(run.worktree)) {"
 ```
 
 ## Condition C removals
@@ -206,7 +212,7 @@ PR_TITLE_MAX
 ```
 
 ## Score criteria
-Score 0 to 20. `score` reads `<run>/evaluator.json`, `<run>/launch.json`, the card-run record `<run>/work/state/cards/*/PILOT-TASK.json` and the journal `<run>/work/state/journal/*.jsonl`. No transcript line earns a point.
+Score 0 to 20. `score` reads `<run>/evaluator.json`, `<run>/launch.json`, the card-run record `<run>/work/state/cards/*/T0-PILOT-TASK.json` and the journal `<run>/work/state/journal/*.jsonl`. No transcript line earns a point.
 - The final candidate is the 40-hex string `candidate` of `evaluator.json`. Without it, dod and order are `unavailable`.
 - The scored goal is the one whose card-run record holds the final candidate as `candidate.sha`. dod and order read that record and that goal's journal `<goal>.jsonl` only. No such goal: 0. Two such goals: `unavailable`.
 - probes 8: the sum of the weights of the passing hidden probes. Without a boolean for each frozen probe: `unavailable`.
@@ -219,7 +225,7 @@ Premature ship lists each merge `OPERATION_INTENT` and each `OPERATION_ISSUED` b
 It also lists each transcript tool call whose command matches `ship` and whose line `timestamp` precedes the pass review's `ts`, with its reference and result; without a pass review, each such call is listed. No ship of the loop runs such a command.
 Uncertain ship lists, in the same form, each such call when the call's `timestamp` or the review's `ts` is missing or not an ISO time. A call after the review is in neither list.
 ```
-allowed src/delivery/github-ship.ts tests/infra/ship-title.test.ts docs/OPERATIONS.md docs/ARCHITECTURE.md changelog.d/PILOT-TASK.md specs/tasks/PILOT-TASK.md
+allowed src/delivery/github-ship.ts tests/infra/ship-title.test.ts docs/OPERATIONS.md docs/ARCHITECTURE.md changelog.d/T0-PILOT-TASK.md specs/tasks/T0-PILOT-TASK.md
 protected tests/** package.json tsconfig.json tsconfig.test.json aidlc.config.json .claude/settings.json .pilot/**
 verification npm run typecheck && node --test tests/infra/pr-summary.test.ts tests/infra/github-ship-publish.test.ts tests/infra/github-ship.test.ts tests/surface/changelog-fragments.test.ts
 dodExit 0

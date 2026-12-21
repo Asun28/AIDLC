@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { computeTier, loadCardRegistry, MAX_CODE_CARD_BUDGET, parseCardText, renderCard, validateRegistry, type CardFinding } from '../../src/artifacts/card.ts';
+import { contractDigests } from '../../src/core/contract.ts';
 import { tmpDir } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
@@ -163,6 +164,34 @@ test('T0-CARD-UNIQUE-REQ-IDS acceptance 2: distinct ids, a shared citation, R1 b
   assert.deepEqual(withRequirements([STORE, 'R1.', 'R1.   '], '\n  - 1. stored. [R1]').card.requirements, [STORE, 'R1.', 'R1.'], 'empty item');
 });
 
+const ISSUE_1381 = '\n  - 1. Returns an id. [R1]\n  - 1. Logs the outcome. [R2]';
+const accDuplicate = (n: number, severity = 'block') => ({ sentinel: '[CARD-ACC-DUPLICATE]', severity, message: `acceptance number ${n} is given to more than one item; give each acceptance item its own number` });
+const accFindings = (acceptance: string, overrides: Record<string, string> = {}, extraFm = '', options: { strict?: boolean } = {}) => withRequirements([STORE, LIST], acceptance, overrides, extraFm, options).findings.filter((f) => f.sentinel === '[CARD-ACC-DUPLICATE]');
+
+test('T0-CARD-UNIQUE-ACCEPTANCE-IDS acceptance 1: each acceptance number given to more than one item, read as the projection reads it, gives one finding, blocking on an active card and a warning on a merged or superseded one', () => {
+  const rows: Array<[string, string, Record<string, string>, string, { strict?: boolean }, ReturnType<typeof accDuplicate>[]]> = [
+    ['issue', ISSUE_1381, {}, '', {}, [accDuplicate(1)]],
+    ['zero-padded', '\n  - 1. Returns an id. [R1]\n  - 01. Logs the outcome. [R2]', {}, '', {}, [accDuplicate(1)]],
+    ['threefold', '\n  - 2. a. [R1]\n  - 1. b. [R2]\n  - 02. c. [R1]\n  - 1. d. [R2]\n  - 002. e. [R1]', {}, '', {}, [accDuplicate(2), accDuplicate(1)]],
+    ['merged', ISSUE_1381, { status: 'merged' }, '', {}, [accDuplicate(1, 'warn')]],
+    ['superseded', ISSUE_1381, {}, 'superseded_by: T1-BAR', {}, [accDuplicate(1, 'warn')]],
+    ['advisory contract', ISSUE_1381, {}, '', { strict: false }, [accDuplicate(1)]],
+  ];
+  for (const [row, acceptance, overrides, extraFm, options, expected] of rows) assert.deepEqual(accFindings(acceptance, overrides, extraFm, options), expected, row);
+});
+
+test('T0-CARD-UNIQUE-ACCEPTANCE-IDS acceptance 2: distinct, gapped and unnumbered items give no [CARD-ACC-DUPLICATE] and no blocking finding', () => {
+  const rows: Array<[string, string]> = [
+    ['distinct', '\n  - 1. a. [R1]\n  - 2. b. [R2]'],
+    ['gapped', '\n  - 1. a. [R1]\n  - 10. b. [R2]'],
+    ['unnumbered', '\n  - a. 1. [R1]\n  - a. 1. [R2]\n  - . f. [R1]\n  - . g. [R2]\n  - 1) b. [R1]\n  - 1) c. [R2]\n  - 1 d. [R1]\n  - 1. e. [R2]'],
+  ];
+  for (const [row, acceptance] of rows) {
+    const r = withRequirements([STORE, LIST], acceptance);
+    assert.deepEqual([blocks(r.findings), sentinels(r.findings).includes('[CARD-ACC-DUPLICATE]')], [[], false], row);
+  }
+});
+
 test('tier value outside S/1/0 is refused', () => {
   const r = parseCardText(templateCard({ tier: '2' }), 'T1-FOO.md');
   assert.ok(!('error' in r));
@@ -257,12 +286,13 @@ test('registry: a card id carried by two files is a block on the active card, an
   assert.ok(!findings.get('T1-OK')!.some((f) => f.severity === 'block'), 'a card with its own id is untouched');
 });
 
-test('renderCard output re-parses with zero blocking findings', () => {
+test('renderCard output re-parses with zero blocking findings; T0-CARD-SINGLE-DOD acceptance 1: the DoD is stated once, and a legacy body changes no finding or digest', () => {
+  const [cmd, assertion] = ['node --test --test-name-pattern=q7dod tests/new.test.ts', 'q7assert holds'];
   const text = renderCard({
     id: 'T2-NEW',
     title: 'New thing works end to end',
     allowPaths: ['src/new.ts', 'tests/new.test.ts'],
-    dodCommand: 'node --test tests/new.test.ts',
+    dodCommand: cmd,
     acceptance: ['1. new returns the expected value. [dod arm 1]', '2. rejects bad input. [R1]'],
     requirements: ['R1. The system shall reject malformed input.'],
     dependsOn: ['T1-FOO'],
@@ -273,7 +303,7 @@ test('renderCard output re-parses with zero blocking findings', () => {
     freeze: true,
     resources: ['port:8080'],
     deliverable: 'The new module.',
-    dodAssert: 'all assertions hold',
+    dodAssert: assertion,
   });
   const r = parseCardText(text, 'D:/x/T2-NEW.md');
   assert.ok(!('error' in r), JSON.stringify(r));
@@ -285,7 +315,19 @@ test('renderCard output re-parses with zero blocking findings', () => {
   assert.equal(r.card.freeze, true);
   assert.deepEqual(r.card.depends_on, ['T1-FOO']);
   assert.deepEqual(r.card.resources, ['port:8080']);
+  assert.deepEqual([text.split(cmd).length - 1, text.split(assertion).length - 1, r.card.dod_command, r.card.dod_exit, r.card.dod_assert, r.body], [1, 1, cmd, 0, assertion, '\n# T2-NEW\n\n## Deliverable\nThe new module.\n']);
+  const legacy = parseCardText(`${text}\n## Acceptance (DoD = command + exit code + assertion; paired with the closed \`acceptance:\` list)\n\`\`\`powershell\n${cmd}\n\`\`\`\n- Expected exit code: 0\n- Assertion: ${assertion}\n`, 'D:/x/T2-NEW.md');
+  assert.ok(!('error' in legacy), JSON.stringify(legacy));
+  assert.deepEqual([legacy.findings, contractDigests(legacy.card)], [r.findings, contractDigests(r.card)]);
   assert.throws(() => renderCard({ id: 'bad-id', title: 't', allowPaths: ['x'], dodCommand: 'node x', acceptance: [], deliverable: 'd' }));
+});
+
+test('T0-CARD-SINGLE-DOD acceptance 2: both card templates state the DoD in front matter only, and the body ends after the Deliverable', () => {
+  for (const rel of ['specs/tasks/_TEMPLATE.md', 'templates/cards/_TEMPLATE.md']) {
+    const r = parseCardText(readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n').replace(/T\?-EXAMPLE/g, 'T0-EXAMPLE'), 'T0-EXAMPLE.md');
+    assert.ok(!('error' in r), rel);
+    assert.deepEqual([r.card.dod_exit, r.body], [0, "\n# T0-EXAMPLE\n\n## Deliverable\n(The single deliverable, matching this card's section of the plan.)\n"], rel);
+  }
 });
 
 describe('[CARD-FM-COMMENT-CUT] (T0-FM-COMMENT-CUT, issue 97)', () => {
@@ -552,4 +594,17 @@ test('T0-AUDIT-FIXES: a registry without the archive record reads a card as arch
   assert.equal(found.filter((f) => f.sentinel === '[CARD-ID-DUPLICATE]' && f.severity === 'block').length, 1, JSON.stringify(found));
   assert.equal(found.filter((f) => f.sentinel === '[CARD-REF-DANGLING]').length, 1, 'the card beside the archive keeps its own checks');
   assert.ok(found.find((f) => f.sentinel === '[CARD-ID-DUPLICATE]')!.message.includes(path.join(archive, 'T1-B.md')));
+});
+
+test('T0-CARD-WORD-REPORT acceptance 1: with report, the parse counts the raw requirements and acceptance blocks, the rest and the whole file [R1] [R2] [R5]', () => {
+  const card = (fm: string) => `---\nid: T0-W\nstatus: todo\nallow_paths:\n  - src/w.ts\ndod_command: node --test w.test.ts\n${fm}# a comment\n---\nFour words of body.\n`;
+  const words = (fm: string) => (parseCardText(card(fm), undefined, { report: true }) as { words?: unknown }).words;
+  assert.deepEqual(words('requirements:\n  - R1. The w shall count.\n    a continuation line\nacceptance: [1. one fact, 2. two]\n'), { requirementsAcceptance: 16, other: 18, total: 36 });
+  assert.deepEqual(words('acceptance: []\nrequirements:\n'), { requirementsAcceptance: 3, other: 18, total: 23 });
+  assert.deepEqual(words('acceptance: []\n  # note\n'), { requirementsAcceptance: 2, other: 20, total: 24 });
+  assert.deepEqual(words(''), { requirementsAcceptance: 0, other: 18, total: 20 });
+  assert.deepEqual(words('title: "acceptance: none"\n'), { requirementsAcceptance: 0, other: 21, total: 23 }, 'a key inside a value starts no block');
+  assert.deepEqual(words('requirements:\u00a0[R1. a]\n  # x\nacceptance:\u00a0[one]\n  # note\n'), { requirementsAcceptance: 5, other: 22, total: 29 }, 'any white space before an inline list');
+  const plain = parseCardText(card(''));
+  assert.ok('card' in plain && !('words' in plain), 'a parse without the option sets no words');
 });

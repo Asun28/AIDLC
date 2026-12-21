@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-CI-OBSERVATION
 title: "A red or timed-out CI gate of the GitHub ship path returns a typed ciObservation read from GitHub's check runs and job records (issue 1116)"
-status: todo
+status: merged
 branch: T0-SHIP-CI-OBSERVATION
 worktree: D:\wt\AIDLC\T0-SHIP-CI-OBSERVATION
 allow_paths:

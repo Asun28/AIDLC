@@ -1,7 +1,7 @@
 ---
 id: T0-SPEC-DESIGN-CONTENT
 title: "`aidlc spec validate` fails a spec whose Design section is empty or holds only the design prompt of the installed template (issue 1313)"
-status: todo
+status: merged
 branch: T0-SPEC-DESIGN-CONTENT
 worktree: D:\wt\AIDLC\T0-SPEC-DESIGN-CONTENT
 allow_paths:

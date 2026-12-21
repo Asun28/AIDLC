@@ -509,7 +509,7 @@ for (const [name, command, argv] of manualRows) {
 }
 test('repository config', () => {
   const agree = (...file: string[]) => ProjectConfig.parse(JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', ...file), 'utf8'))).orch.agree;
-  const codex = ['codex', 'exec', '-m', 'gpt-6-astra', '-c', 'model_reasoning_effort=medium', '--sandbox', 'read-only', '-'];
+  const codex = ['codex', 'exec', '-m', 'gpt-6.3-astra', '-c', 'model_reasoning_effort=medium', '--sandbox', 'read-only', '-'];
   assert.deepEqual([agree('aidlc.config.json'), agree('templates', 'aidlc.config.json').command], [{ command: codex, timeoutMs: 1_200_000 }, []]);
 });
 
