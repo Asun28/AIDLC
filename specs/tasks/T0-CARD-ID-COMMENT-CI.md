@@ -136,7 +136,7 @@ In `_local/orch-2026-12-19/issue-1385/`, on 0bde0716 with the T0-CARD-ID-COMMENT
 |---|---|---|
 | 1 | `node --test tests/surface/card-id-comment-ci.test.ts`; RED on b16b3fc6 (`_local/lanes/T0-CARD-ID-COMMENT-CI/red-full.txt`): `not ok 1 - T0-CARD-ID-COMMENT-CI acceptance 1: only references on lines HEAD adds to a comment of src/**/*.ts fail, each with file, line and id [R1] [R2] [R3]` / `Expected values to be strictly deep-equal:` | pass |
 | 2 | the same file; RED on b16b3fc6: `not ok 2 - T0-CARD-ID-COMMENT-CI acceptance 2: with no first parent of HEAD the check errs with exit 2, and with no added reference it exits 0 [R4] [R5]` / `Expected values to be strictly deep-equal:` | pass |
-| 3 | `mutants.mjs` on the candidate; guard sweep: loop bound `i <` fails 1, 2; unanchored `/0+/` fails 1, 2; `includes('R')` equivalent: with `AMR` only an `R` status holds R | M1 to M17 each fail the tests of their row |
+| 3 | `mutants.mjs` on the candidate; guard sweep: loop bound `i <` fails 1, 2; unanchored `/0+/` fails 1, 2; `includes('R')` equivalent: with `AMR` only an `R` status holds R. R3 decision 1 repairs, each removed: the env fails 2; `--inter-hunk-context=0`, `--text`, the LF anchor each fail 1; one env variable alone equivalent: each stops a fetch from a file remote | M1 to M17 each fail the tests of their row |
 | 4 | the diff: one import of `findCardIdComments`; `execFileSync('git', args)` | for review |
 | 5 | `tests/surface/changelog-fragments.test.ts` | pass |
 | 6 | `npm run typecheck` | exit 0 |
@@ -149,7 +149,7 @@ Issue 1385: new card, requirement and acceptance references in source comments m
 A NUL-delimited, rename-aware raw diff against `HEAD^1` lists files. `findCardIdComments` reads each new blob; a finding counts only on a line of the zero-context blob diff.
 ### System impact
 CLI/API/state compatibility: A new script; nothing runs it until T0-CARD-ID-COMMENT-CI-2 adds the CI step.
-Performance and resource lifetime: Two git calls per changed source file; each call ends before the next.
+Performance and resource lifetime: Two git calls per changed source file; each call ends before the next. A missing object exits 2; git fetches none.
 Concurrency and locking: Not applicable: it only reads git objects.
 ### Security
 Permissions and trust boundaries: It reads local git objects only; no network and no secret.
@@ -158,7 +158,7 @@ Secrets and personal data: Not applicable: it prints paths, line numbers and ids
 Dependency changes: Not applicable: no package change.
 ### Tests and review
 `tests/surface/card-id-comment-ci.test.ts` builds temporary repositories: acceptance 1 checks added, deleted, renamed and out-of-scope files; acceptance 2 checks exits 2 and 0.
-Failure cases: A deleted line, a pure rename, a string, `x.ts` and `src/x.md` give nothing; 17 mutants each fail a test.
+Failure cases: A deleted line, a pure rename, a string, `x.ts`, `src/x.md`, a merged hunk and a forged `@@` line give nothing; a NUL still diffs; 17 mutants each fail a test.
 Evidence and verification limits: The DoD passed on Windows with Node 22. The full suite and build run in CI.
 ### Risk
 Low: a new script that nothing calls yet.

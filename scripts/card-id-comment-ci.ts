@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { findCardIdComments } from './card-id-comments.ts';
 
-const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30, stdio: 'pipe' });
+const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30, stdio: 'pipe', env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }); // no fetch of a missing object
 try {
   const found: string[] = [];
   // Records `:<mode> <mode> <old blob> <new blob> <status>`, then the path, or the old and the new path of a rename; -z keeps paths as stored.
@@ -12,7 +12,7 @@ try {
     const [, , from, to, status] = fields[i]!.split(' ') as [string, string, string, string, string];
     const file = fields[(i += status.startsWith('R') ? 3 : 2) - 1]!;
     if (!file.startsWith('src/') || !file.endsWith('.ts')) continue; // a path may hold any character but NUL
-    const hunks = /^0+$/.test(from) ? null : git('diff', '-U0', '--no-color', '--no-ext-diff', from, to).matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm);
+    const hunks = /^0+$/.test(from) ? null : git('diff', '-U0', '--inter-hunk-context=0', '--text', '--no-textconv', '--no-color', '--no-ext-diff', from, to).matchAll(/\n@@ -\S+ \+(\d+)(?:,(\d+))? @@/g);
     const added = hunks && new Set([...hunks].flatMap(([, start, count = '1']) => Array.from({ length: Number(count) }, (_, n) => Number(start) + n)));
     for (const { line, id } of findCardIdComments(git('cat-file', 'blob', to))) if (!added || added.has(line)) found.push(`${file}:${line}: ${id}\n`);
   }
