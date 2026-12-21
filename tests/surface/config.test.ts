@@ -95,10 +95,10 @@ describe('formalReview.fallback validation and this repository config (T0-R3-FAL
     assert.deepEqual(ProjectConfig.parse({ formalReview: { command: ['p'], reviewer: 'p', fallback: { command: ['b', '--setting-sources='], reviewer: 'b' } } }).formalReview.fallback?.command, ['b', '--setting-sources=']);
   });
 
-  test('aidlc.config.json runs R3 on a read-only Codex gpt-6-astra at medium effort [T0-R3-CODEX-ASTRA R1]', () => {
+  test('aidlc.config.json runs R3 on a read-only Codex gpt-6.3-astra at medium effort [T0-R3-ASTRA63-CONFIG R1]', () => {
     const repoConfig = ProjectConfig.parse(JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'aidlc.config.json'), 'utf8')));
     const r3 = repoConfig.formalReview;
-    assert.deepEqual(r3.command, ['codex', 'exec', '-m', 'gpt-6-astra', '-c', 'model_reasoning_effort={effort}', '--sandbox', 'read-only', '--output-schema', '{schema}']);
+    assert.deepEqual(r3.command, ['codex', 'exec', '-m', 'gpt-6.3-astra', '-c', 'model_reasoning_effort={effort}', '--sandbox', 'read-only', '--output-schema', '{schema}']);
     assert.equal(r3.reviewer, 'codex');
     assert.equal(r3.timeoutMs, 1_200_000);
     assert.equal(r3.maxDiffBytes, 800_000);
@@ -123,23 +123,23 @@ describe('formalReview.fallback validation and this repository config (T0-R3-FAL
     assert.ok(fallback.command.every((a) => a.length > 0), 'no empty argument for the Windows shell to drop');
   });
 
-  test('docs/OPERATIONS.md, CLAUDE.md, the pre-review header and CHANGELOG.md name Codex gpt-6-astra as the R3 reviewer and Opus 5.5 as its fallback [T0-R3-CODEX-ASTRA R4]', () => {
+  test('docs/OPERATIONS.md, CLAUDE.md and the pre-review header name Codex gpt-6.3-astra as the R3 reviewer and Opus 5.5 as its fallback; CHANGELOG.md keeps the gpt-6-astra entry [T0-R3-ASTRA63-CONFIG R3]', () => {
     const read = (...parts: string[]) => readFileSync(path.join(import.meta.dirname, '..', '..', ...parts), 'utf8').replace(/\r\n/g, '\n');
     const flat = (text: string) => text.replace(/\n \* /g, ' ').replace(/\s+/g, ' ');
     const ops = read('docs', 'OPERATIONS.md');
     const opsSentences = [
-      'In this repository R3 is Codex `gpt-6-astra` in a read-only sandbox at `medium` for every candidate (card T0-R3-CODEX-ASTRA); it receives the effort level `{effort}` expands to as `-c model_reasoning_effort=<level>` and the verdict schema through `--output-schema`.',
+      'In this repository R3 is Codex `gpt-6.3-astra` in a read-only sandbox at `medium` for every candidate (cards T0-R3-CODEX-ASTRA and T0-R3-ASTRA63-CONFIG); it receives the effort level `{effort}` expands to as `-c model_reasoning_effort=<level>` and the verdict schema through `--output-schema`.',
       'Its fallback, which runs while Codex is held on quota, is the headless Claude Opus 5.5 that R3 ran on before (card T0-R3-OPUS-PRIMARY), limited to the Read, Grep and Glob tools, with no setting sources (no hooks or plugins) and no MCP servers (`--strict-mcp-config`, which also drops the account connectors); it receives the level as `--effort <level>` and keeps its effort policy, `high` from 500 changed lines or a change under `src/core`, `src/coordination` or `src/state`:',
-      '"command": ["codex", "exec", "-m", "gpt-6-astra", "-c", "model_reasoning_effort={effort}", "--sandbox", "read-only", "--output-schema", "{schema}"], "reviewer": "codex", "timeoutMs": 1200000,',
+      '"command": ["codex", "exec", "-m", "gpt-6.3-astra", "-c", "model_reasoning_effort={effort}", "--sandbox", "read-only", "--output-schema", "{schema}"], "reviewer": "codex", "timeoutMs": 1200000,',
       '"command": ["claude", "-p", "--model", "claude-opus-5-5", "--effort", "{effort}", "--tools", "Read,Grep,Glob", "--setting-sources=", "--strict-mcp-config", "--no-session-persistence"], "reviewer": "claude-opus-5-5", "timeoutMs": 1200000,',
-      'Codex `gpt-6-sol`, the primary until Codex became unavailable, is refused for a Codex login with a ChatGPT account ("The \'gpt-6-sol\' model is not supported when using Codex with a ChatGPT account"), so R3 runs on `gpt-6-astra`.',
+      'Codex `gpt-6-sol`, the primary until Codex became unavailable, is refused for a Codex login with a ChatGPT account ("The \'gpt-6-sol\' model is not supported when using Codex with a ChatGPT account"), so R3 ran on `gpt-6-astra` and runs on `gpt-6.3-astra` from card T0-R3-ASTRA63-CONFIG.',
       'To run R3 without Codex again, move the fallback\'s `command`, `reviewer` and `effort` up to `formalReview` and remove `formalReview.fallback`, as card T0-R3-OPUS-PRIMARY did, since a Codex fallback would be dispatched on an Opus quota hold and fail as well.',
       'The base-sync reviewer, `codex-base-sync`, runs the same Codex command on the same login, so it shares the primary\'s quota but not its review pool (`<reviewPool>/codex-base-sync` against `<reviewPool>/codex`), and a hold on one pool does not hold the other.',
     ];
     for (const sentence of opsSentences) assert.ok(ops.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
     assert.ok(!ops.includes('In this repository R3 is a headless Claude Opus 5.5 with no fallback'), 'docs/OPERATIONS.md no longer names Opus 5.5 as the R3 reviewer');
-    assert.ok(flat(read('CLAUDE.md')).includes('this repo uses Codex gpt-6-astra for R3, with Claude Opus 5.5 as the fallback)'), 'CLAUDE.md names the R3 reviewer');
-    assert.ok(flat(read('src', 'review', 'pre-review.ts')).includes('as its last line: Codex `gpt-6-astra` in a read-only sandbox for R3, with a read-only headless `claude -p` (Opus 5.5) as its fallback, in this repository.'), 'the pre-review header names the R3 reviewer');
+    assert.ok(flat(read('CLAUDE.md')).includes('this repo uses Codex gpt-6.3-astra for R3, with Claude Opus 5.5 as the fallback)'), 'CLAUDE.md names the R3 reviewer');
+    assert.ok(flat(read('src', 'review', 'pre-review.ts')).includes('as its last line: Codex `gpt-6.3-astra` in a read-only sandbox for R3, with a read-only headless `claude -p` (Opus 5.5) as its fallback, in this repository.'), 'the pre-review header names the R3 reviewer');
     const changelog = read('CHANGELOG.md');
     const unreleased = changelogSince010(changelog);
     const changelogSentences = [
@@ -259,9 +259,9 @@ describe('formalReview.baseSync (T0-BASE-SYNC-REVIEW acceptance 5)', () => {
     assert.throws(() => ProjectConfig.parse({ formalReview: { command: ['primary'], reviewer: 'Opus', baseSync: { command: ['cx'], reviewer: ' opus ' } } }), issueAt('formalReview.baseSync.reviewer'));
     assert.throws(() => ProjectConfig.parse({ formalReview: { command: ['primary'], reviewer: 'p', fallback: { command: ['b'], reviewer: 'Backup' }, baseSync: { command: ['cx'], reviewer: 'BACKUP' } } }), issueAt('formalReview.baseSync.reviewer'));
   });
-  test('aidlc.config.json names Codex gpt-6-astra at {effort} with effort default medium as the base-sync reviewer codex-base-sync; the template has none [R1] [T0-R3-CODEX-ASTRA R3]', () => {
+  test('aidlc.config.json names Codex gpt-6.3-astra at {effort} with effort default medium as the base-sync reviewer codex-base-sync; the template has none [R1] [T0-R3-ASTRA63-CONFIG R1]', () => {
     const repo = ProjectConfig.parse(read('aidlc.config.json')).formalReview as { reviewer: string; fallback?: { reviewer: string }; baseSync?: { command: string[]; reviewer: string; effort?: { default: string; high?: unknown } } };
-    assert.deepEqual(repo.baseSync?.command, ['codex', 'exec', '-m', 'gpt-6-astra', '-c', 'model_reasoning_effort={effort}', '--sandbox', 'read-only', '--output-schema', '{schema}']);
+    assert.deepEqual(repo.baseSync?.command, ['codex', 'exec', '-m', 'gpt-6.3-astra', '-c', 'model_reasoning_effort={effort}', '--sandbox', 'read-only', '--output-schema', '{schema}']);
     assert.equal(repo.baseSync?.reviewer, 'codex-base-sync', 'a name of its own: the configuration refuses a base-sync reviewer named like the primary codex');
     assert.equal(new Set([repo.reviewer, repo.fallback?.reviewer, repo.baseSync?.reviewer]).size, 3, 'the primary, the fallback and the base-sync reviewer are three names');
     assert.equal(repo.baseSync?.effort?.default, 'medium');
