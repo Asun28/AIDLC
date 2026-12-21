@@ -1,7 +1,7 @@
 ---
 id: T0-OPS-ARCHIVE-INVENTORY-2
 title: "docs/archive/operations-inventory.md names, by heading and quoted text, each passage after Setup that the archive cards move or keep, lists the tests that read the guide and leaves no section pending (issue 1342, inventory part 2 of 2)"
-status: todo
+status: merged
 branch: T0-OPS-ARCHIVE-INVENTORY-2
 worktree: D:\wt\AIDLC\T0-OPS-ARCHIVE-INVENTORY-2
 allow_paths:
@@ -148,48 +148,3 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/card2/`, on 7c3f911d plus card 1's prototype: `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (M1 to M10, run by `../tools/mutants2.mjs`), `proto.diff`, `numstat.txt`, `moves.txt`, `validate.txt`, `impact.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`. In the folder above: `part2-rows-v2.md` (built by `tools/rows-v2.mjs`, which states each change), `readers.txt`, `regex-list.txt`, `impact-ops-list.txt`, `uncovered-strong.txt`, `uncovered-markers.txt`, `uncovered-lineage.txt`, `pins-part2.txt` and `pins-part2-passage.txt`.
-
-## PR summary
-
-### What
-The archive inventory of `docs/OPERATIONS.md` now covers the whole guide. It adds the rows after Setup, a `No candidate:` line and the list of the 84 tests that read the guide.
-
-### Why / Intent
-Issue 1342 moves historical passages out of the guide. The extraction cards need one complete list of what moves and what stays. This is part 2 of 2; it moves nothing.
-
-### How / Behaviour
-The rows are those of the card's Rows section, unchanged. The test refuses the pending line and checks the reader list: its count, each file's mention of the guide and each pinning test.
-
-### System impact
-None: no source, configuration or stored state changes.
-CLI/API/state compatibility: Not applicable: a planning file and its test change.
-Performance and resource lifetime: Not applicable: no runtime code. Concurrency and locking: Not applicable: no runtime code.
-
-### Security
-Permissions and trust boundaries: Not applicable: no new path. Untrusted input: Not applicable: the test reads repository files only.
-Secrets and personal data: none. Dependency changes: none.
-
-### Tests and review
-`tests/surface/ops-archive-inventory.test.ts` changes `acceptance 3` and adds `T0-OPS-ARCHIVE-INVENTORY-2 acceptance 2`.
-Failure cases: mutants M1 to M10 and a line after the list each fail the named test.
-Evidence and verification limits: the DoD ran on Windows; CI runs the full suite. The test does not prove the list is complete.
-
-### Risk
-Low: documentation and one surface test; the test runs `git ls-files`.
-Failure and detection: a stale row or list fails `ops-archive-inventory.test.ts`. Rollback and state recovery: revert the commit; no state remains.
-
-### Ownership
-Card T0-OPS-ARCHIVE-INVENTORY-2, goal g-20261221210033-5c14c0, issue 1342.
-
-### Docs
-`docs/archive/operations-inventory.md` is the deliverable. `docs/OPERATIONS.md` does not change.
-
-## Attempt evidence
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 6 | DoD: `npm run typecheck`, `acceptance 2` and `acceptance 3` | pass |
-| 2 | DoD: `T0-OPS-ARCHIVE-INVENTORY-2 acceptance 2`. The reader command on base cb349f8f gives 89 files: the 84 of the list and the five exclusions of the Design section. | pass |
-| 3 | RED commit 7ce39215, test change alone: `not ok 3 - acceptance 3: each \#\# section of the guide holds a row or is listed without one [R5]` / `error: 'no section waits for a later inventory card'`; `not ok 4 - T0-OPS-ARCHIVE-INVENTORY-2 acceptance 2: each listed test names the guide, and each row names listed tests only [R3] [R4]` / `error: 'the inventory lists the tests that read the guide'`. `acceptance 1` and `acceptance 2` pass. | fail as planned |
-| 4 | M1 to M10, each alone, fail the named test. Guard sweep: a line after the list, and a listed `tests/../package.json`, each fail the new test (R3 decision 2: the test reads tracked test files only and prints no file text). | killed |
-| 5 | Rows copied from the Rows section unchanged. The list has 84 files, not 82: `tests/scenarios/release.test.ts` and `tests/surface/scope-stop-guidance.test.ts` read the guide on the base. | reviewer |
