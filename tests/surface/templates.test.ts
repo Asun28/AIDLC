@@ -22,7 +22,7 @@ const tpl = path.join(root, 'templates');
 /** Plan v5 §4: measured full-file caps for the five lazy modules (R40-R45, Q14). */
 const CAPS: Record<string, number> = { 'SKILL.md': 4500, 'card-loop.md': 6500, 'arc.md': 4500, 'release.md': 4500, 'migrate.md': 3000 };
 /** Each inline code span of `text` that starts with `aidlc `, its white space collapsed (card T0-LOOP-COMMAND-VALIDATION). Each opener is read on its own up to a closing run of its length, so no other text hides a span; a span inside a fenced block is read too. */
-const aidlcSpans = (text: string): string[] => [...text.matchAll(/(?<!`)(`+) ?(?=(aidlc\s[\s\S]*?[^`])\1(?!`))/g)].map((m) => m[2]!.replace(/\s+/g, ' ').trim());
+const aidlcSpans = (_file: string, text: string): string[] => [...text.matchAll(/(?<!`)(`+) ?(?=(aidlc\s[\s\S]*?[^`])\1(?!`))/g)].map((m) => m[2]!.replace(/\s+/g, ' ').trim());
 const helped = new Map<string, string[]>();
 /** The command names, each alias apart, that the help of `aidlc <words>` lists under `Commands:`; none for a leaf command. */
 async function commandsOf(words: string[]): Promise<string[]> {
@@ -91,7 +91,8 @@ describe('templates (Q14 packaging)', () => {
   test('T0-LOOP-COMMAND-VALIDATION acceptance 1: every aidlc command path of the five aidlc-loop skill files, both copies, is registered [R1] [R2]', async () => {
     for (const dir of [path.join(tpl, 'claude'), path.join(root, '.claude')]) {
       for (const name of Object.keys(CAPS)) {
-        const spans = aidlcSpans(readFileSync(path.join(dir, 'skills', 'aidlc-loop', name), 'utf8'));
+        const file = path.join(dir, 'skills', 'aidlc-loop', name);
+        const spans = aidlcSpans(path.relative(root, file), readFileSync(file, 'utf8'));
         assert.ok(spans.length > 0, `${dir}: ${name} names an aidlc command`);
         for (const span of spans) assert.equal(await unregistered(span), undefined, `${dir}: ${name}: \`${span}\``);
       }
@@ -99,13 +100,14 @@ describe('templates (Q14 packaging)', () => {
   });
 
   test('T0-LOOP-COMMAND-VALIDATION acceptance 2: the check joins a wrapped span, reads an alias, stops at a leaf and names an invented command or subcommand [R1] [R2] [R3]', async () => {
-    assert.deepEqual(aidlcSpans('`aidlc op\n  intent` beside `aidlc.ops.json`, `aidlc` and `git status`'), ['aidlc op intent']);
-    // Each span is read from its own opener, so a fence, a quote or a stray or escaped backtick hides no later span (R3 decisions 1 to 3).
-    assert.deepEqual(aidlcSpans('`aidlc next`\n```sh\necho ok\n```\n``aidlc `x` card`` `aidlc doctors`'), ['aidlc next', 'aidlc `x` card', 'aidlc doctors']);
-    for (const [text, want] of [['`aidlc next`\n~~~sh\necho `\n~~~\n`aidlc doctors`', ['aidlc next', 'aidlc doctors']], ['```\necho `\n````\n`aidlc doctors`\n```\nx\n```', ['aidlc doctors']]] as const) assert.deepEqual(aidlcSpans(text), want, text);
-    for (const text of ['`aidlc next`\n> ~~~sh\n> echo `\n> ~~~\n\n`aidlc doctors`', '`aidlc next`\n\nUnmatched ` text\n\n`aidlc doctors`', '`aidlc next`\n\n\\`literal\n`aidlc doctors`']) assert.deepEqual(aidlcSpans(text), ['aidlc next', 'aidlc doctors'], text);
-    // An opener with no closing run of its length opens no span; a closing run is a whole run; one space of padding is dropped; a fenced span is read.
-    for (const [text, want] of [['``aidlc a` b`', []], ['`aidlc c`` d`', ['aidlc c`` d']], ['``x` `aidlc y`', ['aidlc y']], ['`` aidlc card ``', ['aidlc card']], ['`aidlc\nnext`', ['aidlc next']], ['~~~\n`aidlc a`\n~~~', ['aidlc a']]] as const) assert.deepEqual(aidlcSpans(text), want, text);
+    for (const [text, want] of [['`aidlc op\n  intent` beside `aidlc.ops.json`, `aidlc` and `git status`', ['aidlc op intent']], ['`aidlc\nnext`', ['aidlc next']], ['| a |\n|---|\n- `aidlc next`\n\n| b |\n|---|\n\n`aidlc doctor`', ['aidlc next', 'aidlc doctor']],
+      ['- `aidlc next` and\n  `aidlc\nreview r3`, F<n> [x]\n\n## `aidlc doctor`\n| a |\n|---|\nb\n1. `aidlc goal\n<a|b>`', ['aidlc next', 'aidlc review r3', 'aidlc doctor', 'aidlc goal <a|b>']]] as const) assert.deepEqual(aidlcSpans('t', text), want, text);
+    // Outside the subset (R5 to R9), the R3 decision 1 to 4 examples included, the check fails at the line and reads no span.
+    for (const [text, at] of [['`aidlc next`\n```sh', '2: S1'], ['``echo `aidlc doctors` ``', '1: S1'], ['`aidlc next`\n\n\\`literal', '3: S2'], ['~~~\n`aidlc doctors`', '1: S3'], ['    `a`', '1: S3'], ['\t`a`', '1: S3'],
+      ['> `a`', '1: S4'], ['- <div>', '1: S4'], ['<a b="`a`">', '1: S4'], ['<!-- `a` -->', '1: S4'], ['<?x', '1: S4'], ['</p>', '1: S4'], ['<br/>', '1: S4'], ['<p', '1: S4'],
+      ['[a](b`a`)', '1: S5'], ['[a]: b `a`', '1: S5'], ['[x `a]: /u\nb`aidlc doctors`c`', '1: S5'], ['[x `aidlc doctors ]: /u\nx`', '1: S5'], ['http://x`a`', '1: S5'], ['www.x`a`', '1: S5'], ['a <b="`a`">', '1: S5'], ['` aidlc doctors`', '1: S6'], ['`aidlc doctors `', '1: S6'],
+      ['`aidlc next`\n\nUnmatched ` text\n\n`aidlc doctors`', '3: S7'], ['- `x\n- `a`', '1: S7'], ['`x\n1. `a`', '1: S7'], ['`x\n# `a`', '1: S7'], ['# `x\n` `a`', '1: S7'], ['`x\n***\n` `a`', '1: S7'], ['- # `aidlc\n  doctors`', '1: S7'], ['- # `x\n  y`aidlc doctors`z`', '1: S7'], ['`aidlc doctors', '1: S7'],
+      ['a | `a`\n--|--', '1: S8'], ['| a |\n|---|\n| `a` |', '3: S8'], ['| a |\n|---|\nb `a`', '3: S8'], ['| h |\n|---|\n#x `aidlc\ndoctors`', '3: S8'], ['| h |\n:---:\n`aidlc\ndoctors`', '3: S8'], ['a\r> `aidlc doctors`', '2: S4']] as const) assert.throws(() => aidlcSpans('t', text), { message: `t:${at}` }, text);
     for (const span of ['aidlc op intent', 'aidlc card ship <id>', 'aidlc next --goal <id>', 'aidlc review r3 status']) assert.equal(await unregistered(span), undefined, span);
     // `directive` begins a wrapped description line of the top-level help, never a command entry.
     for (const [span, named] of [['aidlc task-loop <id>', 'task-loop'], ['aidlc card launch <id>', 'card launch'], ['aidlc directive', 'directive']] as const) assert.equal(await unregistered(span), named, span);
