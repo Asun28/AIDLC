@@ -435,7 +435,8 @@ export function renderCard(input: NewCardInput): string {
   if (input.freeze) data['freeze'] = true;
   if (input.migrationPhase) data['migration_phase'] = input.migrationPhase;
   if (input.resources?.length) data['resources'] = input.resources;
-  const body = `\n# ${input.id}\n\n## Deliverable\n${input.deliverable}\n\n## Acceptance (DoD = command + exit code + assertion; paired with the closed \`acceptance:\` list)\n\`\`\`powershell\n${input.dodCommand}\n\`\`\`\n- Expected exit code: 0\n- Assertion: ${input.dodAssert ?? 'the command exits 0 and its assertions hold'}\n`;
+  // The DoD is stated once, in the front matter; the body ends after the deliverable.
+  const body = `\n# ${input.id}\n\n## Deliverable\n${input.deliverable}\n`;
   // A nonempty list is written one item to a line, as `blockList` reads it; `dod_command` as given, as `scalar` reads it; every other value as YAML writes it.
   const isList = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0;
   const text = Object.entries(data).map(([key, value]) => (isList(value) ? `${key}:\n${value.map((item) => `  - ${item}\n`).join('')}` : key === 'dod_command' ? `${key}: ${input.dodCommand}\n` : YAML.stringify({ [key]: value }, { lineWidth: 0 }))).join('').trimEnd();

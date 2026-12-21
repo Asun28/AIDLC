@@ -59,10 +59,3 @@ acceptance:            # CLOSED numbered list the reviewer judges against; requi
 
 ## Deliverable
 (The single deliverable, matching this card's section of the plan.)
-
-## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
-```powershell
-<dod_command>
-```
-- Expected exit code: 0
-- Assertion: <...>
