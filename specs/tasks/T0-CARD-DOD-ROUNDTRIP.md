@@ -106,3 +106,46 @@ npm run typecheck && node --test tests/surface/card-render-lists.test.ts tests/s
 In `_local/orch-2026-12-19/issue-1369/`, on 07c8a97f: `red.txt` (`red-full.txt`), `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `sweep.txt` (`sweep-run.txt`, `sweep-files.txt`), `cli-probe.txt` and `cli-probe-base.txt` (by `cli-probe.mjs`), `edge-probe.txt` and `edge-probe-base.txt` (by `edge-probe.mjs`), `proto.diff`, `numstat.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
 
 `cli-probe.txt`: `aidlc cards project --dod` prints the issue's command unchanged. A command with ` # ` exits 1 with the R2 message only, and `--write` writes no card. `edge-probe.txt`: 19 more commands are each written equal or refused. A bare `|` is written as given, and validation blocks it with `[CARD-DOD-BLOCK-SCALAR]`.
+
+## PR summary
+### What
+`aidlc cards project --dod` now writes the DoD command into the card unchanged. Before, `--dod 'node --test --test-name-pattern="A: B" t.ts'` gave a card whose `dod_command` held added outer single quotes. A command the card reader would return changed, such as one with ` # note`, now exits 1 with `renderCard: dod_command cannot be written to a card unchanged`.
+### Why / Intent
+Issue 1369: YAML quoted the command, and the card reader keeps quotes, so the loop ran another command with no finding. A YAML block for a multi-line command was not taken: the reader reads one line.
+### How / Behaviour
+`renderCard` in `src/artifacts/card.ts` writes the line `dod_command: <command>` with no YAML step. It reads the text back with `scalar` and throws when the value differs from the input. The error names the field only, so a command never reaches the message.
+### System impact
+CLI/API/state compatibility: `cards project` writes a different `dod_command` line only for commands YAML quoted; existing cards and the reader are unchanged.
+Performance and resource lifetime: one extra `scalar` read of the rendered text.
+Concurrency and locking: Not applicable: no lock or state.
+### Security
+Permissions and trust boundaries: Not applicable: no new path.
+Untrusted input: the command is compared with its read-back value and refused when they differ.
+Secrets and personal data: the refusal message holds no part of the command.
+Dependency changes: Not applicable: none.
+### Tests and review
+`tests/surface/card-render-lists.test.ts`: three new tests (five commands read back equal; six refused; an empty command written empty and rejected by the reader) and an updated `acceptance 4`.
+Failure cases: a comment, outer spaces, LF, CR and a trailing line feed are each refused; mutants M1 to M6 each fail.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
+### Risk
+Low: one writer branch and one comparison, in card drafting only.
+Failure and detection: a refused command exits 1 with the R2 message, and `--write` writes no card.
+Rollback and state recovery: revert the commit; no state is left.
+### Ownership
+Card T0-CARD-DOD-ROUNDTRIP, goal g-20261221061503-cfd417, issue 1369.
+### Docs
+`changelog.d/T0-CARD-DOD-ROUNDTRIP.md`. No passage of `docs/` or `README.md` states how `renderCard` writes `dod_command`.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED 2f8a2337: `not ok 5 - T0-CARD-DOD-ROUNDTRIP acceptance 1: a one-line dod_command the reader can hold is written and read back byte for byte`, `Expected values to be strictly equal:` (line 73); GREEN: DoD | pass |
+| 2 | RED 2f8a2337: `not ok 6 - T0-CARD-DOD-ROUNDTRIP acceptance 2: a dod_command the reader would return changed is refused, and the error holds none of it`, `error: 'Missing expected exception: "node --test a.ts # note"'`; GREEN: DoD | pass |
+| 3 | RED 2f8a2337: `not ok 4 - acceptance 4: a card with plain values in every field renders the front matter main renders`, `Expected values to be strictly deep-equal:` (line 65); GREEN: DoD | pass |
+| 4 | DoD: tests `acceptance 1` to `3` and the other DoD files, no line changed; R3 decision 2 F1: the empty-command test (M7, refusing an empty command, fails it) | pass |
+| 5 | `git diff origin/main -- src/artifacts/card.ts src/artifacts/frontmatter.ts` | reviewer |
+| 6 | `mutants.mjs`: M1, M3, M4, M5 fail acceptance 2; M2 fails acceptance 1 and 4; M6 fails acceptance 1 | pass |
+| 7 | `git diff origin/main -- changelog.d/`; DoD: changelog-fragments | pass |
+| 8 | DoD: `npm run typecheck`, `check:tree` included | pass |
+
+Guards added: the `dod_command` writer branch (M2 fails acceptance 1 and 4); the read-back comparison (M1, M3, M5 fail acceptance 2); the field-only message (M4 fails acceptance 2).
