@@ -1,7 +1,7 @@
 ---
 id: T0-ATTEMPT-ARTIFACT-JOURNAL
 title: "`recordAttempt` writes the review proof and PR summary of a successful attempt before its card-run save, and `CardRun.evidence` and its `ATTEMPT_FINISHED` name the files (issue 1393)"
-status: todo
+status: merged
 branch: T0-ATTEMPT-ARTIFACT-JOURNAL
 worktree: D:\wt\AIDLC\T0-ATTEMPT-ARTIFACT-JOURNAL
 allow_paths:
@@ -105,42 +105,3 @@ npm run typecheck && node --test tests/scenarios/journal-owed.test.ts tests/scen
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1393/`: `red.txt` (by `red-excerpt.mjs`) and `red-full.txt`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `fault-points.txt`, `proto.diff`, `numstat.txt`, `impact.txt`, `validate.txt`, `issue.md`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2 | `T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 1` and `2`, `journal-owed.test.ts`; RED on ebbda5c5 at the last `deepEqual` and at `assert.throws`; after R3 decision 1, acceptance 1 has an amended digest unlike the SHA and acceptance 2 an undefined role; after decision 2, acceptance 2 compares the references in order | pass |
-| 3 | `T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 3`, `dod-record.test.ts`: refuted, failed and not-counted attempts leave no `attempts` directory; passes on RED too | pass |
-| 4 | Mutants M1 to M11, and F1, F2, F4 and F6 of R3 decisions 1 and 2, each alone (`mutants3.mjs`); guard sweep: `if (written.length)` loosened to `if (true)` fails acceptance 3 and T0-JOURNAL-FAULT-EVENTS acceptance 1 and 5 | 15 of 15 killed |
-| 5 | `node --test tests/scenarios/fault-points.test.ts tests/surface/export-importers.test.ts` | 56 of 56 pass |
-| 6, 7 | DoD: `npm run typecheck` (`check:tree` included), the two test files and `changelog-fragments.test.ts`; row, paragraph and fragment for the reviewer; CI on e83cd9cc failed only the card-id comment step at `card-attempt.ts:141`, and c399394f cites issue 1393 there | exit 0; 481 and 76 pass |
-
-## PR summary
-### What
-A successful attempt that carries a review proof or a PR summary writes each text to a file before its card-run save. `CardRun.evidence` and the attempt's `ATTEMPT_FINISHED` name the files.
-### Why / Intent
-Issue 1393: after worktree cleanup, nothing led from a merged PR to the review proof and summary of its attempts. Card T0-ATTEMPT-ARTIFACT-JOURNAL. A reference field on `Attempt` was not taken: the event key names the attempt.
-### How / Behaviour
-`recordAttempt` (`src/loop/card-attempt.ts`) calls `writeAttemptArtifact` after every refusal and the loop DoD, keyed by the `ATTEMPT_FINISHED` key and the final candidate digest. The event keeps its key and place and adds `attempt`, `n`, `candidateSha`, `candidateDigest` and `artifacts`. A failed, not-counted or refuted attempt writes nothing.
-### System impact
-Only a caller that passes `artifacts` sees a change; no command passes them yet.
-CLI/API/state compatibility: no command, option or exit code changes. `ATTEMPT_FINISHED` gains optional fields; older records read as before.
-Performance and resource lifetime: at most two small files for each successful attempt, under `evidence/<goalId>/attempts/`. Cleanup leaves them.
-Concurrency and locking: the files are write-once; a retry writes under a new event key.
-### Security
-Permissions and trust boundaries: the files stay in the state directory of the main checkout.
-Untrusted input: the texts are written as given; `writeAttemptArtifact` validates the path parts and the digest.
-Secrets and personal data: the event and `CardRun.evidence` hold references and SHA-256 values, never the text.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-Acceptance 1 and 2 (`journal-owed.test.ts`) prove the event data, the lost-append delivery and the route from PR 42 to its files. Acceptance 3 (`dod-record.test.ts`) proves a refuted success writes nothing.
-Failure cases: a failed save, a lost append, a success with no candidate, an undefined role, and refuted, failed and not-counted attempts each have a test.
-Evidence and verification limits: the DoD passed on Windows with Node 22; 15 mutants fail a test. CI runs the full suite. The first CI run failed the card-id comment check, so the new comment cites issue 1393.
-### Risk
-Low: no caller passes `artifacts` yet.
-Failure and detection: a refused write throws before the save, and `card attempt` prints the error.
-Rollback and state recovery: a revert stops the writes; files already written stay and nothing reads them.
-### Ownership
-Card T0-ATTEMPT-ARTIFACT-JOURNAL, issue 1393.
-### Docs
-`docs/ARCHITECTURE.md` Persisted state row, `docs/OPERATIONS.md` Audit paragraph, `changelog.d/T0-ATTEMPT-ARTIFACT-JOURNAL.md`.
