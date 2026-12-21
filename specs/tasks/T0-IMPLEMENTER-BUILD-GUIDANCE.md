@@ -112,3 +112,49 @@ The card PR, run records included, stays within 99 changed lines by `git diff --
 
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1372/`, on e52ce5bd.
+
+## PR summary
+### What
+Both implementer copies now tell the worker to record an attempt with the build directive's command and the flags it names. They list the guard sweep in the card only when the directive asks for the table and `allow_paths` lists the card.
+### Why / Intent
+The old step 3 gave a bare `--outcome success` command, which the loop refuses without `--dod-receipt` (issue 1372). The old step 2 always wrote the sweep to the card, also when the card was out of scope (issue 1373). A full success command in the implementer was not taken: the flags differ by ship path.
+### How / Behaviour
+Step 3 names `--dod-receipt`, `--red-receipt` and `--cause` and points at the directive's command. Step 2 makes only the card destination of the sweep conditional; the report always lists it.
+### System impact
+Only agent instructions change.
+CLI/API/state compatibility: Not applicable: no command, option, exit code or stored record changes.
+Performance and resource lifetime: Not applicable: no process or file changes.
+Concurrency and locking: Not applicable: no lock changes.
+### Security
+No trust boundary changes.
+Permissions and trust boundaries: Not applicable: no new path to run or reach.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: no new output.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+`loop-evidence-docs.test.ts` pins the new step 3 lines. It refuses any `--outcome success` text in either copy, with Markdown marks removed, so no success span lacks `--dod-receipt`. `guard-sweep.test.ts` pins the new step 2 lines.
+Failure cases: mutants M1 to M17 each fail the named test; M11 to M17 add success commands with a prefix, line break, double backticks, escaped backtick, blockquote or suffixed option.
+Evidence and verification limits: the DoD passed on Windows 11, Node 22; CI runs the full suite and the build.
+### Risk
+Low: text only, pinned by tests.
+Failure and detection: a drift between the copies fails `mirror.test.ts` and `guard-sweep.test.ts`.
+Rollback and state recovery: revert the commit; no state is left behind.
+### Ownership
+Card T0-IMPLEMENTER-BUILD-GUIDANCE, goal g-20261221082318-0e0cd6, issues 1372 and 1373.
+### Docs
+`changelog.d/T0-IMPLEMENTER-BUILD-GUIDANCE.md`. `docs/OPERATIONS.md` cites step 3 only for the timeout bounds, which stay.
+
+## Attempt evidence
+RED: commit bd6711e1, the two `not ok` lines and first error lines of `## RED`, verbatim (test 1 of `guard-sweep.test.ts`, test 7 of `loop-evidence-docs.test.ts`).
+Guard sweep: the one guard added is the success-command check; R3 decisions 1 to 3 showed span parsing gaps, so it reads the whole text with Markdown marks removed. M1, M5 and M11 to M17 fail it. Mutants M1 to M17, each alone: 17 fail the named test, 0 survive.
+DoD: exit 0; typecheck and `check:tree` 481 pass, the DoD test files 53 pass, 0 fail.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `loop-evidence-docs.test.ts` test 7 | pass |
+| 2 | `guard-sweep.test.ts` `T0-GUARD-SWEEP acceptance 1` | pass |
+| 3 | `dod-receipt-required.test.ts`, `mirror.test.ts` | pass |
+| 4 | `git diff origin/main` | reviewer |
+| 5 | `changelog-fragments.test.ts`; fragment | pass, reviewer |
+| 6 | mutants M1 to M17 | pass |
+| 7 | `npm run typecheck` | pass |
