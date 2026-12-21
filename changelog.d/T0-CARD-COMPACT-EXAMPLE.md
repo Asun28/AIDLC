@@ -1,0 +1,1 @@
+- T0-CARD-COMPACT-EXAMPLE: both card templates show a one-line sweep and hygiene example, send prototype diffs, mutation transcripts and sizing arithmetic to an untracked draft evidence file under `_local/`, and keep every binding term in requirements, acceptance, non_goals and forbid.

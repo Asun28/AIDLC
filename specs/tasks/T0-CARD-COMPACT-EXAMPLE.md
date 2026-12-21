@@ -69,3 +69,53 @@ not ok 1 - T0-CARD-COMPACT-EXAMPLE acceptance 1: both card templates name the dr
 
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1382/`, on 251ae709 plus the T0-CARD-SINGLE-DOD prototype: `proto.diff`, `numstat.txt`, `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `sweep-run.txt`, `validate.txt` and the Codex rounds.
+
+## Attempt evidence
+RED: commit a109ffee, `node --test tests/surface/templates.test.ts`, exit 1 at the hygiene assertion for `specs/tasks/_TEMPLATE.md`:
+
+```
+not ok 1 - T0-CARD-COMPACT-EXAMPLE acceptance 1: both card templates name the draft evidence file and the contract fields, and filled with six paths each parses with its sweep and blocks without it [R1] [R2] [R3] [R4] [R5]
+    specs/tasks/_TEMPLATE.md: # hygiene: <mutation/test hygiene note>
+```
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | templates.test.ts, `T0-CARD-COMPACT-EXAMPLE acceptance 1` | pass |
+| 2 | Every other test of the DoD files, unchanged | pass |
+| 3 | RED above | fails at hygiene, not at load |
+| 4 | Mutants M1 to M11, each applied alone, fail acceptance 1 | 11 killed, 0 survivors |
+| 5 | Reviewer check against the diff | for R3 |
+| 6 | changelog-fragments.test.ts; reviewer check of the fragment | pass |
+| 7 | dod_command: typecheck with `check:tree`, then the DoD tests | pass, DoD receipt |
+
+Guard sweep: the test's guards are the one-line hygiene and contract-line matches, the term lists, the `hits` sweep pattern and the block filter; M1 to M4, M10 and M11 loosen them and fail the test.
+
+## PR summary
+### What
+Both card templates show a one-line `sweep` (search and result) and `hygiene` (one outcome) example. They send prototype diffs, mutation transcripts and sizing arithmetic to an untracked file under `_local/`.
+### Why / Intent
+Issue 1382: 67 of 149 recent cards copied prototype logs and size arithmetic into the card. The card reader is not changed; no new finding is added.
+### How / Behaviour
+How it works: `specs/tasks/_TEMPLATE.md` and `templates/cards/_TEMPLATE.md` replace two comment lines and add one acceptance comment line on the contract fields.
+### System impact
+Only template comments change; `aidlc init` installs the new example.
+CLI/API/state compatibility: no command, option, exit code or record changes; existing cards are not edited.
+Performance and resource lifetime: Not applicable: comment text only.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+### Security
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: template text names no data.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+`templates.test.ts` gains one test: each template names the terms, and filled with six paths parses with its sweep and blocks without it.
+Failure cases: mutants M1 to M11 each fail the new test.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
+### Risk
+Low: guidance text only.
+Failure and detection: an author can still paste logs into a card; no check detects it (a non-goal).
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-CARD-COMPACT-EXAMPLE, goal g-20261221110845-c5098d, issue 1382.
+### Docs
+Not applicable: no doc describes the sweep or hygiene example (card `doc_sync`); `changelog.d/T0-CARD-COMPACT-EXAMPLE.md` added.
