@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { computeTier, loadCardRegistry, MAX_CODE_CARD_BUDGET, parseCardText, renderCard, validateRegistry, type CardFinding } from '../../src/artifacts/card.ts';
+import { contractDigests } from '../../src/core/contract.ts';
 import { tmpDir } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
@@ -257,12 +258,13 @@ test('registry: a card id carried by two files is a block on the active card, an
   assert.ok(!findings.get('T1-OK')!.some((f) => f.severity === 'block'), 'a card with its own id is untouched');
 });
 
-test('renderCard output re-parses with zero blocking findings', () => {
+test('renderCard output re-parses with zero blocking findings; T0-CARD-SINGLE-DOD acceptance 1: the DoD is stated once, and a legacy body changes no finding or digest', () => {
+  const [cmd, assertion] = ['node --test --test-name-pattern=q7dod tests/new.test.ts', 'q7assert holds'];
   const text = renderCard({
     id: 'T2-NEW',
     title: 'New thing works end to end',
     allowPaths: ['src/new.ts', 'tests/new.test.ts'],
-    dodCommand: 'node --test tests/new.test.ts',
+    dodCommand: cmd,
     acceptance: ['1. new returns the expected value. [dod arm 1]', '2. rejects bad input. [R1]'],
     requirements: ['R1. The system shall reject malformed input.'],
     dependsOn: ['T1-FOO'],
@@ -273,7 +275,7 @@ test('renderCard output re-parses with zero blocking findings', () => {
     freeze: true,
     resources: ['port:8080'],
     deliverable: 'The new module.',
-    dodAssert: 'all assertions hold',
+    dodAssert: assertion,
   });
   const r = parseCardText(text, 'D:/x/T2-NEW.md');
   assert.ok(!('error' in r), JSON.stringify(r));
@@ -285,7 +287,19 @@ test('renderCard output re-parses with zero blocking findings', () => {
   assert.equal(r.card.freeze, true);
   assert.deepEqual(r.card.depends_on, ['T1-FOO']);
   assert.deepEqual(r.card.resources, ['port:8080']);
+  assert.deepEqual([text.split(cmd).length - 1, text.split(assertion).length - 1, r.card.dod_command, r.card.dod_exit, r.card.dod_assert, r.body], [1, 1, cmd, 0, assertion, '\n# T2-NEW\n\n## Deliverable\nThe new module.\n']);
+  const legacy = parseCardText(`${text}\n## Acceptance (DoD = command + exit code + assertion; paired with the closed \`acceptance:\` list)\n\`\`\`powershell\n${cmd}\n\`\`\`\n- Expected exit code: 0\n- Assertion: ${assertion}\n`, 'D:/x/T2-NEW.md');
+  assert.ok(!('error' in legacy), JSON.stringify(legacy));
+  assert.deepEqual([legacy.findings, contractDigests(legacy.card)], [r.findings, contractDigests(r.card)]);
   assert.throws(() => renderCard({ id: 'bad-id', title: 't', allowPaths: ['x'], dodCommand: 'node x', acceptance: [], deliverable: 'd' }));
+});
+
+test('T0-CARD-SINGLE-DOD acceptance 2: both card templates state the DoD in front matter only, and the body ends after the Deliverable', () => {
+  for (const rel of ['specs/tasks/_TEMPLATE.md', 'templates/cards/_TEMPLATE.md']) {
+    const r = parseCardText(readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n').replace(/T\?-EXAMPLE/g, 'T0-EXAMPLE'), 'T0-EXAMPLE.md');
+    assert.ok(!('error' in r), rel);
+    assert.deepEqual([r.card.dod_exit, r.body], [0, "\n# T0-EXAMPLE\n\n## Deliverable\n(The single deliverable, matching this card's section of the plan.)\n"], rel);
+  }
 });
 
 describe('[CARD-FM-COMMENT-CUT] (T0-FM-COMMENT-CUT, issue 97)', () => {
