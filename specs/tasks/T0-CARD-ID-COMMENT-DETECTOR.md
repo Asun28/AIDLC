@@ -136,3 +136,42 @@ npm run typecheck && node --test tests/infra/card-id-comments.test.ts tests/surf
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1384/`, on 07c8a97f: `red.txt` (excerpt) and `red-full.txt`, `red-stand-in.ts`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `scanner-probe.txt` (by `scanner-probe.ts`), `jsdoc-probe.ts`, `tree-count.txt` (by `tree-count.ts`), `ref-survey.txt`, `proto.diff`, `numstat.txt`, `impact.txt`, `validate.txt`, `issue.md`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+`scripts/card-id-comments.ts` exports `findCardIdComments(text)` and the type `CardIdComment`. It returns `{ line, id }` for each card, requirement and numbered acceptance reference in a TypeScript comment.
+### Why / Intent
+Issue 1384: the checks of issues 1385 and 1394 need one detector of references in comments. A plain grep was not taken: it also reads strings, templates and regex literals.
+### How / Behaviour
+The compiler parses the text and gives each comment range once, keyed by start. Each whole token is a card id, `R<n>` or `acceptance <n>`. A bare `R2` or `R3` is a review stage and gives nothing.
+### System impact
+CLI/API/state compatibility: Not applicable: a new module with no caller, command or stored record.
+Performance and resource lifetime: One parse and one walk of the given text; it reads no file and starts no process.
+Concurrency and locking: Not applicable: a pure function with no shared state.
+### Security
+Permissions and trust boundaries: Not applicable: the function reads only its argument.
+Untrusted input: The text is parsed by the compiler and matched by fixed regular expressions; it is never run.
+Secrets and personal data: Not applicable: the function writes nothing.
+Dependency changes: Not applicable: `typescript` is already a dependency.
+### Tests and review
+`tests/infra/card-id-comments.test.ts` acceptance 1 checks comment kinds, order and LF line counts; acceptance 2 checks reference rules and literals that give nothing.
+Failure cases: Strings, template text, regex literals, review stages and partial tokens give no finding; 20 mutants each fail a test.
+Evidence and verification limits: The DoD passed on Windows with Node 22. The full suite and build run in CI.
+### Risk
+Low: a new module that nothing calls yet.
+Failure and detection: A missed or extra reference shows as a failed assertion in the card's tests.
+Rollback and state recovery: Revert the commit; the change leaves no state.
+### Ownership
+Card T0-CARD-ID-COMMENT-DETECTOR, goal g-20261221062611-ad6329, issue 1384.
+### Docs
+The changelog fragment. Not applicable for other docs: issues 1385 and 1394 document the checks.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | DoD; RED 74b93dd2: `not ok 1 - T0-CARD-ID-COMMENT-DETECTOR acceptance 1: leading, trailing, multiline, JSDoc and end-of-file comments give each id once, on its LF-counted line [R1] [R2] [R3]` / `Expected values to be strictly deep-equal:` | pass |
+| 2 | DoD; RED 74b93dd2: `not ok 2 - T0-CARD-ID-COMMENT-DETECTOR acceptance 2: requirement and acceptance references count, and strings, templates, regex literals, review stages and partial tokens do not [R4] [R5] [R6]` / `Expected values to be strictly deep-equal:` | pass |
+| 3 | Guard sweep: `mutants.mjs` of the draft on the candidate; M1-M20 each fail the test the Mutants table names; file restored | pass |
+| 4 | Reviewer, against the diff (R7) | R3 |
+| 5 | DoD: `tests/surface/changelog-fragments.test.ts`; reviewer (R8) | pass |
+| 6 | DoD: `npm run typecheck`, `check:tree` included | pass |

@@ -1,0 +1,1 @@
+- T0-CARD-ID-COMMENT-DETECTOR: `scripts/card-id-comments.ts` exports `findCardIdComments`, which returns the line and id of each card, requirement and numbered acceptance reference in a comment of TypeScript text, and reads no string, template or regex literal.
