@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-MAIN-FAIL-CLOSED
 title: "`bin/aidlc-hook.js` blocks a PreToolUse event, exit 2, when its entry module loads with no callable `main`, as it does when the module fails to load (issue 1358)"
-status: todo
+status: merged
 branch: T0-HOOK-MAIN-FAIL-CLOSED
 worktree: D:\wt\AIDLC\T0-HOOK-MAIN-FAIL-CLOSED
 allow_paths:
@@ -105,45 +105,3 @@ npm run bench -- --check
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1358/`, on 4d1aa8fc: `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `bench.txt`, `bench-base.txt`, `stack.txt`, `probe-sibling.txt` (by `probe-sibling.mjs`), `probe-all-fix.txt` and `probe-all-base.txt` (by `probe-all.mjs`), `proto.diff`, `numstat.txt`, `impact.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
-
-## PR summary
-### What
-`bin/aidlc-hook.js` now blocks a `PreToolUse` event, exit 2, when its entry module loads with no callable `main`. Before, it exited 1 and Claude Code ran the tool call.
-### Why / Intent
-Issue 1358: the load try caught a failed import only, so an empty `src/hooks/entry.ts` failed open. The sibling `bin/aidlc.js` is a follow-up, as the card says.
-### How / Behaviour
-The load try checks `typeof entry.main === 'function'` and throws a `TypeError` when it is not. The existing `failHookLoad` catch then blocks or rethrows. `mod` is set only after the check, and `main` still runs outside the try.
-### System impact
-CLI/API/state compatibility: only the exit of a broken install changes, 1 to 2 on `PreToolUse`; other events keep exit 1.
-Performance and resource lifetime: one `typeof` check; `npm run bench -- --check` keeps the base counts.
-Concurrency and locking: Not applicable: no lock or state.
-### Security
-Permissions and trust boundaries: a broken hook install now blocks tool calls instead of letting them run.
-Untrusted input: Not applicable: no new input.
-Secrets and personal data: Not applicable: none.
-Dependency changes: Not applicable: none.
-### Tests and review
-Three new tests in `tests/surface/hook-load-fail-closed.test.ts`: the block, the kept exit 1 on other events, and a throwing `main`.
-Failure cases: mutants M1 to M6 each fail the test the card names.
-Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
-### Risk
-Low: one check in the launcher, on a path a healthy install never takes.
-Failure and detection: a broken install shows the stderr line `cannot load the hook modules` with `mod.main is not a function`.
-Rollback and state recovery: revert the commit; no state is left.
-### Ownership
-Card T0-HOOK-MAIN-FAIL-CLOSED, goal g-20261221041637-faba7c, issue 1358.
-### Docs
-`docs/ARCHITECTURE.md` (hooks paragraph) and `changelog.d/T0-HOOK-MAIN-FAIL-CLOSED.md`.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | RED a9e2522f (test only on 6caeb21e): `not ok 5 - T0-HOOK-MAIN-FAIL-CLOSED acceptance 1`, `expected: 2` `actual: 1`; GREEN: DoD | pass |
-| 2, 3 | DoD: acceptance 2 and 3 | pass |
-| 4 | `git diff 6caeb21e -- bin/aidlc-hook.js`: `entry` checked, then `mod = entry` | reviewer |
-| 5 | DoD: the five earlier tests and the other DoD files; `tests/` adds lines only | pass |
-| 6 | bench `--check` exit 0, 6 journeys, counts equal the base; `mutants.mjs`: M1-M3 fail acc. 1, M4 acc. 1 and 2, M5 acc. 3, M6 acc. 2 | pass |
-| 7 | `git diff 6caeb21e -- docs/ARCHITECTURE.md changelog.d/` | reviewer |
-| 8 | DoD: `npm run typecheck`, `check:tree` included | pass |
-
-Guards added: the `typeof` check; M1 (removed) and M3 (`=== undefined`) fail acceptance 1. Doc readers (13 files, 282 tests) pass.
