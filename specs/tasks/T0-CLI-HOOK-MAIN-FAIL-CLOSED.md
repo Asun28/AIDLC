@@ -98,3 +98,46 @@ npm run bench -- --check
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1360/`, on main 6caeb21e with the T0-HOOK-MAIN-FAIL-CLOSED prototype applied: `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `bench.txt`, `bench-base.txt`, `probe-base.txt` and `probe-fix.txt` (by `probe.mjs`), `proto.diff`, `numstat.txt`, `impact.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+`aidlc hook auto` and `aidlc hook <name>` now block a `PreToolUse` event, exit 2, when the CLI module loads with no callable `main`. Any other command then exits 1 with `TypeError: mod.main is not a function`. Before, all of them exited 0 and Claude Code ran the tool call.
+### Why / Intent
+Issue 1360: `bin/aidlc.js` skipped a non-callable `main` silently. The issue said other commands already fail; on main they exited 0, so this card corrects that too.
+### How / Behaviour
+The load try throws a `TypeError` after the import when `mod.main` is not a function. The existing catch rethrows for a non-hook command and calls `failHookLoad` for a hook. A catch on that call drops its rethrow only when `mod` loaded and the value is the original error, so another event still exits 0.
+### System impact
+CLI/API/state compatibility: only a broken install changes: a hook on `PreToolUse` exits 2, any other command exits 1.
+Performance and resource lifetime: one `typeof` check; `npm run bench -- --check` keeps the base counts.
+Concurrency and locking: Not applicable: no lock or state.
+### Security
+Permissions and trust boundaries: a broken CLI install now blocks tool calls instead of letting them run.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: none.
+Dependency changes: Not applicable: none.
+### Tests and review
+Three new tests in `tests/surface/hook-load-fail-closed.test.ts`: both hook forms, `goal list`, and a throwing `main`.
+Failure cases: mutants M1 to M9 each fail the test the card names; M10 is equivalent.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
+### Risk
+Low: one check and one catch in the launcher, on paths a healthy install never takes.
+Failure and detection: a broken install shows `cannot load the hook modules` with `mod.main is not a function`.
+Rollback and state recovery: revert the commit; no state is left.
+### Ownership
+Card T0-CLI-HOOK-MAIN-FAIL-CLOSED, goal g-20261221045830-fc0cca, issue 1360.
+### Docs
+`docs/ARCHITECTURE.md` (hooks paragraph) and `changelog.d/T0-CLI-HOOK-MAIN-FAIL-CLOSED.md`. `docs/OPERATIONS.md` follows in T0-CLI-HOOK-MAIN-FAIL-CLOSED-DOCS.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | RED e3522275 (tests only on bbff0ec2): `not ok 9 - T0-CLI-HOOK-MAIN-FAIL-CLOSED acceptance 1: both hook forms exit 2 on a PreToolUse event and 0 with no output on any other stdin when the CLI module has no callable main [R1] [R2]`, `"" aidlc.js hook auto: `, `expected: 2`, `actual: 0`; GREEN: DoD | pass |
+| 2 | RED e3522275: `not ok 10 - T0-CLI-HOOK-MAIN-FAIL-CLOSED acceptance 2: aidlc goal list exits 1 and names the missing main when the CLI module has no callable main [R3]`, `"":`, `expected: 1`, `actual: 0`; GREEN: DoD | pass |
+| 3 | DoD: acceptance 3 (passes on the base too; M8 fails it) | pass |
+| 4 | DoD: the eight earlier tests and the other DoD files; `tests/` adds lines only | pass |
+| 5 | `git diff bbff0ec2 -- bin/aidlc.js`: the check in the try, the catch on `failHookLoad` | reviewer |
+| 6 | bench `--check` exit 0, 6 journeys, counts equal the base in a checkout without `dist/`; `mutants.mjs`: M1-M3 fail acc. 1 and 2, M4 acc. 2, M5 and M9 acc. 1, M6 and M7 T0-HOOK-LOAD-FAIL-CLOSED acc. 3, M8 acc. 3 | pass |
+| 7 | `git diff bbff0ec2 -- docs/ARCHITECTURE.md changelog.d/` | reviewer |
+| 8 | DoD: `npm run typecheck`, `check:tree` included | pass |
+
+Guards added: the `typeof` check (M1, M2 fail acc. 1 and 2); the `!mod` test (M7 fails); the drop of the rethrow (M5, M6 fail). Equivalent: M10 drops `e !== err`, since `failHookLoad` throws only the error it receives.

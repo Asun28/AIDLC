@@ -1,0 +1,1 @@
+- T0-CLI-HOOK-MAIN-FAIL-CLOSED (bugfix): `aidlc hook auto` and `aidlc hook <name>` block a `PreToolUse` event, exit 2, when the CLI module loads with no callable `main`, and any other command exits 1; before, both exited 0 and the tool call ran.
