@@ -49,7 +49,7 @@ test('T1-CI-SHARD acceptance 1 - the Windows suite runs in four shard jobs that 
   for (const key of ['if', 'permissions', 'continue-on-error']) assert.ok(!(key in shard), `no ${key} on the shard job`);
   const check = jobs['check']!.steps!;
   const steps = shard.steps ?? [];
-  assert.deepEqual(steps[0], check[0]);
+  assert.deepEqual(steps[0], { uses: check[0]!.uses }, 'the checkout of check without the fetch-depth of T0-CARD-ID-COMMENT-CI');
   assert.deepEqual(steps[1], { ...check[1], with: { ...check[1]!.with, 'node-version': 22 } });
   assert.deepEqual(steps.at(-1), check.at(-1), 'the doctor step of check');
   assert.deepEqual(steps.slice(2, -1), [{ run: 'npm ci' }, { if: 'matrix.shard == 1', run: 'npm run typecheck' }, { run: shardCommand() }, { run: 'npm run build' }], 'T0-WINDOWS-TYPECHECK-ONCE: shard 1 alone runs the typecheck; the test step has no condition');
@@ -67,7 +67,7 @@ test('T1-CI-SHARD acceptance 2 - the job named check (windows-latest, 22) needs 
   assert.deepEqual(agg.steps, [{ env: { RESULT: '${{ needs.check-windows-shard.result }}' }, run: 'test "$RESULT" = success' }]);
   assert.deepEqual(Object.keys(jobs).filter((id) => jobs[id]!.name === 'check (windows-latest, 22)'), ['check-windows']);
   assert.deepEqual(jobs['check']!.strategy?.matrix, { os: ['ubuntu-latest'], node: [22] });
-  assert.deepEqual(runsOf(jobs['check']), ['npm ci', 'npm run typecheck', DUCKDB.run, 'npm test', 'npm run build', DOCTOR]);
+  assert.deepEqual(runsOf(jobs['check']), ['npm ci', 'npm run typecheck', DUCKDB.run, 'npm test', 'node scripts/card-id-comment-ci.ts', 'npm run build', DOCTOR]);
 });
 
 test('T1-CI-SHARD acceptance 3 - one concurrency group per pull request cancels only pull-request runs, and the triggers and permissions are unchanged', () => {
@@ -119,4 +119,9 @@ test('T0-CI-DUCKDB acceptance 1 - the check job runs one bash step that installs
   const runSteps = steps.filter((s) => s.run !== undefined);
   assert.deepEqual(runSteps.filter((s) => s.run!.includes('duckdb')), [DUCKDB]);
   assert.deepEqual(runSteps[2], DUCKDB);
+});
+
+test('T0-CARD-ID-COMMENT-CI-2 acceptance 1 - the check job checks out history depth two and runs the card-id comment check after npm test, on pull requests only [R1] [R2]', () => {
+  const steps = ci().jobs['check']!.steps ?? [];
+  assert.deepEqual([steps[0], steps[6]], [{ uses: 'actions/checkout@v7', with: { 'fetch-depth': 2 } }, { name: 'no new card, requirement or acceptance id in a src comment', if: "github.event_name == 'pull_request'", run: 'node scripts/card-id-comment-ci.ts' }]);
 });
