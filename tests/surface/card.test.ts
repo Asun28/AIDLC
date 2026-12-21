@@ -184,7 +184,7 @@ test('T0-CARD-UNIQUE-ACCEPTANCE-IDS acceptance 2: distinct, gapped and unnumbere
   const rows: Array<[string, string]> = [
     ['distinct', '\n  - 1. a. [R1]\n  - 2. b. [R2]'],
     ['gapped', '\n  - 1. a. [R1]\n  - 10. b. [R2]'],
-    ['unnumbered', '\n  - a. [R1]\n  - a. [R2]\n  - 1) b. [R1]\n  - 1) c. [R2]\n  - 1 d. [R1]\n  - 1. e. [R2]'],
+    ['unnumbered', '\n  - a. 1. [R1]\n  - a. 1. [R2]\n  - . f. [R1]\n  - . g. [R2]\n  - 1) b. [R1]\n  - 1) c. [R2]\n  - 1 d. [R1]\n  - 1. e. [R2]'],
   ];
   for (const [row, acceptance] of rows) {
     const r = withRequirements([STORE, LIST], acceptance);

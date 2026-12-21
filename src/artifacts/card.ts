@@ -181,12 +181,19 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
     reqIds.add(m[1]!);
   }
   for (const id of repeated) findings.push({ sentinel: '[CARD-REQ-DUPLICATE]', severity: 'block', message: `requirement R${id} is declared more than once; give each requirement its own id` });
+  // An item number is read as the goal's cards-projected step reads it: the digits before the first `.`, as a number.
+  const itemNumbers = new Set<number>();
+  const repeatedNumbers = new Set<number>();
   for (const acc of card.acceptance) {
+    const digits = /^(\d+)\./.exec(acc)?.[1];
+    if (digits !== undefined && itemNumbers.has(Number(digits))) repeatedNumbers.add(Number(digits));
+    if (digits !== undefined) itemNumbers.add(Number(digits));
     for (const m of acc.matchAll(CARD_RULES.reqCitation)) {
       if (!reqIds.has(m[1]!)) findings.push({ sentinel: '[CARD-REQ-DANGLING]', severity: 'block', message: `acceptance cites [R${m[1]}] but no such requirement is declared` });
     }
     if (/^\s*\d+\.\s*(verify|test|confirm|check|ensure)\b/i.test(acc)) findings.push({ sentinel: '[CARD-ACC-VERB]', severity: 'warn', message: `acceptance item is an instruction, not a fact: "${acc.slice(0, 60)}"` });
   }
+  for (const n of repeatedNumbers) findings.push({ sentinel: '[CARD-ACC-DUPLICATE]', severity: active ? 'block' : 'warn', message: `acceptance number ${n} is given to more than one item; give each acceptance item its own number` });
   for (const r of card.requirements ?? []) {
     if (!/\bshall\b/.test(r)) findings.push({ sentinel: '[CARD-REQ-EARS]', severity: 'warn', message: `requirement lacks a single "shall": "${r.slice(0, 60)}"` });
   }
