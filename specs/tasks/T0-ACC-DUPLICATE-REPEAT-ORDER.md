@@ -53,3 +53,39 @@ T0-CARD-ITEM-SENTENCE-REPORT, T0-CARD-TEST-PROOF-FORM and T0-OPS-ARCHIVE-SETUP a
 
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1413/` on 294af65a: DoD exit 0 (`dod.txt`). M1 typechecks, passes main's copy and fails only row `repeat order` (`mutants.txt`).
+
+## PR summary
+### What
+`tests/surface/card.test.ts` gains the row `repeat order`. It expects `[CARD-ACC-DUPLICATE]` findings in the order of the first repeat: 1, then 2.
+### Why / Intent
+Issue 1413: no row told the first-repeat order from the first-occurrence order. A source change was not taken: `src/artifacts/card.ts` already orders by first repeat.
+### How / Behaviour
+Items `2.`, `1.`, `1.`, `2.` repeat 1 first and 2 second. An implementation that orders by first occurrence gives 2, then 1, and fails the row.
+### System impact
+CLI/API/state compatibility: Not applicable: only a test row changes.
+Performance and resource lifetime: Not applicable: one more table row in an existing test.
+Concurrency and locking: Not applicable: the test reads in-memory text only.
+### Security
+Permissions and trust boundaries: Not applicable: no runtime path changes.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: the row holds fixed text.
+Dependency changes: Not applicable: no package change.
+### Tests and review
+The row `repeat order` proves the order of the first repeat. Mutant M1 orders by first occurrence; it passes the old test file and fails the new row.
+Failure cases: M1, applied in a detached worktree, fails only the row `repeat order`.
+Evidence and verification limits: The DoD passed on Windows with Node 22. The full suite and build run in CI.
+### Risk
+Low: one added test row; no source change.
+Failure and detection: A wrong row shows as a failed assertion in `tests/surface/card.test.ts`.
+Rollback and state recovery: Revert the commit; the change leaves no state.
+### Ownership
+Card T0-ACC-DUPLICATE-REPEAT-ORDER, goal g-20261221205451-07a567, issue 1413.
+### Docs
+Not applicable: no behaviour change, so no changelog fragment and no document change.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `npm run typecheck && node --test tests/surface/card.test.ts` | exit 0 |
+| 2 | M1 in a detached worktree of the candidate | old test file passes; new file fails at row `repeat order` |
+| 3 | `git diff --numstat origin/main`: only added lines, no `src/` file | reviewer check |

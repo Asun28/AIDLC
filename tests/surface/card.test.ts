@@ -173,6 +173,7 @@ test('T0-CARD-UNIQUE-ACCEPTANCE-IDS acceptance 1: each acceptance number given t
     ['issue', ISSUE_1381, {}, '', {}, [accDuplicate(1)]],
     ['zero-padded', '\n  - 1. Returns an id. [R1]\n  - 01. Logs the outcome. [R2]', {}, '', {}, [accDuplicate(1)]],
     ['threefold', '\n  - 2. a. [R1]\n  - 1. b. [R2]\n  - 02. c. [R1]\n  - 1. d. [R2]\n  - 002. e. [R1]', {}, '', {}, [accDuplicate(2), accDuplicate(1)]],
+    ['repeat order', '\n  - 2. a. [R1]\n  - 1. b. [R2]\n  - 1. c. [R1]\n  - 2. d. [R2]', {}, '', {}, [accDuplicate(1), accDuplicate(2)]],
     ['merged', ISSUE_1381, { status: 'merged' }, '', {}, [accDuplicate(1, 'warn')]],
     ['superseded', ISSUE_1381, {}, 'superseded_by: T1-BAR', {}, [accDuplicate(1, 'warn')]],
     ['advisory contract', ISSUE_1381, {}, '', { strict: false }, [accDuplicate(1)]],
