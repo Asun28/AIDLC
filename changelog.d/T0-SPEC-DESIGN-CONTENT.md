@@ -1,0 +1,1 @@
+- T0-SPEC-DESIGN-CONTENT: `aidlc spec validate` fails a spec whose Design section is empty or holds only the design prompt of the installed spec template.
