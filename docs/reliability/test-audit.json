@@ -915,7 +915,7 @@
     },
     {
       "file": "tests/surface/config.test.ts",
-      "test": "docs/OPERATIONS.md, CLAUDE.md, the pre-review header and CHANGELOG.md name Codex gpt-6-astra as the R3 reviewer and Opus 5.5 as its fallback [T0-R3-CODEX-ASTRA R4]",
+      "test": "docs/OPERATIONS.md, CLAUDE.md and the pre-review header name Codex gpt-6.3-astra as the R3 reviewer and Opus 5.5 as its fallback; CHANGELOG.md keeps the gpt-6-astra entry [T0-R3-ASTRA63-CONFIG R3]",
       "class": "prose-pin",
       "evidence": "Finder: mixed. Prose arms: lines 129-140 and 143-150 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: line 141 (the text of `CLAUDE.md`, which is not a prose file) and line 142 (the header of `src/review/pre-review.ts`, a source-contract check), kept.",
       "coveredBy": "none",
