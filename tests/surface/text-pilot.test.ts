@@ -123,7 +123,9 @@ test('T0-PILOT-VALID-TASK acceptance 1: the task card parses under its file name
   const parsed = parseCardText(prereg.card, 'specs/tasks/T0-PILOT-TASK.md');
   assert.deepEqual(parsed.findings.filter((f) => f.severity === 'block'), []);
   assert.deepEqual('card' in parsed ? parsed.card.allow_paths : undefined, prereg.allowed);
-  assert.doesNotMatch([prereg.prompt, prereg.card, ...prereg.allowed].join('\n'), /(?<!T0-)PILOT-TASK/);
+  assert.deepEqual(new Set([prereg.prompt, prereg.card, ...prereg.allowed].join('\n').match(/[\w-]*PILOT-TASK[\w-]*/g)), new Set(['T0-PILOT-TASK']));
+  assert.deepEqual(['card' in parsed ? [parsed.card.id, parsed.card.branch] : [], prereg.allowed.filter((p) => p.includes('PILOT-TASK'))], [['T0-PILOT-TASK', 'T0-PILOT-TASK'], ['changelog.d/T0-PILOT-TASK.md', 'specs/tasks/T0-PILOT-TASK.md']]);
+  assert.match(prereg.prompt, /^Implement card T0-PILOT-TASK \(specs\/tasks\/T0-PILOT-TASK\.md\) .* goal new T0-PILOT-TASK --card T0-PILOT-TASK, /);
 });
 
 /** A run directory with a one-commit `work/repo`. `boundaryCommand` takes drive paths only, so on POSIX it is the relative `D:/run` under a temporary working directory. */

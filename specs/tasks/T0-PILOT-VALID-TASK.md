@@ -127,5 +127,6 @@ RED c9178c39 (test only on 0ee52db9), DoD file, 7 of 13 fail; each `not ok` line
 | 1-3 | DoD: 13 of 13 pass | pass |
 | 4, 5, 7 | `git diff 0ee52db9`; `git grep PILOT-TASK` finds only `T0-PILOT-TASK` and T1-TEXT-PILOT-HARNESS acceptance 4 | reviewer |
 | 6 | sweep line and correction line of `prereg.md` | reviewer |
-| 8 | Mutants M1 to M8, each alone: M1 and M3 fail harness acc. 1; M2 harness acc. 3 (four) and 4; M4 to M8 acc. 1. The change adds no code guard: it renames literals | pass |
+| 8 | Mutants M1 to M8, each alone: M1 and M3 fail harness acc. 1; M2 harness acc. 3 (four) and 4; M4 to M8 acc. 1. After R3 decision 1: M9 `--card T0-PILOT-TASK-OLD`, M10 both task paths `specs/tasks/T0-OTHER.md`, M11 branch `XT0-PILOT-TASK` each fail acc. 1. No code guard added: literal renames | pass |
 | 9 | DoD: `npm run typecheck`, `check:tree` included | pass |
+| R3 | Decision 1 (codex, gpt-6.3-astra) blocked: the lookbehind did not pin the exact id. Repair: acc. 1 asserts every `PILOT-TASK` token is `T0-PILOT-TASK`, the parsed id and branch, both task paths of `allowed` and the prompt | repaired |
