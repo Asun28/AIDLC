@@ -27,7 +27,16 @@ test('acceptance 2: each row names a heading of the guide, quotes passages of it
   });
 });
 test('acceptance 3: each ## section of the guide holds a row or is listed without one [R5]', () => {
-  const listed = quoted((inventory.match(/^(No candidate|Not yet inventoried \(card T0-OPS-ARCHIVE-INVENTORY-2\)): .*$/gm) ?? []).join('\n'));
+  assert.doesNotMatch(inventory, /^Not yet inventoried/m, 'no section waits for a later inventory card');
+  const listed = quoted(/^No candidate: .*$/m.exec(inventory)?.[0] ?? '');
   const missing = heads.filter((h) => h.level === 2 && !listed.includes(h.text) && !rowHeads.some((r) => r && r.at >= h.at && r.at < end(h)));
   assert.deepEqual(missing.map((h) => h.text), []);
+});
+test('T0-OPS-ARCHIVE-INVENTORY-2 acceptance 2: each listed test names the guide, and each row names listed tests only [R3] [R4]', () => {
+  const m = /^Tests that read the guide by its path \((\d+)\): (.+)\.\n?(?![\s\S])/m.exec(inventory);
+  assert.ok(m, 'the inventory lists the tests that read the guide');
+  const listed: string[] = m[2]!.match(/`tests\/[^`]+\.ts`/g) ?? [];
+  assert.equal(listed.length, Number(m[1]), 'the count is the number of listed tests');
+  for (const t of listed) assert.match(read(t.slice(1, -1)), /OPERATIONS\.md['"`]/, `${t} names docs/OPERATIONS.md`);
+  for (const [, , , , pins = ''] of rows) for (const t of pins.match(/`tests\/[^`]+\.ts`/g) ?? []) assert.ok(listed.includes(t), `${t} is on the list`);
 });
