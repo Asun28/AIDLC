@@ -1,6 +1,6 @@
 // Card T0-ATTEMPT-ARTIFACT-FILES (issue 1392): the private review proof and the public PR summary of a card attempt, each in its own file under the evidence directory, outside the goal manifest.
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { lstatSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { CARD_ID_REGEX, type EvidenceRef } from '../core/types.ts';
 import { atomicWriteText } from './store.ts';
@@ -15,7 +15,7 @@ export function writeAttemptArtifact(evidenceDir: string, id: AttemptArtifactId,
   if (!plain(id.goalId) || !CARD_ID_REGEX.test(id.cardId) || !plain(id.attempt) || !Object.hasOwn(LIMITS, id.role) || !candidateDigest.trim()) throw new Error(`attempt artifact refused: identity ${JSON.stringify(id)}, candidate ${JSON.stringify(candidateDigest)}`);
   const rel = `${id.goalId}/attempts/${id.cardId}/${id.attempt}/${id.role}.md`, bytes = Buffer.from(text, 'utf8'), file = path.join(evidenceDir, rel);
   if (!text.trim() || text.length > LIMITS[id.role] || bytes.toString('utf8') !== text) throw new Error(`${id.role} text refused: blank, over ${LIMITS[id.role]} UTF-16 code units or not well-formed`);
-  if (existsSync(file)) throw new Error(`${rel} exists: an attempt artifact is written once`);
-  atomicWriteText(file, text);
+  if (lstatSync(file, { throwIfNoEntry: false })) throw new Error(`${rel} exists: an attempt artifact is written once`);
+  if (atomicWriteText(file, text) !== bytes.length) { rmSync(file, { force: true }); throw new Error(`${rel}: short write, removed`); }
   return { id: `attempt-${id.attempt}-${id.role}`, kind: 'artifact', path: rel, sha256: createHash('sha256').update(bytes).digest('hex'), candidateDigest, createdAt: now };
 }

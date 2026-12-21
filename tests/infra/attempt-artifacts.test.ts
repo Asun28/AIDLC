@@ -1,7 +1,8 @@
 // Card T0-ATTEMPT-ARTIFACT-FILES (issue 1392): the review proof and PR summary files of card attempts, in temporary storage.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import fs, { readdirSync, readFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { EvidenceStore } from '../../src/audit/manifest.ts';
 import { type AttemptArtifactId, writeAttemptArtifact } from '../../src/state/attempt-artifacts.ts';
@@ -16,13 +17,20 @@ test('T0-ATTEMPT-ARTIFACT-FILES acceptance 1: each attempt and role gets its own
   assert.deepEqual(proof, { id: 'attempt-a1-review-proof', kind: 'artifact', path: 'g-1/attempts/T0-X/a1/review-proof.md', sha256: '2b602a4a5a50e2637ed715f8621d47a06f3b2ff309fe7a2b0af9565b250ccc25', candidateDigest: 'd1', createdAt: NOW });
   assert.deepEqual(others.map((r) => r.path), ['g-1/attempts/T0-X/a1/pr-summary.md', 'g-1/attempts/T0-X/a2/review-proof.md']);
   assert.throws(() => writeAttemptArtifact(dir, at('a1'), 'overwrite', 'd2', NOW), /written once/);
+  for (const [ref, text] of [[proof, PROOF], [others[0]!, '### What\nfix\n'], [others[1]!, 'repair']] as const) assert.ok(readFileSync(path.join(dir, ref.path!)).equals(Buffer.from(text)), ref.path);
+  const real = { lstatSync: fs.lstatSync, writeSync: fs.writeSync }, put = (name: keyof typeof real, fn: unknown) => { (fs as unknown as Record<string, unknown>)[name] = fn; syncBuiltinESMExports(); };
+  try { // a failed lookup is not absence (R3); a short write leaves no file, so a retry of that attempt can write it (R1)
+    put('lstatSync', () => { throw Object.assign(new Error('EIO: lookup failed'), { code: 'EIO' }); }); assert.throws(() => writeAttemptArtifact(dir, at('a1'), 'overwrite', 'd2', NOW), /EIO/);
+    put('lstatSync', real.lstatSync); put('writeSync', () => 1); assert.throws(() => writeAttemptArtifact(dir, at('a3'), 'abc', 'd3', NOW), /short write/);
+  } finally { put('lstatSync', real.lstatSync); put('writeSync', real.writeSync); }
   assert.ok(readFileSync(path.join(dir, proof.path!)).equals(Buffer.from(PROOF)));
+  assert.equal(readFileSync(path.join(dir, writeAttemptArtifact(dir, at('a3'), 'abc', 'd3', NOW).path!)).toString('utf8'), 'abc');
   assert.equal(new EvidenceStore(dir, 'g-1').read(), undefined);
 });
 
 test('T0-ATTEMPT-ARTIFACT-FILES acceptance 2: a write refuses blank, oversized or ill-formed text, a blank candidate and an identity that is not plain, and writes nothing [R4]', () => {
   const dir = path.join(tmpDir(), 'evidence'); // a goal id `..` that is not refused stays in the temporary directory
-  for (const [role, n] of [['review-proof', 4096], ['pr-summary', 6000]] as const) writeAttemptArtifact(dir, at('a1', role), 'x'.repeat(n), 'd1', NOW);
+  for (const [role, n] of [['review-proof', 4096], ['pr-summary', 6000]] as const) assert.equal(readFileSync(path.join(dir, writeAttemptArtifact(dir, at('a1', role), 'x'.repeat(n), 'd1', NOW).path!)).toString('utf8'), 'x'.repeat(n));
   const bad: [AttemptArtifactId, string, string][] = [[at('a2'), ' \r\n\t', 'd1'], [at('a2'), 'x'.repeat(4097), 'd1'], [at('a2', 'pr-summary'), 'x'.repeat(6001), 'd1'], [at('a2'), 'a\uD800', 'd1'], [at('a2'), 'x', ' '],
     [at('../a2'), 'x', 'd1'], [{ ...at('a2'), goalId: '..' }, 'x', 'd1'], [{ ...at('a2'), cardId: 'x/..' }, 'x', 'd1'], [at('a2', '../r' as AttemptArtifactId['role']), 'x', 'd1']];
   for (const [id, text, candidate] of bad) assert.throws(() => writeAttemptArtifact(dir, id, text, candidate, NOW), /refused/, JSON.stringify([id, text.slice(0, 9), candidate]));
