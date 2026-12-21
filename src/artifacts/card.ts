@@ -436,10 +436,12 @@ export function renderCard(input: NewCardInput): string {
   if (input.migrationPhase) data['migration_phase'] = input.migrationPhase;
   if (input.resources?.length) data['resources'] = input.resources;
   const body = `\n# ${input.id}\n\n## Deliverable\n${input.deliverable}\n\n## Acceptance (DoD = command + exit code + assertion; paired with the closed \`acceptance:\` list)\n\`\`\`powershell\n${input.dodCommand}\n\`\`\`\n- Expected exit code: 0\n- Assertion: ${input.dodAssert ?? 'the command exits 0 and its assertions hold'}\n`;
-  // A nonempty list is written one item to a line, as `blockList` reads it; every other value as YAML writes it.
+  // A nonempty list is written one item to a line, as `blockList` reads it; `dod_command` as given, as `scalar` reads it; every other value as YAML writes it.
   const isList = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0;
-  const text = Object.entries(data).map(([key, value]) => (isList(value) ? `${key}:\n${value.map((item) => `  - ${item}\n`).join('')}` : YAML.stringify({ [key]: value }, { lineWidth: 0 }))).join('').trimEnd();
-  // An item the reader would return changed (a line break, a comment, an outer space) is refused, never written.
+  const text = Object.entries(data).map(([key, value]) => (isList(value) ? `${key}:\n${value.map((item) => `  - ${item}\n`).join('')}` : key === 'dod_command' ? `${key}: ${input.dodCommand}\n` : YAML.stringify({ [key]: value }, { lineWidth: 0 }))).join('').trimEnd();
+  // An item or a command the reader would return changed (a line break, a comment, an outer space) is refused, never written.
+  // The command's error names the field only, so a command is never echoed (T0-CARD-DOD-ROUNDTRIP).
+  if (scalar(text, 'dod_command') !== input.dodCommand) throw new Error('renderCard: dod_command cannot be written to a card unchanged');
   for (const [key, value] of Object.entries(data)) {
     if (isList(value) && JSON.stringify(blockList(text, key)) !== JSON.stringify(value)) throw new Error(`renderCard: an item of ${key} cannot be written to a card unchanged`);
   }
