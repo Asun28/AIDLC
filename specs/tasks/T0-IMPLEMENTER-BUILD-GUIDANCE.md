@@ -133,7 +133,7 @@ Secrets and personal data: Not applicable: no new output.
 Dependency changes: Not applicable: no package changes.
 ### Tests and review
 `loop-evidence-docs.test.ts` pins the new step 3 lines and refuses a success code span without `--dod-receipt`. `guard-sweep.test.ts` pins the new step 2 lines.
-Failure cases: mutants M1 to M10 each fail the test the Mutants table names.
+Failure cases: mutants M1 to M12 each fail the named test; M11 and M12 add a prefixed and a line-broken bare success span.
 Evidence and verification limits: the DoD passed on Windows 11, Node 22; CI runs the full suite and the build.
 ### Risk
 Low: text only, pinned by tests.
@@ -146,7 +146,7 @@ Card T0-IMPLEMENTER-BUILD-GUIDANCE, goal g-20261221082318-0e0cd6, issues 1372 an
 
 ## Attempt evidence
 RED: commit bd6711e1, the two `not ok` lines and first error lines of `## RED`, verbatim (test 1 of `guard-sweep.test.ts`, test 7 of `loop-evidence-docs.test.ts`).
-Guard sweep: the one guard added is the code-span check; M1 and M5 fail it. Mutants M1 to M10, each alone: 10 fail the named test, 0 survive.
+Guard sweep: the one guard added is the code-span check over every code span; M1, M5, M11 and M12 fail it. Mutants M1 to M12, each alone: 12 fail the named test, 0 survive. R3 decision 1: the check now reads spans of any prefix.
 DoD: exit 0; typecheck and `check:tree` 481 pass, the DoD test files 53 pass, 0 fail.
 
 | Item | Proof | Result |
@@ -156,5 +156,5 @@ DoD: exit 0; typecheck and `check:tree` 481 pass, the DoD test files 53 pass, 0 
 | 3 | `dod-receipt-required.test.ts`, `mirror.test.ts` | pass |
 | 4 | `git diff origin/main` | reviewer |
 | 5 | `changelog-fragments.test.ts`; fragment | pass, reviewer |
-| 6 | mutants M1 to M10 | pass |
+| 6 | mutants M1 to M12 | pass |
 | 7 | `npm run typecheck` | pass |

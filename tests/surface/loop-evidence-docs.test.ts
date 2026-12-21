@@ -73,7 +73,7 @@ test('both implementer agents run a successful attempt with the 10-minute shell 
   for (const file of ['.claude/agents/implementer.md', 'templates/claude/agents/implementer.md']) {
     const text = read(file);
     assert.match(text, /^[\x00-\x7f]*$/, `${file} is ASCII`);
-    for (const span of text.match(/`aidlc card attempt [^`]*`/g) ?? []) assert.ok(!span.includes('--outcome success') || span.includes('--dod-receipt'), `${file}: ${span} records a success with no --dod-receipt`);
+    for (const span of (text.match(/`[^`]*`/g) ?? []).map((s) => s.replace(/\s+/g, ' '))) assert.ok(!(span.includes('aidlc card attempt') && span.includes('--outcome success')) || span.includes('--dod-receipt'), `${file}: ${span} records a success with no --dod-receipt`);
     const lines = text.split('\n');
     const step3 = lines.findIndex((l) => l.startsWith('3. Run'));
     assert.deepEqual(lines.slice(step3 + 1, step3 + 1 + I1.length), I1, `${file}: I1 follows step 3`);
