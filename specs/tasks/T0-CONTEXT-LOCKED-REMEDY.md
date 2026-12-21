@@ -70,3 +70,48 @@ The card PR, run records included, stays within 99 changed lines by `git diff --
 
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1371/`, on c9ff5667 plus the T0-CARD-SINGLE-DOD and T0-PROJECT-TASK-ANCHOR prototypes.
+
+## Attempt evidence
+RED: commit 14e0537d, `node --test tests/surface/card-plan-ref.test.ts`, exit 1, pass 5, fail 1: the `not ok 5` line and the first error line `the issue card`, as in the RED section.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | card-plan-ref.test.ts, `T0-CARD-CONTEXT-MINIMUM acceptance 1` | pass |
+| 2 | Same file, every other test, unchanged | pass |
+| 3 | Reviewer check against the diff | for R3 |
+| 4 | Reviewer check against the diff | for R3 |
+| 5 | changelog-fragments.test.ts; reviewer check of the fragment | pass |
+| 6 | Mutants M1 to M5, each applied alone to card.ts, fail `T0-CARD-CONTEXT-MINIMUM acceptance 1` | pass |
+| 7 | dod_command: typecheck with `check:tree`, then the DoD tests | pass, DoD receipt |
+
+Guard sweep: the change adds no guard; it replaces one string literal, and mutants M1 to M5 loosen it.
+
+## PR summary
+### What
+The `[CARD-CONTEXT-SIZE]` finding now says: shorten `acceptance` and `non_goals`, keep every binding term in the contract fields, move only examples and evidence to the body, and split a card still over the limit.
+### Why / Intent
+Issue 1371: the old remedy moved case detail to the card body. The contract digests and review prompts do not read the body, so a binding case could disappear unnoticed.
+### How / Behaviour
+How it works: `validateRegistry` in `src/artifacts/card.ts` keeps its check and replaces only the remedy text of the message.
+### System impact
+Only the finding text changes.
+CLI/API/state compatibility: the sentinel, limit, severities and exit codes are unchanged; stored cards are not edited.
+Performance and resource lifetime: Not applicable: one string literal changes.
+Concurrency and locking: Not applicable: no lock or shared state changes.
+### Security
+Permissions and trust boundaries: Not applicable: no new path or permission.
+Untrusted input: Not applicable: no new input.
+Secrets and personal data: Not applicable: the message names a card id and two sizes.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+The `over` helper of `card-plan-ref.test.ts` expects the new message; every other test is unchanged.
+Failure cases: mutants M1 to M5 (the old remedy and each dropped clause) each fail acceptance 1.
+Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
+### Risk
+Low: guidance text only; no check gains or loses a finding.
+Failure and detection: an author can still move a binding term to the body; no check detects it (a non-goal).
+Rollback and state recovery: revert the commit; no state changes.
+### Ownership
+Card T0-CONTEXT-LOCKED-REMEDY, goal g-20261221103005-785997, issue 1371.
+### Docs
+`docs/OPERATIONS.md` (the Context size remedy sentence) and `changelog.d/T0-CONTEXT-LOCKED-REMEDY.md`.

@@ -1,0 +1,1 @@
+- T0-CONTEXT-LOCKED-REMEDY: the `[CARD-CONTEXT-SIZE]` finding and `docs/OPERATIONS.md` tell a card writer to shorten `acceptance` and `non_goals`, keep every binding term in the contract fields, move only examples and supporting evidence to the card body, and split a card that still exceeds the limit.
