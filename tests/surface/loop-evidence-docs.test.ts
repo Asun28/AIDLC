@@ -73,7 +73,8 @@ test('both implementer agents run a successful attempt with the 10-minute shell 
   for (const file of ['.claude/agents/implementer.md', 'templates/claude/agents/implementer.md']) {
     const text = read(file);
     assert.match(text, /^[\x00-\x7f]*$/, `${file} is ASCII`);
-    for (const span of (text.match(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g) ?? []).map((s) => s.replace(/\s+/g, ' '))) assert.ok(!(span.includes('aidlc card attempt') && span.includes('--outcome success')) || span.includes('--dod-receipt'), `${file}: ${span} records a success with no --dod-receipt`);
+    // Step 3 points at the directive's command, so no copy holds a success command at all: stricter than R3 and independent of Markdown parsing.
+    assert.doesNotMatch(text.replace(/[`*_>\\"']/g, '').replace(/\s+/g, ' '), /--outcome[ =]success/i, `${file} holds an --outcome success command; step 3 points at the directive command`);
     const lines = text.split('\n');
     const step3 = lines.findIndex((l) => l.startsWith('3. Run'));
     assert.deepEqual(lines.slice(step3 + 1, step3 + 1 + I1.length), I1, `${file}: I1 follows step 3`);

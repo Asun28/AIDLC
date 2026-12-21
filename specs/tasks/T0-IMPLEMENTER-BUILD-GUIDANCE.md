@@ -132,8 +132,8 @@ Untrusted input: Not applicable: no new input.
 Secrets and personal data: Not applicable: no new output.
 Dependency changes: Not applicable: no package changes.
 ### Tests and review
-`loop-evidence-docs.test.ts` pins the new step 3 lines and refuses a success code span without `--dod-receipt`. `guard-sweep.test.ts` pins the new step 2 lines.
-Failure cases: mutants M1 to M14 each fail the named test; M11 to M14 add a prefixed, line-broken or double-backtick bare success span.
+`loop-evidence-docs.test.ts` pins the new step 3 lines. It refuses any `--outcome success` text in either copy, with Markdown marks removed, so no success span lacks `--dod-receipt`. `guard-sweep.test.ts` pins the new step 2 lines.
+Failure cases: mutants M1 to M17 each fail the named test; M11 to M17 add success commands with a prefix, line break, double backticks, escaped backtick, blockquote or suffixed option.
 Evidence and verification limits: the DoD passed on Windows 11, Node 22; CI runs the full suite and the build.
 ### Risk
 Low: text only, pinned by tests.
@@ -146,7 +146,7 @@ Card T0-IMPLEMENTER-BUILD-GUIDANCE, goal g-20261221082318-0e0cd6, issues 1372 an
 
 ## Attempt evidence
 RED: commit bd6711e1, the two `not ok` lines and first error lines of `## RED`, verbatim (test 1 of `guard-sweep.test.ts`, test 7 of `loop-evidence-docs.test.ts`).
-Guard sweep: the one guard added is the code-span check over every Markdown code span, delimiters of any length; M1, M5 and M11 to M14 fail it. Mutants M1 to M14, each alone: 14 fail the named test, 0 survive (R3 decisions 1 and 2).
+Guard sweep: the one guard added is the success-command check; R3 decisions 1 to 3 showed span parsing gaps, so it reads the whole text with Markdown marks removed. M1, M5 and M11 to M17 fail it. Mutants M1 to M17, each alone: 17 fail the named test, 0 survive.
 DoD: exit 0; typecheck and `check:tree` 481 pass, the DoD test files 53 pass, 0 fail.
 
 | Item | Proof | Result |
@@ -156,5 +156,5 @@ DoD: exit 0; typecheck and `check:tree` 481 pass, the DoD test files 53 pass, 0 
 | 3 | `dod-receipt-required.test.ts`, `mirror.test.ts` | pass |
 | 4 | `git diff origin/main` | reviewer |
 | 5 | `changelog-fragments.test.ts`; fragment | pass, reviewer |
-| 6 | mutants M1 to M14 | pass |
+| 6 | mutants M1 to M17 | pass |
 | 7 | `npm run typecheck` | pass |
