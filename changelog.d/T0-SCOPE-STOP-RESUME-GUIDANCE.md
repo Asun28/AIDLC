@@ -1,0 +1,1 @@
+- T0-SCOPE-STOP-RESUME-GUIDANCE: The `scope` row of the STOP reasons table in `docs/OPERATIONS.md` says the goal stays stopped unless the user authorizes a continuation and names `aidlc goal resume <goalId> --text "<revised request>"` or a successor card, not `aidlc goal amend`, which refuses a stopped goal (issue 1338).
