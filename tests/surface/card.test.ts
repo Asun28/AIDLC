@@ -609,3 +609,14 @@ test('T0-CARD-WORD-REPORT acceptance 1: with report, the parse counts the raw re
   const plain = parseCardText(card(''));
   assert.ok('card' in plain && !('words' in plain), 'a parse without the option sets no words');
 });
+
+test('T0-CARD-ITEM-SENTENCE-REPORT acceptance 1: with report, the parse counts the numbered card-file items and the body sentences over 25 words [R1] [R2] [R3] [R4]', () => {
+  const w = (n: number) => Array(n).fill('w').join(' ');
+  const measures = (fm: string, body: string) => (parseCardText(`---\nid: T0-S\nstatus: todo\nallow_paths:\n  - src/s.ts\ndod_command: node --test s.test.ts\n${fm}---\n${body}`, undefined, { report: true }) as { measures?: unknown }).measures;
+  const fence = `\`\`\`\n${w(30)}.\n\`\`\`\n`;
+  const body = `${w(25)}. ${w(12)} v1.2 ${w(13)}; ${w(2)}!\n  - 4. ${w(2)}\n- ${w(3)}\n* ${w(25)}\n1. ${w(25)}\n\n\`a. b c\` ${w(24)}?\n${w(12)} https://example.com/a.b?c=d;e; ${w(13)}\n${fence}`;
+  assert.deepEqual(measures('requirements:\n  - R1. a\n  - R2. b\n  - R3 c\n    - R4. d\nacceptance:\n  - 1. x\n  - 2. y\n  - 3. z\n  - 4) q\n', body), { requirementItems: 2, acceptanceItems: 4, items: 6, sentences: 7, sentencesOver25: 2, shareOver25: 2 / 7 });
+  const none = { requirementItems: 0, acceptanceItems: 0, items: 0, sentences: 0, sentencesOver25: 0, shareOver25: null };
+  assert.deepEqual(measures('acceptance: [1. one, 2. two]\n', `${fence}Two words.\n`), none);
+  assert.deepEqual(measures('', ''), none);
+});
