@@ -523,7 +523,7 @@ export class CardRunner {
   }
 
   /** Calls `recordAttempt` in `src/loop/card-attempt.ts`. */
-  recordAttempt(goal: Goal, card: Card, run: CardRun, input: { outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCountedReason?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string; checksGained?: string[]; checksLost?: string[] }): CardRun {
+  recordAttempt(goal: Goal, card: Card, run: CardRun, input: Parameters<typeof recordAttempt>[4]): CardRun {
     return recordAttempt(this.host, goal, card, run, input);
   }
 

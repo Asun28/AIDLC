@@ -12,6 +12,7 @@ import { resourceKeys } from '../coordination/lease.ts';
 import { OPEN_OPERATION_STATUSES } from '../coordination/reconcile.ts';
 import { mutantsMarkerPath } from '../review/mutants.ts';
 import { currentActor } from '../state/journal.ts';
+import { type AttemptArtifactId, writeAttemptArtifact } from '../state/attempt-artifacts.ts';
 import type { CardHost } from './card-host.ts';
 import { type ReviewCommonDeps, contractGate, formalAllowance, inFlight, invocationBlocking, reviewCheckout, ruledPass } from './card-review-common.ts';
 
@@ -19,7 +20,7 @@ import { type ReviewCommonDeps, contractGate, formalAllowance, inFlight, invocat
  * What the functions of this file read through `deps`: members of `CardHost`, and what the functions they call in other
  * files read.
  */
-export type AttemptDeps = Pick<CardHost, 'config' | 'repo' | 'git' | 'leases' | 'clock' | 'updateRun' | 'owe' | 'owedWith' | 'store' | 'save' | 'deliverOwed' | 'ops' | 'loopDod'> & ReviewCommonDeps;
+export type AttemptDeps = Pick<CardHost, 'config' | 'paths' | 'repo' | 'git' | 'leases' | 'clock' | 'updateRun' | 'owe' | 'owedWith' | 'store' | 'save' | 'deliverOwed' | 'ops' | 'loopDod'> & ReviewCommonDeps;
 
 /** A pending repair clears on a successful attempt; a rejected RED receipt clears only when the success brings a replacement receipt, so the rejected one is never reloaded as proof. */
 export function clearsPendingRepair(pending: CardRun['pendingRepair'], input: { outcome: 'success' | 'fail' | 'not-counted'; redReceipt?: string }): boolean {
@@ -29,7 +30,7 @@ export function clearsPendingRepair(pending: CardRun['pendingRepair'], input: { 
 }
 
 /** Record an attempt outcome and, on success, the DoD/RED receipts. */
-export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: CardRun, input: { outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCountedReason?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string; checksGained?: string[]; checksLost?: string[] }): CardRun {
+export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: CardRun, input: { outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCountedReason?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string; checksGained?: string[]; checksLost?: string[]; artifacts?: Partial<Record<AttemptArtifactId['role'], string>> }): CardRun {
   const now = deps.clock();
   // The stored run, as everywhere: a caller's snapshot never writes its generation, a stop or older evidence back. This
   // writer applies no fence (see docs/OPERATIONS.md, Sessions): what it records lands on the stored run as it is.
@@ -137,10 +138,13 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
     }
     episode = { ...episode, attempts: episode.attempts.map((a) => (a.n === finishedN ? { ...a, loopDod } : a)) };
   }
+  // The files of a success that stands are written before the one save, keyed by its ATTEMPT_FINISHED, which keeps its key and place and names them (issue 1393).
+  const finished = owed[finishedEvent]!, written = outcome === 'success' ? Object.entries(input.artifacts ?? {}).flatMap(([role, text]) => text === undefined ? [] : [[role, writeAttemptArtifact(deps.paths.evidence, { goalId: goal.id, cardId: card.id, attempt: finished.key, role: role as AttemptArtifactId['role'] }, text, candidate?.digest ?? '', now)] as const]) : [];
+  if (written.length) owed[finishedEvent] = cardOwedEvent(finished.key, 'ATTEMPT_FINISHED', goal.generation, { ...finished.data, attempt: finished.key, n: finishedN, candidateSha: candidate?.sha, candidateDigest: candidate?.digest, artifacts: Object.fromEntries(written) });
   // A failed check, or lost checks, leave no DoD evidence: neither the active receipt nor the one a block retained.
   const checksHold = input.outcome === 'not-counted' && !input.checksLost?.length;
   // The finished attempt and its owed events land in one write; the events are appended after it (card T0-JOURNAL-FAULT-EVENTS).
-  const saved = deps.save({ ...run, effort: episode, dodReceipt: outcome === 'success' ? input.dodReceipt : checksHold ? run.dodReceipt : undefined, redReceipt: red, candidate, pendingRepair: clearsPendingRepair(run.pendingRepair, { ...input, outcome }) ? undefined : run.pendingRepair, blockedReceipt: checksHold ? run.blockedReceipt : undefined, journalOwed: deps.owedWith(goal.id, run, ...owed) });
+  const saved = deps.save({ ...run, effort: episode, dodReceipt: outcome === 'success' ? input.dodReceipt : checksHold ? run.dodReceipt : undefined, redReceipt: red, candidate, evidence: [...run.evidence, ...written.map(([, ref]) => ref)], pendingRepair: clearsPendingRepair(run.pendingRepair, { ...input, outcome }) ? undefined : run.pendingRepair, blockedReceipt: checksHold ? run.blockedReceipt : undefined, journalOwed: deps.owedWith(goal.id, run, ...owed) });
   deps.deliverOwed(goal, card, saved, { keys: owed.map((o) => o.key) });
   return saved;
 }
