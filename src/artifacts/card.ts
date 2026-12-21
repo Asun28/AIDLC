@@ -336,7 +336,7 @@ export function validateRegistry(registry: CardRegistry, tierPaths: { tierS?: st
       }
       // The pack refuses a card whose mandatory fields alone exceed the default budget, but only at dispatch.
       const contextBytes = Buffer.byteLength(JSON.stringify(mandatoryContextPack(parsed.card)), 'utf8');
-      if (contextBytes > CONTEXT_PACK_BUDGET) findings.push({ sentinel: '[CARD-CONTEXT-SIZE]', severity: parsed.card.status !== 'merged' && !parsed.card.superseded_by ? 'block' : 'warn', message: `the context pack of ${parsed.card.id} takes at least ${contextBytes} bytes, over the limit of ${CONTEXT_PACK_BUDGET}; move case detail from acceptance and non_goals into a Test cases section of the card body` });
+      if (contextBytes > CONTEXT_PACK_BUDGET) findings.push({ sentinel: '[CARD-CONTEXT-SIZE]', severity: parsed.card.status !== 'merged' && !parsed.card.superseded_by ? 'block' : 'warn', message: `the context pack of ${parsed.card.id} takes at least ${contextBytes} bytes, over the limit of ${CONTEXT_PACK_BUDGET}; shorten acceptance and non_goals, keeping each required behaviour, proof id, edge case and exclusion in the card's contract fields; move only examples and supporting evidence to the card body; split the card if its binding terms still exceed the limit` });
       // Each declared id once, its cards in registry order, the declaring card left out.
       const declared = [...new Set(parsed.card.parallelizable_with)].flatMap((id) => byId.get(id) ?? []).sort((a, b) => a[0] - b[0]);
       for (const [, other] of declared) {
