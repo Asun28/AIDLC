@@ -282,7 +282,7 @@ export function prBody(cardText: string | undefined, cardId: string, reviewed: b
 /** The text and reason of `prBody` for a whole summary, checked as given: no extraction, line-end change or trimming. A `### ` line in a fenced code block is no heading (card T0-PR-SUMMARY-FENCES). */
 export function prSummaryBody(summary: string, card: string, reviewed: boolean): { body: string; reason?: string } {
   const fixed = (reason: string) => ({ body: `Closed loop: worktree + TDD + independent review. DoD in ${card}.`, reason });
-  const lines = summary.split('\n');
+  const lines = summary.split(/\r?\n/);
   const inner = lines.map(lineKinds());
   const heads = lines.flatMap((l, i) => (inner[i] !== 'fence' && l.startsWith('### ') ? [i] : []));
   if (heads.length !== PR_SUMMARY_HEADINGS.length || heads.some((at, n) => lines[at]!.trimEnd() !== PR_SUMMARY_HEADINGS[n])) return fixed('the headings are not the nine in order');

@@ -125,7 +125,6 @@ npm run typecheck && node --test tests/infra/pr-summary.test.ts tests/infra/stri
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1374/`, on 07c8a97f: `repro-base.txt` and `repro-fix.txt` (by `repro.mjs`, the issue's cases with `PR-TEMPLATE.md`), `red.txt`, `rows-base.txt` and `rows-fix.txt` (by `rows.mjs`), `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `proto.diff`, `numstat.txt`, `impact.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
-
 ## PR summary
 ### What
 The GitHub ship path now takes the PR text from the first `## PR summary` outside a fenced code block. The text ends at the next level 1 or 2 heading outside a fence, so an indented `  ## Attempt evidence` no longer reaches the PR.
@@ -143,8 +142,8 @@ Untrusted input: the card text; the at sign, NUL and 6000-character checks are u
 Secrets and personal data: Not applicable: no new output.
 Dependency changes: Not applicable: none.
 ### Tests and review
-`tests/infra/pr-summary.test.ts`: 14 new rows and one fenced-sample assertion; the other tests do not change.
-Failure cases: five heading forms with LF and CRLF, a fenced example first, and a fenced example alone.
+`tests/infra/pr-summary.test.ts`: 14 new rows and two fenced-sample assertions; the other tests do not change.
+Failure cases: five heading forms with LF and CRLF, a fenced example first or alone, and a CRLF summary given to `prSummaryBody`.
 Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build.
 ### Risk
 Low: one reader moved, and one search replaced in PR text only.
@@ -154,7 +153,6 @@ Rollback and state recovery: revert the commit; no state is left.
 Card T0-PR-SUMMARY-FENCES, goal g-20261221065554-0bac31, issue 1374.
 ### Docs
 `docs/OPERATIONS.md` (Pull request text), `docs/ARCHITECTURE.md` (module map), `changelog.d/T0-PR-SUMMARY-FENCES.md`.
-
 ## Attempt evidence
 | Item | Proof | Result |
 |---|---|---|
@@ -162,5 +160,5 @@ Card T0-PR-SUMMARY-FENCES, goal g-20261221065554-0bac31, issue 1374.
 | 3 | RED fdcef504: `not ok 2 - acceptance 2: each other text gets the fixed line and the first reason that applies [R2]`, `only a summary in a ~~~ fence`; GREEN: DoD | pass |
 | 4 | DoD; `git diff origin/main...HEAD -- tests/` adds lines only | pass |
 | 5, 7 | `git diff origin/main` of `src/`, `docs/`, `changelog.d/`; DoD: changelog-fragments | reviewer |
-| 6 | `mutants.mjs`: M1 fails acceptance 1 and 2; M2 to M4 fail acceptance 1; M5 to M8 fail strip-run-records acceptance 2. Guards added: the start reads only a `heading` line (M1); the end is the next `heading` line (M2, M3); a `fence` line is no `### ` heading (M4) | pass |
+| 6 | `mutants.mjs`: M1 fails acceptance 1 and 2; M2 to M4 fail acceptance 1; M5 to M7 fail strip-run-records acceptance 2; M8 fails strip-run-records acceptance 2 and 3. Guards added: the start reads only a `heading` line (M1); the end is the next `heading` line (M2, M3); a `fence` line is no `### ` heading (M4); `prSummaryBody` splits on CRLF or LF (split on LF fails acceptance 1, RED 12972f24, R3 decision 1 F1) | pass |
 | 8 | DoD: `npm run typecheck`, `check:tree` included; public-surface passes | pass |
