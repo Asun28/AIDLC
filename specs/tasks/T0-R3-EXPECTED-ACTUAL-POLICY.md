@@ -77,3 +77,43 @@ In `docs/OPERATIONS.md`, the version sentence opens as below; the clauses after 
 
 ## Size
 The card PR, run records included, stays within 99 changed lines by `git diff --numstat`. The prototype changes 57 lines outside this file. IF the card PR exceeds 99 changed lines THEN the lane stops before ship and reports.
+## PR summary
+### What
+The review policy asks a formal (R3) block for labelled `expected` and `actual` clauses. Before, the reason was free text. Now a reason reads `expected rejection, actual success -> reject blank input`.
+### Why / Intent
+A worker had to work out the two behaviours from free text (issue 1390). PR 1465 changed the prompt. This PR brings the policy into line, and changes no verdict schema.
+### How / Behaviour
+One line follows the reason-format line in both `REVIEW.md` copies. Read `REVIEW.md` first, then the two configs, then `tests/surface/templates.test.ts`.
+### System impact
+The formal reviewer receives the new line with the policy text.
+CLI/API/state compatibility: `reviewPolicyVersion` moves to `REVIEW.md@11` in both configs. An earlier pass stays valid for its own candidate only. No command, option or record form changes.
+Performance and resource lifetime: Each review prompt grows by one line. The change starts no process and opens no file.
+Concurrency and locking: No lock changes. A review that is active during the merge can record the new version for a request made under the old one, so no other formal review may be active then.
+### Security
+Permissions and trust boundaries: Not applicable: the change adds no path and no permission.
+Untrusted input: Not applicable: the change adds no input.
+Secrets and personal data: Not applicable: the change handles no secret and no personal data.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+A new test in `tests/surface/templates.test.ts` proves the line and its position in both copies. The version tests now expect `REVIEW.md@11`.
+Failure cases: The new test fails when the line is absent, moved, repeated or in another section. The version tests fail on an old version.
+Evidence and verification limits: The DoD tests passed on Windows. CI runs the full suite. Not verified: how often a reviewer model obeys the new line.
+### Risk
+Low. The change is policy text and one version string.
+Failure and detection: A reviewer can ignore the form. The loop still reads the reason, and the reader sees free text.
+Rollback and state recovery: Revert the merge commit. Recorded decisions keep the version they name.
+### Ownership
+Card T0-R3-EXPECTED-ACTUAL-POLICY, goal g-20261222231730-e2445c, issue 1390.
+### Docs
+`docs/OPERATIONS.md` (version sentence) and `changelog.d/T0-R3-EXPECTED-ACTUAL-POLICY.md`.
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/templates.test.ts`, `acceptance 1` of the card's describe. Guard sweep: the line removed, moved to the section end, repeated, or moved with its format line under another heading | pass; each of the 4 mutants failed it |
+| 2 | `tests/surface/mirror.test.ts` in `check:tree` | pass |
+| 3 | `tests/surface/templates.test.ts`: pins, `HISTORY`, title guard. Sweep: one config or both at `@10`, the `@10` move dropped | pass; each of the 3 mutants failed a named test |
+| 4 | `tests/surface/test-audit.test.ts` in `check:tree` | pass |
+| 5 | `tests/core/review-policy.test.ts`, `tests/surface/pre-review.test.ts`, `tests/surface/r2-pass-notes.test.ts` | pass, unchanged |
+| 6 | RED commit a779ca6d (tests and audit rows only), `node --test --test-reporter=tap tests/surface/templates.test.ts`: `not ok 24 - T1-REVIEW-INPUTS acceptance 4 and 5: REVIEW.md names the advisory tags, both configs carry the current policy version (REVIEW.md@11 since T0-R3-EXPECTED-ACTUAL-POLICY), and the docs record the cap refusal, the policy hash, the delta and the tags`: `D:\wt\AIDLC\T0-R3-EXPECTED-ACTUAL-POLICY\templates\aidlc.config.json policy version`<br>`not ok 1 - acceptance 10: both REVIEW.md copies carry the class sentence in the output contract with the JSON example and reason-format lines as on main, both reviewer agents the class step, both configs the current version REVIEW.md@11 [R12]`: `D:\wt\AIDLC\T0-R3-EXPECTED-ACTUAL-POLICY\templates\aidlc.config.json policy version`<br>`not ok 2 - acceptance 11: OPERATIONS.md carries the class paragraph whole and the current version REVIEW.md@11, ARCHITECTURE.md the finding class, and the CHANGELOG Unreleased section the entry; removing any one sentence fails the check [R21]`: `OPERATIONS.md carries the class paragraph and the policy version`<br>`not ok 1 - acceptance 11: both REVIEW.md copies carry the pre-existing line after the [question] and [suggestion] line of the output contract, and both configs REVIEW.md@11 [R12] [R13]`: `D:\wt\AIDLC\T0-R3-EXPECTED-ACTUAL-POLICY\templates\aidlc.config.json policy version`<br>`not ok 2 - acceptance 11: OPERATIONS.md carries the pre-review and statistics paragraphs whole, ARCHITECTURE.md the advisory notes per decision in the card-run row, the CHANGELOG Unreleased section the entry; removing any one sentence fails the check [R14]`: `OPERATIONS.md Pre-review carries the pre-existing paragraph and the policy version`<br>`not ok 2 - acceptance 3: OPERATIONS.md names REVIEW.md@11 as the current version with every move before it, and names no earlier version as current; removing a move fails [R2]`: `the current version and every move before it`<br>`not ok 1 - acceptance 1: both copies hold the labelled clauses line once, directly after the reason-format line of the output contract [R1]`: `D:\wt\AIDLC\T0-R3-EXPECTED-ACTUAL-POLICY\templates\REVIEW.md: the line after the reason-format line`<br>`not ok 1 - acceptance 1: every REVIEW.md version a test title in this file names is the version both configs carry [R1]`: `titles naming a version other than REVIEW.md@10` | 8 failed at an assertion, 101 passed |
+| 7 | `git diff main -- docs/OPERATIONS.md changelog.d`; `tests/surface/changelog-fragments.test.ts` | one line in each file; pass |
+| 8 | `npm run typecheck` | exit 0; `check:tree` 481 of 481 |
