@@ -388,3 +388,29 @@ it('T0-REVIEW-ATTEMPT-EVIDENCE acceptance 2 - a missing or changed proof file re
     });
   }
 });
+const SUMMARY = ['What', 'Why / Intent', 'How / Behaviour', 'System impact', 'Security', 'Tests and review', 'Risk', 'Ownership', 'Docs'].map((h) => `### ${h}\n${h} text\n`).join('\n') + '```\n## fenced\n```\n';
+it('T0-ATTEMPT-PR-SUMMARY acceptance 1 - a valid --pr-summary of a success on a probed clean commit is its one file, named by the attempt and its event; malformed text, a failure and a not-counted attempt record nothing [R1] [R2] [R3]', async () => {
+  for (const summary of [SUMMARY, undefined]) {
+    await withCtx(() => atBuild('node dod.mjs 0'), (c) => {
+      const before = c.run();
+      for (const bad of [SUMMARY.replace('### Risk', '### Hazard'), `${SUMMARY}# Other\n`, ` ## Other\n${SUMMARY}`, `${SUMMARY}${'x'.repeat(6000)}`, `${SUMMARY}@a`, `${SUMMARY}\0`]) assert.throws(() => c.succeed({ ...SUCCESS, prSummary: bad }), /--pr-summary refused/);
+      for (const failed of [{ outcome: 'fail', cause: 'red' }, { outcome: 'not-counted', notCountedReason: 'quota' }] as const) assert.throws(() => c.succeed({ ...failed, prSummary: SUMMARY }), /--pr-summary refused/);
+      assert.deepEqual(c.run(), before);
+      const run = c.succeed({ ...SUCCESS, prSummary: summary }), a = firstOf(run), finished = c.fx.events(c.goalId).find((e) => e.type === 'ATTEMPT_FINISHED')!;
+      const files = run.evidence.map((r) => [r.id, r.candidateDigest, readFileSync(path.join(c.fx.paths.evidence, r.path!), 'utf8')]);
+      assert.deepEqual([files, a.loopDod?.ran && a.loopDod.commit, finished.data['candidateSha'], finished.data['artifacts'], JSON.stringify(c.fx.events(c.goalId)).includes('Risk text')], summary ? [[[`attempt-${a.artifactKey}-pr-summary`, run.candidate!.digest, SUMMARY]], HEAD, HEAD, { 'pr-summary': run.evidence[0] }, false] : [[], HEAD, undefined, undefined, false]);
+    });
+  }
+});
+it('T0-ATTEMPT-PR-SUMMARY acceptance 2 - with no clean probe of this call, in process and through the CLI, --pr-summary refuses the success and records nothing; a refuted success keeps no file or reference [R4] [R5] [R6]', async () => {
+  for (const [ship, exit, dod] of [['dry-run', 0, 0], ['github', 1, 0], ['github', 0, 3]] as const) {
+    await withCtx(() => atBuild(`node dod.mjs ${dod}`, { ship }), (c) => {
+      c.git.exit = exit;
+      const before = c.run(), attempt = () => c.succeed({ ...SUCCESS, candidateSha: HEAD, prSummary: SUMMARY });
+      if (dod) return assert.deepEqual([firstOf(attempt()).outcome, c.run().effort!.attempts[0]!.artifactKey, c.run().evidence, existsSync(path.join(c.fx.paths.evidence, c.goalId))], ['fail', undefined, [], false]);
+      assert.throws(attempt, /--pr-summary refused: no probe/);
+      if (ship === 'dry-run') assert.match(attemptCli(c, `--pr-summary=${SUMMARY}`).stderr, /--pr-summary refused: no probe/);
+      assert.deepEqual(c.run(), before);
+    });
+  }
+});
