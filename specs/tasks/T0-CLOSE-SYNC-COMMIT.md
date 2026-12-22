@@ -1,7 +1,7 @@
 ---
 id: T0-CLOSE-SYNC-COMMIT
 title: "The close directive of a card that names a verify skill says when to move the skill's sync commit to the merge commit (issue 1468)"
-status: todo
+status: merged
 branch: T0-CLOSE-SYNC-COMMIT
 worktree: D:\wt\AIDLC\T0-CLOSE-SYNC-COMMIT
 allow_paths:
@@ -73,43 +73,3 @@ Issue 1052 would remove the closing commit. This card adds no write to that comm
 
 ## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
 The `dod_command` exits 0. On the RED commit, acceptance 1 fails at its first row.
-
-## PR summary
-### What
-The close directive of a card that names a verify skill now says when to move the sync commit of that skill. Before, `aidlc card next` listed the `doc_sync` step and did not name the sync commit.
-### Why / Intent
-Issue 1468: seven closed cards missed this step. Printing the whole `doc_sync` text was not taken, because it shows on 698 of 917 merged cards and names no step for four of the seven.
-### How / Behaviour
-`close` in `card-closure.ts` selects a card when `doc_sync` or `allow_paths` holds `.claude/skills/verify-`. It also selects a card when `doc_sync` holds "sync commit" in any letter case. The text shows once, and only while the `docSync` step is missing.
-### System impact
-The text shows for 58 of the 917 merged cards of this repository.
-CLI/API/state compatibility: only the narration of the close directive changes. No command, option, exit code or stored record changes.
-Performance and resource lifetime: Not applicable: the change only selects a string.
-Concurrency and locking: Not applicable: the change adds no lock and no write.
-### Security
-Permissions and trust boundaries: no change.
-Untrusted input: Not applicable: the change reads card fields that the loop already parsed, and prints none of them.
-Secrets and personal data: Not applicable: the text is fixed.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-One new test reads the close directive for seven cards, and again after the `docSync` step is recorded.
-Failure cases: a `verify-` name outside the skills folder, and a skill that is not a verify skill, get no text.
-Evidence and verification limits: the DoD ran on Windows. CI runs the full suite. A card that covers a verify skill only by a glob gets no text.
-### Risk
-Low: the change affects instruction text only.
-Failure and detection: a wrong condition shows or hides the text in the `card next` output. No gate reads that text.
-Rollback and state recovery: revert the commit. The change leaves no state.
-### Ownership
-Card T0-CLOSE-SYNC-COMMIT, goal g-20261222220629-12d775, issue 1468.
-### Docs
-The changelog fragment. The closing commit on main adds one sentence to `docs/OPERATIONS.md` and one to `docs/ARCHITECTURE.md`, as the card states.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-CLOSE-SYNC-COMMIT acceptance 1 and 2`, rows 1 to 5; RED at e05f48ce: `1 !== 2` at row 1, `None after merge.` | pass |
-| 2 | the same test, rows 6 and 7 and the assertion after `docSync`; `lesson-dup.test.ts` unchanged | pass |
-| 3 | M1 to M11, each alone on 85ae1a61. M1 to M5, M10 and M11 fail a row of item 1. M6, M7 and M9 fail row 6 or 7. M8 fails the assertion after `docSync` | each fails its item |
-| 3, guard sweep | The guards are the three conditions of `namesSkill` and the `docSync` condition (M1 to M9). One added mutant matches "sync commit" as whole words only | fails row 5, which holds "Sync commits" |
-| 4 | the diff of `close` and the fragment; `changelog-fragments.test.ts` | pass |
-| 5 | `npm run typecheck`; `node --test tests/scenarios/fault-points.test.ts` on 85ae1a61: 51 tests. In sync: no write or journal append changes | pass |
