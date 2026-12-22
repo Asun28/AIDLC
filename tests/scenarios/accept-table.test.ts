@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { goalForCards, makeFixture, writeCard, type CardSpec } from './_harness.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
@@ -102,5 +102,28 @@ test('T0-ATTEMPT-PROOF-DIRECTIVE acceptance 1: with an R3 command, a ship path t
     } finally {
       fx.cleanup();
     }
+  }
+});
+
+test('T0-ATTEMPT-PROOF-REPAIR acceptance 1: with an R3 command on a ship path that probes, the R3 repair directive asks for fresh proof and no table, and each R3 prompt quotes the table of its own candidate while the card file stays unchanged [R1] [R2]', async () => {
+  const reason = '[spec] 6 tests missing @ src/t0-at.ts:1: no RED -> add a failing test', block = { verdict: 'block', reasons: [reason] };
+  const fx = makeFixture({ config: { gateRequired: true, ...R3 } });
+  try {
+    const { goal, card, run } = firstBuild(fx);
+    Object.assign(fx.config, { shipPath: 'github', repository: 'o/r' });
+    mkdirSync(run.worktree!, { recursive: true });
+    const head = { sha: 'a'.repeat(40) }, prompts: string[] = [], g = () => fx.goal(goal.id), text = () => readFileSync(`${fx.cardsDir}/T0-AT.md`, 'utf8'), before = text();
+    const runner = new CardRunner({ ...fx.deps, shipPath: new DryRunShipPath(['merged']), runner: scriptedRunner({
+      'git rev-parse --verify HEAD': () => ({ stdout: `${head.sha}\n` }), 'git status': {}, 'git diff --name-only': { stdout: 'src/t0-at.ts\u0000' }, 'git diff': { stdout: '+x\n' }, 'node --test': {},
+      'fake-r3': (args: string[]) => (prompts.push(args[0]!), { stdout: JSON.stringify(prompts.length > 1 ? { verdict: 'pass', reasons: [] } : { ...block, axes: { spec: block, standards: { verdict: 'pass', reasons: [] } } }) + '\n' }),
+    }) });
+    const first = runner.recordAttempt(g(), card, run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', evidence: 'review:| 1 | t.test.ts | pass |' });
+    const repair = runner.next(g(), card, (await runner.formalReview(g(), card, runner.next(g(), card, first).run)).run);
+    head.sha = 'b'.repeat(40);
+    const second = runner.recordAttempt(g(), card, repair.run, { outcome: 'success', dodReceipt: 'dod:2', evidence: 'review:| 1 | t.test.ts | pass after repair |' });
+    await runner.formalReview(g(), card, runner.next(g(), card, second).run);
+    assert.deepEqual([counts(repair.directive.narration), prompts.map((p) => [p.includes('"| 1 | t.test.ts | pass |"'), p.includes('pass after repair')]), text() === before], [[1, 0, 1], [[true, false], [false, true]], true]);
+  } finally {
+    fx.cleanup();
   }
 });
