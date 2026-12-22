@@ -122,6 +122,8 @@ test('T0-LOCAL-NO-PR-SUMMARY acceptance 1: in local mode the build directives be
       const { goal, card, runner, run, directive } = firstBuild(fx, scaffold ? new NoRedScaffold({ mainRoot: fx.tmp, worktreeRoot: fx.config.worktreeRoot }) : undefined);
       assert.match(directive.narration, scaffold ? /RED first with `aidlc card red T0-PS`/ : /RED first, then/);
       assertTableWithoutSummary(directive.narration);
+      fx.config.mode = 'remote';
+      assertTableWithoutSummary(runner.next(fx.goal(goal.id), card, run).directive.narration);
       const red = runner.next(fx.goal(goal.id), card, runner.recordAttempt(fx.goal(goal.id), card, run, { outcome: 'not-counted', notCountedReason: 'expected-red', redReceipt: 'red:1' })).directive;
       assert.match(red.narration, /implement\/repair within allow_paths/);
       assertTableWithoutSummary(red.narration);
