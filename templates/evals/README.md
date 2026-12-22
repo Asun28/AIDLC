@@ -111,6 +111,23 @@ checks that exit 0/1. No model-graded opinions.
   CI never runs it and the loop does not read the verdict. Run it from
   the change, with the base as the ref:
   `aidlc evals run --dir evals/agent --provider claude-code --variant main --trials 3`.
+- Release evidence: a release that holds a change to `.claude/**`,
+  CLAUDE.md or REVIEW.md runs the agent cases once. Run it from a
+  checkout of the release candidate, with the commit of the previous
+  release as `<base>`:
+  `aidlc evals run --dir evals/agent --provider claude-code --variant <base> --trials 3 --json`.
+  Run it only where the owner authorized the model account and its
+  allowance. Never run it in a CI job that a pull request starts, and
+  give no such job a model credential. The exit code is not the result:
+  read `verdict` in the saved report. A run that stops at a failed
+  checkout exits 1 and still writes its report. Record the run in the
+  release's pull request body:
+  `agent evidence <passed|failed|inconclusive|absent>: candidate <commit>; base <commit>; cases <ids>; provider <name>; model <id>; results <verdict>, HEAD <passed>/<runs>, base <passed>/<runs>; artifacts <paths>`.
+  `<runs>` is the sum of a side's per-case `trials`. The state is
+  `passed` for `better` or `no-measurable-difference`, `failed` for
+  `worse` and `inconclusive` for `inconclusive`. It is `absent` when no
+  report exists. The report names no provider or model, so record them
+  by hand. No program reads the record, and it is no gate.
 - CI runs `aidlc evals run --skip-model --threshold 0.9` on changes to
   CLAUDE.md, `.claude/**`, `evals/**` and REVIEW.md, and nightly: the
   deterministic checks only, with no model and no credentials. The pass

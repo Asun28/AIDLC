@@ -1,0 +1,1 @@
+- T0-AGENT-RELEASE-EVIDENCE: `evals/README.md` and `docs/OPERATIONS.md` give the agent evidence procedure and record line for a release that holds a change to `.claude/**`, CLAUDE.md or REVIEW.md. No gate reads the record (issue 1111).
