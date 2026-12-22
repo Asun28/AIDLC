@@ -157,7 +157,7 @@ RED 24ca178c, test files only (`_local/lanes/T0-OPS-ARCHIVE-HOOKS/red.txt`):
 | 1 to 4 | DoD: typecheck, inventory, hook-lazy, notebook-edit-guards, hooks, hook-git-prefetch tests | typecheck exit 0; 130 tests, 126 pass, 0 fail |
 | 5 | RED list above | 2 tests fail at the named assertions |
 | 6 | `mutants5.mjs` on the candidate | M1 to M18 each fail the named test |
-| 7 | `wc -c -l` guide: base 7a118135 544214 bytes 1180 lines; candidate d2bc5361 543498 bytes 1181 lines (`git show <sha>:docs/OPERATIONS.md | wc -c -l`). `git show 7a118135:docs/OPERATIONS.md` holds each archived text once (lines below) | pass |
+| 7 | `wc -c -l` guide: base 7a118135 544214 bytes 1180 lines; candidate d2bc5361 543498 bytes 1181 lines, each read from `git show <sha>:docs/OPERATIONS.md`. `git show 7a118135:docs/OPERATIONS.md` holds each archived text once (lines below) | pass |
 | 8 | Reviewer reads the diff | for R3 |
 | 9 | `npm run typecheck` (check:tree included) | exit 0 |
 
