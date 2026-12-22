@@ -106,3 +106,46 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tes
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/card5/`, on 561e9e2b plus the prototypes of cards 1 to 4 and of card T0-OPS-ARCHIVE-HOOKS: `red-2.txt` (`red-2-rows.diff` is the RED change), `green-2.txt`, `dod-2.txt`, `mutants-2.txt` (N1 to N12, run by `mutants5.mjs`), `proto-2.diff`, `numstat-2.txt`, `size.txt`, `held.txt` (by `held5.mjs`), `readers.txt`, `readers-run.txt`, `windows-2.txt` (by `windows.mjs`), `impact-2.txt`, `validate-2.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+The Hooks section of the guide states four fail-closed rules without their superseded failures. The hook history file keeps the six moved texts.
+### Why / Intent
+Issue 1342 moves history out of `docs/OPERATIONS.md`. This card is part 2 of the Hooks moves.
+### How / Behaviour
+Six sentences or clauses leave four paragraphs. The four inventory rows say `moved: hook`.
+### System impact
+Documentation only. No file under `src/` or `tests/` changes.
+### Security
+Not applicable: no code, input or secret changes.
+### Tests and review
+The inventory test checks each `moved:` row against the guide and the archive. No test changes.
+### Risk
+Low. The guide keeps every current rule of the four paragraphs.
+### Ownership
+The aidlc maintainers own the guide and the archive.
+### Docs
+`docs/OPERATIONS.md`, `docs/archive/operations-inventory.md` and `docs/archive/operations-hook-history.md`.
+
+## Attempt evidence
+RED 5e07100a, the four inventory rows only (complete TAP: `_local/lanes/T0-OPS-ARCHIVE-HOOKS-2/red.tap`):
+- `not ok 2 - acceptance 2: each row names a heading of the guide, quotes passages of its section and says move or keep [R2] [R3]`: `error: '"Before this card the entry exited 0" left the guide for moved: hook'`
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | DoD: typecheck, inventory and hooks tests | exit 0; check:tree 481 pass; 56 tests, 52 pass, 0 fail, 4 skipped (POSIX only) |
+| 3 | RED line above | fails at the named assertion |
+| 4 | `mutants5.mjs <worktree> 2` on the candidate | N1 to N12 each fail acceptance 2 |
+| 5 | sizes and `held5.mjs` below | pass |
+| 6 | Reviewer reads the diff | for R3 |
+| 7 | `npm run typecheck` (check:tree included) | exit 0 |
+
+Item 5: `wc -c -l docs/OPERATIONS.md` on a clean tree: base 2f87a387 `1181 543498`; candidate `1181 543048`. `held5.mjs` reads `git show 2f87a387:docs/OPERATIONS.md` (543498 bytes), the commit of this card's `From section` line, and finds each item whole there and absent from the candidate guide:
+- Card T0-HOOK-FAIL-CLOSED: held true, candidate false, 101 chars
+- Card T0-HOOK-STDIN-EOF: held true, candidate false, 340 chars
+- Card T0-HOOK-NAME-FAIL-CLOSED, issue 597: held true, candidate false, 101 chars
+- Card T0-HOOK-CWD-FAIL-CLOSED, issue 660 (exit 1 sentence): held true, candidate false, 73 chars
+- Card T0-HOOK-CWD-FAIL-CLOSED, issue 660 (`bin/aidlc-hook.js` sentence): held true, candidate false, 75 chars
+- Card T0-HOOK-START-BLOCK, issue 622: held true, candidate false, 54 chars
+
+Guard sweep: the card adds no guard; the four `moved: hook` rows engage the existing inventory check, and N1 to N10 loosen each side of it.
