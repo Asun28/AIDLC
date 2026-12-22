@@ -102,3 +102,40 @@ npm run typecheck && node --test tests/infra/pr-summary.test.ts tests/infra/gith
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1379/`: `red-c1.txt` (by `red-excerpt.mjs`) and `red-c1-full.txt`, `green-c1.txt`, `dod-c1.txt`, `mutants-c1.txt`, `comment-refs.txt`, `proto-c1.diff`, `numstat-c1.txt`, `impact-c1.txt`, `validate-c1.txt`, `issue.md`, `issue-edits.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+The GitHub ship path can send the summary of an attempt as the text of a draft or final pull request. Before, it could send only the section of the card file.
+### Why / Intent
+Issue 1379, step 2 of 3: the section makes the reviewed diff longer than the change itself. No caller sets the new field yet, so each ship today sends the same text as before.
+### How / Behaviour
+`finalBody` accepts `ShipRequest.prSummary` only when its commit is HEAD and `prSummaryBody` accepts the text. It writes `.review/pr-body-<stage>-<head>.md` and gives `gh` the bytes it reads back. In all other cases it uses `prBody` of the card.
+### System impact
+CLI/API/state compatibility: one new optional field in `ShipRequest`. The scaffold and dry-run paths ignore it, and no stored record changes.
+Performance and resource lifetime: one small file for each commit and stage. Worktree cleanup copies it to the evidence directory.
+Concurrency and locking: no new lock. A repeated ship writes the same file again.
+### Security
+Permissions and trust boundaries: the path writes only in `.review/` of the card worktree, which git ignores.
+Untrusted input: the summary text. The path does the checks of `prSummaryBody` again before it uses the text.
+Secrets and personal data: the text is public by intent. No check looks for secrets in it.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+Two new tests compare the bytes `gh` gets with the bytes of the file, for the final and the draft pull request.
+Failure cases: a summary of another commit, a text with an at sign, no summary, and a text that a person wrote.
+Evidence and verification limits: the checks ran on Windows with a scripted `gh`. CI runs the full suite.
+### Risk
+Low: the new code runs only when a request has the field.
+Failure and detection: when the path cannot write the file, `publish` returns the error and `ship` throws after the push.
+Rollback and state recovery: revert the commit. The files that stay in `.review/` have no reader.
+### Ownership
+Card T0-SHIP-PR-SUMMARY-FILE, goal g-20261222234557-d23393, issue 1379.
+### Docs
+`docs/OPERATIONS.md` (Pull request text), `docs/ARCHITECTURE.md` (`GitHubShipPath`) and the changelog fragment.
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-SHIP-PR-SUMMARY-FILE acceptance 1`; RED at ad12b853: `the PR summary of the attempt`, at its first `assert.deepEqual` | pass |
+| 2 | `T0-SHIP-PR-SUMMARY-FILE acceptance 2`; RED at ad12b853: `Expected values to be strictly deep-equal`, at its first `assert.deepEqual`. The test now also removes `.review/` before the accepted case | pass |
+| 3 | each alone on adc1c884: M1, M3, M4, M5, M6 fail 1 and 2; M2, M9, M10 fail 1; M7, M8 fail 2. Guard sweep: an absent summary not turned to the card fails 1 and 2; no `mkdirSync` fails 2; `mkdirSync` without `recursive` fails 1; a final text that never says pass fails 1 | all fail |
+| 4 | the diff of the paragraph, the entry and the fragment; `changelog-fragments.test.ts` | pass |
+| 5 | `npm run typecheck`; the 15 and 4 other tests of the two files, unchanged | pass |
