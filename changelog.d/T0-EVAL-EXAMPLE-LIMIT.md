@@ -1,0 +1,1 @@
+- T0-EVAL-EXAMPLE-LIMIT: the eval case `example-regression-tests-stay-green`, in CI and as `aidlc init` installs it, gives the full `npm test` 900000 ms, up from the 600000 ms default.

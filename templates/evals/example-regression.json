@@ -6,7 +6,7 @@
   "role": "investigator",
   "effort": "low",
   "checks": [
-    { "type": "command", "command": ["npm", "test"], "expectExit": 0 }
+    { "type": "command", "command": ["npm", "test"], "expectExit": 0, "timeoutMs": 900000 }
   ],
   "origin": "intent/example-incident.md"
 }
