@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-ATTEMPT-PROOF
 title: "`card attempt --evidence \"review:<proof>\"` writes the review proof of a success as its attempt file, and `attemptProof` reads it only when the latest success or failure is a success whose loop DoD passed clean on the candidate (issue 1376, card 1 of 2)"
-status: todo
+status: merged
 branch: T0-REVIEW-ATTEMPT-PROOF
 worktree: D:\wt\AIDLC\T0-REVIEW-ATTEMPT-PROOF
 allow_paths:
@@ -107,40 +107,3 @@ npm run typecheck && node --test tests/scenarios/dod-record.test.ts tests/scenar
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1376/`: `red-c1.txt` (by `red-excerpt.mjs`) and `red-c1-full.txt`, `red-c1-stand-in.diff`, `green-c1.txt`, `dod-c1.txt`, `mutants.txt` (by `mutants.mjs`), `fault-points.txt`, `proto-c1.diff`, `numstat-c1.txt`, `impact-c1.txt`, `validate-c1.txt`, `issue.md`, `issue-edits.json`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
-## PR summary
-### What
-`aidlc card attempt <card> --outcome success --evidence "review:<proof>"` now writes the proof as a file of the attempt. Before, the text stayed inline in the run record and the journal.
-### Why / Intent
-Issue 1376: a reviewer needs the author's proof for the exact candidate. This card stores and selects the proof; the next card puts it in the review prompts. A new option was not added, because the prefix is enough.
-### How / Behaviour
-`recordAttempt` moves the text to the attempt files and records their key as `artifactKey`. `attemptProof` reads the file only when the latest success or failure is a success whose loop DoD passed clean on the candidate.
-### System impact
-CLI/API/state compatibility: `Attempt.artifactKey` is new and optional; an older attempt gives no proof. A success with a blank proof, or one over 4096 UTF-16 code units, is refused.
-Performance and resource lifetime: one small file for each such success; cleanup leaves it.
-Concurrency and locking: no new lock; the file is written before the run save, as for every attempt file.
-### Security
-Permissions and trust boundaries: no new permission; the read path comes from the attempt identity, not from the reference.
-Untrusted input: the attempt file writer checks the length and the text of the proof.
-Secrets and personal data: the run record and the journal hold a reference, not the proof.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-Two tests in `dod-record.test.ts` prove the storage and the selection of the proof.
-Failure cases: refused proofs, refuted successes, stale attempts, another candidate, and a changed or missing file.
-Evidence and verification limits: the DoD ran on Windows; CI runs the full suite and the build. No review prompt reads the proof yet.
-### Risk
-Low: only evidence with the prefix takes the new path.
-Failure and detection: a refused proof makes `card attempt` exit with an error that names the limit.
-Rollback and state recovery: revert the commit; the older schema ignores `artifactKey`, and the files stay.
-### Ownership
-Card T0-REVIEW-ATTEMPT-PROOF, goal g-20261222191349-0101cc, issue 1376.
-### Docs
-`docs/OPERATIONS.md` (Audit), `docs/ARCHITECTURE.md` (Persisted state) and the changelog fragment.
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-REVIEW-ATTEMPT-PROOF acceptance 1`; RED at 33b6ea2c: `Missing expected exception.` | pass |
-| 2 | `T0-REVIEW-ATTEMPT-PROOF acceptance 2`; RED at 33b6ea2c: `Expected values to be strictly deep-equal` | pass |
-| 3 | P1 to P17 alone on 75d95aea. Guard sweep: prefix anywhere, no `written.length`, key on every attempt, no `!ref`, any reference | each fails the named test; `!a.artifactKey` is `equivalent:` no reference id holds `undefined` |
-| 4 | `node --test tests/scenarios/fault-points.test.ts` on 75d95aea | 51 pass, in sync |
-| 5 | the diff of the paragraph, the row, the fragment, the `LoopDod` comment and the `TEST_ONLY` entry; `changelog-fragments.test.ts` | pass |
-| 6 | `npm run typecheck`, `export-importers.test.ts`, `card-runner-family.test.ts` | pass |
