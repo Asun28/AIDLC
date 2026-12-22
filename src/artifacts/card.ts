@@ -200,7 +200,7 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
     for (const m of acc.matchAll(CARD_RULES.reqCitation)) {
       if (!reqIds.has(m[1]!)) findings.push({ sentinel: '[CARD-REQ-DANGLING]', severity: 'block', message: `acceptance cites [R${m[1]}] but no such requirement is declared` });
     }
-    if (/^\s*\d+\.\s*(verify|test|confirm|check|ensure)\b/i.test(acc)) findings.push({ sentinel: '[CARD-ACC-VERB]', severity: 'warn', message: `acceptance item is an instruction, not a fact: "${acc.slice(0, 60)}"` });
+    if (/^\s*\d+\.\s*(verify|test|confirm|check|ensure)\b(?!\S*(?:[\\/]|\s+::\s+\S))/i.test(acc)) findings.push({ sentinel: '[CARD-ACC-VERB]', severity: 'warn', message: `acceptance item is an instruction, not a fact: "${acc.slice(0, 60)}"` });
   }
   for (const n of repeatedNumbers) findings.push({ sentinel: '[CARD-ACC-DUPLICATE]', severity: active ? 'block' : 'warn', message: `acceptance number ${n} is given to more than one item; give each acceptance item its own number` });
   for (const r of card.requirements ?? []) {
