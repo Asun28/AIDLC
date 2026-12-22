@@ -39,9 +39,9 @@ Baseline: `docs/OPERATIONS.md` at 0f41ac95, 535,412 bytes, 1,159 lines.
 | Reviewer bench | "at 597e9a2 that selects 49 of 157 card runs" | move: review | A count at one commit. The selection rule before it stays. | `tests/surface/review-bench.test.ts` (the paragraph) |
 | Loop benchmark | "Each count was tied to wall time when it was added" | keep | The reason each gated count stays gated (`bench/ratchet.ts`). | `tests/surface/bench.test.ts` (the paragraph) |
 | Audit | "A manifest sealed before this card with such an entry"; "the retain goes on as before this card" | keep | Old-record compatibility and a current rule. | `tests/surface/verifier-binding.test.ts` (the sentence) |
-| Ship gates (GitHub ship path) | "which is how that line was merged with the scan red" | move: ship | A past incident clause. The instruction after its colon stays. | none |
-| Ship gates (GitHub ship path) | "Before this sync a branch that conflicted" | move: ship | A dated incident (PR #15). The base sync before it stays. | none |
-| Ship gates (GitHub ship path) | "Nothing calls `publish` until card T1-SHIP-PUBLISH-WIRE." | move: ship | Obsolete: `aidlc review r3` calls `publish` (`src/loop/card-formal-review.ts`), as the next paragraph states. | none |
+| Ship gates (GitHub ship path) | "which is how that line was merged with the scan red" | moved: ship | A past incident clause. The instruction after its colon stays. | none |
+| Ship gates (GitHub ship path) | "Before this sync a branch that conflicted" | moved: ship | A dated incident (PR #15). The base sync before it stays. | none |
+| Ship gates (GitHub ship path) | "Nothing calls `publish` until card T1-SHIP-PUBLISH-WIRE." | moved: ship | Obsolete: `aidlc review r3` calls `publish` (`src/loop/card-formal-review.ts`), as the next paragraph states. | none |
 | Upgrading a downstream repository | "A card worktree created before that commit" | keep | Downstream upgrade guidance: the whole section stays. | `tests/infra/init.test.ts` |
 
 No candidate: "Watching a goal", "Deadline extensions", "Provider operation bindings", "Evals", "Fault-point check", "STOP reasons", "Companion skills", "Project verify skills", "Web platform tools", "Orchestrator (aidlc orch)".
