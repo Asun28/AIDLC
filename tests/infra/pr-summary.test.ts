@@ -284,7 +284,7 @@ const isBodyView = (args: string[]): boolean => args[0] === 'pr' && args[1] === 
  * One remote ship of T1-A with every gh call recorded. By default `gh pr list` lists open pull request 8, the view of its
  * text prints `current` as its body, and `gh pr edit` exits 0; `view` and `edit` replace those receipts.
  */
-function shipReused(opts: { current?: unknown; cardText?: string; verdict?: Record<string, unknown>; view?: Partial<ExecReceipt>; edit?: Partial<ExecReceipt>; script?: Record<string, Partial<ExecReceipt>>; req?: { prSummary?: { text: string; sha: string } } }) {
+function shipReused(opts: { current?: unknown; cardText?: string; verdict?: Record<string, unknown>; view?: Partial<ExecReceipt>; edit?: Partial<ExecReceipt>; script?: Record<string, Partial<ExecReceipt>>; req?: { prSummary?: { text: string; sha: string }; candidateSha?: string }; resume?: boolean }) {
   const root = tmpDir('aidlc-prsum-reused-');
   const wt = path.join(root, 'wt', 'T1-A');
   mkdirSync(path.join(wt, '.review'), { recursive: true });
@@ -305,7 +305,8 @@ function shipReused(opts: { current?: unknown; cardText?: string; verdict?: Reco
     if (cmd === 'gh') calls.push(args);
     return base(cmd, args, o);
   };
-  const r = new GitHubShipPath({ mainRoot: root, worktreeRoot: path.join(root, 'wt'), repository: 'o/r', runner, sleep: () => {} }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote', ...opts.req });
+  const native = new GitHubShipPath({ mainRoot: root, worktreeRoot: path.join(root, 'wt'), repository: 'o/r', runner, sleep: () => {} }), req = { cardId: 'T1-A', base: 'main', mode: 'remote', ...opts.req } as const;
+  const r = opts.resume ? native.resumeCi(req, 8) : native.ship(req);
   const lines = r.receipt.stdout.split('\n');
   return {
     r,
@@ -452,4 +453,8 @@ test('T0-SHIP-PR-SUMMARY-FILE acceptance 1 - the final ship gives gh the bytes o
     const s = shipReused({ verdict: PASS_VERDICT, cardText: card(LINES), script: fresh, req });
     assert.deepEqual([s.creates.map((a) => a.at(-1)), existsSync(s.file), bodyLines(s.lines).map((l) => l[0])], [[NEW_BODY], false, ['PR body: the PR summary of the card']], JSON.stringify(req));
   }
+  // A CI resume that goes on to its merge sends no text and writes no file.
+  const open = { stdout: JSON.stringify({ number: 8, state: 'OPEN', headRefOid: HEAD, baseRefName: 'main' }) };
+  const s = shipReused({ verdict: PASS_VERDICT, cardText: card(LINES), script: { 'gh pr view': open }, req: { ...own, candidateSha: HEAD }, resume: true });
+  assert.deepEqual([s.merges.length, existsSync(s.file), bodyLines(s.lines)], [1, false, []], s.r.receipt.stdout);
 });

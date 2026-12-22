@@ -1,7 +1,7 @@
 // Card T1-SHIP-PUBLISH: GitHubShipPath.publish scans, pushes the scanned commit and opens a draft pull request, or reuses the open one.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { GitHubShipPath, type GitHubShipOptions } from '../../src/delivery/github-ship.ts';
 import type { PublishResult, ShipRequest } from '../../src/delivery/ship.ts';
@@ -134,5 +134,15 @@ test('T0-SHIP-PR-SUMMARY-FILE acceptance 2 - publish gives the draft the bytes o
     assert.equal(ship.publish!({ ...REQ, ...(prSummary ? { prSummary } : {}) }).ok, true);
     const body = Buffer.from(own ? `${text}\n\n---\nCard: specs/tasks/T1-A.md. Formal review: no pass recorded for this commit.` : 'Closed loop: worktree + TDD + independent review. DoD in specs/tasks/T1-A.md.', 'utf8');
     assert.deepEqual([Buffer.from(rec.calls[6]!.args.at(-1)!, 'utf8'), (existsSync(review) ? readdirSync(review) : []).map((f) => [f, readFileSync(path.join(review, f))])], [body, own ? [[`pr-body-draft-${HEAD}.md`, body]] : []]);
+  }
+  // A link at `.review` ends the publish before the pull request, and a link at the file is replaced: neither target changes.
+  for (const link of ['directory', 'file']) {
+    const rec = recording(), { wt, path: ship } = pathWith(rec.runner, SCAN), review = path.join(wt, '.review'), outside = path.join(wt, 'outside'), kept = path.join(outside, 'kept.md');
+    mkdirSync(outside);
+    writeFileSync(kept, 'kept');
+    if (link === 'file') linkSync(kept, path.join(review, `pr-body-draft-${HEAD}.md`));
+    else (rmSync(review, { recursive: true }), symlinkSync(outside, review, 'junction'));
+    const r = ship.publish!({ ...REQ, prSummary: { text, sha: HEAD } });
+    assert.deepEqual([r.ok, rec.lines().some((l) => l.startsWith('gh pr create')), readdirSync(outside), readFileSync(kept, 'utf8')], [link === 'file', link === 'file', ['kept.md'], 'kept'], r.detail);
   }
 });
