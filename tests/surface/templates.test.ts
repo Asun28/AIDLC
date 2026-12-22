@@ -268,7 +268,7 @@ describe('templates (Q14 packaging)', () => {
       const r = parseCardText(readFileSync(path.join(root, rel), 'utf8').replace(/T\?-EXAMPLE/g, 'T0-EXAMPLE'), 'T0-EXAMPLE.md');
       assert.ok(!('error' in r), rel);
       const acc = r.card.acceptance;
-      assert.deepEqual([ids(r.card.requirements, /^R(\d+)\. \S/g), ids(acc, /^(\d+)\. \S/g), acc[0], /^2\. reviewer-verified against the diff: (?!(?:\[[^\]]*\]\s*)*$)\S/.test(acc[1] ?? ''), [...new Set(ids(acc, /\[R(\d+)\]/g))].sort(), r.findings.filter((f) => f.severity === 'block')], [['1', '2'], ['1', '2'], form, true, ['1', '2'], []], `${rel}: ${acc[0]}`);
+      assert.deepEqual([ids(r.card.requirements, /^R(\d+)\. \S/g), ids(acc, /^(\d+)\. \S/g), acc[0], /^2\. reviewer-verified against the diff: <the observable fact that proves R2\b[^>]*> \[R2\]$/.test(acc[1] ?? ''), [...new Set(ids(acc, /\[R(\d+)\]/g))].sort(), r.findings.filter((f) => f.severity === 'block')], [['1', '2'], ['1', '2'], form, true, ['1', '2'], []], `${rel}: ${acc[0]}`);
     }
     const planners = ['templates/claude/agents/planner.md', '.claude/agents/planner.md'].map((rel) => readFileSync(path.join(root, rel), 'utf8').replace(/\s+/g, ' '));
     for (const words of [`\`${form}\``, 'stable test name', 'observable proof criterion', 'QA could write a test from every requirement as worded.']) assert.deepEqual(planners.map((t) => t.includes(words)), [true, true], words);
