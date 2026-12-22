@@ -17,10 +17,10 @@ import { COVERAGE_ANGLE, buildReviewPrompt, changedLineRanges, citedReasonsOf, m
 import { currentActor } from '../state/journal.ts';
 import { preReviewFallbackSettings, type PreReviewer } from '../config.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
-import { blockAnswered, candidateDiff, collectDelta, commitReviewed, discardedDecision, findingsSnapshot, inFlight as inFlightOf, keepReceipt, lastReviewedSha, ofCurrentCandidate, priorFindingsFor, quotedList, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, refuseStopped, renewOwnLease, revalidateReloaded, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, ruledPass, sameCandidateRefusal, type ReviewCommonDeps } from './card-review-common.ts';
+import { attemptProof as attemptProofOf, blockAnswered, candidateDiff, collectDelta, commitReviewed, discardedDecision, findingsSnapshot, inFlight as inFlightOf, keepReceipt, lastReviewedSha, ofCurrentCandidate, priorFindingsFor, quotedList, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, refuseStopped, renewOwnLease, revalidateReloaded, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, ruledPass, sameCandidateRefusal, type ReviewCommonDeps } from './card-review-common.ts';
 
 /** What the functions of this file read through `deps`: members of `CardHost`. */
-export type PreReviewDeps = Pick<CardHost, 'config' | 'repo' | 'leases' | 'clock' | 'owe' | 'owedWith' | 'updateRun' | 'store' | 'asyncRunner' | 'worktreePath' | 'lessonsFile' | 'buildSkills' | 'save' | 'storedReason' | 'waitOn' | 'deliverOwed'> & ReviewCommonDeps;
+export type PreReviewDeps = Pick<CardHost, 'config' | 'paths' | 'repo' | 'leases' | 'clock' | 'owe' | 'owedWith' | 'updateRun' | 'store' | 'asyncRunner' | 'worktreePath' | 'lessonsFile' | 'buildSkills' | 'save' | 'storedReason' | 'waitOn' | 'deliverOwed'> & ReviewCommonDeps;
 
 /**
  * The pre-reviewer to dispatch for a candidate (card T0-R2-FALLBACK), the R2 twin of `formalReviewerNow`: the primary
@@ -201,6 +201,7 @@ export async function preReview(deps: PreReviewDeps, goal: Goal, card: Card, run
   // The learned invariants are a prompt input like the policy and the diff: read here, with everything else this dispatch
   // sends, before its first mutation (T1-REVIEW-INPUTS), so a lesson written later never changes what the reviewer receives.
   const lessons = reviewLessons(deps.lessonsFile());
+  const attemptProof = attemptProofOf(deps.paths.evidence, goal.id, card, persisted, candidateSha, candidateDigest);
   // A diff above the cap is refused here, before the reservation: no round, receipt or event records it (R7).
   const { changedPaths, diff } = candidateDiff(deps, cwd, baseRef, candidateSha, cfg.maxDiffBytes, capName);
   // The changed lines a [pre-existing] reason is judged against (card T1-REVIEW-PRE-EXISTING), from the diff the reviewer receives; an R2 angle rerun on the fallback reads them too.
@@ -268,7 +269,7 @@ export async function preReview(deps: PreReviewDeps, goal: Goal, card: Card, run
     // records nothing: an empty record would read as a reviewer that ignored a request nobody made.
     const coverage = cfg.coverage === 'shadow' && cfg.perspectives.includes(COVERAGE_ANGLE);
     // One builder for the primary and the fallback: runReviewPanel passes includeDiff from the argv of the reviewer it runs.
-    const promptFor = (perspective: string | undefined, includeDiff: boolean) => buildReviewPrompt({ stage: 'pre', includeDiff, perspective, reviewPolicy, lessons, coverage, card, base: baseRef, head: candidateSha, changedPaths, diff, priorFindings, delta, round, maxRounds: Math.max(cfg.rounds, round) });
+    const promptFor = (perspective: string | undefined, includeDiff: boolean) => buildReviewPrompt({ stage: 'pre', includeDiff, perspective, reviewPolicy, lessons, attemptProof, coverage, card, base: baseRef, head: candidateSha, changedPaths, diff, priorFindings, delta, round, maxRounds: Math.max(cfg.rounds, round) });
     const vars = { cwd, base: baseRef, head: candidateSha, card: card.id, ...(schema ? { schema } : {}) };
     const fallback = angleFallback ? { command: angleFallback.command, reviewer: angleFallback.reviewer, timeoutMs: angleFallback.timeoutMs, shell: angleFallback.shell, answerMarker: angleFallback.answerMarker, vars: { ...vars, ...(fallbackEffort ? { effort: fallbackEffort } : {}) }, promptFor } : undefined;
     try {

@@ -1,0 +1,1 @@
+- T0-REVIEW-ATTEMPT-EVIDENCE (issue 1376): the R2 and R3 prompts quote the review proof under `## Attempt proof` when the latest success or failure is a success whose loop DoD passed clean on the candidate, and a missing or changed proof file refuses the review.
