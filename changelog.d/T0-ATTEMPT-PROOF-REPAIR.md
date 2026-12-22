@@ -1,0 +1,1 @@
+- T0-ATTEMPT-PROOF-REPAIR (issue 1377): where an R3 command reads the review proof of a probed success and no card item names Attempt evidence, the formal repair narration asks for fresh `--evidence "review:<proof>"` with the repaired attempt in place of the card's Attempt evidence table.
