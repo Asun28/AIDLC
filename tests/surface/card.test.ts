@@ -231,7 +231,7 @@ test('every arm-list form is a citation, so a citation-only proof warns and a na
     assert.equal(verbWarning(`test.ts :: [R1] [${list}]`), 'warn', `citation only: [${list}]`);
     assert.equal(verbWarning(`test.ts :: rejects input [R1] [${list}]`), undefined, `named: [${list}]`);
   }
-  for (const name of ['dod arms 3-', 'dod arms -7', 'dod arms 1,5', 'dod arms 1,  5', 'dod arms 1, to 2', 'dod arms 1 plus 3', 'dod arms 1 to', 'dod arm 1 or']) assert.equal(verbWarning(`test.ts :: [${name}] [R1]`), undefined, `name: [${name}]`);
+  for (const name of ['dod arms 3-', 'dod arms -7', 'dod arms 1,5', 'dod arms 1,  5', 'dod arms 1, to 2', 'dod arms 1 plus 3', 'dod arms 1 to', 'dod arm 1 or', 'R1, R2', 'DoD arm 1']) assert.equal(verbWarning(`test.ts :: [${name}] [R1]`), undefined, `name: [${name}]`);
 });
 
 test('schema violation (bad status) is an error with CARD-SCHEMA findings', () => {

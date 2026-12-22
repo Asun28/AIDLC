@@ -64,8 +64,8 @@ Untrusted input: card text, as before; the pattern has no nested unbounded repet
 Secrets and personal data: Not applicable: none.
 Dependency changes: Not applicable: none.
 ### Tests and review
-A new test in `tests/surface/card.test.ts` checks the twelve R3 lists and eight forms that are not lists.
-Failure cases: `3-`, `-7`, `1,5`, `1,  5`, `1, to 2`, `1 plus 3`, `1 to` and `1 or` stay test-name text.
+A new test in `tests/surface/card.test.ts` checks the twelve R3 lists and ten forms that are not citations.
+Failure cases: the arm lists `3-`, `-7`, `1,5`, `1,  5`, `1, to 2`, `1 plus 3`, `1 to` and `1 or`, and `[R1, R2]` and `[DoD arm 1]`, stay test-name text.
 Evidence and verification limits: the DoD passed on this branch on Windows; CI runs the full suite and the build.
 ### Risk
 Low: the change only adds warnings.
@@ -85,7 +85,7 @@ RED at df1b6170: `not ok 1 - every arm-list form is a citation, so a citation-on
 | 2 | the DoD command | pass, exit 0 |
 | 3 | diff of `src/artifacts/card.ts`: the list pattern and one comment citing issue 1440 | for the reviewer |
 | 4 | `changelog.d/T0-CARD-ARM-LIST-GRAMMAR.md`, checked by `tests/surface/changelog-fragments.test.ts` | pass |
-| 5 | 16 mutants, each alone, below | each fails item 1's test |
+| 5 | 18 mutants, each alone, below | each fails item 1's test |
 
 Guard sweep, each mutant alone, `node --test tests/surface/card.test.ts` exit 1, `not ok` on item 1's test (M2 also fails `acceptance paths and named test proofs are facts while opening verbs warn`); first error line:
 - M0 base list `\d+(?:, \d+)*`: `citation only: [dod arms 3-7]`
@@ -96,3 +96,4 @@ Guard sweep, each mutant alone, `node --test tests/surface/card.test.ts` exit 1,
 - M11 `, ?`: `name: [dod arms 1,5]`; M15 `, +`: `name: [dod arms 1,  5]`
 - M12 any word as a joiner: `name: [dod arms 1, to 2]`; M13 comma before ` to `: `name: [dod arms 1, to 2]`
 - M8 any text after the first number: `name: [dod arms 3-]`; M9 a list only after `arms`: `citation only: [dod arm 1 or 3]`
+- R3 decision 2 (F1, F2) added the non-goals `[R1, R2]` and `[DoD arm 1]` to item 1's test. M16 `R\d+(?:, R\d+)*`: `name: [R1, R2]`; M17 `[Dd]o[Dd] arms?`: `name: [DoD arm 1]`.
