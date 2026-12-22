@@ -97,13 +97,13 @@ Both card templates and both planner copies show a test-backed acceptance item a
 ### Why / Intent
 Issues 1389 and 1404. Cards stated each behaviour twice, and the reader warned on items such as `1. test/foo.test.ts :: accepts input`.
 ### How / Behaviour
-The templates move a live `requirements:` block above `acceptance:` and show the two item forms. One negative lookahead in the `[CARD-ACC-VERB]` regex exempts a token with `/` or `\`, or one followed by ` :: ` and a name that is not only citations.
+The templates move a live `requirements:` block above `acceptance:` and show the two item forms. One negative lookahead in the `[CARD-ACC-VERB]` regex exempts a token with `/` or `\`, or one followed by ` :: ` and a name that is not only `[R<n>]` and DoD arm citations.
 ### System impact
 Only new cards drafted from the templates change. Historical cards are not rewritten. The warning stays a warning.
 ### Security
 No change to input handling, secrets or permissions.
 ### Tests and review
-New tests in `templates.test.ts` and `card.test.ts`. Mutants M1 to M12, three more forms of M5, the four reader mutants of acceptance 11 and seven guard mutants each fail them. R3 reviews the diff.
+New tests in `templates.test.ts` and `card.test.ts`. Mutants M1 to M12, three more forms of M5, the four reader mutants of acceptance 11 and eleven guard mutants each fail them. R3 reviews the diff.
 ### Risk
 Low. A doc and template change plus one regex condition.
 ### Ownership
@@ -122,4 +122,4 @@ None needed: no passage of `docs/` or `README.md` describes the item form or `[C
 | 8 | `card.test.ts` :: acceptance paths and named test proofs are facts while opening verbs warn | pass |
 | 10 | RED on 4d073c16: `not ok 16 - acceptance paths and named test proofs are facts while opening verbs warn`, first error line `1. test/foo.test.ts :: accepts input [dod arm 1]` | fails as stated |
 | 11 | old condition, no directory exemption, no named-proof exemption, no warning on `1. test that X` | 4 of 4 fail acceptance 8 |
-| sweep | guards loosened: `\S*` to a separator right after the verb; `\s+::` to `\s*::` (`1. test:: accepts input`); `\s+\S` dropped or `\s*` (`1. test.ts ::accepts input`, `1. test.ts ::`); `\S*` to `.*` (`1. test that X :: accepts input`); `[\\/]` to `[/]` (`1. test\foo.test.ts passes`); citations accepted as the name (`1. test.ts :: [R1] [dod arm 1]`, R3 decision 2) | 7 of 7 fail acceptance 8 |
+| sweep | guards loosened: `\S*` to a separator right after the verb; `\s+::` to `\s*::` (`1. test:: accepts input`); `\s+\S` dropped or `\s*` (`1. test.ts ::accepts input`, `1. test.ts ::`); `\S*` to `.*` (`1. test that X :: accepts input`); `[\\/]` to `[/]` (`1. test\foo.test.ts passes`); citations accepted as the name (`1. test.ts :: [R1] [dod arm 1]`, R3 decision 2); any bracket, any `[R...]` or any `[dod arm ...]` as a citation, or no `[dod arms 1, 2]` (`1. test.ts :: [rejects empty input] [R1]`, `[dod arm one]`, `[R2] [dod arms 1, 2]`, R3 decision 3) | 11 of 11 fail acceptance 8 |
