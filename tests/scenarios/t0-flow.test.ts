@@ -4283,9 +4283,10 @@ test('T0-SHIP-HOLD-OUTCOME acceptance 4: docs/OPERATIONS.md and the CHANGELOG Un
   const unreleased = changelogSince010(changelog);
   const docSentences = [
     'Only a `review-no-verdict` ship outcome holds the review pool on a quota message (card T0-SHIP-HOLD-OUTCOME): the receipt of the ship path is the output of the whole ship command (git, gh and the CI gate log), not only of its reviewer, so a ship that merged, whose CI gate failed or that ended with any other outcome settles its pool request without a hold (the request is completed, or marked lost when the ship timed out), sets no pool `resetAt` and journals no `REVIEW_HOLD`, whatever quota message its receipt carries.',
-    'A hold set by such a ship left its request in `retry-after` after the card had closed; once the hold passed, the pool admitted that request as running, and nothing completed it.',
   ];
   for (const sentence of docSentences) assert.ok(operations.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
+  const archived = 'A hold set by such a ship left its request in `retry-after` after the card had closed; once the hold passed, the pool admitted that request as running, and nothing completed it.';
+  assert.ok(readFileSync(path.join(root, 'docs', 'archive', 'operations-review-history.md'), 'utf8').includes(archived), 'docs/archive/operations-review-history.md keeps the failure (issue 1342)');
   const changelogSentences = [
     '- Ship-path pool hold by outcome, card T0-SHIP-HOLD-OUTCOME: only a `review-no-verdict` ship outcome holds the review pool on a quota message; a ship that merged, whose CI gate failed or that ended with any other outcome now settles its pool request without a hold, sets no pool `resetAt` and journals no `REVIEW_HOLD`, whatever quota message its receipt carries.',
     'A merged ship with `429 Too Many Requests` on stderr used to hold the pool for 15 minutes and leave its request in `retry-after`; the pool then admitted that request of a closed card as running, so in a pool with one slot no other card was admitted to ship (docs/OPERATIONS.md).',

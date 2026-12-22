@@ -140,3 +140,56 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tes
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/card7/`, on c5f4aac5 plus the prototypes of cards 1 to 6: `red.txt` (`red-tests.diff` is the RED change), `green.txt`, `dod.txt`, `mutants.txt` (run by `mutants7.mjs`), `proto.diff`, `numstat-1.txt`, `size.txt`, `held.txt` (by card 6 `held6.mjs`), `readers.txt`, `readers-run.txt`, `windows-1.txt` and `windows-1-other.txt` (by `hitwin.mjs`), `line-readers-1.txt`, `impact.txt`, `validate.txt`, `sweep7-base.txt` and `sweep7-strong.txt` (by `sweep7.mjs`), and the Codex rounds `prompt-1.md`, `answer-1.txt`, `prompt-2.md` and `answer-2.txt` (AGREE on both cards in each round, no required change). `proto-all.diff` is the prototype of both parts before the split.
+
+## PR summary
+### What
+Three review passages of the operations guide lose their history. The review history file keeps the three texts as the guide stated them.
+### Why / Intent
+Issue 1342 moves history out of `docs/OPERATIONS.md`, so that a reader of the guide gets current rules only. A second card moves the other review passages, because one card for all of them passed the size limit.
+### How / Behaviour
+One clause and two sentences leave two paragraphs. The inventory marks each passage `moved: review`, and the index item says when to read the history.
+### System impact
+Documentation and three documentation tests change. No file under `src/` changes.
+CLI/API/state compatibility: Not applicable: no command, option, key or record changes.
+Performance and resource lifetime: Not applicable: no runtime code changes.
+Concurrency and locking: Not applicable: no runtime code changes.
+### Security
+Permissions and trust boundaries: Not applicable: no code path changes.
+Untrusted input: Not applicable: no input is added.
+Secrets and personal data: Not applicable: the moved text holds none.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+Three tests now check the guide for the shorter text and the archive for the moved text.
+Failure cases: 18 mutants of the guide, the archive and the inventory each fail a test.
+Evidence and verification limits: the card's DoD command exits 0 on Windows. The full suite was not run locally; CI runs it.
+### Risk
+Low. The guide keeps every current rule of the two paragraphs.
+Failure and detection: a lost or changed archive text fails the inventory test or the test that reads it.
+Rollback and state recovery: revert the merge commit. The change leaves no state.
+### Ownership
+Card T0-OPS-ARCHIVE-REMAINDER-02, goal g-20261222174546-18d32a, issue 1342.
+### Docs
+`docs/OPERATIONS.md`, `docs/archive/operations-inventory.md` and `docs/archive/operations-review-history.md`.
+
+## Attempt evidence
+RED 858bfef3, the three test files only (complete TAP: `_local/lanes/T0-OPS-ARCHIVE-REMAINDER-02/red.tap`):
+- `not ok 1 - T0-REPAIR-FORMS acceptance 3: docs/OPERATIONS.md holds the Repair check paragraph and the CHANGELOG Unreleased section the entry, each as exact text [R3]`: `` error: 'docs/OPERATIONS.md holds: Repair check (card T0-REPAIR-CHECK). The `build` directive of a formal repair carries one more instruction, after the repair text and before the defect class list: `Before adding code, check whether removing the code the finding names fixes the defect at every site, and remove it if so. After the repair, read the repair hunks again for what they newly break: most later findings sit on or next to those lines.` It is directive text, so it reaches whoever makes the repair, the main thread or an implementer. It changes no effort level, attempt count or persisted record, no gate reads it, and the pre-review (R2) repair directive does not carry it.' ``
+- `not ok 2 - T0-SHIP-HOLD-OUTCOME acceptance 4: docs/OPERATIONS.md and the CHANGELOG Unreleased section state that only a review-no-verdict ship outcome holds the review pool`: `` error: 'docs/archive/operations-review-history.md keeps the failure (issue 1342)' ``
+- `not ok 3 - T0-QUOTA-FALSE-HOLD acceptance 4: docs/OPERATIONS.md and the CHANGELOG Unreleased section state the stderr-only quota rule for a process that exited 0 and the whole-word patterns`: `` error: 'docs/OPERATIONS.md states: The same separators make `retryAfter`, `tooManyRequests`, `usageLimit` and the `_` forms such as `rate_limit` and `too_many_requests` hold.' ``
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3, 4, 9 | DoD: typecheck and the five test files | exit 0; check:tree 481 pass; 220 tests, 220 pass, 0 fail |
+| 5 | RED lines above | fail at the named assertions, after module load |
+| 6 | `mutants7.mjs <worktree> 1` on the candidate text | R1 to R18 each fail the tests the Mutants table names |
+| 7 | sizes and held texts below | pass |
+| 8 | Reviewer reads the diff | for R3 |
+
+Item 7: `wc -c -l docs/OPERATIONS.md` (lines, bytes): base 0caf0da5 `1183 543253`; candidate `1183 542828`. `held6.mjs <worktree> review` on the candidate text, for the new part:
+- From section "Pre-review (R2)" at 0caf0da5: 543253 bytes
+- Card T0-QUOTA-FALSE-HOLD-2: held at 0caf0da5: true; in the candidate guide: false; 182 chars
+- Card T0-SHIP-HOLD-OUTCOME: held at 0caf0da5: true; in the candidate guide: false; 177 chars
+- From section "Findings and dispositions" at 0caf0da5: 543253 bytes
+- Card T0-REPAIR-FORMS-RETIRE: held at 0caf0da5: true; in the candidate guide: false; 248 chars
+
+Guard sweep: the card adds no code guard. Mutants R1 to R18 loosen each archived text, row and index item, and each fails its test.
