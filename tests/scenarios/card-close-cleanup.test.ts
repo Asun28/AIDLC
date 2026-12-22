@@ -1338,16 +1338,35 @@ function recordBytes(dir: Buffer): unknown[] {
 }
 
 const FF = (text: string) => Buffer.from(text, 'latin1');
+/** Whether the temporary directory keeps a name with byte FF as written. The mount decides: APFS refuses it with EILSEQ, and Node on Windows with ENOENT. */
+const KEEPS_FF = ((dir: string): boolean => {
+  try {
+    writeFileSync(Buffer.concat([Buffer.from(dir + path.sep), FF('\xff')]), '');
+  } catch (err) {
+    if (!['EILSEQ', 'ENOENT'].includes(String((err as NodeJS.ErrnoException).code))) throw err;
+  }
+  return readdirSync(dir, { encoding: 'buffer' }).some((name) => name.equals(FF('\xff')));
+})(tmpDir('byte-name-'));
+/** The path in `dir` of the name `<text><FF>`, or of `<text><U+FFFD>`, which byte FF decodes to, where no name keeps byte FF. */
+const byteName = (dir: string, text: string) => Buffer.concat([Buffer.from(`${dir}/`), KEEPS_FF ? FF(`${text}\xff`) : Buffer.from(`${text}\uFFFD`)]);
 /** Append `text`, one byte per character, to the repository configuration. */
 const configBytes = (fx: Fixture, text: string) => writeFileSync(path.join(fx.tmp, '.git', 'config'), Buffer.concat([readFileSync(path.join(fx.tmp, '.git', 'config')), FF(text)]));
 const byteRows: Array<{ row: string; arrange: (fx: Fixture, dir: string) => void; expected: string[] | RegExp; skip?: boolean }> = [
   { row: '(a) [R1] [R6] a root rule with byte FF before /build/, a tracked U+FFFD/keep and an untracked U+FFFD/build/out', arrange: (fx, dir) => { commitBytes(fx, [['100644', FF('\xff/build/\n.aidlc/\n.review/\nwt/\nelsewhere/\n'), FF('.gitignore')], ['100644', FF('k\n'), Buffer.from('\uFFFD/keep')]]); put(dir, '\uFFFD/keep', 'k\n'); put(dir, '\uFFFD/build/out'); }, expected: ['?? \uFFFD/build/out'] },
-  { row: '(b) [R2] [R6] a gitlink s<FF> whose directory exists', arrange: (fx, dir) => { mkdirSync(Buffer.concat([Buffer.from(`${dir}/`), FF('s\xff')])); writeFileSync(Buffer.concat([Buffer.from(`${dir}/`), FF('s\xff/dirty.txt')]), 'x\n'); commitBytes(fx, [['160000', git(fx.tmp, ['rev-parse', CARD]), FF('s\xff')]]); }, expected: ['S s\uFFFD'], skip: process.platform === 'win32' },
+  { row: '(b) [R2] [R6] a gitlink s<FF> whose directory exists, or a directory s<U+FFFD> where no name keeps byte FF', arrange: (fx, dir) => { mkdirSync(byteName(dir, 's')); writeFileSync(Buffer.concat([byteName(dir, 's'), Buffer.from('/dirty.txt')]), 'x\n'); commitBytes(fx, [['160000', git(fx.tmp, ['rev-parse', CARD]), FF('s\xff')]]); }, expected: KEEPS_FF ? ['S s\uFFFD'] : ['?? s\uFFFD/dirty.txt'] },
   { row: '(c) [R3] a tracked file f<FF> missing from the directory', arrange: (fx) => commitBytes(fx, [['100644', FF('f\n'), FF('f\xff')]]), expected: [] },
   { row: '(d) [R4] a clean filter of the driver <FF>, which .git/info/attributes and .git/config name, and a changed app/Main.kt', arrange: (fx, dir) => { mkdirSync(path.join(fx.tmp, '.git', 'info'), { recursive: true }); writeFileSync(path.join(fx.tmp, '.git', 'info', 'attributes'), FF('*.kt filter=\xff\n')); configBytes(fx, `[filter "\xff"]\n\tclean = touch "${fx.tmp.replace(/\\/g, '/')}/.git/filtered"; cat\n`); put(dir, path.join('app', 'Main.kt'), 'changed\n'); }, expected: /^Error: no argument holds a byte that is not UTF-8, so --config-env cannot disable the filter driver \uFFFD$/ },
   { row: '(e) [R5] a named hook <FF> of post-index-change', arrange: (fx) => configBytes(fx, `[hook "\xff"]\n\tevent = post-index-change\n\tcommand = touch "${fx.tmp.replace(/\\/g, '/')}/.git/hooked"\n`), expected: /^Error: no argument holds a byte that is not UTF-8, so git -c cannot disable the hook of hook\.\uFFFD\.event$/ },
   { row: '(guards f) [R1] a committed directory \u00E9<LF> whose .gitignore holds build/, and \u00E9<LF>/x and \u00E9<LF>/build/y', arrange: (fx, dir) => { commitAtTip(fx, [['\u00E9\n/.gitignore', 'build/\n']]); put(dir, '\u00E9\n/x'); put(dir, '\u00E9\n/build/y'); }, expected: ['?? \u00E9\n/x'], skip: process.platform === 'win32' },
 ];
+
+test('T0-MACOS-BYTE-NAMES acceptance 1: the temporary directory keeps the name the byte tests use as written, and on Linux that name holds byte FF', (t) => {
+  const dir = tmpDir('byte-name-');
+  writeFileSync(byteName(dir, 'n'), '');
+  const held = readdirSync(dir, { encoding: 'buffer' }).map((name) => name.toString('hex'));
+  t.diagnostic(`${process.platform}: the byte tests use a name as ${held.join()}`);
+  assert.deepEqual(held, [KEEPS_FF || process.platform === 'linux' ? '6eff' : '6eefbfbd']);
+});
 
 for (const { row, arrange, expected, skip } of byteRows) {
   test(`T0-CLEANUP-LEFTOVER-BYTES acceptance 1${row}; the directory and the top of .git are unchanged`, { skip }, () => {
@@ -1368,20 +1387,20 @@ for (const { row, arrange, expected, skip } of byteRows) {
   });
 }
 
-test('T0-CLEANUP-LEFTOVER-REMOVE acceptance 2 (guards bytes) [R1] [R3] [R4]: a link named l<FF> keeps the leftover, read by its name bytes; then .review/ names keep their bytes', { skip: process.platform === 'win32' }, () => {
+test('T0-CLEANUP-LEFTOVER-REMOVE acceptance 2 (guards bytes) [R1] [R3] [R4]: a link named l<FF>, or l<U+FFFD> where no name keeps byte FF, keeps the leftover, read by its name bytes; then .review/ names keep their bytes', () => {
   const fx = makeFixture();
   try {
     const { goalId, card, run } = atClose(fx);
     repository(fx);
     const dir = stopped(fx);
-    symlinkSync(linkTarget(fx), Buffer.concat([Buffer.from(`${dir}/`), FF('l\xff')]));
+    symlinkSync(linkTarget(fx), byteName(dir, 'l'), 'junction');
     const before = recordBytes(Buffer.from(dir));
     assert.equal(refusal(() => closingRunner(fx, []).markClosure(fx.goal(goalId), card, run, { cleanup: true })), `cleanup: ${dir} exists and git lists no worktree of branch ${CARD} there; it stays: ${path.join(dir, 'l\uFFFD')} is a link`);
     assert.deepEqual([stored(fx, goalId).closure.cleanup, recordBytes(Buffer.from(dir))], [false, before]);
-    rmSync(Buffer.concat([Buffer.from(`${dir}/`), FF('l\xff')]));
-    for (const name of [FF('a\xff'), Buffer.from('a\uFFFD')]) writeFileSync(Buffer.concat([Buffer.from(`${dir}/.review/`), name]), name);
+    fs.unlinkSync(byteName(dir, 'l'));
+    for (const name of [...(KEEPS_FF ? [FF('a\xff')] : []), Buffer.from('a\uFFFD')]) writeFileSync(Buffer.concat([Buffer.from(`${dir}/.review/`), name]), name);
     assert.equal(closingRunner(fx, []).markClosure(fx.goal(goalId), card, stored(fx, goalId), { cleanup: true }).closure.cleanup, true);
-    assert.deepEqual(recordBytes(Buffer.from(path.join(fx.paths.evidence, goalId, 'review', CARD))), [['612e6a736f6e', false, Buffer.from('{"verdict":"pass"}\n').toString('hex')], ['61efbfbd', false, '61efbfbd'], ['61ff', false, '61ff']]);
+    assert.deepEqual(recordBytes(Buffer.from(path.join(fx.paths.evidence, goalId, 'review', CARD))), [['612e6a736f6e', false, Buffer.from('{"verdict":"pass"}\n').toString('hex')], ['61efbfbd', false, '61efbfbd'], ...(KEEPS_FF ? [['61ff', false, '61ff']] : [])]);
   } finally {
     fx.cleanup();
   }

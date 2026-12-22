@@ -53,3 +53,64 @@ A file outside the repository, loaded with `node --import`. In `node:fs`, `mkdir
 
 ## After the merge
 Only CI proves macOS: `check-macos` runs on pushes to main. In the push run of the merge commit, the job passes and logs the `darwin` line of item 3. The lane checks this and closes issue 1461 only then. It reports a failure on the issue.
+
+## Attempt evidence
+Linux: Node 22.23.1, WSL2 Ubuntu, one copy of the tree per run. "Preload" is the file of the Preload section.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | The whole test file on Windows (DoD) and on Linux | Pass. Windows reports `win32: the byte tests use a name as 6eefbfbd`; Linux reports `linux: the byte tests use a name as 6eff` |
+| 2 | T1 and T2 in the same runs | Pass, not skipped. Linux: 111 pass, 0 fail, 0 skipped. CI `check (ubuntu-latest, 22)` repeats the Linux proof on the candidate |
+| 3 | The whole test file on Linux with the preload | Main: 108 pass, 2 fail, T1 and T2 only, both `EILSEQ`. Candidate: 111 pass, `darwin: the byte tests use a name as 6eefbfbd`. Candidate with `EIO`: exit 1, the file fails with the `EIO` error |
+| 4 | The byte-name tests with one mutant at a time | Each mutant fails as the item says; the guard table lists them |
+| 5 | `git diff` of the test file | Where the name is kept, `byteName` gives main's names and each expected value is main's. Beyond T1 and T2 the diff adds only the probe, `byteName` and the new test |
+
+Guard sweep:
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| The probe looks for byte FF | Always false | Item 1 on Linux |
+| The same | Always true | Item 1, T1 and T2 on Windows and with the preload |
+| The probe throws a code other than `EILSEQ` and `ENOENT` | It throws none | No test. The `EIO` run fails without the mutant and passes with it |
+| T1 on a refused name | The gitlink lookup uses the decoded path (`existsSync`, then `lstatSync`) | T1 on Windows, Linux and with the preload |
+| T2 on a refused name | No link scan | T2 on Windows, Linux and with the preload |
+
+## PR summary
+
+### What
+Two byte-name tests of `card-close-cleanup.test.ts` now run on every host. Before, both failed on macOS and skipped on Windows. A new test reports the name form that the host keeps.
+
+### Why / Intent
+Every `check-macos` run fails on these two tests (issue 1461). APFS refuses a file name that holds byte FF. A skip on macOS was the option not taken, because each host has a true assertion.
+
+### How / Behaviour
+`KEEPS_FF` writes a name with byte FF to a temporary directory and reads the directory. `byteName` gives the FF name where the host keeps it, and U+FFFD elsewhere. An error other than `EILSEQ` or `ENOENT` fails the test file.
+
+### System impact
+Only a test file and its card change.
+CLI/API/state compatibility: Not applicable: no source file changes.
+Performance and resource lifetime: The file makes two more small temporary directories, which the existing `tmpDir` helper owns.
+Concurrency and locking: Not applicable: each directory has a unique name and no lock is used.
+
+### Security
+The change adds no path that a user can reach.
+Permissions and trust boundaries: Not applicable: only tests change.
+Untrusted input: Not applicable: the tests write their own names.
+Secrets and personal data: Not applicable: the diagnostic holds the platform and the bytes of a fixed name.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+The gitlink test proves that a decoded path does not match a gitlink with byte FF. The link test proves that cleanup keeps a directory that holds a link. The new test fails if Linux loses byte FF.
+Failure cases: A refused name, a changed name and an unexpected write error.
+Evidence and verification limits: The DoD passes on Windows, and the test file passes on Linux. A preload simulated the macOS refusal. Not verified: real macOS, because `check-macos` runs only after the merge.
+
+### Risk
+Low: no shipped code changes.
+Failure and detection: A wrong probe result fails the new test on Linux, or the two tests on other hosts.
+Rollback and state recovery: Revert the commit. It leaves no state.
+
+### Ownership
+Card T0-MACOS-BYTE-NAMES, goal g-20261222201853-3698a9, issue 1461.
+
+### Docs
+Not applicable: no behaviour of the tool changes.
