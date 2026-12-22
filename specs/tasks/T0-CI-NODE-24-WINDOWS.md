@@ -87,3 +87,62 @@ npm run typecheck && node --test tests/surface/ci-node24.test.ts tests/surface/c
 ```
 - Expected exit code: 0
 - Assertion: item 1 fails on the base and passes after the change; items 2 and 3 pass before and after.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/ci-node24.test.ts` :: `T0-CI-NODE-24-WINDOWS acceptance 1` | Fails on RED commit 29c5ba9e, where the job is undefined. Passes with the job. |
+| 2 | Same file :: `T0-CI-NODE-24 acceptance 2` | Passes. It skips only the two Node 24 job ids. |
+| 3 | The other tests of the DoD command, `T0-CI-NODE-24 acceptance 1` included | The typecheck passes and 25 of 25 tests pass. No line of another test changed. |
+| 4 | The diff of `ci.yml`, `docs/OPERATIONS.md` and the changelog entry | The job and its comment are between `check-macos` and `check-node24`. The documents state R3 (a) to (d) and R4. |
+| 5 | The pull request checks and the first push run on main | Open until the merge. The session that runs CLOSE records it on issue 781. |
+
+Guard sweep: each changed form ran alone against `ci-node24.test.ts` and `ci-facts.test.ts`, and the file was then restored.
+
+| Guard | Changed form | Failed test |
+|---|---|---|
+| Job `if` | removed; or without the main condition | `T0-CI-NODE-24-WINDOWS acceptance 1` |
+| `continue-on-error` | removed | `T0-CI-NODE-24-WINDOWS acceptance 1` |
+| Shard list | three shards of four | `T0-CI-NODE-24-WINDOWS acceptance 1` |
+| Shard option before the pattern | after the pattern | `T0-CI-NODE-24-WINDOWS acceptance 1` |
+| Shard 1 typecheck step | removed | `T0-CI-NODE-24-WINDOWS acceptance 1` |
+| Test skip of two job ids | `check-windows-shard` set to Node 24 | `T0-CI-NODE-24 acceptance 2` |
+
+## PR summary
+
+### What
+Each push to main that runs the `ci` workflow now also tests Windows with Node 24. The new job `check-windows-node24-shard` runs the typecheck, the suite and the build.
+
+### Why / Intent
+Issue 781 plans a required Node 24 check for 2027-03-01. The owner asked for results on both operating systems first, and only Ubuntu gives them now. A run on pull requests was not chosen, because a failed check on a pull request stops the ship.
+
+### How / Behaviour
+The job has four shards, as the Node 22 Windows job has. Shard 1 alone runs the typecheck, and each shard runs the build. Read `ci.yml` first, then the test, then the documents.
+
+### System impact
+The job adds a result to push runs on main. It changes no other job.
+CLI/API/state compatibility: Not applicable: no command, configuration key or record changes.
+Performance and resource lifetime: a push uses about 46 more Windows runner minutes. This is an estimate from the Node 22 shards. The repository is public, so standard runners are free.
+Concurrency and locking: Not applicable: each push run has its own concurrency group, and the job shares no state.
+
+### Security
+Permissions and trust boundaries: the job has the workflow permission `contents: read` and runs only code that is on main.
+Untrusted input: Not applicable: the job reads no new input.
+Secrets and personal data: the job reads no secret.
+Dependency changes: none.
+
+### Tests and review
+A new test compares the whole parsed job with the job of the card. The Node 22 test of all other jobs now skips two job ids, not one.
+Failure cases: a missing push or main condition, a missing shard and a missing `continue-on-error` each fail the new test.
+Evidence and verification limits: the card's DoD command passes on Windows. Not verified: the suite on a GitHub Windows runner with Node 24. The first push run after the merge shows that result.
+
+### Risk
+Low: the job is not a required check and does not run on pull requests.
+Failure and detection: a failed shard shows on its own job. The run can still show success, because the job continues on error.
+Rollback and state recovery: revert the commit. The change leaves no state.
+
+### Ownership
+Card T0-CI-NODE-24-WINDOWS, goal g-20261222203017-d5d8d4, issue 781.
+
+### Docs
+`docs/OPERATIONS.md`, Ship gates, and `changelog.d/T0-CI-NODE-24-WINDOWS.md`.
