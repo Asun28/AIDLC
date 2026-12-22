@@ -65,7 +65,7 @@ test('T0-MARKDOWN-CONTAINER-LINEAR acceptance 1: at the edges of the line-end bo
 test('T0-MARKDOWN-CONTAINER-LINEAR acceptance 2: lines that open and continue 8,000 items take under six times as long as lines of the same length that open them anew [R1] [R2]', () => {
   const n = 8000;
   const docs = [['- '.repeat(n) + '* * *', '  '.repeat(n) + 'y', ' '.repeat(2 * n)], ['+ '.repeat(n) + '* * *', '+ '.repeat(n) + 'y', '+ '.repeat(n)]];
-  // The least of five rounds taken in turn leaves out a pause of a loaded machine; the ratio leaves out its speed.
+  // The least of five rounds taken in turn leaves out a pause of a loaded machine; the ratio leaves out its speed (issue 1437).
   const least = [Infinity, Infinity];
   for (let round = 0; round < 5; round += 1) {
     docs.forEach((lines, i) => {
