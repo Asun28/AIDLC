@@ -71,7 +71,7 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 1: a Hooks keep row quotes each passage t
 });
 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 2: the inventory records the final size of the guide and the change the archive cards made [R3]', () => {
-  assert.match(inventory, /^Final: `docs\/OPERATIONS\.md` at [0-9a-f]{8}, [\d,]+ bytes, [\d,]+ lines\. The archive cards changed it by [-+][\d,]+ bytes and [-+][\d,]+ lines; other cards made the rest of the change since the baseline\.$/m);
+  assert.match(inventory, /^Final: `docs\/OPERATIONS\.md` at [0-9a-f]{8}, (?:0|[1-9]\d{0,2}(?:,\d{3})*) bytes, (?:0|[1-9]\d{0,2}(?:,\d{3})*) lines\. The archive cards changed it by [-+](?:0|[1-9]\d{0,2}(?:,\d{3})*) bytes and [-+](?:0|[1-9]\d{0,2}(?:,\d{3})*) lines; other cards made the rest of the change since the baseline\.$/m);
 });
 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 3: each archive item follows a line that names a guide heading and a revision, and its text left the guide [R4] [R5]', () => {
@@ -92,7 +92,7 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 3: each archive item follows a line that 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 4: each link of README.md and docs/ into the guide names its title or a heading [R6]', () => {
   const anchors = [/^# (.+)$/.exec(guide[0]!)?.[1] ?? '', ...heads.map((h) => h.text)].map((h) => h.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-'));
   const docs = ['README.md', ...readdirSync(path.join(import.meta.dirname, '..', '..', 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`), ...archived.map((f) => `docs/archive/${f}`)];
-  const links = docs.flatMap((f) => [...read(f).matchAll(f === 'docs/OPERATIONS.md' ? /\]\(#([^)]+)\)/g : /\]\((?:\.\.\/|docs\/)?OPERATIONS\.md#([^)]+)\)/g)].map((m) => `${f}#${m[1]}`));
+  const links = docs.flatMap((f) => [...read(f).matchAll(f === 'docs/OPERATIONS.md' ? /\]\((?:(?:\.\.\/|docs\/)?OPERATIONS\.md)?#([^)]+)\)/g : /\]\((?:\.\.\/|docs\/)?OPERATIONS\.md#([^)]+)\)/g)].map((m) => `${f}#${m[1]}`));
   assert.ok(links.some((l) => l.startsWith('README.md#')), 'README.md links sections of the guide');
   assert.deepEqual(links.filter((l) => !anchors.includes(l.slice(l.indexOf('#') + 1))), []);
 });

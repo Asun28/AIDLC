@@ -175,7 +175,7 @@ Secrets and personal data: Not applicable: the new text holds none.
 Dependency changes: Not applicable: no package changes.
 ### Tests and review
 The tests check resolved rows, the size line, the source line of each archive item, and each link anchor.
-Failure cases: 19 mutants each fail a named test, and two valid links pass.
+Failure cases: 24 mutants each fail a named test, and three valid links pass.
 Evidence and verification limits: the card's DoD command exits 0 on Windows. CI runs the full suite. CI cannot check the cited revisions, so the card holds that output.
 ### Risk
 Low. One Evidence sentence is out of date: the first new row says that an emptied hook entry gives exit 1. Since PR 1361 it gives exit 2. This card prescribes the row text. Card T0-HOOK-MAIN-FAIL-CLOSED-DOCS depends on this card and replaces that sentence.
@@ -195,7 +195,7 @@ RED 25567d93, the test file only (complete TAP: `_local/lanes/T0-OPS-ARCHIVE-VER
 |---|---|---|
 | 1, 2, 3, 4, 8 | DoD: typecheck and the inventory test file; sizes and archive output below | exit 0; check:tree 481 pass; 9 tests, 9 pass, 0 fail |
 | 5 | RED lines above | fail at the named assertions, after module load |
-| 6 | `mutants8.mjs <worktree>`, with the revisions of the merged archive files in M11 and M12 | M1 to M19 each fail the tests the Mutants table names; P1 and P2 pass |
+| 6 | `mutants8.mjs <worktree>`, with the revisions of the merged archive files in M11 and M12 | M1 to M19 each fail the tests the Mutants table names; P1 and P2 pass; M20 to M24 and P3 below |
 | 7 | Reviewer reads the diff | for R3 |
 
 Item 2, `git show <commit>:docs/OPERATIONS.md | wc -l -c` (lines, bytes): baseline 0f41ac95 `1159 535412`; base bcfea26f `1183 542068`. Each archive card, first parent to commit: QUOTA 95d8351e `1172 542637` to `1175 542739` (+102 bytes); SETUP 596aebf3 `1177 543882` to `1178 542683` (-1199 bytes); HOOKS b40cee15 `1180 544214` to `1181 543498` (-716 bytes); HOOKS-2 bd7a87ba `1181 543498` to `1181 543048` (-450 bytes); REMAINDER-01 061977e0 `1181 543048` to `1182 542713` (-335 bytes); REMAINDER-01-2 375af20c `1182 543409` to `1183 543253` (-156 bytes); REMAINDER-02 c40f43fd `1183 543253` to `1183 542828` (-425 bytes); REMAINDER-02-2 89d36222 `1183 542828` to `1183 542068` (-760 bytes). Sum: -3939 bytes, +7 lines.
@@ -206,4 +206,6 @@ Item 3, `archive-commits.mjs <worktree>`: `33 items, 0 misses`, exit 0. Items wh
 - `operations-setup-history.md`: 9fe1fd28 "Setup" 6 of 6 ok
 - `operations-ship-history.md`: 2775e776 "Ship gates (GitHub ship path)" 3 of 3 ok
 Gap (b) probe (`probe-emptied.mjs`) on bcfea26f: with `hooks/entry.ts` empty, PreToolUse exits 2 (`mod.main is not a function`) and UserPromptSubmit exits 1. The Gaps section records exit 1, from before card T0-HOOK-MAIN-FAIL-CLOSED. The row keeps the contract's text; card T0-HOOK-MAIN-FAIL-CLOSED-DOCS replaces that sentence.
-Guard sweep: the card adds guards in its tests only. M1 to M19 break the data each one reads, and each fails its test.
+Guard sweep: the card adds guards in its tests only. M1 to M24 break the data each one reads, and each fails its test.
+R3 decision 1, F1 (sizes of commas alone passed) and F2 (a guide link through `OPERATIONS.md#` was not read) are fixed in the test. New mutants, each passing before the repair and failing after it:
+- `acceptance 2`: M20 `, bytes`; M21 `1,,183 lines`; M22 `-3,93 bytes`; M23 `+, lines`. `acceptance 4`: M24, the guide links `OPERATIONS.md#hook`. Positive case P3, the guide links `OPERATIONS.md#hooks`, passes.
