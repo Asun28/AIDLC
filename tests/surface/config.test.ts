@@ -335,7 +335,8 @@ describe('blank values of the keys that gate behaviour (T1-PARSE-GUARD acceptanc
       'A whitespace-only `preReview.answerMarker` used to read the whole stdout as if no marker were set.',
       '`aidlc doctor` on an `aidlc.config.json` that does not parse prints `config: ERROR` with the failing path and exits 1, with no stack trace.',
     ];
-    for (const sentence of opsSentences) assert.ok(operations.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
+    assert.ok(operations.includes(`${opsSentences[0]} ${opsSentences[2]}`), 'docs/OPERATIONS.md states the rule without the answerMarker history');
+    assert.ok(read('docs', 'archive', 'operations-setup-history.md').includes(opsSentences[1]!), `docs/archive/operations-setup-history.md holds: ${opsSentences[1]}`);
     const changelog = read('CHANGELOG.md');
     const unreleased = changelogSince010(changelog);
     const sentence = 'A blank value of a configuration key that gates behaviour is refused, and `aidlc doctor` reports a configuration that does not parse as `config: ERROR` with exit 1 instead of a stack trace.';

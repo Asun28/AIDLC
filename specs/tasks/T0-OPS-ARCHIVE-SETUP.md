@@ -124,3 +124,48 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tes
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/card4/`, on 63f21673 plus the prototypes of cards 1 to 3: `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (M1 to M16, run by `mutants4.mjs`), `proto.diff`, `red-tests.diff`, `numstat.txt`, `size.txt`, `held.txt` (by `held.mjs`), `readers.txt`, `readers-run.txt`, `pins-base.txt` (by `pins.mjs`), `setup-sweep.txt` (by `setup-sweep.mjs`), `impact.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+The Setup section of the guide states six rules without their dated probe, incidents and counts. A new archive file keeps those texts.
+### Why / Intent
+Issue 1342 moves history out of `docs/OPERATIONS.md`. This is archive card 4 of that series.
+### How / Behaviour
+The archive index links the new file. The six inventory rows say `moved: setup`, and two card parentheses keep the moved card ids.
+### System impact
+Documentation and tests only. No file under `src/` changes.
+### Security
+Not applicable: no code, input or secret changes.
+### Tests and review
+The inventory test checks each `moved:` row against the guide and the archive. Three pins check the guide and the archive text.
+### Risk
+Low. The guide keeps every current rule of the six paragraphs.
+### Ownership
+The aidlc maintainers own the guide and the archive.
+### Docs
+`docs/OPERATIONS.md`, `docs/archive/operations-inventory.md` and the new `docs/archive/operations-setup-history.md`.
+
+## Attempt evidence
+RED a6abc81e, test files only (`_local/lanes/T0-OPS-ARCHIVE-SETUP/red.txt`, typecheck exit 0):
+- `not ok 19 - the documents state the check [R12]`: `error: 'docs/OPERATIONS.md'`
+- `not ok 5 - docs/OPERATIONS.md, the CHANGELOG Unreleased section and both card templates carry the rule [R5]`: `` error: 'docs/OPERATIONS.md holds: Card size (card T0-CARD-SIZE). `aidlc cards validate` reports `[CARD-SIZE]` for a card whose `allow_paths` holds an entry that starts with a `codePaths` entry of `aidlc.config.json` (a list of non-blank strings, by default `src/` alone; an empty list checks no card; an entry is compared as text, so `lib/` reads `lib/foo.ts` and not `library/foo.ts`; backslashes read as slashes and a leading `./` removed on both sides) and whose `budget` is above 150 (`MAX_CODE_CARD_BUDGET` in `src/artifacts/card.ts`, card T0-CARD-SIZE-150): blocking on a card that is neither `merged` nor superseded and has no non-blank `size_exception`, a warning otherwise. `size_exception` is a front-matter line that records who approved the larger card and why, read from its own line as a YAML scalar (quote it): a value that does not parse alone or is not a non-blank string, such as a bare comment, an empty block scalar or a number, is no exception. Split the card instead where you can; the draft cards that `aidlc cards project` renders get `budget: 150` when none is given. A card with no entry under a `codePaths` prefix or no `budget` is not checked, and the ship paths read `budget` as before.' ``
+- `not ok 6 - docs/OPERATIONS.md and the CHANGELOG Unreleased section state the refused blank values and the doctor config error [R1] [R2]`: `error: 'docs/OPERATIONS.md states the rule without the answerMarker history'`
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 to 4 | DoD: inventory, config, card, stray-processes, templates, init-base-ci, budget-doc tests | 316 pass, 0 fail |
+| 5 | RED list above | 3 tests fail at the named assertions |
+| 6 | `mutants.mjs` on the candidate | M1 to M16 each fail the named test |
+| 7 | `wc -c -l` guide: base 9fe1fd28 543882 bytes 1177 lines; candidate 542683 bytes 1178 lines. `git show 9fe1fd28:docs/OPERATIONS.md` holds each of the six archived texts (`held.mjs`, lines below) | pass |
+| 8 | Reviewer reads the diff | for R3 |
+| 9 | `npm run typecheck` (check:tree included) | exit 0 |
+
+Item 7, `held.txt`:
+- `` held at 9fe1fd28: - Card T0-AGENT-GIT-READONLY, issue 628: "A probe ... (565 chars) ``
+- `` held at 9fe1fd28: - Card T1-IMPLEMENTER-MODEL: "The implementer's mo... (193 chars) ``
+- `` held at 9fe1fd28: - Card T1-PARSE-GUARD: "A whitespace-only `preRevi... (98 chars) ``
+- `` held at 9fe1fd28: - Card T0-CARD-SIZE-150: "The limit was 250 until ... (234 chars) ``
+- `` held at 9fe1fd28: - Card T0-DOCTOR-BASE-SYNC-2: "Card branches start... (318 chars) ``
+- `` held at 9fe1fd28: - Card T0-DOCTOR-STRAY-PROCESSES-2: "CLAUDE.md (Ha... (378 chars) ``
+
+Guard sweep: the three pins add an archive check each (M4, M5, M9 fail them) and a guide check without the moved text (M3, M6, M8 fail them).
