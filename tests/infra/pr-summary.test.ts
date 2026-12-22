@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { GitHubShipPath, prBody, shipWroteBody } from '../../src/delivery/github-ship.ts';
 import { prSummaryBody } from '../../src/delivery/github-ship.ts';
@@ -284,7 +284,7 @@ const isBodyView = (args: string[]): boolean => args[0] === 'pr' && args[1] === 
  * One remote ship of T1-A with every gh call recorded. By default `gh pr list` lists open pull request 8, the view of its
  * text prints `current` as its body, and `gh pr edit` exits 0; `view` and `edit` replace those receipts.
  */
-function shipReused(opts: { current?: unknown; cardText?: string; verdict?: Record<string, unknown>; view?: Partial<ExecReceipt>; edit?: Partial<ExecReceipt>; script?: Record<string, Partial<ExecReceipt>> }) {
+function shipReused(opts: { current?: unknown; cardText?: string; verdict?: Record<string, unknown>; view?: Partial<ExecReceipt>; edit?: Partial<ExecReceipt>; script?: Record<string, Partial<ExecReceipt>>; req?: { prSummary?: { text: string; sha: string } } }) {
   const root = tmpDir('aidlc-prsum-reused-');
   const wt = path.join(root, 'wt', 'T1-A');
   mkdirSync(path.join(wt, '.review'), { recursive: true });
@@ -305,10 +305,11 @@ function shipReused(opts: { current?: unknown; cardText?: string; verdict?: Reco
     if (cmd === 'gh') calls.push(args);
     return base(cmd, args, o);
   };
-  const r = new GitHubShipPath({ mainRoot: root, worktreeRoot: path.join(root, 'wt'), repository: 'o/r', runner, sleep: () => {} }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+  const r = new GitHubShipPath({ mainRoot: root, worktreeRoot: path.join(root, 'wt'), repository: 'o/r', runner, sleep: () => {} }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote', ...opts.req });
   const lines = r.receipt.stdout.split('\n');
   return {
     r,
+    file: path.join(wt, '.review', `pr-body-final-${HEAD}.md`),
     lines,
     views: calls.filter(isBodyView),
     edits: calls.filter((a) => a[0] === 'pr' && a[1] === 'edit'),
@@ -437,4 +438,18 @@ describe('T0-MARKDOWN-CONTAINER-FENCES: prBody', () => {
     }
     assert.deepEqual(prBody(card(LINES, ['- ## Notes', 'INTERNAL']), 'T1-A', true), { body: `${SUMMARY}\n\n---\n${PASS}` }, 'a heading in a list item');
   });
+});
+
+/** An attempt summary with text outside ASCII and a final line feed, and the text the ship makes of it on a pass for the head. */
+const OWN = `${SUMMARY.replace('Six new tests pass.', 'Six tests pass: café, 日本, ✓.')}\n`, OWN_BODY = Buffer.from(`${OWN}\n\n---\n${PASS}`, 'utf8');
+test('T0-SHIP-PR-SUMMARY-FILE acceptance 1 - the final ship gives gh the bytes of its final file only for a summary of the head; a hand-edited text is kept; another head, a refused summary and none keep the card text and write no file', () => {
+  const fresh = { 'gh pr list': { stdout: '[]' } }, own = { prSummary: { text: OWN, sha: HEAD } };
+  for (const [current, script, sent, line] of [[undefined, fresh, [OWN_BODY], 'the PR summary of the attempt'], [NEW_BODY, {}, [OWN_BODY], 'updated, the PR summary of the attempt'], ['A person wrote this.', {}, [], 'kept (the current text was not written by the ship)']] as const) {
+    const s = shipReused({ verdict: PASS_VERDICT, cardText: card(LINES), current, script, req: own });
+    assert.deepEqual([s.r.outcome, [...s.creates, ...s.edits].map((a) => Buffer.from(a.at(-1)!, 'utf8')), existsSync(s.file) && readFileSync(s.file), bodyLines(s.lines).map((l) => l[0])], ['merged', sent, OWN_BODY, [`PR body: ${line}`]], line);
+  }
+  for (const req of [{ prSummary: { text: OWN, sha: OTHER } }, { prSummary: { text: `${OWN}@a`, sha: HEAD } }, {}]) {
+    const s = shipReused({ verdict: PASS_VERDICT, cardText: card(LINES), script: fresh, req });
+    assert.deepEqual([s.creates.map((a) => a.at(-1)), existsSync(s.file), bodyLines(s.lines).map((l) => l[0])], [[NEW_BODY], false, ['PR body: the PR summary of the card']], JSON.stringify(req));
+  }
 });

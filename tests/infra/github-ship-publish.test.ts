@@ -1,7 +1,7 @@
 // Card T1-SHIP-PUBLISH: GitHubShipPath.publish scans, pushes the scanned commit and opens a draft pull request, or reuses the open one.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { GitHubShipPath, type GitHubShipOptions } from '../../src/delivery/github-ship.ts';
 import type { PublishResult, ShipRequest } from '../../src/delivery/ship.ts';
@@ -123,5 +123,15 @@ test('T1-SHIP-PUBLISH acceptance 4 - a failed, timed-out or thrown push or creat
     assert.ok(r!.detail.includes(gave), `${name}: ${r!.detail}`);
     assert.deepEqual(r!.scan, { base: BASE_OID, head: HEAD }, name);
     assert.ok(rec.lines().at(-1)!.startsWith(call), `${name}: ${rec.lines().join('\n')}`);
+  }
+});
+
+test('T0-SHIP-PR-SUMMARY-FILE acceptance 2 - publish gives the draft the bytes of its final file only for a summary of HEAD; another head or none keeps the text of the card and writes no file', () => {
+  const text = `${['What', 'Why / Intent', 'How / Behaviour', 'System impact', 'Security', 'Tests and review', 'Risk', 'Ownership', 'Docs'].map((h) => `### ${h}\nRésumé ✓ ${h}.`).join('\n')}\n`;
+  for (const prSummary of [{ text, sha: HEAD }, { text, sha: 'b'.repeat(40) }, undefined]) {
+    const rec = recording(), { wt, path: ship } = pathWith(rec.runner, SCAN), own = prSummary?.sha === HEAD, review = path.join(wt, '.review');
+    assert.equal(ship.publish!({ ...REQ, ...(prSummary ? { prSummary } : {}) }).ok, true);
+    const body = Buffer.from(own ? `${text}\n\n---\nCard: specs/tasks/T1-A.md. Formal review: no pass recorded for this commit.` : 'Closed loop: worktree + TDD + independent review. DoD in specs/tasks/T1-A.md.', 'utf8');
+    assert.deepEqual([Buffer.from(rec.calls[6]!.args.at(-1)!, 'utf8'), readdirSync(review).map((f) => [f, readFileSync(path.join(review, f))])], [body, own ? [[`pr-body-draft-${HEAD}.md`, body]] : []]);
   }
 });
