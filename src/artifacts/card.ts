@@ -155,20 +155,20 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
   const parsed = Card.safeParse({ ...rawCard, diagnosis: diagnosis && diagnosis.root_cause ? diagnosis : undefined });
   if (!parsed.success) {
     for (const issue of parsed.error.issues) findings.push({ sentinel: '[CARD-SCHEMA]', severity: 'block', message: `${issue.path.join('.')}: ${issue.message}` });
-    return { error: 'card schema violation', findings };
   }
-  const card = parsed.data;
   // A value a comment cuts at a reference-like hash reaches every reader shortened (card T0-FM-COMMENT-CUT): blocking on a
   // card still to run, a warning on a merged or superseded one.
-  const active = card.status !== 'merged' && !card.superseded_by;
+  const active = status !== 'merged' && !rawCard.superseded_by;
   for (const cut of referenceCuts(fm)) {
     // An annotation that leaves a quote open cuts a command short of its closing quote; a quoted dod_command keeps its quotes (issue 1450).
-    const quote = cut.key === 'dod_command' ? '' : ', or quote the value';
+    const quote = /^(["']?)dod_command\1$/.test(cut.key) ? '' : ', or quote the value';
     const fix = /^#\S/.test(cut.comment) ? '; write the number without the hash sign' : ', which leaves a quote or a code span open; write the hash sign with no blank before it (pwsh: [char]35)';
     findings.push({ sentinel: '[CARD-FM-COMMENT-CUT]', severity: active ? 'block' : 'warn', message: `${cut.key}: the comment "${cut.comment}" cuts "${cut.raw}" to "${cut.kept}"${fix}${quote}` });
   }
-  // `scalar` keeps the quotes of a quoted value, so the loop would run a quoted dod_command as one string (issue 1450).
-  if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')$/.test(card.dod_command)) findings.push({ sentinel: '[CARD-DOD-QUOTED]', severity: active ? 'block' : 'warn', message: 'dod_command is one quoted string, and the loop runs it with its quotes; write it unquoted' });
+  // `scalar` keeps the quotes of a quoted value, so the loop would run a quoted dod_command as one string; both checks run before a schema failure returns (issue 1450).
+  if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')$/.test(dod ?? '')) findings.push({ sentinel: '[CARD-DOD-QUOTED]', severity: active ? 'block' : 'warn', message: 'dod_command is one quoted string, and the loop runs it with its quotes; write it unquoted' });
+  if (!parsed.success) return { error: 'card schema violation', findings };
+  const card = parsed.data;
   // --- scaffold rule set ---------------------------------------------------------------
   if (file && path.basename(file, '.md') !== card.id) findings.push({ sentinel: '[CARD-ID-FILENAME]', severity: 'block', message: `id ${card.id} != file name ${path.basename(file, '.md')}` });
   if (card.branch !== card.id) findings.push({ sentinel: '[CARD-BRANCH-DRIFT]', severity: 'block', message: `branch ${card.branch} must equal id ${card.id}` });

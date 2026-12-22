@@ -486,12 +486,12 @@ describe('[CARD-FM-COMMENT-CUT] (T0-FM-COMMENT-CUT, issue 97)', () => {
     assert.equal(r.card.dod_command, `${SEL}'Start-Sleep -Seconds 180`, 'the reader keeps the text before the comment');
     assert.deepEqual(found(r), [['[CARD-FM-COMMENT-CUT]', 'block', opened('dod_command', CUT, r.card.dod_command)]]);
     assert.deepEqual(found(dod(CUT, { status: 'merged' })).map((f) => f[1]), ['warn'], 'merged');
-    assert.deepEqual(found(dod(`npm test ${H}12`)), [['[CARD-FM-COMMENT-CUT]', 'block', message('dod_command', `npm test ${H}12`, 'npm test').replace(', or quote the value', '')]], 'no quote advice for dod_command');
+    for (const [key, r] of [['dod_command', dod(`npm test ${H}12`)], ...[`'dod_command'`, '"dod_command"'].map((k) => [k, dod('npm test', {}, `${k}: npm test ${H}12`)] as const)] as const) assert.deepEqual(found(r), [['[CARD-FM-COMMENT-CUT]', 'block', message(key, `npm test ${H}12`, 'npm test').replace(', or quote the value', '')]], `no quote advice for ${key}`);
+    assert.deepEqual(found(dod('"npm test"', { status: `todo' ${H} note` })), [['[CARD-FM-COMMENT-CUT]', 'block', opened('status', `todo' ${H} note`, "todo'")], ['[CARD-DOD-QUOTED]', 'block', QUOTED]], 'a schema failure keeps both findings');
     const quoted = `'${CUT.replace(/'/g, "''")}'`;
     assert.deepEqual(found(dod(quoted)), [['[CARD-DOD-QUOTED]', 'block', QUOTED]]);
-    assert.deepEqual(found(dod('"npm test"', { status: 'merged' })), [['[CARD-DOD-QUOTED]', 'warn', QUOTED]]);
     assert.deepEqual(found(dod('"node -e \\"process.exit(1)\\""')), [['[CARD-DOD-QUOTED]', 'block', QUOTED]], 'an escaped double quote inside');
-    assert.deepEqual(found(dod('"npm test"', {}, 'superseded_by: T1-BAR')), [['[CARD-DOD-QUOTED]', 'warn', QUOTED]], 'superseded');
+    for (const r of [dod('"npm test"', { status: 'merged' }), dod('"npm test"', {}, 'superseded_by: T1-BAR')]) assert.deepEqual(found(r), [['[CARD-DOD-QUOTED]', 'warn', QUOTED]], 'merged or superseded');
     const template = `uv run python -m pytest <tests> -q   ${H} the card's own tests and fast static checks; the full suite runs in CI; only tools CI already has, or that the card installs`;
     for (const [value, ok] of [`${SEL}('Start-Sleep -Seconds 180   ' + [char]35 + ' outlasts the 90 s shared deadline')))${TAIL}`, template].map((v) => [v, dod(v)] as const)) assert.deepEqual(['error' in ok ? undefined : ok.card.dod_command, ok.findings.filter((f) => f.severity === 'block')], [value.split(`   ${H}`)[0], []], value);
     for (const value of ['"C:/Program Files/nodejs/node.exe" --test x', `'a' && 'b'`, 'node -e "process.exit(0)"']) assert.deepEqual(found(dod(value)), [], value);

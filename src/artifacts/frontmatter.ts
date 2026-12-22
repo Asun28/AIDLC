@@ -110,7 +110,7 @@ export function stripComment(value: string): string {
   return (at < 0 ? value : value.slice(0, at)).trim();
 }
 
-/** A front-matter value a comment cuts at a reference-like hash or inside a quote: where it is, its raw text, the kept text and the comment. */
+/** A front-matter value a comment cuts at a reference-like hash or inside a quote (issue 1450): where it is, its raw text, the kept text and the comment. */
 export interface ReferenceCut {
   key: string;
   raw: string;
@@ -127,11 +127,10 @@ export interface ReferenceCut {
  * as `scalar` and the nested-key reader read it, also where the lexer reads the line as part of a plain scalar begun on an
  * earlier line) or a key the lexer reads (plain or quoted, followed by the `:` indicator). The lines of a block-scalar body,
  * the scalar the lexer reads after a header, are text. Any other comment, such as a hash, a space and text, is an annotation
- * and is listed only when the kept text leaves a `"`, a `'` or a backtick open, a mark inside a closed span of another kind
- * being text and a backslash escaping nothing (issue 1450): the reader keeps half a quoted string or a code span.
+ * listed only when the kept text leaves a `"`, `'` or backtick open; a mark in another closed span is text, no escape is read (issue 1450).
  */
 export function referenceCuts(frontMatter: string): ReferenceCut[] {
-  if (!/#\S|["'`][^\n]*#/.test(frontMatter)) return []; // a cut starts with a hash and a non-blank character, or follows a quote
+  if (!/#\S|["'`][^\n]*#/.test(frontMatter)) return []; // a cut starts with a hash and a non-blank character, or follows a quote (issue 1450)
   const tokens = lex(frontMatter);
   const bodies: Token[] = [];
   let header = false;
