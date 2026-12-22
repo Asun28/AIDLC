@@ -15,6 +15,12 @@ function assertAsksOnceBeforeTable(narration: string): void {
   assert.equal(narration.split(`${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE}`).length, 2, narration);
 }
 
+/** A local-mode narration holds the table instruction once and no summary instruction. */
+function assertTableWithoutSummary(narration: string): void {
+  assert.doesNotMatch(narration, /PR summary/);
+  assert.equal(narration.split(ACCEPTANCE_TABLE).length, 2, narration);
+}
+
 /** Starts a tdd card and returns its first build directive, which has no RED receipt yet. */
 /** A scaffold ship path whose worktree holds no `.red` file, so the build before RED takes its scaffold wording. */
 class NoRedScaffold extends ScaffoldShipPath {
@@ -75,9 +81,10 @@ test('T0-PR-SUMMARY-ASK acceptance 1: the build directive with a RED receipt ask
   }
 });
 
-test('T0-PR-SUMMARY-ASK acceptance 1: the build directive of an R3 repair asks for the PR summary once, directly before the table [R1]', async () => {
+/** The narration of the R3 repair of a run created in `mode`, read with the configured mode set to `configured`. */
+async function repairNarration(mode: 'local' | 'remote', configured = mode): Promise<string> {
   const reason = '[spec] 6 tests missing @ src/t0-ps.ts:1: no RED -> add a failing test';
-  const fx = makeFixture({ config: { gateRequired: true, formalReview: { command: ['fake-r3', '--schema', '{schema}', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
+  const fx = makeFixture({ config: { mode, gateRequired: true, formalReview: { command: ['fake-r3', '--schema', '{schema}', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
   try {
     const script = scriptedRunner({
       'git diff --name-only': { stdout: 'src/t0-ps.ts\u0000' },
@@ -94,11 +101,38 @@ test('T0-PR-SUMMARY-ASK acceptance 1: the build directive of an R3 repair asks f
     assert.equal(ready.directive.kind, 'review', ready.directive.narration);
     const block = await runner.formalReview(fx.goal(goal.id), card, ready.run);
     assert.equal(block.classified.outcome, 'block-defect');
+    fx.config.mode = configured;
     const repair = runner.next(fx.goal(goal.id), card, block.run);
     assert.equal(repair.directive.kind, 'build', repair.directive.narration);
     assert.ok(repair.directive.narration.startsWith('Review block to repair: '), repair.directive.narration);
-    assertAsksOnceBeforeTable(repair.directive.narration);
+    return repair.directive.narration;
   } finally {
     fx.cleanup();
   }
+}
+
+test('T0-PR-SUMMARY-ASK acceptance 1: the build directive of an R3 repair asks for the PR summary once, directly before the table [R1]', async () => {
+  assertAsksOnceBeforeTable(await repairNarration('remote'));
+});
+
+test('T0-LOCAL-NO-PR-SUMMARY acceptance 1: in local mode the build directives before RED, on both ship paths, and after RED ask for the table and no PR summary [R1]', () => {
+  for (const scaffold of [false, true]) {
+    const fx = makeFixture({ config: { mode: 'local' } });
+    try {
+      const { goal, card, runner, run, directive } = firstBuild(fx, scaffold ? new NoRedScaffold({ mainRoot: fx.tmp, worktreeRoot: fx.config.worktreeRoot }) : undefined);
+      assert.match(directive.narration, scaffold ? /RED first with `aidlc card red T0-PS`/ : /RED first, then/);
+      assertTableWithoutSummary(directive.narration);
+      const red = runner.next(fx.goal(goal.id), card, runner.recordAttempt(fx.goal(goal.id), card, run, { outcome: 'not-counted', notCountedReason: 'expected-red', redReceipt: 'red:1' })).directive;
+      assert.match(red.narration, /implement\/repair within allow_paths/);
+      assertTableWithoutSummary(red.narration);
+    } finally {
+      fx.cleanup();
+    }
+  }
+});
+
+test('T0-LOCAL-NO-PR-SUMMARY acceptance 2: the R3 repair directive follows the mode its run was created in, not the configured mode: local asks for the table and no PR summary [R1] [R2]', async () => {
+  assertTableWithoutSummary(await repairNarration('local'));
+  assertTableWithoutSummary(await repairNarration('local', 'remote'));
+  assertAsksOnceBeforeTable(await repairNarration('remote', 'local'));
 });
