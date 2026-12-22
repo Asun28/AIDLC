@@ -1,7 +1,7 @@
 // Card T0-OPS-ARCHIVE-INVENTORY (issue 1342): the inventory names each passage of docs/OPERATIONS.md the archive cards move or keep.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 const read = (rel: string): string => readFileSync(path.join(import.meta.dirname, '..', '..', rel), 'utf8').replace(/\r\n/g, '\n');
@@ -23,8 +23,15 @@ test('acceptance 2: each row names a heading of the guide, quotes passages of it
     const h = rowHeads[i];
     assert.ok(h, `docs/OPERATIONS.md has no heading ${cell.slice(2)}`);
     assert.ok(quoted(passages).length > 0, `${h.text}: no quoted passage`);
-    for (const passage of quoted(passages)) assert.ok(guide.slice(h.at, end(h)).join('\n').includes(passage), `${h.text} does not hold "${passage}"`);
-    assert.match(disposition, /^(move: [a-z]+|keep)$/, `${h.text}: ${disposition}`);
+    // T0-OPS-ARCHIVE-QUOTA: a `moved: <topic>` passage is in no line of the guide and in its archive file, which names its section and the guide's revision.
+    const topic = /^moved: ([a-z]+)$/.exec(disposition)?.[1];
+    if (topic === undefined) for (const passage of quoted(passages)) assert.ok(guide.slice(h.at, end(h)).join('\n').includes(passage), `${h.text} does not hold "${passage}"`);
+    else {
+      const archive = read(`docs/archive/operations-${topic}-history.md`), from = `From section "${h.text}" of \`docs/OPERATIONS.md\` at `;
+      assert.ok(archive.split('\n').some((l) => l.startsWith(from) && /^[0-9a-f]{8}\b/.test(l.slice(from.length))), `${disposition}: no line ${from}<commit>`);
+      for (const passage of quoted(passages)) assert.ok(archive.includes(passage) && !guide.join('\n').includes(passage), `"${passage}" left the guide for ${disposition}`);
+    }
+    assert.match(disposition, /^(move: [a-z]+|keep|moved: [a-z]+)$/, `${h.text}: ${disposition}`);
   });
 });
 test('acceptance 3: each ## section of the guide holds a row or is listed without one [R5]', () => {
@@ -44,4 +51,12 @@ test('T0-OPS-ARCHIVE-INVENTORY-2 acceptance 2: each listed test names the guide,
     assert.ok(/OPERATIONS\.md['"`]/.test(read(t)), `${t} names docs/OPERATIONS.md`);
   }
   for (const [, , , , pins = ''] of rows) for (const t of pins.match(/`tests\/[^`]+\.ts`/g) ?? []) assert.ok(listed.includes(t), `${t} is on the list`);
+});
+
+test('T0-OPS-ARCHIVE-QUOTA acceptance 2: before its first section the guide links each archive history file once, with a reading condition [R3]', () => {
+  const index = guide.slice(0, heads[0]!.at).filter((l) => l.includes('](archive/'));
+  assert.ok(index.length > 0, 'the guide indexes the archive before its first section');
+  for (const l of index) assert.match(l, /^- \[[^[\]]+\]\(archive\/operations-[a-z]+-history\.md\): read it when [^[\]]+\.$/, `one link and one reading condition: ${l}`);
+  const files = readdirSync(path.join(import.meta.dirname, '..', '..', 'docs', 'archive')).filter((f) => /^operations-[a-z]+-history\.md$/.test(f));
+  assert.deepEqual(index.map((l) => /\(archive\/([^)]+)\)/.exec(l)![1]).sort(), files.sort(), 'one link to each history file, and only to files that exist');
 });
