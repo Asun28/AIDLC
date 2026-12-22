@@ -41,7 +41,7 @@ const PR_SUMMARY_ASK = 'When allow_paths lists this card file, write a `## PR su
 const ATTEMPT_PROOF = 'Record the proof with the successful attempt, not in the card: pass `--evidence "review:<proof>"` to `aidlc card attempt --outcome success`, at most 4096 UTF-16 code units, one line per acceptance item: the item number, the test or command that proves it, and its actual result. Add the guard sweep and its result, and any RED output the card asks for. An item with no proof is unfinished work. Record fresh proof with every repaired candidate.';
 
 /** The run-record instructions of a build or formal repair narration: the summary instruction only when the run's stored mode is remote, since a local merge creates no pull request, then the proof instruction when `proof` holds, else the table. */
-function runRecordAsks(run: CardRun, proof = false): string {
+function runRecordAsks(run: CardRun, proof: boolean): string {
   return `${run.mode === 'local' ? '' : `${PR_SUMMARY_ASK} `}${proof ? ATTEMPT_PROOF : ACCEPTANCE_TABLE}`;
 }
 
@@ -119,7 +119,7 @@ export function act(deps: ActDeps, goal: Goal, card: Card, run: CardRun, next: C
           effort: running?.effort ?? episode?.baseline ?? 'medium',
           attempt: running && episode ? ladderNumber(episode, episode.attempts.indexOf(running)) : episode ? episode.attempts.length : 1,
           skills: deps.buildSkills(goal, card),
-          narration: `Review block to repair: ${quotedList(reasons) || 'see verdict'}. Fix the introduced defects within scope or revert the defective change; do not defer a required fix as a nit.${attemptNote} ${runRecordAsks(run)} Rerun the DoD and record \`aidlc card attempt ${card.id} --outcome success --candidate-sha <new sha> --dod-receipt ...\`; the repaired candidate ships with ${Math.max(0, formalAllowance(deps, run, card) - run.review.substantiveDecisions)} substantive decision(s) left.${disputeHint} ${REPAIR_CHECK}${classRepairNote(run)} ${REPRO_REQUEST}`,
+          narration: `Review block to repair: ${quotedList(reasons) || 'see verdict'}. Fix the introduced defects within scope or revert the defective change; do not defer a required fix as a nit.${attemptNote} ${runRecordAsks(run, proofReadable(deps, card))} Rerun the DoD and record \`aidlc card attempt ${card.id} --outcome success --candidate-sha <new sha> --dod-receipt ...\`; the repaired candidate ships with ${Math.max(0, formalAllowance(deps, run, card) - run.review.substantiveDecisions)} substantive decision(s) left.${disputeHint} ${REPAIR_CHECK}${classRepairNote(run)} ${REPRO_REQUEST}`,
         },
       };
     }
