@@ -16,6 +16,7 @@ import type { ReviewQueue } from '../coordination/review-queue.ts';
 import { oneLine } from '../probes/git.ts';
 import { mutantsReportPath } from '../review/mutants.ts';
 import { MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, collectCandidateDiff, type MutantEvidence, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
+import { readAttemptArtifact } from '../state/attempt-artifacts.ts';
 import { currentActor } from '../state/journal.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
 
@@ -434,6 +435,15 @@ export function findingIdentities(deps: ReviewCommonDeps, checkout: string, cand
     if (identity) identities[reason] = identity;
   }
   return identities;
+}
+
+/** The review proof of the latest success or failure, only for a success whose loop DoD passed clean on this candidate; a missing or changed file throws. */
+export function attemptProof(evidenceDir: string, goalId: string, card: Card, run: CardRun, candidateSha: string, candidateDigest: string): string | undefined {
+  const a = run.effort?.attempts.findLast((x) => x.outcome === 'success' || x.outcome === 'fail'), d = a?.loopDod;
+  if (a?.outcome !== 'success' || !a.artifactKey || !d?.ran || d.timedOut || d.clean !== true || d.commit !== candidateSha || d.command !== card.dod_command || d.expectedExit !== card.dod_exit || d.exitCode !== card.dod_exit) return undefined;
+  const ref = run.evidence.find((e) => e.id === `attempt-${a.artifactKey}-review-proof`);
+  if (!ref || ref.candidateDigest !== candidateDigest) return undefined;
+  return readAttemptArtifact(evidenceDir, { goalId, cardId: card.id, attempt: a.artifactKey, role: 'review-proof' }, candidateDigest, ref);
 }
 
 /**

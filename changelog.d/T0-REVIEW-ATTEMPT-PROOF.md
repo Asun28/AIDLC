@@ -1,0 +1,1 @@
+- T0-REVIEW-ATTEMPT-PROOF (issue 1376): `card attempt --outcome success --evidence "review:<proof>"` writes the review proof file, and `attemptProof` reads it only when the latest success or failure is a success whose loop DoD passed clean on the candidate.

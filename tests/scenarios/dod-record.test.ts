@@ -7,14 +7,15 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { goalForCards, makeFixture, writeCard } from './_harness.ts';
 import { DryRunShipPath } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
+import { attemptProof } from '../../src/loop/card-review-common.ts';
 import { runSync, scriptedRunner, type ExecOptions, type ExecReceipt } from '../../src/probes/exec.ts';
-import type { CardRun, LoopDod } from '../../src/core/types.ts';
+import type { Attempt, CardRun, LoopDod } from '../../src/core/types.ts';
 
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 const TREE_CHILD = fileURLToPath(new URL('../infra/exec-tree.child.ts', import.meta.url));
@@ -329,4 +330,32 @@ describe('T0-LOOP-DOD-TIMEOUT-KEY', () => {
 it('T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 3 - a success the loop DoD refutes, a failed and a not-counted attempt write no attempt file and journal no reference [R7]', async () => {
   const artifacts = { 'review-proof': 'proof', 'pr-summary': 'summary' };
   await withCtx(() => atBuild('node dod.mjs 3'), (c) => assert.deepEqual([[c.succeed({ ...SUCCESS, artifacts }), c.succeed({ outcome: 'fail', cause: 'red', artifacts }), c.succeed({ outcome: 'not-counted', notCountedReason: 'quota', artifacts })].map((r) => r.evidence), c.fx.events(c.goalId).filter((e) => e.type === 'ATTEMPT_FINISHED').map((e) => e.data['artifacts']), existsSync(path.join(c.fx.paths.evidence, c.goalId, 'attempts'))], [[[], [], []], [undefined, undefined, undefined], false]));
+});
+
+const PROOF = '| 1 | tests/a.test.ts:3 | pass |\n"two"';
+const proofOf = (c: Ctx, run: CardRun, attempts = run.effort!.attempts, sha = HEAD, digest = run.candidate!.digest) => attemptProof(c.fx.paths.evidence, c.goalId, c.fx.card(CARD), { ...run, effort: { ...run.effort!, attempts } }, sha, digest);
+it('T0-REVIEW-ATTEMPT-PROOF acceptance 1 - the review: evidence of a success is its proof file and is kept nowhere inline; a blank or oversized proof records nothing; a refuted success keeps neither; a failure, a not-counted attempt and other evidence keep it inline [R1] [R2] [R3] [R4]', async () => {
+  for (const [evidence, kept, proof] of [[`review:${PROOF}`, undefined, PROOF], ['plain note', 'plain note', undefined], ['see review:x', 'see review:x', undefined]] as const) await withCtx(() => atBuild('node dod.mjs 0'), (c) => {
+    for (const bad of ['review: ', `review:${'x'.repeat(4097)}`]) assert.throws(() => c.succeed({ ...SUCCESS, evidence: bad }), /refused/);
+    c.succeed({ outcome: 'fail', cause: 'red', evidence: 'review:failed' });
+    c.succeed({ outcome: 'not-counted', notCountedReason: 'quota', evidence: 'review:quota' });
+    const run = c.succeed({ ...SUCCESS, evidence });
+    assert.deepEqual([run.effort!.attempts.map((a) => [a.evidence, a.artifactKey !== undefined]), run.evidence.length, proofOf(c, run), JSON.stringify(c.fx.events(c.goalId)).includes('a.test.ts:3')], [[['review:failed', false], ['review:quota', false], [kept, proof !== undefined]], proof ? 1 : 0, proof, false]);
+  });
+  for (const evidence of ['review: ', `review:${'x'.repeat(4097)}`, `review:${PROOF}`]) await withCtx(() => atBuild('node dod.mjs 3'), (c) => {
+    const run = c.succeed({ ...SUCCESS, evidence }), a = firstOf(run);
+    assert.deepEqual([a.outcome, a.evidence, a.artifactKey, run.evidence, JSON.stringify(c.fx.events(c.goalId)).includes('a.test.ts:3')], ['fail', 'worker receipt: dod:1', undefined, [], false]);
+  });
+});
+it('T0-REVIEW-ATTEMPT-PROOF acceptance 2 - only the latest success or failure gives its proof, when it is a success with a clean loop DoD of the card command and exit on the candidate; a changed or missing file throws [R5] [R6] [R7] [R8]', async () => {
+  await withCtx(() => atBuild('node dod.mjs 0'), (c) => {
+    const run = c.succeed({ ...SUCCESS, evidence: `review:${PROOF}` }), ok = firstOf(run), file = () => path.join(c.fx.paths.evidence, run.evidence[0]!.path!);
+    const dod = (change: object) => [{ ...ok, loopDod: { ...ok.loopDod, ...change } }] as Attempt[];
+    const stale = [dod({ ran: false }), dod({ timedOut: true }), dod({ clean: false }), dod({ clean: undefined }), dod({ command: 'other' }), dod({ expectedExit: 1 }), dod({ exitCode: 1 }), [{ ...ok, outcome: 'fail' }], [ok, { ...ok, n: 2, artifactKey: 'no-proof' }], [ok, { ...ok, n: 2, outcome: 'fail', artifactKey: undefined }]] as Attempt[][];
+    assert.deepEqual([...stale.map((a) => proofOf(c, run, a)), proofOf(c, run, [ok], 'b'.repeat(40)), proofOf(c, run, [ok], HEAD, 'other'), proofOf(c, run, [ok, { ...ok, n: 2, outcome: 'not-counted', artifactKey: undefined }])], [...stale.map(() => undefined), undefined, undefined, PROOF]);
+    writeFileSync(file(), 'other');
+    assert.throws(() => proofOf(c, run), /does not hold the bytes/);
+    rmSync(file());
+    assert.throws(() => proofOf(c, run), /ENOENT/);
+  });
 });
