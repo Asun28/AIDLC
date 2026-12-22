@@ -12,6 +12,8 @@ const SRC = path.join(import.meta.dirname, '..', '..', 'src');
 const SOURCES = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')).map((f) => f.split(path.sep).join('/'));
 const source = (file: string) => readFileSync(path.join(SRC, file), 'utf8');
 const holds = (text: string) => detectQuotaHold(text).hold;
+/** The quota history that card T0-OPS-ARCHIVE-QUOTA moved out of docs/OPERATIONS.md, read when a test asks for it. */
+const archive = () => readFileSync(path.join(import.meta.dirname, '..', '..', 'docs', 'archive', 'operations-review-history.md'), 'utf8').replace(/\r\n/g, '\n');
 /** The `-z` literals in code, in any quote spelling (T0-PARSE-GUARD-FOLLOWUPS): a string or a template without substitutions, never a comment. */
 const zLiterals = (text: string): number => {
   let found = 0;
@@ -93,7 +95,8 @@ describe('detectQuotaHold: a numeric status first, else the word rule (T1-PARSE-
   test('docs/OPERATIONS.md states how the word rule reads a retry-after unit (T0-PARSE-GUARD-FOLLOWUPS) [R6]', () => {
     const operations = readFileSync(path.join(import.meta.dirname, '..', '..', 'docs', 'OPERATIONS.md'), 'utf8').replace(/\r\n/g, '\n');
     const sentence = 'The word rule reads the delay of a `retry after <n>` in the text with its unit as a whole word in any letter case (card T0-PARSE-GUARD-FOLLOWUPS): `ms`, `msec`, `msecs`, `millis`, `millisecond` and `milliseconds` are milliseconds, `m`, `min`, `mins`, `minute` and `minutes` are minutes, and a seconds word, no unit or any other word is seconds, so `retry after 30 milliseconds` waits 30 ms where it used to wait 30 minutes.';
-    assert.ok(operations.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
+    assert.ok(operations.includes(sentence.replace(' where it used to wait 30 minutes.', '.')), 'docs/OPERATIONS.md states the rule without its past clause');
+    assert.ok(archive().includes(sentence), `docs/archive/operations-review-history.md keeps: ${sentence}`);
   });
 });
 
@@ -217,7 +220,8 @@ describe('a billing state holds (T0-R2-BILLING-HOLD, issue #92)', () => {
   test('docs/OPERATIONS.md and the CHANGELOG Unreleased section state the billing hold [R3]', () => {
     const read = (...parts: string[]) => readFileSync(path.join(import.meta.dirname, '..', '..', ...parts), 'utf8').replace(/\r\n/g, '\n');
     const sentence = 'The word rule also holds on a billing state, `insufficient balance` and `payment required` in the spellings the separators split (card T0-R2-BILLING-HOLD): a reviewer whose account has no balance, such as the DeepSeek CLI answering `ERROR 402: ... Insufficient Balance`, is a quota hold with `via text: Insufficient Balance` in its reasons, so the R2 gate waits and spends neither a round nor the no-verdict retry, where the round used to be a `tool_error` no-verdict round (issue #92); a bare `402` and a status of 402 do not hold.';
-    assert.ok(read('docs', 'OPERATIONS.md').includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
+    assert.ok(read('docs', 'OPERATIONS.md').includes(sentence.replace('(card T0-R2-BILLING-HOLD)', '(card T0-R2-BILLING-HOLD, issue #92)').replace(', where the round used to be a `tool_error` no-verdict round (issue #92)', '')), 'docs/OPERATIONS.md states the rule without its past clause');
+    assert.ok(archive().includes(sentence), `docs/archive/operations-review-history.md keeps: ${sentence}`);
     const changelog = read('CHANGELOG.md');
     const unreleased = changelogSince010(changelog);
     const entry = '- Billing hold, card T0-R2-BILLING-HOLD (issue #92): the quota word rule holds on `insufficient balance` and `payment required`, so a reviewer whose account has no balance (the DeepSeek CLI answering `ERROR 402: ... Insufficient Balance`) is a quota hold that names the billing word and spends neither an R2 round nor the no-verdict retry; it used to be a `tool_error` no-verdict round.';
@@ -258,5 +262,8 @@ describe('the Claude CLI model-limit message holds (T0-CLI-LIMIT-HOLD, issue 385
     const sentence = ops.split('\n').find((line) => line.includes('`hit your <name> limit`'));
     assert.ok(sentence, 'docs/OPERATIONS.md names `hit your <name> limit`');
     assert.match(sentence, /issue 385/);
+    const old = "The word rule also holds on the phrase `hit your <name> limit`, with one to three words as the name, `limit` or `limits` at its end and no letter or digit joined to either end (card T0-CLI-LIMIT-HOLD): the Claude CLI at a model limit exits 1 with `You've hit your Fable limit · resets 1pm (Pacific/Auckland). ...` on stdout, and that review is a quota hold with `via text: hit your Fable limit` in its reasons, where it was a `tool_error` no-verdict review that spent the no-verdict retry (issue 385).";
+    assert.ok(sentence.includes(old.replace('(card T0-CLI-LIMIT-HOLD)', '(card T0-CLI-LIMIT-HOLD, issue 385)').replace(', where it was a `tool_error` no-verdict review that spent the no-verdict retry (issue 385).', '.')), 'docs/OPERATIONS.md states the rule without its past clause');
+    assert.ok(archive().includes(old), `docs/archive/operations-review-history.md keeps: ${old}`);
   });
 });
