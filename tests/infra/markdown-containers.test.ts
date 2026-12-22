@@ -50,3 +50,31 @@ test('T0-MARKDOWN-CONTAINER-PREFIX acceptance 3: a literal line that continues e
     ['a literal line that ends a quote opens an item', '> ~~~\n- x', [1], ['~~~', '!x']],
   ]);
 });
+
+test('T0-MARKDOWN-CONTAINER-LINEAR acceptance 1: at the edges of the line-end bounds, thematic breaks, blank lines and long lines read as before [R3]', () => {
+  check([
+    ['a thematic break after items of another mark', '- - * * *', [], ['* * *']],
+    ['up to three spaces before a thematic break, at the top level and after a quote marker', '   - - -\n>  * * *', [], ['   - - -', ' * * *']],
+    ['spaces after a thematic break', '* * *   ', [], ['* * *   ']],
+    ['a line of fewer spaces than the item width is blank', '- a\n \n  b', [], ['a', '', 'b']],
+    ['a line that ends in marks is not blank', '- a\n- -', [], ['a', '!']],
+    ['three million marks after text', `x${'-'.repeat(3_000_000)}`, [], [`x${'-'.repeat(3_000_000)}`]],
+  ]);
+});
+
+test('T0-MARKDOWN-CONTAINER-LINEAR acceptance 2: lines that open and continue 8,000 items take under six times as long as lines of the same length that open them anew [R1] [R2]', () => {
+  const n = 8000;
+  const docs = [['- '.repeat(n) + '* * *', '  '.repeat(n) + 'y', ' '.repeat(2 * n)], ['+ '.repeat(n) + '* * *', '+ '.repeat(n) + 'y', '+ '.repeat(n)]];
+  // The least of five rounds taken in turn leaves out a pause of a loaded machine; the ratio leaves out its speed (issue 1437).
+  const least = [Infinity, Infinity];
+  for (let round = 0; round < 5; round += 1) {
+    docs.forEach((lines, i) => {
+      const read = markdownContainers();
+      const start = performance.now();
+      const contents = lines.map((line) => read(line, false).content);
+      least[i] = Math.min(least[i]!, performance.now() - start);
+      assert.deepEqual(contents, ['* * *', 'y', '']);
+    });
+  }
+  assert.ok(least[0]! < 6 * least[1]!, `${least[0]} ms against ${least[1]} ms`);
+});
