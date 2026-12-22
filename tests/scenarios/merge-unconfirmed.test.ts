@@ -406,12 +406,14 @@ const read = (...parts: string[]) => readFileSync(path.join(root, ...parts), 'ut
 /** The sentences this card adds to docs/OPERATIONS.md. */
 const OPERATIONS_SENTENCES = [
   "A ship is `merged` only on its adapter's merge contract, the `[SAGA-DONE]` sentinel beside no failure marker, neither `[SAGA-FAIL]` nor a bracketed sentinel of the sentinel map (card T0-EXIT-ZERO-NOT-MERGED): an exit 0 without it is `merge-unconfirmed`, never a merge read from the words of the output, and a scaffold success, which prints no sentinel, is one.",
-  "Every exit-0 receipt that was read as merged before is now either `merged` or `merge-unconfirmed`, and every receipt that was read as a failure keeps its failure class (card T0-EXIT-ZERO-NOT-MERGED-3): `[SAGA-DONE]` beside a failure marker, a failure sentinel without `[SAGA-FAIL]`, and a merge word (MERGED, 合并, `merged_pr=`) beside `[SAGA-FAIL]` are all `merge-unconfirmed`, since the words only route a receipt to verification, while an exit 0 that reports `[SAGA-FAIL]` with no merge word or `[SAGA-DONE]` keeps its failure class, or stays `unclassified`.",
+  "On an exit 0 (card T0-EXIT-ZERO-NOT-MERGED-3), `[SAGA-DONE]` beside a failure marker, a failure sentinel without `[SAGA-FAIL]`, and a merge word (MERGED, 合并, `merged_pr=`) beside `[SAGA-FAIL]` are all `merge-unconfirmed`, since the words only route a receipt to verification, while an exit 0 that reports `[SAGA-FAIL]` with no merge word or `[SAGA-DONE]` keeps its failure class, or stays `unclassified`.",
   'The card machine reconciles a `merge-unconfirmed` ship from the PR the ship reported or its merge token names: a merge token whose tip is the candidate closes the card whatever gh answers, since it is the scaffold\'s merge contract, and otherwise, when gh answers, a PR MERGED at the candidate closes the card, and a PR OPEN, CLOSED or MERGED at another head stops it as `tool` with the operation failed (merge the PR by hand, then register a replacement card and resume the goal).',
   'gh answers only with a PR view whose number is the PR asked for, whose state is OPEN, MERGED or CLOSED and whose head is named; any other answer counts as none.',
   'A run with no candidate sha can neither verify nor refute the head gh reports, so a PR gh reads as MERGED leaves the operation `UNKNOWN` and the card waiting on `merge-verify`, naming the missing sha (card T0-EXIT-ZERO-NOT-MERGED-2).',
   'When gh does not answer, a stale token or none leaves the operation `UNKNOWN` while the card waits on `merge-verify` until the reconciliation grace ends. On the dry-run path, which merges nothing, a `merge-unconfirmed` ship is verified as a `merged` one is (card T0-EXIT-ZERO-NOT-MERGED-3).',
 ];
+/** The sentence the guide stated before card T0-OPS-ARCHIVE-REMAINDER-01 moved it to the loop history (issue 1342). */
+const ARCHIVED_SENTENCE = "Every exit-0 receipt that was read as merged before is now either `merged` or `merge-unconfirmed`, and every receipt that was read as a failure keeps its failure class (card T0-EXIT-ZERO-NOT-MERGED-3): `[SAGA-DONE]` beside a failure marker, a failure sentinel without `[SAGA-FAIL]`, and a merge word (MERGED, 合并, `merged_pr=`) beside `[SAGA-FAIL]` are all `merge-unconfirmed`, since the words only route a receipt to verification, while an exit 0 that reports `[SAGA-FAIL]` with no merge word or `[SAGA-DONE]` keeps its failure class, or stays `unclassified`.";
 /** The phrase this card adds to docs/ARCHITECTURE.md (the outcome to state map). */
 const ARCHITECTURE_PHRASE = "merge-unconfirmed -> CLOSE, STOP/tool or WAIT (a merge token at the candidate first, then gh's PR view; card T0-EXIT-ZERO-NOT-MERGED-3)";
 /** The CHANGELOG entry, one line under Unreleased. */
@@ -421,6 +423,7 @@ const CHANGELOG_ENTRY =
 test('T0-EXIT-ZERO-NOT-MERGED acceptance 5: docs/OPERATIONS.md, docs/ARCHITECTURE.md and CHANGELOG.md Unreleased state the rule [R4]', () => {
   const operations = read('docs', 'OPERATIONS.md');
   for (const sentence of OPERATIONS_SENTENCES) assert.ok(operations.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
+  assert.ok(read('docs', 'archive', 'operations-loop-history.md').includes(ARCHIVED_SENTENCE), 'docs/archive/operations-loop-history.md keeps the sentence');
   assert.ok(read('docs', 'ARCHITECTURE.md').includes(ARCHITECTURE_PHRASE), `docs/ARCHITECTURE.md states: ${ARCHITECTURE_PHRASE}`);
   const changelog = read('CHANGELOG.md');
   const unreleased = changelogSince010(changelog);
