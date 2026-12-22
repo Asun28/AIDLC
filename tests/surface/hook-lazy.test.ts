@@ -242,7 +242,9 @@ test('T0-HOOK-FAIL-CLOSED acceptance 2: with the goal store broken, a PreToolUse
   });
 });
 
-const HOOKS_PARAGRAPH = 'What a hook process loads (card T0-HOOK-LAZY-2): the guards load the router, the goal, lease and journal stores and the planning claims on first use (`src/hooks/lazy.ts`), so an event that reads no state loads none of them, and no yaml, which only the planning claims load. Every event still loads zod and checks `aidlc.config.json` with the schema the CLI uses, as before. Measured on Windows in two interleaved runs of 15: each hook event takes about 35 ms less (PreToolUse Bash 217 ms to 180 ms and 208 ms to 174 ms) and loads 109 to 113 modules instead of 189.';
+const HOOKS_PARAGRAPH = 'What a hook process loads (card T0-HOOK-LAZY-2): the guards load the router, the goal, lease and journal stores and the planning claims on first use (`src/hooks/lazy.ts`), so an event that reads no state loads none of them, and no yaml, which only the planning claims load. Every event still loads zod and checks `aidlc.config.json` with the schema the CLI uses, as before.';
+
+const MEASURED = 'Measured on Windows in two interleaved runs of 15: each hook event takes about 35 ms less (PreToolUse Bash 217 ms to 180 ms and 208 ms to 174 ms) and loads 109 to 113 modules instead of 189.';
 
 const ARCHITECTURE_SENTENCE = '`src/hooks/lazy.ts` loads the modules only some hook events need (the router, the goal, lease and journal stores, and the planning claims, which alone load yaml) on a guard\'s first use, through `require` with the extension of its own file (card T0-HOOK-LAZY-2).';
 
@@ -254,11 +256,12 @@ const SUPERSEDED = 'superseded_by: T0-HOOK-LAZY-2';
 const sentences = (paragraph: string): string[] => paragraph.split(/(?<=\.)\s+(?=[A-Z`])/);
 
 /** Whether each doc text this card adds is present whole: the Hooks paragraph right after the first, and each single text. */
-function docsHold(ops: string, architecture: string, changelog: string, predecessor: string): boolean {
+function docsHold(ops: string, architecture: string, changelog: string, predecessor: string, archive?: string): boolean {
   const at = ops.indexOf('\n## Hooks\n');
   const end = ops.indexOf('\n## Pre-review (R2)\n');
   if (!(at >= 0 && end > at)) return false;
   if (ops.slice(at + '\n## Hooks\n'.length, end).trim().split('\n\n')[1] !== HOOKS_PARAGRAPH) return false;
+  if (!(archive ?? read('docs/archive/operations-hook-history.md')).includes(MEASURED)) return false;
   if (!architecture.includes(ARCHITECTURE_SENTENCE)) return false;
   if (!predecessor.split('\n').includes(SUPERSEDED)) return false;
   const unreleased = changelogSince010(changelog);
@@ -270,6 +273,7 @@ test('T0-HOOK-LAZY-2 acceptance 5: the docs carry every sentence this card adds,
   assert.ok(docsHold(ops, architecture, changelog, predecessor), 'the doc texts this card adds are present whole');
   const removals: [string, () => boolean][] = [
     ...sentences(HOOKS_PARAGRAPH).map((s): [string, () => boolean] => [s, () => docsHold(ops.replace(s, ''), architecture, changelog, predecessor)]),
+    [MEASURED, () => docsHold(ops, architecture, changelog, predecessor, read('docs/archive/operations-hook-history.md').replace(MEASURED, ''))],
     [ARCHITECTURE_SENTENCE, () => docsHold(ops, architecture.replace(ARCHITECTURE_SENTENCE, ''), changelog, predecessor)],
     ...sentences(CHANGELOG_ENTRY).map((s): [string, () => boolean] => [s, () => docsHold(ops, architecture, changelog.replace(s, ''), predecessor)]),
     [SUPERSEDED, () => docsHold(ops, architecture, changelog, predecessor.replace(SUPERSEDED, ''))],
@@ -278,5 +282,5 @@ test('T0-HOOK-LAZY-2 acceptance 5: the docs carry every sentence this card adds,
   for (const [sentence, holds] of removals) assert.equal(holds(), false, `removing this text still passes: ${sentence}`);
 });
 
-// 3 Hooks paragraph sentences, the ARCHITECTURE sentence, 3 CHANGELOG sentences and the superseded_by line.
+// 2 Hooks paragraph sentences, the measured sentence of the hook history, the ARCHITECTURE sentence, 3 CHANGELOG sentences and the superseded_by line.
 const REMOVALS = 8;
