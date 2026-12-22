@@ -60,3 +60,39 @@ test('T0-OPS-ARCHIVE-QUOTA acceptance 2: before its first section the guide link
   const files = readdirSync(path.join(import.meta.dirname, '..', '..', 'docs', 'archive')).filter((f) => /^operations-[a-z]+-history\.md$/.test(f));
   assert.deepEqual(index.map((l) => /\(archive\/([^)]+)\)/.exec(l)![1]).sort(), files.sort(), 'one link to each history file, and only to files that exist');
 });
+
+// Card T0-OPS-ARCHIVE-VERIFY: the series ends with each row resolved, the final size, cited archive items and live anchors.
+const GAPS = ['Under `tsc` a hook could load a module emptied for its rewrite', 'a scan of 429 lease files cost 72 to 88 ms'];
+const archived = readdirSync(path.join(import.meta.dirname, '..', '..', 'docs', 'archive')).filter((f) => /^operations-[a-z]+-history\.md$/.test(f));
+
+test('T0-OPS-ARCHIVE-VERIFY acceptance 1: a Hooks keep row quotes each passage the extraction cards left to this card, and no row waits for a move [R1] [R2]', () => {
+  assert.deepEqual(GAPS.filter((g) => !rows.some(([cell, passages = '', d]) => cell === '| Hooks' && d === 'keep' && quoted(passages).includes(g))), [], 'a Hooks keep row quotes each gap');
+  assert.deepEqual(rows.filter(([, , d = '']) => !/^(keep|moved: [a-z]+)$/.test(d)).map(([, p]) => p), [], 'each row is keep or moved');
+});
+
+test('T0-OPS-ARCHIVE-VERIFY acceptance 2: the inventory records the final size of the guide and the change the archive cards made [R3]', () => {
+  assert.match(inventory, /^Final: `docs\/OPERATIONS\.md` at [0-9a-f]{8}, [\d,]+ bytes, [\d,]+ lines\. The archive cards changed it by [-+][\d,]+ bytes and [-+][\d,]+ lines; other cards made the rest of the change since the baseline\.$/m);
+});
+
+test('T0-OPS-ARCHIVE-VERIFY acceptance 3: each archive item follows a line that names a guide heading and a revision, and its text left the guide [R4] [R5]', () => {
+  const items = archived.flatMap((f) => {
+    let from: string | undefined;
+    return read(`docs/archive/${f}`).split('\n').flatMap((l) => {
+      if (l.startsWith('From section ')) from = /^From section "([^"]+)" of `docs\/OPERATIONS\.md` at [0-9a-f]{8}\b/.exec(l)?.[1];
+      return l.startsWith('- ') ? [{ f, l, from, text: /^- (?:[^"]*: )?"(.+)"$/.exec(l)?.[1] }] : [];
+    });
+  });
+  assert.ok(items.length > 0, 'the archive holds items');
+  for (const { f, l, from, text } of items) {
+    assert.ok(heads.some((h) => h.text === from), `${f}: no From section line names a guide heading before ${l.slice(0, 60)}`);
+    assert.ok(text !== undefined && !guide.join('\n').includes(text), `${f}: ${l.slice(0, 60)} left the guide`);
+  }
+});
+
+test('T0-OPS-ARCHIVE-VERIFY acceptance 4: each link of README.md and docs/ into the guide names its title or a heading [R6]', () => {
+  const anchors = [/^# (.+)$/.exec(guide[0]!)?.[1] ?? '', ...heads.map((h) => h.text)].map((h) => h.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-'));
+  const docs = ['README.md', ...readdirSync(path.join(import.meta.dirname, '..', '..', 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`), ...archived.map((f) => `docs/archive/${f}`)];
+  const links = docs.flatMap((f) => [...read(f).matchAll(f === 'docs/OPERATIONS.md' ? /\]\(#([^)]+)\)/g : /\]\((?:\.\.\/|docs\/)?OPERATIONS\.md#([^)]+)\)/g)].map((m) => `${f}#${m[1]}`));
+  assert.ok(links.some((l) => l.startsWith('README.md#')), 'README.md links sections of the guide');
+  assert.deepEqual(links.filter((l) => !anchors.includes(l.slice(l.indexOf('#') + 1))), []);
+});
