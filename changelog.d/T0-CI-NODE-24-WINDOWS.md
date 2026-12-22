@@ -1,0 +1,1 @@
+- T0-CI-NODE-24-WINDOWS: a push to main that runs the `ci` workflow also runs the typecheck, the suite and the build on Windows with Node 24. The job `check-windows-node24-shard` is not a required check.
