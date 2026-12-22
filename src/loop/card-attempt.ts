@@ -10,6 +10,8 @@ import { type CardRun, cardOwedEvent, type Card, type Goal, type OwedEvent } fro
 import { baselineEffort, implementerLadder } from '../core/roles.ts';
 import { resourceKeys } from '../coordination/lease.ts';
 import { OPEN_OPERATION_STATUSES } from '../coordination/reconcile.ts';
+import { lineKinds } from '../artifacts/run-records.ts';
+import { prSummaryBody } from '../delivery/github-ship.ts';
 import { mutantsMarkerPath } from '../review/mutants.ts';
 import { currentActor } from '../state/journal.ts';
 import { type AttemptArtifactId, writeAttemptArtifact } from '../state/attempt-artifacts.ts';
@@ -30,7 +32,7 @@ export function clearsPendingRepair(pending: CardRun['pendingRepair'], input: { 
 }
 
 /** Record an attempt outcome and, on success, the DoD/RED receipts. */
-export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: CardRun, input: { outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCountedReason?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string; checksGained?: string[]; checksLost?: string[]; artifacts?: Partial<Record<AttemptArtifactId['role'], string>> }): CardRun {
+export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: CardRun, input: { outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCountedReason?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string; checksGained?: string[]; checksLost?: string[]; artifacts?: Partial<Record<AttemptArtifactId['role'], string>>; prSummary?: string }): CardRun {
   const now = deps.clock();
   // The `--evidence "review:<proof>"` of a success is its review proof: a file, never inline evidence.
   if (input.outcome === 'success' && input.evidence?.startsWith('review:')) input = { ...input, evidence: undefined, artifacts: { ...input.artifacts, 'review-proof': input.evidence.slice(7) } };
@@ -57,6 +59,10 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
   if (gate) throw new Error(gate);
   // A success that lost checks contradicts itself: lost checks are a failed check, recorded as one.
   if (input.outcome === 'success' && input.checksLost?.length) throw new Error(`a successful attempt cannot report lost checks (${input.checksLost.join(', ')}); record the attempt as fail with the cause`);
+  // The PR summary is the public text of a success, checked whole as the ship checks a card's section, which a level 1 or 2 heading would end.
+  const summary = input.prSummary, unfit = summary === undefined ? undefined : input.outcome !== 'success' ? `the outcome is ${input.outcome}` : summary.split(/\r?\n/).map(lineKinds()).includes('heading') ? 'a level 1 or 2 heading outside a fence' : prSummaryBody(summary, card.id, false).reason;
+  if (unfit) throw new Error(`--pr-summary refused: ${unfit}; nothing was recorded`);
+  if (summary !== undefined) input = { ...input, artifacts: { ...input.artifacts, 'pr-summary': summary } };
   // A success on a tdd card binds the candidate and ends the episode; without a RED receipt the card could never ship, so
   // it is refused before anything is recorded and the caller records it again with the receipt. The receipt checked is the
   // one the save below records, and a blank one is none (card T0-RED-RECEIPT-NONBLANK).
@@ -122,6 +128,8 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
     // Each review gate finds its decisions by the candidate digest, so with a gate configured a success that binds no
     // candidate could never ship (card T0-SUCCESS-NO-CANDIDATE, issue 968): it is refused before the attempt is recorded.
     if (!candidate && (deps.config.preReview.command.length > 0 || deps.config.formalReview.command.length > 0)) throw new Error(`a successful attempt on card ${card.id} binds no candidate: the worktree ${run.worktree ?? '(none recorded)'} gave none and the run holds none, so no review decision could be found for it; no attempt was recorded. Record it again with --candidate-sha <sha> of the committed candidate, or from a worktree whose candidate the loop can read`);
+    // The PR summary binds only a commit the probe of this call read, clean since a dirty one is refused above, the commit its loop DoD record names.
+    if (summary !== undefined && !probed) throw new Error(`--pr-summary refused: no probe of this call read a clean commit in the worktree ${run.worktree ?? '(none recorded)'}; nothing was recorded`);
     // The DoD receipt is the session's own statement and has no default (card T0-DOD-RECEIPT-REQUIRED): after every refusal above, before the save.
     if (typeof input.dodReceipt !== 'string' || input.dodReceipt.trim() === '') throw new Error(`a successful attempt on card ${card.id} needs a DoD receipt: the attempt carries none or a blank one, and nothing was recorded; record it again with --dod-receipt "<command: exit code and counts>"`);
     // Every refusal has passed: the loop runs the DoD once and records what it gave on the attempt; the record rides on
