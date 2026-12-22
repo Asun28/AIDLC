@@ -841,10 +841,11 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--dod-receipt <text>', 'the DoD command, its exit code and counts (required on success)')
     .option('--red-receipt <text>')
     .option('--candidate-sha <sha>')
-    .action((cardId: string, o: { goal?: string; outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCounted?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string }) => {
+    .option('--pr-summary <text>', 'the nine ### sections of the PR summary, on a success whose probe reads a clean commit')
+    .action((cardId: string, o: { goal?: string; outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCounted?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string; prSummary?: string }) => {
       const c = ctx(g());
       const { goalRec, parsed, run } = cardCtx(c, cardId, o.goal);
-      const updated = runnerFor(c).recordAttempt(goalRec, parsed.card, run, { outcome: o.outcome, cause: o.cause, notCountedReason: o.notCounted, progress: o.progress, evidence: o.evidence, dodReceipt: o.dodReceipt, redReceipt: o.redReceipt, candidateSha: o.candidateSha });
+      const updated = runnerFor(c).recordAttempt(goalRec, parsed.card, run, { outcome: o.outcome, cause: o.cause, notCountedReason: o.notCounted, progress: o.progress, evidence: o.evidence, dodReceipt: o.dodReceipt, redReceipt: o.redReceipt, candidateSha: o.candidateSha, prSummary: o.prSummary });
       // A success the loop-run DoD refuted is stored as a failed attempt (card T1-DOD-GATE R6).
       const last = updated.effort?.attempts.at(-1);
       const refuted = o.outcome === 'success' && last?.outcome === 'fail' ? `fail: the loop-run DoD refuted the success (${last.cause})` : undefined;

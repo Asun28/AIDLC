@@ -393,7 +393,7 @@ it('T0-ATTEMPT-PR-SUMMARY acceptance 1 - a valid --pr-summary of a success on a 
   for (const summary of [SUMMARY, undefined]) {
     await withCtx(() => atBuild('node dod.mjs 0'), (c) => {
       const before = c.run();
-      for (const bad of [SUMMARY.replace('### Risk', '### Hazard'), `${SUMMARY}# Other\n`, ` ## Other\n${SUMMARY}`, `${SUMMARY}${'x'.repeat(6000)}`, `${SUMMARY}@a`, `${SUMMARY}\0`]) assert.throws(() => c.succeed({ ...SUCCESS, prSummary: bad }), /--pr-summary refused/);
+      for (const bad of ['', SUMMARY.replace('### Risk', '### Hazard'), `${SUMMARY}# Other\n`.replaceAll('\n', '\r\n'), ` ## Other\n${SUMMARY}`, `${SUMMARY}${'x'.repeat(6000)}`, `${SUMMARY}@a`, `${SUMMARY}\0`]) assert.throws(() => c.succeed({ ...SUCCESS, prSummary: bad }), /--pr-summary refused/);
       for (const failed of [{ outcome: 'fail', cause: 'red' }, { outcome: 'not-counted', notCountedReason: 'quota' }] as const) assert.throws(() => c.succeed({ ...failed, prSummary: SUMMARY }), /--pr-summary refused/);
       assert.deepEqual(c.run(), before);
       const run = c.succeed({ ...SUCCESS, prSummary: summary }), a = firstOf(run), finished = c.fx.events(c.goalId).find((e) => e.type === 'ATTEMPT_FINISHED')!;
