@@ -1,7 +1,7 @@
 ---
 id: T0-FM-COMMENT-CUT-QUOTE
 title: "`[CARD-FM-COMMENT-CUT]` reports a cut inside a quote, and `[CARD-DOD-QUOTED]` a quoted dod_command (issue 1450)"
-status: todo
+status: merged
 branch: T0-FM-COMMENT-CUT-QUOTE
 worktree: D:\wt\AIDLC\T0-FM-COMMENT-CUT-QUOTE
 allow_paths:
@@ -58,38 +58,3 @@ doc_sync: docs/OPERATIONS.md
 ## Decision
 A quoted `dod_command` blocks: cmd.exe fails on it, and the scaffold pwsh payload reads a single-quoted one as a string and exits 0.
 The backtick goes beyond the issue: merged cards lost text inside a code span this way.
-
-## PR summary
-### What
-`aidlc cards validate` now reports an annotation comment that cuts a value inside a quote or a code span. It also reports a quoted `dod_command`.
-### Why / Intent
-Issue 1450: a MyInspection `dod_command` lost its closing quote to a `   # note` comment, and its quoted fix ran as one string. Unquoting values in the readers was not chosen.
-### How / Behaviour
-`referenceCuts` also lists a cut whose kept text leaves a quote, an apostrophe or a backtick open. `parseCardText` adds the fix text and `[CARD-DOD-QUOTED]`, also when the schema check fails.
-### System impact
-CLI/API/state compatibility: two findings are new; they block a card still to run and warn on others. A survey of both repositories finds no new block.
-Performance and resource lifetime: one more regular expression a line; no process or file is added.
-Concurrency and locking: Not applicable: no lock changes.
-### Security
-Permissions and trust boundaries: Not applicable: no new path or grant.
-Untrusted input: card text, read with the same readers as before.
-Secrets and personal data: Not applicable: messages quote card text only.
-Dependency changes: none.
-### Tests and review
-Two tests in `tests/surface/card.test.ts` pin the cut, quoted, `[char]35` and template forms, and each span kind.
-Failure cases: 26 of 28 mutants fail a DoD test; the two survivors cannot change a finding.
-Evidence and verification limits: the DoD passed on Windows. The full suite and the build run in CI.
-### Risk
-Low. Only card validation changes.
-Failure and detection: a wrong finding shows in `aidlc cards validate` and `aidlc doctor`.
-Rollback and state recovery: revert the commit. It leaves no state.
-### Ownership
-Card T0-FM-COMMENT-CUT-QUOTE, issue 1450.
-### Docs
-`docs/OPERATIONS.md`, paragraph "Card front matter"; `changelog.d/T0-FM-COMMENT-CUT-QUOTE.md`.
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1-3 | RED 79a77304: both new tests fail, `+ []` against the expected finding; then every DoD test | pass |
-| 4, 5 | the diff | reviewer |
-| 6 | mutants M1-M28, each alone and restored | 26 killed; equivalent: M11, a looser fast-path guard only skips less; M28, a quoted key token opens and closes with one mark |
