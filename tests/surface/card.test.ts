@@ -471,6 +471,43 @@ describe('[CARD-FM-COMMENT-CUT] (T0-FM-COMMENT-CUT, issue 97)', () => {
     assert.deepEqual(cuts(r), []);
   });
 
+  // MyInspection T0-SELFTEST-GIT-DEADLINE (issue 1450): the dod_command a comment cut (cfb3d42a^), quoted (cfb3d42a) and with [char]35 (2bd93f04).
+  const SEL = 'pwsh -NoProfile -Command "if (-not (Select-String -LiteralPath scripts/selftest.ps1 -SimpleMatch -Quiet -Pattern ';
+  const TAIL = ` { Write-Host '[DOD-FAIL] the git hang of T37-CIGATE/DEADLINE does not outlast a 90 s deadline'; exit 1 }; if (-not (Select-String -LiteralPath scripts/selftest.ps1 -SimpleMatch -Quiet -Pattern 'T37-CIGATE/DEADLINE OK (')) { Write-Host '[DOD-FAIL] the T37-CIGATE/DEADLINE OK line prints no git times'; exit 1 }; exit 0" && pwsh -NoProfile -File scripts/selftest.ps1 -Only 1,7 && echo [DOD-PASS]`;
+  const CUT = `${SEL}'Start-Sleep -Seconds 180   ${H} outlasts the 90 s shared deadline'))${TAIL}`;
+  const found = (r: ReturnType<typeof parseCardText>) => ('error' in r ? r.findings : r.findings).filter((f) => f.sentinel === '[CARD-FM-COMMENT-CUT]' || f.sentinel === '[CARD-DOD-QUOTED]').map((f) => [f.sentinel, f.severity, f.message]);
+  const dod = (value: string, overrides: Partial<Record<string, string>> = {}, extra = '') => parseCardText(templateCard({ dod_command: value, ...overrides }, extra), 'D:/x/specs/tasks/T1-FOO.md');
+  const opened = (key: string, raw: string, kept: string) => message(key, raw, kept).replace(/; write the number.*$/, `, which leaves a quote or a code span open; write the hash sign with no blank before it (pwsh: [char]35)${key === 'dod_command' ? '' : ', or quote the value'}`);
+  const QUOTED = 'dod_command is one quoted string, and the loop runs it with its quotes; write it unquoted';
+
+  test('the GIT-DEADLINE dod_command blocks cut and quoted, and passes with [char]35, as does the template form (issue 1450) [R1] [R3] [R4] [R5] [R6]', () => {
+    const r = dod(CUT);
+    assert.ok(!('error' in r));
+    assert.equal(r.card.dod_command, `${SEL}'Start-Sleep -Seconds 180`, 'the reader keeps the text before the comment');
+    assert.deepEqual(found(r), [['[CARD-FM-COMMENT-CUT]', 'block', opened('dod_command', CUT, r.card.dod_command)]]);
+    assert.deepEqual(found(dod(CUT, { status: 'merged' })).map((f) => f[1]), ['warn'], 'merged');
+    for (const [key, r] of [['dod_command', dod(`npm test ${H}12`)], ...[`'dod_command'`, '"dod_command"'].map((k) => [k, dod('npm test', {}, `${k}: npm test ${H}12`)] as const)] as const) assert.deepEqual(found(r), [['[CARD-FM-COMMENT-CUT]', 'block', message(key, `npm test ${H}12`, 'npm test').replace(', or quote the value', '')]], `no quote advice for ${key}`);
+    assert.deepEqual(found(dod('"npm test"', { status: `todo' ${H} note` })), [['[CARD-FM-COMMENT-CUT]', 'block', opened('status', `todo' ${H} note`, "todo'")], ['[CARD-DOD-QUOTED]', 'block', QUOTED]], 'a schema failure keeps both findings');
+    const quoted = `'${CUT.replace(/'/g, "''")}'`;
+    assert.deepEqual(found(dod(quoted)), [['[CARD-DOD-QUOTED]', 'block', QUOTED]]);
+    assert.deepEqual(found(dod('"node -e \\"process.exit(1)\\""')), [['[CARD-DOD-QUOTED]', 'block', QUOTED]], 'an escaped double quote inside');
+    for (const r of [dod('"npm test"', { status: 'merged' }), dod('"npm test"', {}, 'superseded_by: T1-BAR')]) assert.deepEqual(found(r), [['[CARD-DOD-QUOTED]', 'warn', QUOTED]], 'merged or superseded');
+    const template = `uv run python -m pytest <tests> -q   ${H} the card's own tests and fast static checks; the full suite runs in CI; only tools CI already has, or that the card installs`;
+    for (const [value, ok] of [`${SEL}('Start-Sleep -Seconds 180   ' + [char]35 + ' outlasts the 90 s shared deadline')))${TAIL}`, template].map((v) => [v, dod(v)] as const)) assert.deepEqual(['error' in ok ? undefined : ok.card.dod_command, ok.findings.filter((f) => f.severity === 'block')], [value.split(`   ${H}`)[0], []], value);
+    for (const value of ['"C:/Program Files/nodejs/node.exe" --test x', `'a' && 'b'`, 'node -e "process.exit(0)"']) assert.deepEqual(found(dod(value)), [], value);
+  });
+
+  test('an annotation that leaves a quote, an apostrophe or a backtick open is reported; a mark inside another kind of span is text (issue 1450) [R1] [R2] [R3] [R7]', () => {
+    for (const item of [`2. the line "x ${H} y" stays. [dod arm 1]`, `2. the line 'x ${H} y' stays. [dod arm 1]`, `2. the line \`x ${H} y\` stays. [dod arm 1]`, `2. the "a\\"b" case. [dod arm 1]   ${H} no escape is read`]) {
+      assert.deepEqual(found(withItem(item)), [['[CARD-FM-COMMENT-CUT]', 'block', opened('acceptance item 2', item, item.slice(0, item.indexOf(` ${H}`)).trimEnd())]], item);
+    }
+    for (const item of [`2. the "it's" case. [dod arm 1]   ${H} a note`, `2. the \`"\` and \`'\` marks. [dod arm 1]   ${H} a note`, `2. the 'a "b' case. [dod arm 1]   ${H} a note`]) assert.deepEqual(found(withItem(item)), [], item);
+    const ref = `2. see "issue ${H}45" here. [dod arm 1]`;
+    assert.deepEqual(found(withItem(ref)), [['[CARD-FM-COMMENT-CUT]', 'block', message('acceptance item 2', ref, '2. see "issue')]]);
+    const flow = `[a"b]${H} note`;
+    assert.deepEqual(found(parseCardText(templateCard({ title: flow }), 'D:/x/specs/tasks/T1-FOO.md')), [['[CARD-FM-COMMENT-CUT]', 'block', opened('title', flow, '[a"b]')]], 'a comment right after a flow list');
+  });
+
   test('this repository loads with no blocking comment cut, and T0-PASS-REASONS-WORDING keeps its issue number [R3]', () => {
     const root = path.resolve(import.meta.dirname, '..', '..');
     const registry = loadCardRegistry(path.join(root, 'specs', 'tasks'));
