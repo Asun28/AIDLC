@@ -1,6 +1,7 @@
 // Card T0-RUN-RECORDS-MODULE: the run-record rule of card T0-RUN-RECORDS-STRIP, moved from scripts/strip-run-records.ts.
 // Pure: reads no file, clock, environment or state.
 import { scalar, splitFrontMatter } from './frontmatter.ts';
+import { markdownContainers } from './markdown-containers.ts';
 
 /** The body lines that start a removed section, trailing white space ignored. */
 const STARTS = new Set(['## Attempt evidence', '## PR summary']);
@@ -11,16 +12,19 @@ const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
 /** A reader of the lines of a Markdown text in order, each without its line end: `fence` in a fenced code block, fence lines included, `heading` for a level 1 or 2 heading outside one, else `text` (card T0-PR-SUMMARY-FENCES). */
 export function lineKinds(): (bare: string) => 'fence' | 'heading' | 'text' {
+  // Each line is read after the prefixes of its list items and block quotes; a fence ends with its container (issue 1418).
+  const containers = markdownContainers();
   let fence: string | undefined;
   return (bare) => {
-    if (fence !== undefined) {
-      const close = FENCE_CLOSE.exec(bare)?.[1];
+    const { content, continued } = containers(bare, fence !== undefined);
+    if (fence !== undefined && continued) {
+      const close = FENCE_CLOSE.exec(content)?.[1];
       if (close !== undefined && close[0] === fence[0] && close.length >= fence.length) fence = undefined;
       return 'fence';
     }
-    const open = FENCE_OPEN.exec(bare);
-    if (open && !(open[1]![0] === '`' && open[2]!.includes('`'))) fence = open[1];
-    return fence !== undefined ? 'fence' : HEADING.test(bare) ? 'heading' : 'text';
+    const open = FENCE_OPEN.exec(content);
+    fence = open && !(open[1]![0] === '`' && open[2]!.includes('`')) ? open[1] : undefined;
+    return fence !== undefined ? 'fence' : HEADING.test(content) ? 'heading' : 'text';
   };
 }
 
