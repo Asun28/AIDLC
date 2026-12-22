@@ -78,8 +78,9 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 3: each archive item follows a line that 
   const items = archived.flatMap((f) => {
     let from: string | undefined;
     return read(`docs/archive/${f}`).split('\n').flatMap((l) => {
-      if (l.startsWith('From section ')) from = /^From section "([^"]+)" of `docs\/OPERATIONS\.md` at [0-9a-f]{8}\b/.exec(l)?.[1];
-      return l.startsWith('- ') ? [{ f, l, from, text: /^- (?:[^"]*: )?"(.+)"$/.exec(l)?.[1] }] : [];
+      const item = /^\s*[-*+] /.test(l);
+      if (!item && l.trim() !== '') from = /^From section "([^"]+)" of `docs\/OPERATIONS\.md` at [0-9a-f]{8}\b/.exec(l)?.[1];
+      return item ? [{ f, l, from, text: /^- (?:[^"]*: )?"(.+)"$/.exec(l)?.[1] }] : [];
     });
   });
   assert.ok(items.length > 0, 'the archive holds items');
@@ -92,7 +93,7 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 3: each archive item follows a line that 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 4: each link of README.md and docs/ into the guide names its title or a heading [R6]', () => {
   const anchors = [/^# (.+)$/.exec(guide[0]!)?.[1] ?? '', ...heads.map((h) => h.text)].map((h) => h.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-'));
   const docs = ['README.md', ...readdirSync(path.join(import.meta.dirname, '..', '..', 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`), ...archived.map((f) => `docs/archive/${f}`)];
-  const links = docs.flatMap((f) => [...read(f).matchAll(f === 'docs/OPERATIONS.md' ? /\]\((?:(?:\.\.\/|docs\/)?OPERATIONS\.md)?#([^)]+)\)/g : /\]\((?:\.\.\/|docs\/)?OPERATIONS\.md#([^)]+)\)/g)].map((m) => `${f}#${m[1]}`));
+  const links = docs.flatMap((f) => [...read(f).matchAll(f === 'docs/OPERATIONS.md' ? /\]\((?:(?:[^():\s#]*\/)?OPERATIONS\.md)?#([^)]*)\)/g : /\]\((?:[^():\s#]*\/)?OPERATIONS\.md#([^)]*)\)/g)].map((m) => `${f}#${m[1]}`));
   assert.ok(links.some((l) => l.startsWith('README.md#')), 'README.md links sections of the guide');
   assert.deepEqual(links.filter((l) => !anchors.includes(l.slice(l.indexOf('#') + 1))), []);
 });
