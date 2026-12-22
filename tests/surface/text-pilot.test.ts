@@ -9,6 +9,7 @@ import { parseCardText } from '../../src/artifacts/card.ts';
 import { scriptedRunner, type ExecOptions, type ExecReceipt, type SyncRunner } from '../../src/probes/exec.ts';
 import * as pilot from '../../eval/text-ablation/scripts/pilot.ts';
 import { boundaryCommand } from '../../eval/text-ablation/scripts/pilot-boundary.ts';
+import { discover, readTree } from '../../eval/text-ablation/scripts/inventory.ts';
 import { git, tmpDir } from '../infra/helpers.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
@@ -474,6 +475,25 @@ test('T1-TEXT-PILOT-HARNESS acceptance 4: exposure gives each path one of five s
   const none = pilot.exposure(tmpDir('pilot-exp-'), { 'CLAUDE.md': 1 }).paths[0]!;
   assert.deepEqual([none.state, none.refs], ['unknown', ['transcript.jsonl missing', 'work/instructions.jsonl missing']]);
   assert.match(none.note, /no agent invocation record; no hook output record/);
+});
+
+test('T0-PILOT-TASK-EXPOSURE acceptance 1: in snapshots A and C the manifest adds the task card once with its snapshot line count, so exposure reports its whole Read, partial Read and missing transcript [R1] [R2] [R3]', () => {
+  const { repo, task, base } = fixtureRepo();
+  const [TASK, n] = ['specs/tasks/T0-PILOT-TASK.md', prereg.card.replace(/\n$/, '').split('\n').length];
+  const read = (limit?: number, to = n) => { const run = tmpDir('pilot-exp-'); write(run, { 'transcript.jsonl': [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: `/work/repo/${TASK}`, limit } }] } }, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'r1', content: Array.from({ length: to }, (_, i) => `${String(i + 1).padStart(6)}\u2192line`).join('\n') }] } }].map((l) => JSON.stringify(l)).join('\n') + '\n' }); return run; };
+  const rows = (run: string, m: Record<string, number | undefined>) => pilot.exposure(run, m).paths.filter((r) => r.path === TASK).map((r) => `${r.state} ${r.refs.join(' ')}`);
+  for (const c of ['A', 'C'] as const) {
+    const out = path.join(tmpDir('pilot-run-'), c);
+    pilot.snapshot({ root: repo, prereg: { ...prereg, base, taskCommit: task, edits: EDITS }, condition: c, out, fixtures });
+    const [m, none] = [pilot.exposureManifest(repo, base, out, git(out, ['rev-parse', 'HEAD'])), pilot.exposureManifest(repo, base, out, undefined)];
+    const { [TASK]: count, ...rest } = m;
+    assert.deepEqual([count, Object.keys(rest), rows(read(), m), rows(read(3, 3), m), rows(tmpDir('pilot-exp-'), m), TASK in none, rows(read(3, 3), none)], [
+      n, discover(readTree(repo, base)).map((r) => r.file), ['whole transcript.jsonl:2'], ['excerpt transcript.jsonl:2'], ['unknown transcript.jsonl missing work/instructions.jsonl missing'],
+      true, ['unknown transcript.jsonl:2 transcript.jsonl:1-2 work/instructions.jsonl missing'],
+    ], `snapshot ${c}`);
+    const noCommit = [git(out, ['rev-parse', 'HEAD^{tree}']), 'f'.repeat(40)].map((b) => pilot.exposureManifest(repo, base, out, b));
+    assert.deepEqual([...noCommit, pilot.exposureManifest(repo, base, repo, base)].map((x) => [TASK in x, x[TASK]]), [[true, undefined], [true, undefined], [true, undefined]], `no commit or no card ${c}`);
+  }
 });
 
 const HEADER = 'run,condition,usable,contamination,measurements,probes,typecheck,scope,dod,order';
