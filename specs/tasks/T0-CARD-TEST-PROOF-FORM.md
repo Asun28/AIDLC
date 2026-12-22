@@ -90,3 +90,36 @@ not ok 16 - acceptance paths and named test proofs are facts while opening verbs
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1404/`, on origin/main 63370c6e plus the prototypes of issues 1370, 1371, 1381, 1386, 1382, 1387 and 1388: `proto.diff`, `proto-1404.diff`, `numstat.txt`, `red.txt`, `green.txt`, `dod.txt`, `mutants.txt`, `sweep-run.txt`, `validate.txt` and the Codex rounds.
 The issue 1389 rounds and the earlier evidence are in `_local/orch-2026-12-19/issue-1389/`.
+
+## PR summary
+### What
+Both card templates and both planner copies show a test-backed acceptance item as one numbered line that names a stable test. `[CARD-ACC-VERB]` no longer warns on an item that starts with a path, or with a file, ` :: ` and a test name.
+### Why / Intent
+Issues 1389 and 1404. Cards stated each behaviour twice, and the reader warned on items such as `1. test/foo.test.ts :: accepts input`.
+### How / Behaviour
+The templates move a live `requirements:` block above `acceptance:` and show the two item forms. One negative lookahead in the `[CARD-ACC-VERB]` regex exempts a token with `/` or `\`, or one followed by ` :: ` and a name.
+### System impact
+Only new cards drafted from the templates change. Historical cards are not rewritten. The warning stays a warning.
+### Security
+No change to input handling, secrets or permissions.
+### Tests and review
+New tests in `templates.test.ts` and `card.test.ts`. Mutants M1 to M12, the four reader mutants of acceptance 11 and six guard mutants each fail them. R3 reviews the diff.
+### Risk
+Low. A doc and template change plus one regex condition.
+### Ownership
+The aidlc maintainers own the templates and the card reader.
+### Docs
+None needed: no passage of `docs/` or `README.md` describes the item form or `[CARD-ACC-VERB]`.
+
+## Attempt evidence
+| # | Proof | Result |
+|---|---|---|
+| 1 | `templates.test.ts` :: T0-CARD-TEST-PROOF-FORM: the card templates and planner copies show the one-line test proof | pass |
+| 2, 3, 5, 9 | reviewer-verified against the diff; `changelog-fragments.test.ts` | pass; for R3 |
+| 4 | DoD: typecheck with `check:tree` (481 pass, 0 fail) and the six DoD files (188 pass, 0 fail) | pass |
+| 6 | RED on 4d073c16: `not ok 17 - T0-CARD-TEST-PROOF-FORM: the card templates and planner copies show the one-line test proof`, first error line `specs/tasks/_TEMPLATE.md: 1. <one fact that means done, naming the assertion that covers it>. [dod arm 1]` | fails at the template assertion |
+| 7 | M1 to M12, each alone | 12 of 12 fail the new test |
+| 8 | `card.test.ts` :: acceptance paths and named test proofs are facts while opening verbs warn | pass |
+| 10 | RED on 4d073c16: `not ok 16 - acceptance paths and named test proofs are facts while opening verbs warn`, first error line `1. test/foo.test.ts :: accepts input [dod arm 1]` | fails as stated |
+| 11 | old condition, no directory exemption, no named-proof exemption, no warning on `1. test that X` | 4 of 4 fail acceptance 8 |
+| sweep | guards loosened: `\S*` to a separator right after the verb; `\s+::` to `\s*::` (`1. test:: accepts input`); `\s+\S` dropped or `\s*` (`1. test.ts ::accepts input`, `1. test.ts ::`); `\S*` to `.*` (`1. test that X :: accepts input`); `[\\/]` to `[/]` (`1. test\foo.test.ts passes`) | 6 of 6 fail acceptance 8 |
