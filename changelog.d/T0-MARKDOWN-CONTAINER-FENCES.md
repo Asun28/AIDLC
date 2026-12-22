@@ -1,0 +1,1 @@
+- T0-MARKDOWN-CONTAINER-FENCES: the fence and heading reader of the run records, the pull request text and the draft advisory reads list items and block quotes, so a fence in one hides its headings and a heading in one ends a section; the card sentence report drops fenced code in them (issues 1418 and 1434).

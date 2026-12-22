@@ -428,3 +428,13 @@ describe('T0-PR-SUMMARY-REUSED: the text of an open pull request the ship uses a
     }
   });
 });
+
+describe('T0-MARKDOWN-CONTAINER-FENCES: prBody', () => {
+  test('acceptance 4: a fenced sample in a list item or block quote stays whole, and a heading in one ends the summary [R1] [R2] [R5]', () => {
+    for (const sample of [['- ```sh', '  ## not a boundary', '  ```'], ['> ~~~', '> ## not a boundary', '> ~~~']]) {
+      const lines = swap('### Risk', [...sample, '### Risk']);
+      assert.deepEqual(prBody(card(lines), 'T1-A', true), { body: `${lines.join('\n')}\n\n---\n${PASS}` }, sample[0]);
+    }
+    assert.deepEqual(prBody(card(LINES, ['- ## Notes', 'INTERNAL']), 'T1-A', true), { body: `${SUMMARY}\n\n---\n${PASS}` }, 'a heading in a list item');
+  });
+});

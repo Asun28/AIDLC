@@ -13,7 +13,6 @@ const ROOTS: Record<string, string[]> = { 'src/cli/main.ts': ['main'], 'src/hook
 /** The exported values that only tests import, with what the tests do with them [R3]. */
 const TEST_ONLY: Group[] = [
   { module: 'src/artifacts/lessons.ts', reason: 'the lesson tests match lines with these patterns and call these helpers; a namespace import reaches the names they do not read', names: ['LESSON_KINDS', 'LESSON_LINE', 'LESSON_TEXT', 'lessonProblem', 'RETIRED_LINE', 'lessonRetirements', 'retiredPath', 'appendRetirement', 'REVIEW_LESSONS_MAX_BYTES', 'lessonTerms'] },
-  { module: 'src/artifacts/markdown-containers.ts', reason: 'the container tests read Markdown lines with it until the fence card of issue 1418 reads it in lineKinds', names: ['markdownContainers'] },
   { module: 'src/cli/main.ts', reason: 'the CLI tests call these helpers in process instead of through a child CLI', names: ['resolvePathArg', 'adoptMergeReport', 'watchLoop', 'providerFor', 'runProviderFor', 'preReviewSummaryText', 'findingLine', 'Goal'] },
   { module: 'src/core/review-effort.ts', reason: 'the review-effort tests call these functions with fixture diffs', names: ['selectReviewEffort', 'countDiffLines'] },
   { module: 'src/delivery/web-devtools-checks.ts', reason: 'the web-devtools tests compare this list with the option names of the card', names: ['LAUNCH_OPTIONS'] },

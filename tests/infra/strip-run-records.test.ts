@@ -189,6 +189,17 @@ test('acceptance 6: a refusal prints one line on standard error, nothing on stan
   assert.equal(fx.run('--write').status, 0);
 });
 
+test('T0-MARKDOWN-CONTAINER-FENCES acceptance 3: a fence in a list item or block quote starts and ends no section and ends with its container; a heading in one ends a section [R1] [R2] [R3] [R5]', async () => {
+  await check([
+    ['a fence in a list item ends no section', `${M}## PR summary\n- ~~~md\n  ## Closure\n  ~~~\np\n## Closure\nc\n`, CLOSURE],
+    ['a fence in a block quote ends no section', `${M}## PR summary\n> ~~~md\n> ## Closure\n> ~~~\np\n## Closure\nc\n`, CLOSURE],
+    ['a fence in the parent item after the child ends', `${M}## PR summary\n1. a\n   1. b\n\n    ~~~\n   ## Closure\n   ~~~\np\n## Closure\nc\n`, CLOSURE],
+    ['the closing line of a fence in a list item opens no fence', `${M}k\n- ~~~\n  x\n  ~~~\n## PR summary\np\n`, `${M}k\n- ~~~\n  x\n  ~~~\n`],
+    ['a fence ends with its list item', `${M}k\n- ~~~\n  x\n## PR summary\np\n`, `${M}k\n- ~~~\n  x\n`],
+    ['a heading in a list item or a block quote ends a section', `${M}## PR summary\np\n- ## Closure\nc\n## Attempt evidence\na\n> # Note\nn\n`, `${M}- ## Closure\nc\n> # Note\nn\n`],
+  ]);
+});
+
 test('T0-RUN-RECORDS-MODULE acceptance 1: the script exports the function of src/artifacts/run-records.ts and holds no copy of it [R1] [R2]', async () => {
   const moved = ((await import(pathToFileURL(path.join(ROOT, 'src', 'artifacts', 'run-records.ts')).href)) as { stripRunRecords: unknown }).stripRunRecords;
   assert.equal(await load(), moved);
