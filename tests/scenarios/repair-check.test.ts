@@ -16,7 +16,9 @@ const REPAIR_CHECK = 'Before adding code, check whether removing the code the fi
 const RETIRED = 'List in the attempt evidence';
 
 /** Card T0-REPAIR-FORMS R3: the Repair check paragraph and the CHANGELOG entry, as exact text. */
-const OPS_PARAGRAPH = `Repair check (card T0-REPAIR-CHECK). The \`build\` directive of a formal repair carries one more instruction, after the repair text and before the defect class list: \`${REPAIR_CHECK}\` It is directive text, so it reaches whoever makes the repair, the main thread or an implementer. It changes no effort level, attempt count or persisted record, no gate reads it, and the pre-review (R2) repair directive does not carry it. Card T0-REPAIR-FORMS-RETIRE removed a third sentence, from card T0-REPAIR-FORMS, that asked for each input form and failure path of the repair hunks with its test; the recount and the decision are section 2 of \`docs/reliability/rule-retirement.md\`.`;
+const OPS_PARAGRAPH = `Repair check (card T0-REPAIR-CHECK). The \`build\` directive of a formal repair carries one more instruction, after the repair text and before the defect class list: \`${REPAIR_CHECK}\` It is directive text, so it reaches whoever makes the repair, the main thread or an implementer. It changes no effort level, attempt count or persisted record, no gate reads it, and the pre-review (R2) repair directive does not carry it.`;
+/** The sentence card T0-OPS-ARCHIVE-REMAINDER-02 moved from the paragraph to docs/archive/operations-review-history.md (issue 1342). */
+const RETIREMENT = 'Card T0-REPAIR-FORMS-RETIRE removed a third sentence, from card T0-REPAIR-FORMS, that asked for each input form and failure path of the repair hunks with its test; the recount and the decision are section 2 of `docs/reliability/rule-retirement.md`.';
 const CHANGELOG_ENTRY = '- T0-REPAIR-FORMS: the repair check of a formal repair\'s `build` directive ends with one more sentence, asking the repairer to list in the attempt evidence each input form and failure path the repair hunks handle, each with the test that covers it; on the records of 2026-11-10, 40 of 61 findings R3 raised at decision 2 or later since 2026-10-23 were a new defect class inside the changes since the previous decision. No gate reads the text.';
 
 const CLASS_TEXT = " Defect classes of this block: journal-before-save (F1 at src/t0-rc.ts:3). Fix every site of each class inside the card's allow_paths, not only the cited lines; leave a site outside allow_paths unchanged and dispute a re-raise that cites one.";
@@ -90,6 +92,7 @@ test('T0-REPAIR-FORMS acceptance 3: docs/OPERATIONS.md holds the Repair check pa
   const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(read('docs/OPERATIONS.md').split('\n').includes(OPS_PARAGRAPH), `docs/OPERATIONS.md holds: ${OPS_PARAGRAPH}`);
   assert.ok(!read('docs/OPERATIONS.md').includes(RETIRED), 'docs/OPERATIONS.md drops the retired sentence');
+  assert.ok(read('docs/archive/operations-review-history.md').includes(RETIREMENT), 'docs/archive/operations-review-history.md keeps the retirement sentence');
   const changelog = read('CHANGELOG.md');
   const unreleased = changelogSince010(changelog);
   assert.ok(unreleased.includes(CHANGELOG_ENTRY), `CHANGELOG.md Unreleased states: ${CHANGELOG_ENTRY}`);
