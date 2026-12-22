@@ -20,3 +20,13 @@ From section "Pre-review (R2)" of `docs/OPERATIONS.md` at 0caf0da5, each passage
 From section "Findings and dispositions" of `docs/OPERATIONS.md` at 0caf0da5, each passage as the guide stated it, after the card that added it.
 
 - Card T0-REPAIR-FORMS-RETIRE: "Card T0-REPAIR-FORMS-RETIRE removed a third sentence, from card T0-REPAIR-FORMS, that asked for each input form and failure path of the repair hunks with its test; the recount and the decision are section 2 of `docs/reliability/rule-retirement.md`."
+
+From section "Formal review (R3) as a command" of `docs/OPERATIONS.md` at d955ffa7, each passage as the guide stated it, after the card that added it.
+
+- Card T0-R2-PASS-NOTES, issue 82: "The R2 edge-cases angle twice returned a pass that wrote each note in both places, on one line of about 1,800 characters that ended one closing brace short, so the document did not parse and the round had no verdict (issue #82)."
+- Card T0-R3-SECOND-PASS-ROOM: "Between 2026-10-22 and 2026-11-11, 7 second passes ran after a first pass at decision 3: 4 passed and 3 blocked, and each of the 3 stopped its card (T0-CARD-LEASE-HEARTBEAT, T1-OUTCOME-USAGE, T1-OUTCOME-GITHUB)."
+- Card T1-R3-SECOND-PASS: "The replay of 2026-11-07, codex on 30 confirmed cases, found 9 to 10 of 20 known defects with one pass and 13 to 14 with two, and blocked 1 of 10 clean cases with one pass and 2 with two."
+
+From section "Reviewer bench" of `docs/OPERATIONS.md` at d955ffa7, each passage as the guide stated it, after the card that added it.
+
+- Card T1-REVIEW-BENCH-EXPORT-3: "With `--clean` the export drafts no bug case and one clean case per card run whose first R3 invocation with outcome `pass` or `block` passed and records a `candidateSha`, over the runs of `--card`, or over every card run of the selected goals when `--card` is left out; at 597e9a2 that selects 49 of 157 card runs, so `--clean` over every goal drafts 47 and skips the 2 that record no `candidateSha`."

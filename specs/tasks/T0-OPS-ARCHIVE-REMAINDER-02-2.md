@@ -122,3 +122,56 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tes
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/card7/`, on c5f4aac5 plus the prototypes of cards 1 to 6 and of card T0-OPS-ARCHIVE-REMAINDER-02: `red-2.txt` (`red-2-tests.diff` is the RED change), `green-2.txt`, `dod-2.txt`, `mutants-2.txt` (run by `mutants7.mjs`), `proto-2.diff`, `numstat-2.txt`, `size.txt`, `held.txt` (by card 6 `held6.mjs`), `readers.txt`, `readers-run.txt`, `windows-2.txt`, `line-readers-2.txt`, `impact-2.txt`, `validate-2.txt`, `sweep7-base.txt` and `sweep7-strong.txt` (by `sweep7.mjs`), and the Codex rounds `prompt-1.md`, `answer-1.txt`, `prompt-2.md` and `answer-2.txt` (AGREE on both cards in each round, no required change).
+
+## PR summary
+### What
+Two sections of the operations guide lose their history. The review history file keeps the four texts as the guide stated them.
+### Why / Intent
+Issue 1342 moves history out of `docs/OPERATIONS.md`, so that a reader of the guide gets current rules only. This card moves the last review passages. No inventory row is left to move.
+### How / Behaviour
+Three sentences and one clause leave three paragraphs. The inventory marks their three rows `moved: review`. The archive index does not change.
+### System impact
+Documentation and two documentation tests change. No file under `src/` changes.
+CLI/API/state compatibility: Not applicable: no command, option, key or record changes.
+Performance and resource lifetime: Not applicable: no runtime code changes.
+Concurrency and locking: Not applicable: no runtime code changes.
+### Security
+Permissions and trust boundaries: Not applicable: no code path changes.
+Untrusted input: Not applicable: no input is added.
+Secrets and personal data: Not applicable: the moved text holds none.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+Two tests now check the guide for the shorter text and the archive for the moved text.
+Failure cases: 15 mutants of the guide, the archive and the inventory each fail a test.
+Evidence and verification limits: the card's DoD command exits 0 on Windows. The full suite was not run locally; CI runs it.
+### Risk
+Low. The guide keeps every current rule of the three paragraphs.
+Failure and detection: a lost or changed archive text fails the inventory test or the test that reads it.
+Rollback and state recovery: revert the merge commit. The change leaves no state.
+### Ownership
+Card T0-OPS-ARCHIVE-REMAINDER-02-2, goal g-20261222182420-ca4914, issue 1342.
+### Docs
+`docs/OPERATIONS.md`, `docs/archive/operations-inventory.md` and `docs/archive/operations-review-history.md`.
+
+## Attempt evidence
+RED 2f0e2d0d, the two test files only (complete TAP: `_local/lanes/T0-OPS-ARCHIVE-REMAINDER-02-2/red.tap`):
+- `not ok 4 - docs/OPERATIONS.md and the CHANGELOG Unreleased section state the two prompt lines and the unchanged reader [R3]`: `` error: 'docs/archive/operations-review-history.md keeps the incident (issue 1342)' ``
+- `not ok 88 - T1-REVIEW-BENCH acceptance 9: the docs carry the reviewer bench whole, and removing any sentence of it fails [R11] [R12]`: `` error: 'the doc texts this card adds are present whole' ``
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3, 4, 9 | DoD: typecheck and the four test files | exit 0; check:tree 481 pass; 133 tests, 133 pass, 0 fail |
+| 5 | RED lines above | fail at the named assertions, after module load |
+| 6 | `mutants7.mjs <worktree> 2` on the candidate text | M1 to M15 each fail the tests the Mutants table names |
+| 7 | sizes and held texts below | pass |
+| 8 | Reviewer reads the diff | for R3 |
+
+Item 7: `wc -c -l docs/OPERATIONS.md` (lines, bytes): base d955ffa7 `1183 542828`; candidate `1183 542068`. `held6.mjs <worktree> review` on the candidate text, for the new part:
+- From section "Formal review (R3) as a command" at d955ffa7: 542828 bytes
+- Card T0-R2-PASS-NOTES, issue 82: held at d955ffa7: true; in the candidate guide: false; 228 chars
+- Card T0-R3-SECOND-PASS-ROOM: held at d955ffa7: true; in the candidate guide: false; 211 chars
+- Card T1-R3-SECOND-PASS: held at d955ffa7: true; in the candidate guide: false; 187 chars
+- From section "Reviewer bench" at d955ffa7: 542828 bytes
+- Card T1-REVIEW-BENCH-EXPORT-3: held at d955ffa7: true; in the candidate guide: false; 400 chars
+
+Guard sweep: the card adds no code guard. Mutants M1 to M15 loosen each archived text and row, and each fails its test.

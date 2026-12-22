@@ -90,11 +90,12 @@ describe('a pass with notes and the verdict line balance (T0-R2-PASS-NOTES, issu
     const read = (...parts: string[]) => readFileSync(path.join(root, ...parts), 'utf8').replace(/\r\n/g, '\n');
     const opsSentences = [
       'Every review prompt also says that a pass that carries notes lists each note once, in the top-level `reasons`, with the `reasons` of both axes empty, and asks the reviewer to check, before it sends the verdict line, that the line is one complete JSON document (card T0-R2-PASS-NOTES).',
-      'The R2 edge-cases angle twice returned a pass that wrote each note in both places, on one line of about 1,800 characters that ended one closing brace short, so the document did not parse and the round had no verdict (issue #82).',
       'The `deepseek` command has no JSON output mode that would hold R2 to the verdict schema, so the rule is in the prompt; the reader is unchanged and never repairs a document one brace short, which still leaves no verdict.',
     ];
     const operations = read('docs', 'OPERATIONS.md');
     for (const sentence of opsSentences) assert.ok(operations.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
+    const incident = 'The R2 edge-cases angle twice returned a pass that wrote each note in both places, on one line of about 1,800 characters that ended one closing brace short, so the document did not parse and the round had no verdict (issue #82).';
+    assert.ok(read('docs', 'archive', 'operations-review-history.md').includes(incident), 'docs/archive/operations-review-history.md keeps the incident (issue 1342)');
     const changelog = read('CHANGELOG.md');
     const unreleased = changelogSince010(changelog);
     const entry = '- R2 pass notes, card T0-R2-PASS-NOTES (issue #82): every review prompt says that a pass that carries notes lists each note once, in the top-level `reasons`, with the `reasons` of both axes empty, and asks the reviewer to check that the verdict line is one complete JSON document before sending it; the `deepseek` command has no JSON output mode, and the reader still leaves no verdict for a document one brace short and never repairs it.';
