@@ -1,0 +1,1 @@
+- T0-STE-TARGET-SCOPE: the STE sentence targets of both CLAUDE.md copies apply to new PR text, docs and changelog entries, not cards or chat; cards keep the 40-word EARS target.
