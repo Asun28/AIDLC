@@ -437,10 +437,7 @@ export function findingIdentities(deps: ReviewCommonDeps, checkout: string, cand
   return identities;
 }
 
-/**
- * The review proof of the latest success or failure, only when it is a success whose loop DoD ran the card's command clean on
- * this candidate and exited with dod_exit; a not-counted attempt is skipped, an older one is never read, a missing or changed file throws.
- */
+/** The review proof of the latest success or failure, only for a success whose loop DoD passed clean on this candidate; a missing or changed file throws. */
 export function attemptProof(evidenceDir: string, goalId: string, card: Card, run: CardRun, candidateSha: string, candidateDigest: string): string | undefined {
   const a = run.effort?.attempts.findLast((x) => x.outcome === 'success' || x.outcome === 'fail'), d = a?.loopDod;
   if (a?.outcome !== 'success' || !a.artifactKey || !d?.ran || d.timedOut || d.clean !== true || d.commit !== candidateSha || d.command !== card.dod_command || d.expectedExit !== card.dod_exit || d.exitCode !== card.dod_exit) return undefined;
