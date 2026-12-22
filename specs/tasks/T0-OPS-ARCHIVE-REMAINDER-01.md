@@ -124,3 +124,45 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tes
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/card6/`, on b8e09d4c plus the prototypes of cards 1 to 5: `red.txt` (`red-tests.diff` is the RED change), `green.txt`, `dod.txt`, `mutants.txt` (run by `mutants6.mjs`), `proto.diff`, `numstat-1.txt`, `size.txt`, `held.txt` (by `held6.mjs`), `readers.txt`, `readers-run.txt`, `windows-loop.txt` (by `windows.mjs`), `line-readers.txt` (by `line-readers.mjs`), `sweep6.txt` (by `sweep6.mjs`), `impact.txt`, `validate.txt`, and the Codex round `prompt-1.md` and `answer-1.txt` (AGREE; its optional notes are applied).
+
+## PR summary
+### What
+Two T0 bugfix paragraphs and one Goal writes paragraph lose their history. A new loop history file keeps the four moved texts.
+### Why / Intent
+Issue 1342 moves history out of `docs/OPERATIONS.md`. This card is part 1 of the loop and ship moves.
+### How / Behaviour
+One frame, one clause and two sentences leave four paragraphs. The four inventory rows say `moved: loop`, and the index links the new file.
+### System impact
+Documentation only. No file under `src/` changes, and no executable test changes.
+### Security
+Not applicable: no code, input or secret changes.
+### Tests and review
+Two doc pins read the new guide text and the archive. The inventory tests check the rows and the index.
+### Risk
+Low. The guide keeps every current rule of the four paragraphs.
+### Ownership
+The aidlc maintainers own the guide and the archive.
+### Docs
+`docs/OPERATIONS.md`, `docs/archive/operations-inventory.md` and `docs/archive/operations-loop-history.md`.
+
+## Attempt evidence
+RED 9916bb1e, the two test files only (complete TAP: `_local/lanes/T0-OPS-ARCHIVE-REMAINDER-01/red.tap`):
+- `not ok 28 - T0-EXIT-ZERO-NOT-MERGED acceptance 5: docs/OPERATIONS.md, docs/ARCHITECTURE.md and CHANGELOG.md Unreleased state the rule [R4]`: `` error: 'docs/OPERATIONS.md states: On an exit 0 (card T0-EXIT-ZERO-NOT-MERGED-3), `[SAGA-DONE]` beside a failure marker, a failure sentinel without `[SAGA-FAIL]`, and a merge word (MERGED, 合并, `merged_pr=`) beside `[SAGA-FAIL]` are all `merge-unconfirmed`, since the words only route a receipt to verification, while an exit 0 that reports `[SAGA-FAIL]` with no merge word or `[SAGA-DONE]` keeps its failure class, or stays `unclassified`.' ``
+- `not ok 1 - OPERATIONS.md: each sentence of the DoD shell paragraph, its place, and the mutants sentence after the platform-shell sentence`: `error: |-`, then `OPERATIONS.md holds once: DoD shell on the scaffold ship path (card T0-DOD-SCAFFOLD-SHELL-4, issue 348).`
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3, 4 | DoD: typecheck and the five test files | exit 0; check:tree 481 pass; 53 tests, 53 pass, 0 fail |
+| 5 | RED lines above | fail at the named assertions, after module load |
+| 6 | `mutants6.mjs <worktree> loop` on the candidate | L1 to L19 each fail the tests the Mutants table names; the unmutated candidate exits 0 |
+| 7 | sizes and `held6.mjs` below | pass |
+| 8 | Reviewer reads the diff | for R3 |
+| 9 | `npm run typecheck` (check:tree included) | exit 0 |
+
+Item 7: `wc -c -l docs/OPERATIONS.md` on a clean tree: base 99c38f35 `1181 543048`; candidate `1182 542713`. `held6.mjs` reads `git show b8e09d4c:docs/OPERATIONS.md` (535219 bytes), the commit of both `From section` lines, and finds each item whole there and absent from the candidate guide:
+- Card T0-EXIT-ZERO-NOT-MERGED-3: held true, candidate false, 559 chars
+- Card T0-DOD-VENV, issue 450: held true, candidate false, 153 chars
+- Card T0-DOD-SCAFFOLD-SHELL-4, issue 348: held true, candidate false, 178 chars
+- Card T0-STORE-RENAME-RETRY, issue 619: held true, candidate false, 84 chars
+
+Guard sweep: the card adds two archive assertions; mutants L2, L3 and L7 remove or cut each archived text and fail them.
