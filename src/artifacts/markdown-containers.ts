@@ -21,7 +21,8 @@ const BREAK = /^ {0,3}([-*_])(?: *\1){2,} *$/;
 export function markdownContainers(): (bare: string, literal: boolean) => { content: string; continued: boolean } {
   let open: Container[] = [];
   return (bare, literal) => {
-    let rest = bare.split('\t').reduce((line, next) => line + ' '.repeat(4 - (line.length % 4)) + next);
+    // A tab ends at a multiple of four columns, so its width counts the code points since the previous tab; `y` stops after the last tab.
+    let rest = bare.replace(/[^\t]*\t/gy, (run) => run.slice(0, -1) + ' '.repeat(4 - ([...run].length - 1) % 4));
     let kept = 0;
     for (const c of open) {
       const prefix = c === 'quote' ? QUOTE.exec(rest)?.[0] : /^ *$/.test(rest) || rest.startsWith(' '.repeat(c)) ? rest.slice(0, c) : undefined;
