@@ -1,0 +1,1 @@
+- T0-CARD-ARM-LIST-GRAMMAR: `[CARD-ACC-VERB]` reads a DoD arm list joined by a hyphen or by `and`, `or` or `to`, such as `[dod arms 3-7]`, `[dod arms 2 to 8]` or `[dod arms 1, 5 and 6]`, as a citation, so an item that gives only citations after ` :: ` warns.

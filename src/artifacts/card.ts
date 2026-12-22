@@ -201,7 +201,8 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
       if (!reqIds.has(m[1]!)) findings.push({ sentinel: '[CARD-REQ-DANGLING]', severity: 'block', message: `acceptance cites [R${m[1]}] but no such requirement is declared` });
     }
     const verb = /^\s*\d+\.\s*(verify|test|confirm|check|ensure)\b/i.exec(acc);
-    if (verb && !/^\S*(?:[\\/]|\s+::\s+(?!(?:\[(?:R\d+|dod arms? \d+(?:, \d+)*)\]\s*)*$)\S)/.test(acc.slice(verb[0].length))) findings.push({ sentinel: '[CARD-ACC-VERB]', severity: 'warn', message: `acceptance item is an instruction, not a fact: "${acc.slice(0, 60)}"` });
+    // An arm list joins numbers by `-`, `, `, ` to `, or ` and ` or ` or ` after an optional comma (issue 1440).
+    if (verb && !/^\S*(?:[\\/]|\s+::\s+(?!(?:\[(?:R\d+|dod arms? \d+(?:(?:-|, | to |,? (?:and|or) )\d+)*)\]\s*)*$)\S)/.test(acc.slice(verb[0].length))) findings.push({ sentinel: '[CARD-ACC-VERB]', severity: 'warn', message: `acceptance item is an instruction, not a fact: "${acc.slice(0, 60)}"` });
   }
   for (const n of repeatedNumbers) findings.push({ sentinel: '[CARD-ACC-DUPLICATE]', severity: active ? 'block' : 'warn', message: `acceptance number ${n} is given to more than one item; give each acceptance item its own number` });
   for (const r of card.requirements ?? []) {
