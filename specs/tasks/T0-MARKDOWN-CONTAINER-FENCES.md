@@ -1,7 +1,7 @@
 ---
 id: T0-MARKDOWN-CONTAINER-FENCES
 title: "`lineKinds` reads each Markdown line inside its list items and block quotes, so the draft advisory, the run-record strip and the pull request text find fences and headings in them (issue 1418, part 2 of 2)"
-status: todo
+status: merged
 branch: T0-MARKDOWN-CONTAINER-FENCES
 worktree: D:\wt\AIDLC\T0-MARKDOWN-CONTAINER-FENCES
 allow_paths:
@@ -88,49 +88,3 @@ Each is applied alone to `lineKinds`. The column names the failing acceptance te
 
 ## Size
 IF the card PR, run records included, exceeds 130 changed lines by `git diff --numstat` THEN the lane stops before ship and reports.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `cards-validate-one.test.ts` `T0-MARKDOWN-CONTAINER-FENCES acceptance 1` | pass |
-| 2 | same file, `T0-MARKDOWN-CONTAINER-FENCES acceptance 2` | pass |
-| 3 | `strip-run-records.test.ts` `T0-MARKDOWN-CONTAINER-FENCES acceptance 3` | pass |
-| 4 | `pr-summary.test.ts` `T0-MARKDOWN-CONTAINER-FENCES: prBody` `acceptance 4` | pass |
-| 5 | DoD: 481 and 92 tests, 0 fail; 127 related test files plus `export-importers.test.ts`: 3174 tests, 0 fail, 27 skip | pass |
-| 6 | RED 11e11ea7, `red.txt`: ``not ok 1 - acceptance 4: a fenced sample in a list item or block quote stays whole, and a heading in one ends the summary [R1] [R2] [R5]``, first error line `` - ```sh ``; ``not ok 2 - T0-MARKDOWN-CONTAINER-FENCES acceptance 3: a fence in a list item or block quote starts and ends no section and ends with its container; a heading in one ends a section [R1] [R2] [R3] [R5]``, first error line `a fence in a list item ends no section`; ``not ok 3 - T0-MARKDOWN-CONTAINER-FENCES acceptance 1: each body of issue 1418 gives the advisory only `\#\# Mutants` [R1] [R2] [R3]``, first error line `Expected values to be strictly deep-equal:`, with T0-MC-01, 06, 07 and 08 wrong (F1, items 4, 5, 6). Acceptance 2 passed on RED. | pass |
-| 7 | `mutants-fences.json`, each mutant alone over the three acceptance test files: F1 1, 3, 4; F2 1, 2, 3; F3 1, 2, `T0-CARD-SIZE-ADVISORY acceptance 1`; F4 and F5 1, 3, 4; F6 1; F7 1, 2, 3; F8 1, 2, 3, 4 | 8 of 8 killed |
-| 8 | Sweep over the candidate's tracked `.md` bytes with base and candidate sources: 1822 files, 1109 under `specs/`, no kind, `prBody`, strip or advisory change | pass |
-| 9 | diff of `lineKinds`; `TEST_ONLY` entry removed | for R3 |
-| 10, 12 | diff of the two guides and the fragment | for R3 |
-| 11 | `npm run typecheck` in the DoD | pass |
-
-Guard sweep: the change adds one guard, `continued` on the open-fence branch; F2 removes it and fails acceptance 1, 2 and 3.
-
-## PR summary
-### What
-`lineKinds` now reads each Markdown line after its list item and block quote prefixes. A fence in a container hides its headings and ends with the container.
-### Why / Intent
-Issue 1418, part 2 of 2: a fence in a list item did not hide its `## ` lines, so the draft advisory, the run-record strip and the pull request text misread them. Issue 1434 asks the sentence report to drop such fences too. No Markdown parser package is added: the callers need raw physical lines.
-### How / Behaviour
-`lineKinds` keeps one `markdownContainers` reader and passes `literal` while a fence is open. The fence and heading rules test the reader's `content`. A line that does not continue every container ends the fence and is read again as a line outside one.
-### System impact
-CLI/API/state compatibility: a level 1 or 2 heading in a list item or block quote now ends a run-record section and the pull request summary. No tracked file has one.
-Performance and resource lifetime: one container reader per text; each line is scanned a fixed number of times more.
-Concurrency and locking: Not applicable: a pure function with no shared state.
-### Security
-Permissions and trust boundaries: Not applicable: no file, process or network access is added.
-Untrusted input: card and Markdown text; the patterns are anchored and bounded.
-Secrets and personal data: Not applicable: no new output.
-Dependency changes: Not applicable: none added.
-### Tests and review
-Four acceptance tests cover the issue bodies, quotes, nested items, tabs, the strip and the pull request text.
-Failure cases: unterminated fences, a fence that ends with its item, a marker inside a fence, and heading lines after a marker.
-Evidence and verification limits: the DoD passed on Windows; eight named mutants fail. CI runs the full suite and the build.
-### Risk
-Low: a sweep of every tracked Markdown file shows no change in line kinds or in the three readers.
-Failure and detection: a wrong reading shows as a wrong advisory, strip result or pull request text, and the acceptance tests catch the known forms.
-Rollback and state recovery: revert the commit; no state is written.
-### Ownership
-Card T0-MARKDOWN-CONTAINER-FENCES, goal g-20261222010001-f945ed, issues 1418 and 1434.
-### Docs
-`docs/OPERATIONS.md` gains the Markdown containers paragraph and corrects the sentence report. `docs/ARCHITECTURE.md` module map and a changelog fragment.
