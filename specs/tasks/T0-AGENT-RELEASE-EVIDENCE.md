@@ -113,3 +113,38 @@ npm run typecheck && node --test tests/surface/command-lines.test.ts tests/surfa
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1111/`, on 31135c8f: `red.txt`, `red-test.diff`, `green.txt`, `dod.txt`, `mutants.txt` (M1 to M8, run by `mutants.mjs`), `hits.txt` (run by `hits.mjs`), `series.txt` (this card on the four series prototypes), `readers.txt`, `impact.txt`, `validate.txt`, `numstat.txt` and `proto.diff`. Codex card agreement: `answer-1.txt` (NOT YET) and `answer-2.txt` (AGREE). `ops-archive-inventory.test.ts` does not exist on 31135c8f, so `dod.txt` runs the DoD without it, and `series.txt` runs it.
+
+## PR summary
+### What
+`evals/README.md` and the Evals section of `docs/OPERATIONS.md` give the agent evidence procedure for a release. It applies to a release that holds a change to `.claude/**`, CLAUDE.md or REVIEW.md.
+### Why / Intent
+Issue 1111 asks for model-backed evidence of an agent-behaviour change. The owner set the account and the allowance on that issue.
+### How / Behaviour
+The text names one variant run with 3 trials, where it may run and how to read `verdict`. It gives one record line with four states. No program reads the record.
+### System impact
+Documentation and one test only. No file under `src/` changes.
+### Security
+The text forbids a model credential in a CI job that a pull request starts. No secret changes.
+### Tests and review
+A new test finds the command and parses the record line in both texts. Eight mutants each fail a named test.
+### Risk
+Low. The change adds text and runs no eval.
+### Ownership
+The aidlc maintainers own the evals README and the guide.
+### Docs
+`evals/README.md`, `templates/evals/README.md`, `docs/OPERATIONS.md` and the changelog fragment.
+
+## Attempt evidence
+RED 2e3a02ed, test file only (`_local/lanes/T0-AGENT-RELEASE-EVIDENCE/red.txt`, typecheck exit 0, pass 12, fail 1):
+- `not ok 13 - T0-AGENT-RELEASE-EVIDENCE acceptance 1: the evals README and the OPERATIONS Evals section give the release evidence command and its record line [R1] [R4]`: `error: 'evals/README.md: the command'`
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 3, 4, 8 | DoD: command-lines, review-bench, ops-archive-inventory, changelog-fragments tests | exit 0; 481 tests, 481 pass, 0 fail |
+| 2 | RED list above | 1 test fails at the named assertion, 12 pass |
+| 5 | `mutants.mjs` on the candidate (`mutants.txt`) | M1 to M8 each fail the named test, survivors 0 |
+| 6 | `hits.mjs` against origin/main (`hits.txt`) | `docs/OPERATIONS.md: added lines 2; inventory regex hits 0` |
+| 7 | Reviewer reads the diff; the lane ran no model-backed eval | for R3 |
+| 9 | `npm run typecheck` (check:tree included) | exit 0 |
+
+Guard sweep: the new test adds a command check (M1, M7 fail it), a states check (M2, M5) and a fields check (M3, M4, M6). M8 fails T1-EVALS-NO-KEY acceptance 2.
