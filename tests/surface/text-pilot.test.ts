@@ -496,6 +496,27 @@ test('T0-PILOT-TASK-EXPOSURE acceptance 1: in snapshots A and C the manifest add
   }
 });
 
+test('T0-PILOT-SHORT-CARD acceptance 1: an A snapshot of the sanitized card and one of the card with its deliverable and acceptance restated differ only at the card, parse to one contract, and short-card.md records both sizes [R1] [R2] [R3] [R4]', () => {
+  const { repo, task, base } = fixtureRepo();
+  const [TASK, run, HEADING] = ['specs/tasks/T0-PILOT-TASK.md', tmpDir('pilot-run-'), '## Deliverable and acceptance, restated'];
+  const card = (t: string) => { const r = parseCardText(t, TASK); assert.ok('card' in r); return r; };
+  const short = { ...prereg, base, taskCommit: task, edits: EDITS };
+  const a = card(short.card);
+  const long = { ...short, card: `${short.card}\n${HEADING}\n${a.body.split('## Deliverable\n')[1]!.trim()}\n${a.card.acceptance.join('\n')}\n` };
+  for (const [d, q] of [['short', short], ['long', long]] as const) pilot.snapshot({ root: repo, prereg: q, condition: 'A', out: path.join(run, d), fixtures });
+  const [s, l] = [listing(path.join(run, 'short')), listing(path.join(run, 'long'))];
+  assert.deepEqual([[...new Set([...Object.keys(s), ...Object.keys(l)])].filter((f) => s[f] !== l[f]), s[TASK], l[TASK]], [[TASK], short.card, long.card]);
+  assert.deepEqual((Object.keys(short) as (keyof pilot.Prereg)[]).filter((k) => short[k] !== long[k]), ['card']);
+  const b = card(l[TASK]!);
+  assert.deepEqual([b.card, b.findings, a.findings.filter((f) => f.severity === 'block'), a.card.allow_paths, a.card.dod_command], [a.card, a.findings, [], short.allowed, short.verification]);
+  assert.deepEqual([b.body.startsWith(a.body), b.body.slice(a.body.length).split('\n').filter((x) => x && x !== HEADING && ![...a.body.split('\n'), ...a.card.acceptance].includes(x))], [true, []]);
+  assert.deepEqual(['short', 'long'].flatMap((d) => pilot.traceHits(path.join(run, d), short.traces)), []);
+  const doc = path.join(root, 'eval', 'text-ablation', 'pilot', 'short-card.md');
+  const text = existsSync(doc) ? readFileSync(doc, 'utf8') : '';
+  const size = (label: string) => text.match(new RegExp(`^- ${label} card:[^\\n]*?\\b(\\d+) bytes\\b`, 'm'))?.[1];
+  assert.deepEqual([size('Short'), size('Long')], [s[TASK]!, l[TASK]!].map((t) => String(Buffer.byteLength(t))));
+});
+
 const HEADER = 'run,condition,usable,contamination,measurements,probes,typecheck,scope,dod,order';
 /** One CSV row per spec `<condition><usable y|n>[!contaminated][?unavailable][ criterion=fail]`. */
 const table = (...rows: string[]) => [HEADER, ...rows.map((spec, i) => {

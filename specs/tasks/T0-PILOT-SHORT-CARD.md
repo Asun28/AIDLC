@@ -93,3 +93,56 @@ The card PR, run records included, stays within 99 changed lines by `git diff --
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1367/`, on eafb97a0 with the four earlier pilot prototypes (scratch commit e0e1b610): `red.txt` (by `excerpt.mjs` from `red-full.txt`), `green.txt` and `dod.txt` (by `evidence.sh`; `dod.txt` with this card in `specs/tasks/`), `mutants.txt` (by `mutants.mjs`), `proto.diff`, `numstat.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+
+### What
+A new model-free test builds two condition A snapshots whose task cards differ only by a restated deliverable and acceptance. `short-card.md` records both card sizes and a protocol for a future paired run.
+
+### Why / Intent
+Issue 1367: conditions A and C get one task card, so their scores cannot show what restated card prose costs. A model run is not taken: the issue 914 hold and the US$70 cap stand.
+
+### How / Behaviour
+The test calls `snapshot` twice with `Prereg` inputs that differ only in `card`. It checks the two trees, the parsed contract, the trace search and each labelled size in `short-card.md`. Read `tests/surface/text-pilot.test.ts`, then `eval/text-ablation/pilot/short-card.md`.
+
+### System impact
+Only a test and an eval document change; no shipped code changes.
+CLI/API/state compatibility: Not applicable: no command, option, key or record changes.
+Performance and resource lifetime: the test writes two snapshots under a temporary directory.
+Concurrency and locking: Not applicable: no lock and no shared state.
+
+### Security
+Permissions and trust boundaries: Not applicable: no new path runs outside the test.
+Untrusted input: Not applicable: the test reads only its fixture and the repository document.
+Secrets and personal data: Not applicable: none reach the test or the document.
+Dependency changes: Not applicable: no package changes.
+
+### Tests and review
+Test `T0-PILOT-SHORT-CARD acceptance 1` proves the paired snapshots and the recorded sizes. Eight mutants each fail it.
+Failure cases: an extra written path, a changed prompt, an added hint line, a front matter change and a wrong size each fail.
+Evidence and verification limits: the DoD ran on the candidate on Windows. CI runs the full suite and the build.
+
+### Risk
+Low: the change adds one test and one document.
+Failure and detection: a fixture or harness change that alters either card fails the test.
+Rollback and state recovery: revert the commit; it leaves no state.
+
+### Ownership
+Card T0-PILOT-SHORT-CARD, goal g-20261222002851-1f7db0, issue 1367.
+
+### Docs
+`eval/text-ablation/pilot/short-card.md` is new. No changelog fragment: `eval/` and `tests/` are outside the package files.
+
+## Attempt evidence
+RED on af2a78ab (test only, `short-card.md` absent), verbatim:
+- `not ok 17 - T0-PILOT-SHORT-CARD acceptance 1: an A snapshot of the sanitized card and one of the card with its deliverable and acceptance restated differ only at the card, parse to one contract, and short-card.md records both sizes [R1] [R2] [R3] [R4]`
+- `Expected values to be strictly deep-equal:` at line 516, the last `deepEqual`: actual `['2334 bytes', '2557 bytes']`, expected `[]`. R3 decision 1 bound each size to its label; the absent document then fails at line 517.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | DoD arm 2, test `T0-PILOT-SHORT-CARD acceptance 1` | pass |
+| 2 | DoD arm 2, the other 18 tests of `text-pilot.test.ts`; `git diff` adds lines only | pass |
+| 3 | RED above; Mutants M1 to M8 on the candidate: each fails acceptance 1 (lines 508, 508, 512, 511, 509, 508, 517, 517 = cases 1, 1, 4, 3, 2, 1, 6, 6); M2 also fails harness acceptance 1; after the R3 repair, swapped sizes fail at line 517 | pass |
+| 4 | R3 review of `short-card.md` | pending R3 |
+| 5 | R3 review of the diff: 2 files added to, no line removed | pending R3 |
+| 6 | DoD arm 1, `npm run typecheck` with `check:tree` | pass |
