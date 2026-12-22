@@ -68,18 +68,19 @@ const archived = readdirSync(path.join(import.meta.dirname, '..', '..', 'docs', 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 1: a Hooks keep row quotes each passage the extraction cards left to this card, and no row waits for a move [R1] [R2]', () => {
   assert.deepEqual(GAPS.filter((g) => !rows.some(([cell, passages = '', d]) => cell === '| Hooks' && d === 'keep' && quoted(passages).includes(g))), [], 'a Hooks keep row quotes each gap');
   assert.deepEqual(rows.filter(([, , d = '']) => !/^(keep|moved: [a-z]+)$/.test(d)).map(([, p]) => p), [], 'each row is keep or moved');
+  assert.equal(inventory.split('\n').filter((l) => /^\s*\|/.test(l)).length, rows.length + 2, 'each table line but the header and its rule is a row');
 });
 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 2: the inventory records the final size of the guide and the change the archive cards made [R3]', () => {
-  assert.match(inventory, /^Final: `docs\/OPERATIONS\.md` at [0-9a-f]{8}, (?:0|[1-9]\d{0,2}(?:,\d{3})*) bytes, (?:0|[1-9]\d{0,2}(?:,\d{3})*) lines\. The archive cards changed it by [-+](?:0|[1-9]\d{0,2}(?:,\d{3})*) bytes and [-+](?:0|[1-9]\d{0,2}(?:,\d{3})*) lines; other cards made the rest of the change since the baseline\.$/m);
+  assert.match(inventory, /^Baseline: .*\nFinal: `docs\/OPERATIONS\.md` at [0-9a-f]{8}, (?:0|[1-9]\d{0,2}(?:,\d{3})*) bytes, (?:0|[1-9]\d{0,2}(?:,\d{3})*) lines\. The archive cards changed it by [-+](?:0|[1-9]\d{0,2}(?:,\d{3})*) bytes and [-+](?:0|[1-9]\d{0,2}(?:,\d{3})*) lines; other cards made the rest of the change since the baseline\.$/m);
 });
 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 3: each archive item follows a line that names a guide heading and a revision, and its text left the guide [R4] [R5]', () => {
   const items = archived.flatMap((f) => {
     let from: string | undefined;
     return read(`docs/archive/${f}`).split('\n').flatMap((l) => {
-      const item = /^\s*[-*+] /.test(l);
-      if (!item && l.trim() !== '') from = /^From section "([^"]+)" of `docs\/OPERATIONS\.md` at [0-9a-f]{8}\b/.exec(l)?.[1];
+      const item = /^\s*(?:[-*+]|\d+[.)])\s/.test(l);
+      if (!item && l.trim() !== '') from = /^From section "([^"]+)" of `docs\/OPERATIONS\.md` at [0-9a-f]{8}(?:,|$)/.exec(l)?.[1];
       return item ? [{ f, l, from, text: /^- (?:[^"]*: )?"(.+)"$/.exec(l)?.[1] }] : [];
     });
   });
@@ -91,9 +92,11 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 3: each archive item follows a line that 
 });
 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 4: each link of README.md and docs/ into the guide names its title or a heading [R6]', () => {
-  const anchors = [/^# (.+)$/.exec(guide[0]!)?.[1] ?? '', ...heads.map((h) => h.text)].map((h) => h.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-'));
+  assert.match(guide[0]!, /^# \S/, 'the guide opens with its title');
+  const anchors = [guide[0]!.slice(2), ...heads.map((h) => h.text)].map((h) => h.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-'));
   const docs = ['README.md', ...readdirSync(path.join(import.meta.dirname, '..', '..', 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`), ...archived.map((f) => `docs/archive/${f}`)];
-  const links = docs.flatMap((f) => [...read(f).matchAll(f === 'docs/OPERATIONS.md' ? /\]\((?:(?:[^():\s#]*\/)?OPERATIONS\.md)?#([^)]*)\)/g : /\]\((?:[^():\s#]*\/)?OPERATIONS\.md#([^)]*)\)/g)].map((m) => `${f}#${m[1]}`));
-  assert.ok(links.some((l) => l.startsWith('README.md#')), 'README.md links sections of the guide');
-  assert.deepEqual(links.filter((l) => !anchors.includes(l.slice(l.indexOf('#') + 1))), []);
+  // Each link destination, without its optional title, resolved from the file that holds it; a link with no path is in that file.
+  const links = docs.flatMap((f) => [...read(f).matchAll(/(?:\]\(|^ {0,3}\[[^\]\n]+\]:)\s*(?:<([^>#\n]*)#([^>\n]*)|([^\s)#]*)#([^\s)]*))/gm)].map((m) => ({ f, to: m[1] ?? m[3] ?? '', anchor: m[2] ?? m[4] ?? '' })).filter(({ to }) => path.posix.resolve('/', to ? path.posix.dirname(f) : '', to || f) === '/docs/OPERATIONS.md'));
+  assert.ok(links.some((l) => l.f === 'README.md'), 'README.md links sections of the guide');
+  assert.deepEqual(links.filter((l) => l.anchor === '' || !anchors.includes(l.anchor)), []);
 });
