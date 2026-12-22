@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
 import { test } from 'node:test';
-import { goalForCards, makeFixture, writeCard } from './_harness.ts';
+import { goalForCards, makeFixture, writeCard, type CardSpec } from './_harness.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
-import { DryRunShipPath } from '../../src/delivery/ship.ts';
+import { DryRunShipPath, ScaffoldShipPath } from '../../src/delivery/ship.ts';
 
 /** The directive text, as the card words it. */
 const ACCEPTANCE_TABLE = 'When allow_paths lists this card file, write a table in its `## Attempt evidence` section before the final DoD run, one row per acceptance item: the item number, the test or command that proves it, and its result. A row with no proof is unfinished work. Correct the table on every repair.';
@@ -13,8 +14,8 @@ function assertCarriesTableOnce(narration: string): void {
 }
 
 /** Starts a tdd card and returns its first build directive, which has no RED receipt yet. */
-function firstBuild(fx: ReturnType<typeof makeFixture>) {
-  writeCard(fx, { id: 'T0-AT', title: 'acceptance table', allowPaths: ['src/t0-at.ts'] });
+function firstBuild(fx: ReturnType<typeof makeFixture>, spec: Partial<CardSpec> = {}) {
+  writeCard(fx, { id: 'T0-AT', title: 'acceptance table', allowPaths: ['src/t0-at.ts'], ...spec });
   const goal = goalForCards(fx, ['T0-AT']);
   const card = fx.card('T0-AT');
   const runner = fx.runner();
@@ -79,5 +80,27 @@ test('T0-ACCEPT-TABLE acceptance 1: the build directive of an R3 repair carries 
     assertCarriesTableOnce(repair.directive.narration);
   } finally {
     fx.cleanup();
+  }
+});
+
+/** The proof instruction that replaces the table, as the card words it; how often a narration holds it, the table and the summary instruction. */
+const ATTEMPT_PROOF = 'Record the proof with the successful attempt, not in the card: pass `--evidence "review:<proof>"` to `aidlc card attempt --outcome success`, at most 4096 UTF-16 code units, one line per acceptance item: the item number, the test or command that proves it, and its actual result. Add the guard sweep and its result, and any RED output the card asks for. An item with no proof is unfinished work. Record fresh proof with every repaired candidate.';
+const counts = (n: string) => [ATTEMPT_PROOF, ACCEPTANCE_TABLE, '`## PR summary`'].map((s) => n.split(s).length - 1);
+const R3 = { formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } };
+
+test('T0-ATTEMPT-PROOF-DIRECTIVE acceptance 1: with an R3 command, a ship path that probes and no item that names Attempt evidence, the build directives before and after RED ask for the proof and no table; otherwise for the table [R1] [R2] [R3] [R4]', () => {
+  for (const [config, ship, spec, want] of [[R3, 'github', {}, [1, 0, 1]], [{ ...R3, gateRequired: true }, 'scaffold', {}, [1, 0, 1]], [{ ...R3, mode: 'local' }, 'github', {}, [1, 0, 0]], [R3, 'dry-run', {}, [0, 1, 1]], [{}, 'github', {}, [0, 1, 1]], [R3, 'github', { acceptance: ['1. Attempt evidence holds the raw TAP. [dod arm 1]'] }, [0, 1, 1]], [R3, 'github', { requirements: ['R1. The card file shall keep its attempt evidence.'] }, [0, 1, 1]]] as const) {
+    const fx = makeFixture({ config });
+    try {
+      const { goal, card, run } = firstBuild(fx, spec as Partial<CardSpec>);
+      Object.assign(fx.config, { shipPath: ship, repository: 'o/r' });
+      mkdirSync(run.worktree!, { recursive: true });
+      const runner = fx.runner(ship === 'scaffold' ? new ScaffoldShipPath({ mainRoot: fx.tmp, worktreeRoot: fx.config.worktreeRoot }) : undefined), g = () => fx.goal(goal.id);
+      const before = runner.next(g(), card, run).directive.narration;
+      const after = runner.next(g(), card, runner.recordAttempt(g(), card, run, { outcome: 'not-counted', notCountedReason: 'expected-red', redReceipt: 'red:1' })).directive.narration;
+      assert.deepEqual([ship, before.includes('RED first'), counts(before), counts(after)], [ship, true, want, want]);
+    } finally {
+      fx.cleanup();
+    }
   }
 });
