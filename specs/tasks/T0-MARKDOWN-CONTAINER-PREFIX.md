@@ -1,7 +1,7 @@
 ---
 id: T0-MARKDOWN-CONTAINER-PREFIX
 title: "`markdownContainers` reads the list items and block quotes of Markdown lines in order and gives each line its text after the container prefixes (issue 1418, part 1 of 2)"
-status: todo
+status: merged
 branch: T0-MARKDOWN-CONTAINER-PREFIX
 worktree: D:\wt\AIDLC\T0-MARKDOWN-CONTAINER-PREFIX
 allow_paths:
@@ -91,53 +91,3 @@ Each is applied alone to `src/artifacts/markdown-containers.ts`; the column name
 
 ## Size
 IF the card PR, run records included, exceeds 155 changed lines by `git diff --numstat` THEN the lane stops before ship and reports.
-
-## Attempt evidence
-RED commit 78b5f706 (stand-in returns each line unchanged, `continued: true`); `node --test tests/infra/markdown-containers.test.ts` exits 1, each test at its first `deepEqual` row:
-- `not ok 1 - T0-MARKDOWN-CONTAINER-PREFIX acceptance 1: tab stops, marker indentation, list padding, list markers and thematic breaks [R1] [R2] [R3] [R4] [R9]`; first error line `a tab after a marker and in an indentation goes to the next multiple of four columns`
-- `not ok 2 - T0-MARKDOWN-CONTAINER-PREFIX acceptance 2: nested items and quotes keep each ancestor content column; a line ends the first container it does not continue and every one inside it [R5] [R6] [R7] [R9]`; first error line `nested items, then the inner one ends, then the outer one`
-- `not ok 3 - T0-MARKDOWN-CONTAINER-PREFIX acceptance 3: a literal line that continues every container opens none; one that does not opens them [R8] [R9]`; first error line `in an item: a marker, a blank line, an indented line`
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-MARKDOWN-CONTAINER-PREFIX acceptance 1` | pass |
-| 2 | `T0-MARKDOWN-CONTAINER-PREFIX acceptance 2` | pass |
-| 3 | `T0-MARKDOWN-CONTAINER-PREFIX acceptance 3` | pass |
-| 4 | RED run above; the rows added later fail the same way against the stand-in | fail at row 1 of each test, not at load |
-| 5 | P1 to P22, each alone, by a script that restores the file (P1 on the new tab line) | 22 of 22 fail each test the Mutants table names |
-| 6 | `git diff 25a36828 -- src tests/surface`: one new src file, one `TEST_ONLY` line | reviewer |
-| 7 | `docs/ARCHITECTURE.md`: one sentence in the `src/artifacts/` paragraph | reviewer |
-| 8 | `npm run typecheck`, `module-map.test.ts`, `export-importers.test.ts` | pass |
-
-Guard sweep, each loosened alone: `(?: +\|$)` to `(?: +)`, a quote marker taking any spaces, no `*` bullet and no `.` delimiter fail test 1. A thematic break of two marks and one with text after it survived, so test 1 gained the row `two marks, or three marks and text, are no thematic break`; both now fail it. One or two spaces dropped from either marker indentation and a tab counted in UTF-16 units fail test 1. Equivalent: `BREAK` with any indentation, because `ITEM` already refuses four spaces; `BREAK` without `_`, because `_` opens no item; the tab pattern without `y`, which gives the same text but rescans the text after the last tab from each of its characters.
-
-R3 decision 1 (block): the rows for one and two spaces before a list and a quote marker and for a supplementary-plane character before a tab were added. Against the decision 1 candidate, `not ok 1 - T0-MARKDOWN-CONTAINER-PREFIX acceptance 1: tab stops, marker indentation, list padding, list markers and thematic breaks [R1] [R2] [R3] [R4] [R9]`, first error line `a character outside the Basic Multilingual Plane takes one column before a tab`. The tab width now counts code points. Advisory: the performance claim below is corrected.
-
-## PR summary
-### What
-Adds `markdownContainers()`, a reader of Markdown lines in order. For each line it gives the text after its list item and block quote prefixes, and whether the line continued every open container. Nothing calls it yet.
-### Why / Intent
-Issue 1418, part 1 of 2: `lineKinds` misses fences inside list items and block quotes. The fence card connects this reader to `lineKinds`. A Markdown parser package was not taken: the callers need physical lines and their raw bytes.
-### How / Behaviour
-Tabs go to four-column stops, counted in code points. Each open container is continued by its marker (quote) or by its width in spaces or a blank line (item); the first one not continued ends with those inside it. The rest of the line then opens quotes and items, unless the caller marks it literal and it continued every container.
-### System impact
-CLI/API/state compatibility: Not applicable: a new export with no caller; no command, option, record or output changes.
-Performance and resource lifetime: tab expansion is linear; a line that opens k items is scanned up to k times for a thematic break. The reader holds one array of open containers.
-Concurrency and locking: Not applicable: a pure function with no shared state.
-### Security
-Permissions and trust boundaries: Not applicable: no file, process or network access.
-Untrusted input: Markdown line text; the regular expressions are anchored and bounded.
-Secrets and personal data: Not applicable: no output beyond the returned text.
-Dependency changes: Not applicable: none added.
-### Tests and review
-`tests/infra/markdown-containers.test.ts` holds acceptance 1 to 3. `export-importers.test.ts` lists the reader as test-only until the fence card.
-Failure cases: four-space indentation, ten digits, no space after a marker, thematic breaks, literal lines and containers that end.
-Evidence and verification limits: the DoD passed on Windows; 22 named mutants fail. CI runs the full suite and the build.
-### Risk
-Low: no caller reads the new module.
-Failure and detection: a wrong container reading shows only after the fence card, in its tests.
-Rollback and state recovery: revert the commit; no state is written.
-### Ownership
-Card T0-MARKDOWN-CONTAINER-PREFIX, goal g-20261222000257-327359, issue 1418 (stays open until the fence card merges).
-### Docs
-`docs/ARCHITECTURE.md` module map names `markdown-containers.ts`.
