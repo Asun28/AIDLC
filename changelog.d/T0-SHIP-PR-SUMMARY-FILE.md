@@ -1,0 +1,1 @@
+- T0-SHIP-PR-SUMMARY-FILE (issue 1379): the GitHub ship path gives a draft or final pull request the attempt summary of a ship request whose commit is HEAD, through a file in `.review/`.
