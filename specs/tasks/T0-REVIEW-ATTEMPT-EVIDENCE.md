@@ -102,3 +102,40 @@ npm run typecheck && node --test tests/scenarios/dod-record.test.ts tests/surfac
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1376/`: `red-c2.txt` (by `red-excerpt.mjs`) and `red-c2-full.txt`, `green-c2.txt`, `dod-c2.txt`, `mutants.txt` (by `mutants.mjs`), `fault-points.txt`, `proto-c2.diff`, `numstat-c2.txt`, `impact-c2.txt`, `validate-c2.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+## PR summary
+### What
+The R2 and R3 review prompts now quote the review proof of the candidate under `## Attempt proof`. Before, the proof was a file that no reviewer received.
+### Why / Intent
+Issue 1376: a reviewer needs the author's proof for the exact candidate. Other attempt evidence and the DoD output stay out of the prompts, because they are not written for a reviewer.
+### How / Behaviour
+`preReview` and `formalReview` call `attemptProof` before they reserve a round or a decision. `buildReviewPrompt` adds the section only when there is a proof. Read `pre-review.ts` first, then the two `card-*-review.ts` files.
+### System impact
+CLI/API/state compatibility: no command, option or stored record changes. A prompt with no proof is the same as before.
+Performance and resource lifetime: each review reads one small file; a prompt grows by at most one proof of 4096 UTF-16 code units, plus its JSON escapes.
+Concurrency and locking: no new lock and no new write.
+### Security
+Permissions and trust boundaries: the review reads only the attempt file that `attemptProof` selects.
+Untrusted input: the proof is one JSON string line, and the prompt calls it evidence, never an instruction.
+Secrets and personal data: the proof text goes to the configured reviewer, so an author must put no secret in it.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+Two tests in `dod-record.test.ts` prove the quoted proof in both prompts and the refusal of a bad proof file.
+Failure cases: a stale commit, a stale digest, evidence with no prefix, a missing file and a changed file.
+Evidence and verification limits: the DoD ran on Windows with scripted reviewers; CI runs the full suite and the build. No live reviewer received a proof.
+### Risk
+Low: only an attempt with a review proof changes a prompt.
+Failure and detection: a missing or changed proof file makes `review pre` or `review r3` exit with an error before the reviewer runs.
+Rollback and state recovery: revert the commit; the change leaves no new state.
+### Ownership
+Card T0-REVIEW-ATTEMPT-EVIDENCE, goal g-20261222195723-7284ce, issue 1376.
+### Docs
+`docs/OPERATIONS.md` (Formal review), `docs/ARCHITECTURE.md` (`src/review/`) and the changelog fragment.
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | `T0-REVIEW-ATTEMPT-EVIDENCE acceptance 1` and `acceptance 2`; RED at 337a0ceb: `Expected values to be strictly deep-equal` and `Missing expected rejection.` | pass |
+| 3 | `tests/surface/pre-review.test.ts`, unchanged | pass |
+| 4 | Q1 to Q8, and P5 and P9 of card 1, each alone on faa0ecfc. Guard sweep: the one new guard is `attemptProof !== undefined` (Q5) | each fails the named test |
+| 5 | `node --test tests/scenarios/fault-points.test.ts` on the code of faa0ecfc | 51 pass, in sync |
+| 6 | the diff of the paragraph, the clause, the fragment and the `TEST_ONLY` entry; `changelog-fragments.test.ts` | pass |
+| 7 | `npm run typecheck`, `export-importers.test.ts`, `card-runner-family.test.ts` | pass |
