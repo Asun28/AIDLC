@@ -32,6 +32,8 @@ export function clearsPendingRepair(pending: CardRun['pendingRepair'], input: { 
 /** Record an attempt outcome and, on success, the DoD/RED receipts. */
 export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: CardRun, input: { outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCountedReason?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string; checksGained?: string[]; checksLost?: string[]; artifacts?: Partial<Record<AttemptArtifactId['role'], string>> }): CardRun {
   const now = deps.clock();
+  // The `--evidence "review:<proof>"` of a success is its review proof: a file, never inline evidence.
+  if (input.outcome === 'success' && input.evidence?.startsWith('review:')) input = { ...input, evidence: undefined, artifacts: { ...input.artifacts, 'review-proof': input.evidence.slice(7) } };
   // The stored run, as everywhere: a caller's snapshot never writes its generation, a stop or older evidence back. This
   // writer applies no fence (see docs/OPERATIONS.md, Sessions): what it records lands on the stored run as it is.
   run = deps.store.getCardRun(goal.id, card.id) ?? run;
@@ -141,6 +143,7 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
   // The files of a success that stands are written before the one save, keyed by its ATTEMPT_FINISHED, which keeps its key and place and names them (issue 1393).
   const finished = owed[finishedEvent]!, written = outcome === 'success' ? Object.entries(input.artifacts ?? {}).flatMap(([role, text]) => text === undefined ? [] : [[role, writeAttemptArtifact(deps.paths.evidence, { goalId: goal.id, cardId: card.id, attempt: finished.key, role: role as AttemptArtifactId['role'] }, text, candidate?.digest ?? '', now)] as const]) : [];
   if (written.length) owed[finishedEvent] = cardOwedEvent(finished.key, 'ATTEMPT_FINISHED', goal.generation, { ...finished.data, attempt: finished.key, n: finishedN, candidateSha: candidate?.sha, candidateDigest: candidate?.digest, artifacts: Object.fromEntries(written) });
+  if (written.length) episode = { ...episode, attempts: episode.attempts.map((a) => (a.n === finishedN ? { ...a, artifactKey: finished.key } : a)) };
   // A failed check, or lost checks, leave no DoD evidence: neither the active receipt nor the one a block retained.
   const checksHold = input.outcome === 'not-counted' && !input.checksLost?.length;
   // The finished attempt and its owed events land in one write; the events are appended after it (card T0-JOURNAL-FAULT-EVENTS).

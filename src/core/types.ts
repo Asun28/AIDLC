@@ -645,7 +645,7 @@ export type NotCountedReason = z.infer<typeof NotCountedReason>;
 
 /**
  * The card's DoD as `card attempt --outcome success` ran it in the card worktree (card T1-DOD-RECORD). A record only: no
- * state, outcome, allowance, stop, review or SHIP rule reads it. `commit` and `clean` come from the candidate probe of the
+ * state, outcome, allowance, stop or SHIP rule reads it; it binds the review proof of a success. `commit` and `clean` come from the candidate probe of the
  * same call and are absent when no probe read them; `exitCode` is null when the receipt has none and on a timeout.
  */
 export const LoopDod = z.discriminatedUnion('ran', [
@@ -687,6 +687,8 @@ export const Attempt = z.object({
   nextHypothesis: z.string().optional(),
   /** The DoD the loop ran on a recorded success (card T1-DOD-RECORD); absent on records written before it. */
   loopDod: LoopDod.optional(),
+  /** The `ATTEMPT_FINISHED` key that names the files of a success; absent when it wrote none. */
+  artifactKey: z.string().optional(),
 });
 export type Attempt = z.infer<typeof Attempt>;
 

@@ -16,6 +16,7 @@ import type { ReviewQueue } from '../coordination/review-queue.ts';
 import { oneLine } from '../probes/git.ts';
 import { mutantsReportPath } from '../review/mutants.ts';
 import { MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, collectCandidateDiff, type MutantEvidence, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
+import { readAttemptArtifact } from '../state/attempt-artifacts.ts';
 import { currentActor } from '../state/journal.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
 
@@ -437,6 +438,18 @@ export function findingIdentities(deps: ReviewCommonDeps, checkout: string, cand
 }
 
 /**
+ * The review proof of the latest success or failure, only when it is a success whose loop DoD ran the card's command clean on
+ * this candidate and exited with dod_exit; a not-counted attempt is skipped, an older one is never read, a missing or changed file throws.
+ */
+export function attemptProof(evidenceDir: string, goalId: string, card: Card, run: CardRun, candidateSha: string, candidateDigest: string): string | undefined {
+  const a = run.effort?.attempts.findLast((x) => x.outcome === 'success' || x.outcome === 'fail'), d = a?.loopDod;
+  if (a?.outcome !== 'success' || !a.artifactKey || !d?.ran || d.timedOut || d.clean !== true || d.commit !== candidateSha || d.command !== card.dod_command || d.expectedExit !== card.dod_exit || d.exitCode !== card.dod_exit) return undefined;
+  const ref = run.evidence.find((e) => e.id === `attempt-${a.artifactKey}-review-proof`);
+  if (!ref || ref.candidateDigest !== candidateDigest) return undefined;
+  return readAttemptArtifact(evidenceDir, { goalId, cardId: card.id, attempt: a.artifactKey, role: 'review-proof' }, candidateDigest, ref);
+}
+
+/**
  * The state of the mutant report of the candidate under review (cards T1-VERIFY-MUTANTS-PROMPT, T0-MUTANT-EVIDENCE-STATE), as
  * evidence for the formal prompt: the report never fails or gates a review. A path inside a checkout is chosen by the candidate,
  * so a report reached through a link, one past a size limit, one that cannot be read or parsed and one with more mutants than it
@@ -571,9 +584,4 @@ export function admitReview(deps: ReviewCommonDeps, goal: Goal, card: Card, key:
     admit = deps.queue.admit(pool, currentActor(), now, key);
   }
   return admit;
-}
-
-/** RED stand-in: no proof. */
-export function attemptProof(..._args: unknown[]): string | undefined {
-  return undefined;
 }

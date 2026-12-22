@@ -335,7 +335,7 @@ it('T0-ATTEMPT-ARTIFACT-JOURNAL acceptance 3 - a success the loop DoD refutes, a
 const PROOF = '| 1 | tests/a.test.ts:3 | pass |\n"two"';
 const proofOf = (c: Ctx, run: CardRun, attempts = run.effort!.attempts, sha = HEAD, digest = run.candidate!.digest) => attemptProof(c.fx.paths.evidence, c.goalId, c.fx.card(CARD), { ...run, effort: { ...run.effort!, attempts } }, sha, digest);
 it('T0-REVIEW-ATTEMPT-PROOF acceptance 1 - the review: evidence of a success is its proof file and is kept nowhere inline; a blank or oversized proof records nothing; a refuted success keeps neither; a failure, a not-counted attempt and other evidence keep it inline [R1] [R2] [R3] [R4]', async () => {
-  for (const [evidence, kept, proof] of [[`review:${PROOF}`, undefined, PROOF], ['plain note', 'plain note', undefined]] as const) {
+  for (const [evidence, kept, proof] of [[`review:${PROOF}`, undefined, PROOF], ['plain note', 'plain note', undefined], ['see review:x', 'see review:x', undefined]] as const) {
     await withCtx(() => atBuild('node dod.mjs 0'), (c) => {
       for (const bad of ['review: ', `review:${'x'.repeat(4097)}`]) assert.throws(() => c.succeed({ ...SUCCESS, evidence: bad }), /refused/);
       c.succeed({ outcome: 'fail', cause: 'red', evidence: 'review:failed' });
@@ -355,7 +355,7 @@ it('T0-REVIEW-ATTEMPT-PROOF acceptance 2 - only the latest success or failure gi
   await withCtx(() => atBuild('node dod.mjs 0'), (c) => {
     const run = c.succeed({ ...SUCCESS, evidence: `review:${PROOF}` }), ok = firstOf(run), file = () => path.join(c.fx.paths.evidence, run.evidence[0]!.path!);
     const dod = (change: object) => [{ ...ok, loopDod: { ...ok.loopDod, ...change } }] as Attempt[];
-    const stale = [dod({ ran: false }), dod({ timedOut: true }), dod({ clean: false }), dod({ clean: undefined }), dod({ command: 'other' }), dod({ expectedExit: 1 }), dod({ exitCode: 1 }), [{ ...ok, outcome: 'fail' }], [ok, { ...ok, n: 2, artifactKey: undefined }], [ok, { ...ok, n: 2, outcome: 'fail', artifactKey: undefined }]] as Attempt[][];
+    const stale = [dod({ ran: false }), dod({ timedOut: true }), dod({ clean: false }), dod({ clean: undefined }), dod({ command: 'other' }), dod({ expectedExit: 1 }), dod({ exitCode: 1 }), [{ ...ok, outcome: 'fail' }], [ok, { ...ok, n: 2, artifactKey: 'no-proof' }], [ok, { ...ok, n: 2, outcome: 'fail', artifactKey: undefined }]] as Attempt[][];
     assert.deepEqual([...stale.map((a) => proofOf(c, run, a)), proofOf(c, run, [ok], 'b'.repeat(40)), proofOf(c, run, [ok], HEAD, 'other'), proofOf(c, run, [ok, { ...ok, n: 2, outcome: 'not-counted', artifactKey: undefined }])], [...stale.map(() => undefined), undefined, undefined, PROOF]);
     writeFileSync(file(), 'other');
     assert.throws(() => proofOf(c, run), /does not hold the bytes/);
