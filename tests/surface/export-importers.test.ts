@@ -17,7 +17,6 @@ const TEST_ONLY: Group[] = [
   { module: 'src/core/review-effort.ts', reason: 'the review-effort tests call these functions with fixture diffs', names: ['selectReviewEffort', 'countDiffLines'] },
   { module: 'src/delivery/web-devtools-checks.ts', reason: 'the web-devtools tests compare this list with the option names of the card', names: ['LAUNCH_OPTIONS'] },
   { module: 'src/hooks/entry.ts', reason: 'the hook fail-closed tests call this function with events it cannot read', names: ['hookNamesFor'] },
-  { module: 'src/loop/card-review-common.ts', reason: 'the DoD-record tests select the review proof with it until the review prompts of issue 1376 quote it', names: ['attemptProof'] },
   { module: 'src/loop/context-pack.ts', reason: 'the context-pack tests call this function with fixture sources', names: ['contextPack'] },
   { module: 'src/probes/processes.ts', reason: 'the stray-process tests pin these limits and call the entry filter on fixture rows', names: ['PROCESS_LIST_TIMEOUT_MS', 'STRAY_AGE_MS', 'STRAY_CPU_RATIO', 'strayEntries'] },
   { module: 'src/probes/toolchain.ts', reason: 'the toolchain-probe test pins this timeout', names: ['TOOLCHAIN_PROBE_TIMEOUT_MS'] },
