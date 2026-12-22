@@ -155,3 +155,55 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/card8/`, on 5e5ec9cc (`all12-cumulative.diff` on 94e79553): `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (run by `mutants8.mjs`), `proto.diff` (inventory change by `edit-inventory.mjs`), `numstat.txt`, `size.txt`, `archive-commits.txt` (by `archive-commits.mjs`), `probe-emptied.txt` (by `probe-emptied.mjs`), `scan-history.txt`, `evals-sweep.txt` (by `evals-sweep.mjs`), `impact.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+The archive inventory now resolves every passage of the operations guide and records the guide's final size. Four new tests check the inventory, the archive files and the links into the guide.
+### Why / Intent
+Issue 1342 moves history out of `docs/OPERATIONS.md`. This card is the last of its series. Two passages had no row, and no test checked the links.
+### How / Behaviour
+Two `keep` rows and a `Final:` line join the inventory. The archive cards took 3,939 bytes out of the guide and added 7 lines. Other cards added more, so the guide is 6,656 bytes larger than at the baseline.
+### System impact
+A planning file and its test change. No file under `src/` changes.
+CLI/API/state compatibility: Not applicable: no command, option, key or record changes.
+Performance and resource lifetime: Not applicable: no runtime code changes.
+Concurrency and locking: Not applicable: no runtime code changes.
+### Security
+Permissions and trust boundaries: Not applicable: no code path changes.
+Untrusted input: Not applicable: no input is added.
+Secrets and personal data: Not applicable: the new text holds none.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+The tests check resolved rows, the size line, the source line of each archive item, and each link anchor.
+Failure cases: 19 mutants each fail a named test, and two valid links pass.
+Evidence and verification limits: the card's DoD command exits 0 on Windows. CI runs the full suite. CI cannot check the cited revisions, so the card holds that output.
+### Risk
+Low. One Evidence sentence is out of date: the first new row says that an emptied hook entry gives exit 1. Since PR 1361 it gives exit 2. This card prescribes the row text. Card T0-HOOK-MAIN-FAIL-CLOSED-DOCS depends on this card and replaces that sentence.
+Failure and detection: a renamed guide heading with a live link, or an unresolved row, fails the inventory test.
+Rollback and state recovery: revert the merge commit. The change leaves no state.
+### Ownership
+Card T0-OPS-ARCHIVE-VERIFY, goal g-20261222191343-0283f1, issue 1342.
+### Docs
+`docs/archive/operations-inventory.md`.
+
+## Attempt evidence
+RED 25567d93, the test file only (complete TAP: `_local/lanes/T0-OPS-ARCHIVE-VERIFY/red.tap`). The first error line of each is the line after `error: |-`:
+- `not ok 6 - T0-OPS-ARCHIVE-VERIFY acceptance 1: a Hooks keep row quotes each passage the extraction cards left to this card, and no row waits for a move [R1] [R2]`: `a Hooks keep row quotes each gap`
+- ``not ok 7 - T0-OPS-ARCHIVE-VERIFY acceptance 2: the inventory records the final size of the guide and the change the archive cards made [R3]``: ``The input did not match the regular expression /^Final: `docs\/OPERATIONS\.md` at [0-9a-f]{8}, [\d,]+ bytes, [\d,]+ lines\. The archive cards changed it by [-+][\d,]+ bytes and [-+][\d,]+ lines; other cards made the rest of the change since the baseline\.$/m. Input:``
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3, 4, 8 | DoD: typecheck and the inventory test file; sizes and archive output below | exit 0; check:tree 481 pass; 9 tests, 9 pass, 0 fail |
+| 5 | RED lines above | fail at the named assertions, after module load |
+| 6 | `mutants8.mjs <worktree>`, with the revisions of the merged archive files in M11 and M12 | M1 to M19 each fail the tests the Mutants table names; P1 and P2 pass |
+| 7 | Reviewer reads the diff | for R3 |
+
+Item 2, `git show <commit>:docs/OPERATIONS.md | wc -l -c` (lines, bytes): baseline 0f41ac95 `1159 535412`; base bcfea26f `1183 542068`. Each archive card, first parent to commit: QUOTA 95d8351e `1172 542637` to `1175 542739` (+102 bytes); SETUP 596aebf3 `1177 543882` to `1178 542683` (-1199 bytes); HOOKS b40cee15 `1180 544214` to `1181 543498` (-716 bytes); HOOKS-2 bd7a87ba `1181 543498` to `1181 543048` (-450 bytes); REMAINDER-01 061977e0 `1181 543048` to `1182 542713` (-335 bytes); REMAINDER-01-2 375af20c `1182 543409` to `1183 543253` (-156 bytes); REMAINDER-02 c40f43fd `1183 543253` to `1183 542828` (-425 bytes); REMAINDER-02-2 89d36222 `1183 542828` to `1183 542068` (-760 bytes). Sum: -3939 bytes, +7 lines.
+Item 3, `archive-commits.mjs <worktree>`: `33 items, 0 misses`, exit 0. Items whole in the cited section at the cited revision:
+- `operations-hook-history.md`: 7a118135 "Hooks" 4 of 4 ok; 2f87a387 "Hooks" 6 of 6 ok
+- `operations-loop-history.md`: 99c38f35 "T0 bugfix" 3 of 3 ok; 99c38f35 "Goal writes" 1 of 1 ok
+- `operations-review-history.md`: a833ce6c "Pre-review (R2)" 3 of 3 ok; 0caf0da5 "Pre-review (R2)" 2 of 2 ok; 0caf0da5 "Findings and dispositions" 1 of 1 ok; d955ffa7 "Formal review (R3) as a command" 3 of 3 ok; d955ffa7 "Reviewer bench" 1 of 1 ok
+- `operations-setup-history.md`: 9fe1fd28 "Setup" 6 of 6 ok
+- `operations-ship-history.md`: 2775e776 "Ship gates (GitHub ship path)" 3 of 3 ok
+Gap (b) probe (`probe-emptied.mjs`) on bcfea26f: with `hooks/entry.ts` empty, PreToolUse exits 2 (`mod.main is not a function`) and UserPromptSubmit exits 1. The Gaps section records exit 1, from before card T0-HOOK-MAIN-FAIL-CLOSED. The row keeps the contract's text; card T0-HOOK-MAIN-FAIL-CLOSED-DOCS replaces that sentence.
+Guard sweep: the card adds guards in its tests only. M1 to M19 break the data each one reads, and each fails its test.
