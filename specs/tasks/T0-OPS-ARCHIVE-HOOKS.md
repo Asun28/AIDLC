@@ -126,3 +126,45 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tes
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/card5/`, on 561e9e2b plus the prototypes of cards 1 to 4: `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (M1 to M18, run by `mutants5.mjs`), `proto.diff`, `red-tests.diff`, `numstat-1.txt`, `size.txt`, `held.txt` (by `held5.mjs`), `readers.txt`, `readers-run.txt`, `windows.txt` (by `windows.mjs`), `hooks-sweep.txt` (by `hooks-sweep.mjs`), `impact.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+The Hooks section of the guide states four rules without a past measurement and three superseded failures. A new archive file keeps those texts.
+### Why / Intent
+Issue 1342 moves history out of `docs/OPERATIONS.md`. This card is part 1 of the Hooks moves.
+### How / Behaviour
+The archive index links the new file. The four inventory rows say `moved: hook`.
+### System impact
+Documentation and tests only. No file under `src/` changes.
+### Security
+Not applicable: no code, input or secret changes.
+### Tests and review
+The inventory test checks each `moved:` row against the guide and the archive. Two pins check the guide paragraph and the archive text.
+### Risk
+Low. The guide keeps every current rule of the four paragraphs.
+### Ownership
+The aidlc maintainers own the guide and the archive.
+### Docs
+`docs/OPERATIONS.md`, `docs/archive/operations-inventory.md` and the new `docs/archive/operations-hook-history.md`.
+
+## Attempt evidence
+RED 24ca178c, test files only (`_local/lanes/T0-OPS-ARCHIVE-HOOKS/red.txt`):
+- `not ok 7 - T0-HOOK-LAZY-2 acceptance 5: the docs carry every sentence this card adds, and removing any one of them fails [R4]`: `error: 'the doc texts this card adds are present whole'`
+- `not ok 6 - acceptance 9: OPERATIONS has the NotebookEdit paragraph right after the T1-PS-GUARD-WIRE paragraph [R8]`: `error: |-` then `Expected values to be strictly equal:`
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 to 4 | DoD: typecheck, inventory, hook-lazy, notebook-edit-guards, hooks, hook-git-prefetch tests | typecheck exit 0; 130 tests, 126 pass, 0 fail |
+| 5 | RED list above | 2 tests fail at the named assertions |
+| 6 | `mutants5.mjs` on the candidate | M1 to M18 each fail the named test |
+| 7 | `wc -c -l` guide: base 7a118135 544214 bytes 1180 lines; candidate d2bc5361 543498 bytes 1181 lines, each read from `git show <sha>:docs/OPERATIONS.md`. `git show 7a118135:docs/OPERATIONS.md` holds each archived text once (lines below) | pass |
+| 8 | Reviewer reads the diff | for R3 |
+| 9 | `npm run typecheck` (check:tree included) | exit 0 |
+
+Item 7, `size.txt` (`grep -cF` of each archived text in `git show 7a118135:docs/OPERATIONS.md`):
+- Card T0-HOOK-LAZY-2, count 1: "Measured on Windows in two interleaved runs of 15: each hook event takes about 35 ms less (PreToolUse Bash 217 ms to 180 ms and 208 ms to 174 ms) and loads 109 to 113 modules instead of 189."
+- Card T0-SECRET-PLACEHOLDER-READ, issue 649, count 1: "Before that card the Anthropic, `sk-`, AWS, `ghp_`, `github_pat_`, Slack and inline-assignment entries passed over a token that starts inside one of their placeholder matches; a text that holds tokens of several entries can now get the reason of an earlier entry."
+- Card T0-NOTEBOOK-EDIT-GUARDS, issue 625, count 1: "Before this card the dispatcher selected no guard for a NotebookEdit, the matcher did not name it, and no guard read `notebook_path` or `new_source`."
+- Card T0-HOOK-EXIT-AFTER-LOOKUP, issue 645, count 1: "Before that card, on an event whose guards did not wait for the lookup, the process could end while git was still running with the hook's working directory, which is the event's directory when the hook runs there, as its working directory; on Windows that directory then could not be removed for some tens of milliseconds (issue 645)."
+
+Guard sweep: the two pins add an archive check each (M2, M3, M7 fail them) and a guide check without the moved text (M1, M6, M8 fail them).
