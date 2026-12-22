@@ -1,7 +1,7 @@
 ---
 id: T0-ATTEMPT-PR-SUMMARY
 title: "`card attempt --outcome success --pr-summary <text>` checks the PR summary as the ship checks a card's section and writes it as the attempt's `pr-summary` file, only on a commit the same call probed (issue 1378)"
-status: todo
+status: merged
 branch: T0-ATTEMPT-PR-SUMMARY
 worktree: D:\wt\AIDLC\T0-ATTEMPT-PR-SUMMARY
 allow_paths:
@@ -103,41 +103,3 @@ npm run typecheck && node --test tests/scenarios/dod-record.test.ts tests/scenar
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1378/`: `red.txt` (by `red-excerpt.mjs`) and `red-full.txt`, `green.txt`, `dod.txt`, `mutants.txt` (by `mutants.mjs`), `fault-points.txt`, `comment-refs.txt`, `proto.diff`, `numstat.txt`, `impact.txt`, `validate.txt`, `issue.md`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
-
-## PR summary
-### What
-`aidlc card attempt --outcome success --pr-summary "<text>"` stores the public PR text as a file of that attempt. Before, only a section of the card file could hold that text.
-### Why / Intent
-Issue 1378: the section made the reviewed diff longer than the change itself. This is step 1 of 3, and no ship reads the file yet. The text is not in `--evidence`, because that input is private.
-### How / Behaviour
-`recordAttempt` applies the checks of the ship (`prSummaryBody`) and refuses a level 1 or 2 heading outside a fenced code block. It accepts the text only when the same call read a clean commit. The existing artifact write then stores the file.
-### System impact
-CLI/API/state compatibility: one new optional option. An attempt without it does not change, and old records load as before.
-Performance and resource lifetime: one file of at most 6000 characters for each such success. Worktree cleanup keeps it.
-Concurrency and locking: no new lock. An interrupted save can leave a file that no record names.
-### Security
-Permissions and trust boundaries: the file goes to the evidence directory that the loop already writes.
-Untrusted input: the option text. The checks run before the loop records anything.
-Secrets and personal data: the text is public by intent. The journal holds only its reference, and no check looks for secrets.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-Two new tests prove the stored file, its references and each refusal.
-Failure cases: malformed text, a failed or not-counted attempt, no probed commit, and a success that the loop DoD refutes.
-Evidence and verification limits: the checks ran on Windows, and CI runs the full suite. No live card has used the option.
-### Risk
-Low: the new code runs only when the option is present.
-Failure and detection: the command fails with an error that contains `--pr-summary refused` and gives the reason.
-Rollback and state recovery: revert the commit. Stored files and references stay, and the schema before this change reads them.
-### Ownership
-Card T0-ATTEMPT-PR-SUMMARY, goal g-20261222224742-7fece7, issue 1378.
-### Docs
-`docs/OPERATIONS.md` (Audit), `docs/ARCHITECTURE.md` (Persisted state) and the changelog fragment.
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-ATTEMPT-PR-SUMMARY acceptance 1`; an empty text is a seventh refused text; RED at 2ccadfd6: `Missing expected exception.` | pass |
-| 2 | `T0-ATTEMPT-PR-SUMMARY acceptance 2`; RED at 2ccadfd6: `Missing expected exception.` | pass |
-| 3 | each alone on a18805cd: M1, M2, M4, M5, M6 fail acceptance 1; M3 fails 1 and 2; M7, M8, M9 fail 2. Guard sweep: empty text taken as none, lines split at LF only, and no throw on a reason fail 1; a probe check without a summary fails `T1-DOD-GATE acceptance 6`. equivalent: `summary !== undefined` as a truth test, since an empty text is refused before it | all fail |
-| 4 | `node --test tests/scenarios/fault-points.test.ts` on a18805cd: 51 tests; in sync, no card-run write or journal append changes | pass |
-| 5 | the diff of the paragraph, the row and the fragment; `changelog-fragments.test.ts` | pass |
-| 6 | `npm run typecheck`; `journal-owed.test.ts` unchanged | pass |
