@@ -90,3 +90,41 @@ npm run typecheck && node --test tests/scenarios/pr-summary-ask.test.ts tests/sc
 
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1375/`: red, green, dod, mutants, proto diff, numstat, impact, validate and the Codex rounds.
+
+## PR summary
+### What
+A card run in local mode no longer gets the instruction to write a `## PR summary` section. It still gets the instruction to write the acceptance table.
+### Why / Intent
+Issue 1375: a local merge creates no pull request, so nothing used the summary. A check of the configured mode was not used, because a run keeps the mode it was created with.
+### How / Behaviour
+`runRecordAsks(run)` in `card-act.ts` returns the instructions for the stored `mode`. Three build narrations and the formal repair narration call it.
+### System impact
+CLI/API/state compatibility: only the narration text of local runs changes. A run stored without a mode reads as remote and gets the same text as before.
+Performance and resource lifetime: Not applicable: the change only selects a string.
+Concurrency and locking: Not applicable: the change adds no lock and no write.
+### Security
+Permissions and trust boundaries: no change.
+Untrusted input: Not applicable: the change reads no new input.
+Secrets and personal data: Not applicable: the text is fixed.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+Two new tests prove the text of the build and repair narrations in local mode. The remote tests keep their assertions.
+Failure cases: the configured mode differs from the stored mode, in each direction for a repair and from local to remote for a build.
+Evidence and verification limits: the DoD passed on Windows. CI runs the full suite and the build. No live local-mode card was run.
+### Risk
+Low: the change affects instruction text only.
+Failure and detection: a wrong mode gives a wrong instruction in the `card next` output. No gate reads that text.
+Rollback and state recovery: revert the commit. The change leaves no state.
+### Ownership
+Card T0-LOCAL-NO-PR-SUMMARY, goal g-20261222212339-0475dd, issue 1375.
+### Docs
+`docs/OPERATIONS.md` (Findings and dispositions) and the changelog fragment.
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-LOCAL-NO-PR-SUMMARY acceptance 1`; RED at 02287246: `expected to not match the regular expression /PR summary/` | pass |
+| 2 | `T0-LOCAL-NO-PR-SUMMARY acceptance 2`; RED at 02287246, same message | pass |
+| 3 | the four `T0-PR-SUMMARY-ASK acceptance 1` tests; the three other scenario files, unchanged | pass |
+| 4 | M1 to M8, and the configured mode at each build site, each alone on b62197ac. Guard sweep: the one new guard is `run.mode === 'local'` (M1, M3) | each fails the named test |
+| 5 | the diff of the paragraph and the fragment; `changelog-fragments.test.ts` | pass |
+| 6 | `npm run typecheck` | pass |
