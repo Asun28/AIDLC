@@ -222,6 +222,18 @@ test('acceptance paths and named test proofs are facts while opening verbs warn'
   assert.equal('error' in blank ? 'error' : blank.findings.find((f) => f.sentinel === '[CARD-ACC-VERB]')?.severity, 'warn');
 });
 
+test('every arm-list form is a citation, so a citation-only proof warns and a named proof does not', () => {
+  const verbWarning = (item: string) => {
+    const r = parseCardText(templateCard({ acceptance: `\n  - 1. ${item}` }), 'T1-FOO.md');
+    return 'error' in r ? 'error' : r.findings.find((f) => f.sentinel === '[CARD-ACC-VERB]')?.severity;
+  };
+  for (const list of ['dod arm 2', 'dod arms 1, 2', 'dod arms 1, 2, 3', 'dod arms 1, 2, 3, 4', 'dod arms 1, 2, 3, 4, 5', 'dod arms 3-7', 'dod arms 2 to 8', 'dod arms 1, 5 and 6', 'dod arms 1, 3-12', 'dod arm 1 or 3', 'dod arms 1, 2, and 3', 'dod arms 1, 2, or 3']) {
+    assert.equal(verbWarning(`test.ts :: [R1] [${list}]`), 'warn', `citation only: [${list}]`);
+    assert.equal(verbWarning(`test.ts :: rejects input [R1] [${list}]`), undefined, `named: [${list}]`);
+  }
+  for (const name of ['dod arms 3-', 'dod arms -7', 'dod arms 1,5', 'dod arms 1,  5', 'dod arms 1, to 2', 'dod arms 1 plus 3', 'dod arms 1 to', 'dod arm 1 or']) assert.equal(verbWarning(`test.ts :: [${name}] [R1]`), undefined, `name: [${name}]`);
+});
+
 test('schema violation (bad status) is an error with CARD-SCHEMA findings', () => {
   const r = parseCardText(templateCard({ status: 'done' }), 'T1-FOO.md');
   assert.ok('error' in r);
