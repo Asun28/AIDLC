@@ -1489,3 +1489,25 @@ test('T0-CLOSE-RUN-RECORDS acceptance 5: a card with no section changes its stat
   closingRunner(fx, calls).markClosure(fx.goal(goalId), card, run, { metadata: true });
   assert.deepEqual([readFileSync(file, 'utf8'), calls], [before.replace(/^status: todo$/m, 'status: merged'), []]);
 }));
+
+test('T0-CLOSE-SYNC-COMMIT acceptance 1 and 2: the close directive says once when the sync commit moves for a card that names a verify skill or a sync commit, and only while the docSync step is missing [R1] [R2] [R3]', (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  const { goalId, card, run } = atClose(fx);
+  const runner = closingRunner(fx, [], 'dry-run');
+  const skill = '.claude/skills/verify-main-screen/SKILL.md';
+  const rows: Array<[string | undefined, string[], boolean]> = [
+    ['None after merge.', [...card.allow_paths, skill], true],
+    [`${skill} (the sync commit, at CLOSE)`, [skill], true],
+    [`docs/OPERATIONS.md, ${skill}`, card.allow_paths, true],
+    ['"verify-card-run-writes check before SHIP, sync commit at CLOSE"', card.allow_paths, true],
+    ['At CLOSE the closing commit sets the Sync commit of verify-notice', card.allow_paths, true],
+    ['docs/OPERATIONS.md (Hooks table row verify-before-done)', card.allow_paths, false],
+    [undefined, [...card.allow_paths, '.claude/skills/ui-verify/SKILL.md'], false],
+  ];
+  const hint = ' The card names a verify skill. Its sync commit moves to the merge commit when the merge changed a file the skill covers, or when it names a branch commit, which a squash merge drops. Move it before `--doc-sync` or `--all`, after confirming that the check describes the merged code.';
+  const narration = (doc_sync: string | undefined, allow_paths: string[]) => runner.next(fx.goal(goalId), { ...card, doc_sync, allow_paths }, run).directive.narration;
+  for (const [text, paths, named] of rows) assert.equal(narration(text, paths).split(hint).length, named ? 2 : 1, `${text} | ${paths}`);
+  runner.markClosure(fx.goal(goalId), card, run, { docSync: true });
+  assert.equal(narration(undefined, [skill]).includes('sync commit'), false, 'the step is recorded');
+});
