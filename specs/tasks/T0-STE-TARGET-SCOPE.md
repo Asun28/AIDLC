@@ -1,7 +1,7 @@
 ---
 id: T0-STE-TARGET-SCOPE
 title: "The STE sentence targets of both CLAUDE.md copies cover new PR text, docs and changelog entries, not cards or chat (issue 1389)"
-status: todo
+status: merged
 branch: T0-STE-TARGET-SCOPE
 worktree: D:\wt\AIDLC\T0-STE-TARGET-SCOPE
 allow_paths:
@@ -53,43 +53,3 @@ Both CLAUDE copies keep their line counts; `CLAUDE.md` stays at 198 lines.
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1389/`, on 5b2ad6f2 plus the prototypes of issues 1370, 1371, 1381, 1386 and 1382 and of T0-CARD-TEST-PROOF-FORM: `proto-B.diff`, `numstat-B.txt`, `dod-B.txt`, `mutants-B.txt`, `validate-B.txt`, `impact-B.txt` and the Codex rounds.
 The 24 test files that aidlc cards impact lists for the two CLAUDE copies are included in the passing sweep on c26bbfc2 (sweep-run.txt); both CLAUDE copies are unchanged between that revision and 0b019b62.
-
-## PR summary
-
-### What
-Both CLAUDE.md copies change two lines of `### Writing density`. A changelog fragment states the change.
-
-### Why / Intent
-Issue 1389 scopes the STE sentence targets. They apply to new PR text, docs and changelog entries, not to cards or chat.
-
-### How / Behaviour
-The first line names the new scope. The second line keeps the 40-word EARS target for cards too.
-
-### System impact
-Agent guidance text only. No code changes.
-
-### Security
-No security impact.
-
-### Tests and review
-The typecheck and the changelog fragment test pass. The mirror, size and prose tests pass with no line changed.
-
-### Risk
-Low. Both copies keep their line counts.
-
-### Ownership
-The aidlc maintainers own both CLAUDE.md copies.
-
-### Docs
-None. No passage of `docs/` or `README.md` restates the STE scope.
-
-## Attempt evidence
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `git diff origin/main -- CLAUDE.md templates/CLAUDE.aidlc.md`: two changed lines in each copy | reviewer |
-| 2 | same diff: `Applies to everything written` and `No mannered prose` paragraphs unchanged | reviewer |
-| 3 | `node --test tests/surface/mirror.test.ts` | pass |
-| 4 | `tests/surface/claude-md-size.test.ts`, `tests/surface/prose.test.ts` (and `claude-md-dupes.test.ts`); `CLAUDE.md` stays at 198 lines | pass |
-| 5 | `node --test tests/surface/changelog-fragments.test.ts` | pass |
-| 6 | `npm run typecheck` | pass |
