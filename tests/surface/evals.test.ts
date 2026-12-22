@@ -1036,3 +1036,13 @@ test('T0-EVAL-REPLAY-CHECK-COUNTS acceptance 2: a skip-model replay counts the c
   const all = await runTrials([redBlue], new MockProvider({ implementer: ['red'] }), { cwd, trials: 3, runner });
   assert.deepEqual(['checkFailures' in all, formatTrials(all).split('\n').length], [false, 2]);
 });
+
+test('T0-EVAL-EXAMPLE-LIMIT acceptance 1: the example case runs the full npm test, expects exit 0 and gives the runner a 900000 ms limit [R1] [R2]', async () => {
+  const example = loadEvals(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'evals')).find((c) => c.id === 'example-regression-tests-stay-green');
+  assert.deepEqual(example?.checks, [{ type: 'command', command: ['npm', 'test'], expectExit: 0, timeoutMs: 900000 }]);
+  const seen: unknown[] = [];
+  const npm = scriptedRunner({ 'npm test': { exitCode: 0 } });
+  const recording: SyncRunner = (command, args, options = {}) => (seen.push([command, args, options.timeoutMs]), npm(command, args, options));
+  assert.equal((await runEval(example!, new MockProvider(), { cwd: setup().cwd, runner: recording, skipModel: true })).passed, true);
+  assert.deepEqual(seen, [['npm', ['test'], 900000]]);
+});
