@@ -26,6 +26,7 @@ test('T0-MARKDOWN-CONTAINER-PREFIX acceptance 1: tab stops, marker indentation, 
     ['no marker: ten digits, no space after it', '1234567890. a\n-a\n1.a', [], ['1234567890. a', '-a', '1.a']],
     ['a thematic break opens no item', '- - -\n* * *\n___', [], ['- - -', '* * *', '___']],
     ['a thematic break in an item', '- * * *\n  x', [], ['* * *', 'x']],
+    ['two marks, or three marks and text, are no thematic break', '- -\n- - - x', [], ['', '!x']],
   ]);
 });
 
