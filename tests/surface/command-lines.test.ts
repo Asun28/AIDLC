@@ -200,3 +200,14 @@ test('T1-EVAL-VARIANT acceptance 6: the CLI declares `evals run --variant <ref>`
   assert.match(help.stdout, /^ {2}--trials <n> /m);
   for (const file of ['docs/OPERATIONS.md', 'evals/README.md']) assert.ok(flat(file).includes('aidlc evals run --dir evals/agent --provider claude-code --variant <ref> --trials 3'), file);
 });
+
+test('T0-AGENT-RELEASE-EVIDENCE acceptance 1: the evals README and the OPERATIONS Evals section give the release evidence command and its record line [R1] [R4]', () => {
+  const ops = flat('docs/OPERATIONS.md');
+  const section = ops.slice(ops.indexOf('## Evals '), ops.indexOf('## Fault-point check '));
+  for (const [name, text] of [['evals/README.md', flat('evals/README.md')], ['the OPERATIONS Evals section', section]] as const) {
+    assert.ok(text.includes('`aidlc evals run --dir evals/agent --provider claude-code --variant <base> --trials 3 --json`'), `${name}: the command`);
+    const record = /`agent evidence <([^>`]*)>: ([^`]*)`/.exec(text);
+    assert.deepEqual(record?.[1]?.split('|'), ['passed', 'failed', 'inconclusive', 'absent'], `${name}: the record states`);
+    assert.deepEqual(record?.[2]?.split('; ').map((field) => field.split(' ')[0]), ['candidate', 'base', 'cases', 'provider', 'model', 'results', 'artifacts'], `${name}: the record fields`);
+  }
+});
