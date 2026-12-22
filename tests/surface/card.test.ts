@@ -211,7 +211,7 @@ test('placeholder and instruction-shaped acceptance are warnings', () => {
 });
 
 test('acceptance paths and named test proofs are facts while opening verbs warn', () => {
-  const facts = ['test/foo.test.ts :: accepts input', 'test/foo.test.ts passes', 'test\\foo.test.ts passes', 'test-utils/foo.test.ts passes', 'test.ts :: accepts input', 'tests/foo.test.ts :: accepts input', 'spec/foo.test.ts :: accepts input', 'test.ts :: [rejects empty input] [R1]', 'test.ts :: [Rejects empty input]', 'test.ts :: [dod arm one]'];
+  const facts = ['test/foo.test.ts :: accepts input', 'test/foo.test.ts passes', 'test\\foo.test.ts passes', 'test-utils/foo.test.ts passes', 'test.ts :: accepts input', 'tests/foo.test.ts :: accepts input', 'spec/foo.test.ts :: accepts input', 'test.ts :: [rejects empty input] [R1]', 'test.ts :: [Rejects empty input]', 'test.ts :: [dod arm one]', 'test.ts :: [r1] [R1]', 'test.ts :: [dod arms ,] [R1]'];
   const verbs = ['test that X', 'Verify that X', 'confirm X', 'check X', 'ensure X', 'test that X :: accepts input', 'test:: accepts input', 'test.ts ::accepts input', 'test.ts :: [R1]', 'test.ts :: [R2] [dod arms 1, 2]'];
   for (const item of [...facts, ...verbs]) {
     const r = parseCardText(templateCard({ acceptance: `\n  - 1. ${item} [dod arm 1]` }), 'T1-FOO.md');
