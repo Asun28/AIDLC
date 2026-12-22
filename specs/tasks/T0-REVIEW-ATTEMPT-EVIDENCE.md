@@ -133,7 +133,8 @@ Card T0-REVIEW-ATTEMPT-EVIDENCE, goal g-20261222195723-7284ce, issue 1376.
 ## Attempt evidence
 | Item | Proof | Result |
 |---|---|---|
-| 1, 2 | `T0-REVIEW-ATTEMPT-EVIDENCE acceptance 1` and `acceptance 2`; RED at 337a0ceb: `Expected values to be strictly deep-equal` and `Missing expected rejection.` | pass |
+| 1 | `T0-REVIEW-ATTEMPT-EVIDENCE acceptance 1`; RED at 337a0ceb: `Expected values to be strictly deep-equal` | pass |
+| 2 | `T0-REVIEW-ATTEMPT-EVIDENCE acceptance 2`; RED at 337a0ceb: `Missing expected rejection.` | pass |
 | 3 | `tests/surface/pre-review.test.ts`, unchanged | pass |
 | 4 | Q1 to Q8, and P5 and P9 of card 1, each alone on faa0ecfc. Guard sweep: the one new guard is `attemptProof !== undefined` (Q5) | each fails the named test |
 | 5 | `node --test tests/scenarios/fault-points.test.ts` on the code of faa0ecfc | 51 pass, in sync |
