@@ -1,0 +1,49 @@
+// Card T0-MARKDOWN-CONTAINER-PREFIX: markdownContainers reads the list items and block quotes of Markdown lines in order.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { markdownContainers } from '../../src/artifacts/markdown-containers.ts';
+
+/** Each row: what it shows, the lines, the indexes of the lines read with `literal` set, and per line `!` when it continued not every container, then its content. */
+const check = (rows: Array<[string, string, number[], string[]]>): void => {
+  for (const [name, text, literal, expected] of rows) {
+    const read = markdownContainers();
+    assert.deepEqual(text.split('\n').map((line, i) => { const r = read(line, literal.includes(i)); return `${r.continued ? '' : '!'}${r.content}`; }), expected, name);
+  }
+};
+
+test('T0-MARKDOWN-CONTAINER-PREFIX acceptance 1: tab stops, marker indentation, list padding, list markers and thematic breaks [R1] [R2] [R3] [R4] [R9]', () => {
+  check([
+    ['a tab after a marker and in an indentation goes to the next multiple of four columns', '-\t~~~md\n    ## Design\n  \tx\n\t## Mutants', [], ['~~~md', '## Design', 'x', '## Mutants']],
+    ['a quote marker takes one column of a tab', '>\t\tfoo', [], ['      foo']],
+    ['up to three spaces before a marker; the item width counts them', '   - a\n     b\n\n    - c', [], ['a', 'b', '', '!    - c']],
+    ['four spaces before a marker open nothing', '    - a\n    > b', [], ['    - a', '    > b']],
+    ['up to three spaces before a quote marker', '   > a', [], ['a']],
+    ['four spaces of padding', '-    a\n     b', [], ['a', 'b']],
+    ['five spaces of padding: the width is the marker and one space', '-     a\n  b', [], ['    a', 'b']],
+    ['an empty item: the width is the marker and one space', '-\n  b', [], ['', 'b']],
+    ['an ordered marker of two digits and two spaces', '10)  a\n\n     b\n\n    c', [], ['a', '', 'b', '', '!    c']],
+    ['each bullet and both ordered delimiters', '+ a\n* b\n1. c\n2) d', [], ['a', '!b', '!c', '!d']],
+    ['no marker: ten digits, no space after it', '1234567890. a\n-a\n1.a', [], ['1234567890. a', '-a', '1.a']],
+    ['a thematic break opens no item', '- - -\n* * *\n___', [], ['- - -', '* * *', '___']],
+    ['a thematic break in an item', '- * * *\n  x', [], ['* * *', 'x']],
+  ]);
+});
+
+test('T0-MARKDOWN-CONTAINER-PREFIX acceptance 2: nested items and quotes keep each ancestor content column; a line ends the first container it does not continue and every one inside it [R5] [R6] [R7] [R9]', () => {
+  check([
+    ['nested items, then the inner one ends, then the outer one', '- - a\n\n    b\n\n  c\n\nd', [], ['a', '', 'b', '', '!c', '', '!d']],
+    ['the parent content column after the child ends', '1. parent\n   1. child\n\n    ~~~\n   ## Design\n   ~~~\n\n## Mutants', [], ['parent', 'child', '', '! ~~~', '## Design', '~~~', '', '!## Mutants']],
+    ['nested quotes; a blank line ends a quote', '> a\n>b\n> > c\n>\n> d\n\ne', [], ['a', 'b', 'c', '!', 'd', '!', 'e']],
+    ['an item in a quote', '> - a\n>\n>   b\n\n  c', [], ['a', '', 'b', '!', '  c']],
+    ['a quote in an item', '- > a\n  > b\n\n  c', [], ['a', 'b', '!', 'c']],
+    ['a sibling item ends the item before it', '- a\n- b\n  c', [], ['a', '!b', 'c']],
+  ]);
+});
+
+test('T0-MARKDOWN-CONTAINER-PREFIX acceptance 3: a literal line that continues every container opens none; one that does not opens them [R8] [R9]', () => {
+  check([
+    ['in an item: a marker, a blank line, an indented line', '- ~~~\n  - x\n\n    y\nz', [1, 2, 3], ['~~~', '- x', '', '  y', '!z']],
+    ['at the top level', '~~~\n> x\n- y', [1, 2], ['~~~', '> x', '- y']],
+    ['a literal line that ends a quote opens an item', '> ~~~\n- x', [1], ['~~~', '!x']],
+  ]);
+});
