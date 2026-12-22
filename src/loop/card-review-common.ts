@@ -572,3 +572,8 @@ export function admitReview(deps: ReviewCommonDeps, goal: Goal, card: Card, key:
   }
   return admit;
 }
+
+/** RED stand-in: no proof. */
+export function attemptProof(..._args: unknown[]): string | undefined {
+  return undefined;
+}
