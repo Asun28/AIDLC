@@ -162,8 +162,13 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
   // card still to run, a warning on a merged or superseded one.
   const active = card.status !== 'merged' && !card.superseded_by;
   for (const cut of referenceCuts(fm)) {
-    findings.push({ sentinel: '[CARD-FM-COMMENT-CUT]', severity: active ? 'block' : 'warn', message: `${cut.key}: the comment "${cut.comment}" cuts "${cut.raw}" to "${cut.kept}"; write the number without the hash sign, or quote the value` });
+    // An annotation that leaves a quote open cuts a command short of its closing quote; a quoted dod_command keeps its quotes (issue 1450).
+    const quote = cut.key === 'dod_command' ? '' : ', or quote the value';
+    const fix = /^#\S/.test(cut.comment) ? '; write the number without the hash sign' : ', which leaves a quote or a code span open; write the hash sign with no blank before it (pwsh: [char]35)';
+    findings.push({ sentinel: '[CARD-FM-COMMENT-CUT]', severity: active ? 'block' : 'warn', message: `${cut.key}: the comment "${cut.comment}" cuts "${cut.raw}" to "${cut.kept}"${fix}${quote}` });
   }
+  // `scalar` keeps the quotes of a quoted value, so the loop would run a quoted dod_command as one string (issue 1450).
+  if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')$/.test(card.dod_command)) findings.push({ sentinel: '[CARD-DOD-QUOTED]', severity: active ? 'block' : 'warn', message: 'dod_command is one quoted string, and the loop runs it with its quotes; write it unquoted' });
   // --- scaffold rule set ---------------------------------------------------------------
   if (file && path.basename(file, '.md') !== card.id) findings.push({ sentinel: '[CARD-ID-FILENAME]', severity: 'block', message: `id ${card.id} != file name ${path.basename(file, '.md')}` });
   if (card.branch !== card.id) findings.push({ sentinel: '[CARD-BRANCH-DRIFT]', severity: 'block', message: `branch ${card.branch} must equal id ${card.id}` });

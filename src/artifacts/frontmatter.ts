@@ -110,7 +110,7 @@ export function stripComment(value: string): string {
   return (at < 0 ? value : value.slice(0, at)).trim();
 }
 
-/** A front-matter value a comment cuts at a hash directly followed by text: where it is, its raw text, the kept text and the comment. */
+/** A front-matter value a comment cuts at a reference-like hash or inside a quote: where it is, its raw text, the kept text and the comment. */
 export interface ReferenceCut {
   key: string;
   raw: string;
@@ -126,11 +126,12 @@ export interface ReferenceCut {
  * blank, as `blockList` reads it); a key line holds a plain key the readers read (with or without a space after its colon,
  * as `scalar` and the nested-key reader read it, also where the lexer reads the line as part of a plain scalar begun on an
  * earlier line) or a key the lexer reads (plain or quoted, followed by the `:` indicator). The lines of a block-scalar body,
- * the scalar the lexer reads after a header, are text. A comment of a hash, a space and text is an annotation and is not
- * listed.
+ * the scalar the lexer reads after a header, are text. Any other comment, such as a hash, a space and text, is an annotation
+ * and is listed only when the kept text leaves a `"`, a `'` or a backtick open, a mark inside a closed span of another kind
+ * being text and a backslash escaping nothing (issue 1450): the reader keeps half a quoted string or a code span.
  */
 export function referenceCuts(frontMatter: string): ReferenceCut[] {
-  if (!/#\S/.test(frontMatter)) return []; // a cut starts with a hash and a non-blank character
+  if (!/#\S|["'`][^\n]*#/.test(frontMatter)) return []; // a cut starts with a hash and a non-blank character, or follows a quote
   const tokens = lex(frontMatter);
   const bodies: Token[] = [];
   let header = false;
@@ -178,7 +179,8 @@ export function referenceCuts(frontMatter: string): ReferenceCut[] {
     }
     const raw = line.slice(valueStart).replace(/[ \t\r]+$/, '');
     const at = commentStart(raw);
-    if (at >= 0 && /^#\S/.test(raw.slice(at))) cuts.push({ key, raw, kept: raw.slice(0, at).trim(), comment: raw.slice(at) });
+    const kept = raw.slice(0, at).trim();
+    if (at >= 0 && (/^#\S/.test(raw.slice(at)) || !/^(?:[^"'`]|"[^"]*"|'[^']*'|`[^`]*`)*$/.test(kept))) cuts.push({ key, raw, kept, comment: raw.slice(at) });
   }
   return cuts;
 }

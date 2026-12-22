@@ -1,0 +1,1 @@
+- T0-FM-COMMENT-CUT-QUOTE (issue 1450): `aidlc cards validate` reports `[CARD-FM-COMMENT-CUT]` for an annotation comment that cuts a value inside a quote or a code span. It reports `[CARD-DOD-QUOTED]` for a quoted `dod_command`. Each finding blocks a card still to run and warns on a merged or superseded card.

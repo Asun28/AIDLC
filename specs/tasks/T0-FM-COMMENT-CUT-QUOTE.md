@@ -58,3 +58,42 @@ doc_sync: docs/OPERATIONS.md
 ## Decision
 A quoted `dod_command` blocks: cmd.exe fails on it, and the scaffold pwsh payload reads a single-quoted one as a string and exits 0.
 The backtick goes beyond the issue: merged cards lost text inside a code span this way.
+
+## PR summary
+### What
+`aidlc cards validate` now reports an annotation comment that cuts a value inside a quote or a code span. It also reports a quoted `dod_command`.
+### Why / Intent
+Issue 1450: a MyInspection `dod_command` lost its closing quote to a `   # note` comment, and its quoted fix ran as one string. Unquoting values in the readers was not chosen.
+### How / Behaviour
+`referenceCuts` also lists a cut whose kept text leaves a quote, an apostrophe or a backtick open. `parseCardText` adds the fix text and `[CARD-DOD-QUOTED]`.
+### System impact
+CLI/API/state compatibility: two findings are new; they block a card still to run and warn on others. No stored record changes.
+Performance and resource lifetime: one more regular expression a line; no process or file is added.
+Concurrency and locking: Not applicable: no lock changes.
+### Security
+Permissions and trust boundaries: Not applicable: no new path or grant.
+Untrusted input: card text, read with the same readers as before.
+Secrets and personal data: Not applicable: messages quote card text only.
+Dependency changes: none.
+### Tests and review
+Two tests in `tests/surface/card.test.ts` pin the cut, quoted, `[char]35` and template forms, and each span kind.
+Failure cases: 24 of 25 mutants fail a DoD test; the survivor changes speed only.
+Evidence and verification limits: the DoD passed on Windows. The full suite and the build run in CI.
+### Risk
+Low. Only card validation changes.
+Failure and detection: a wrong finding shows in `aidlc cards validate` and `aidlc doctor`.
+Rollback and state recovery: revert the commit. It leaves no state.
+### Ownership
+Card T0-FM-COMMENT-CUT-QUOTE, issue 1450.
+### Docs
+`docs/OPERATIONS.md`, paragraph "Card front matter"; `changelog.d/T0-FM-COMMENT-CUT-QUOTE.md`.
+
+## Attempt evidence
+RED 79a77304: both new tests fail, `+ []` against the expected finding. Survey: no new block on any card of either repository.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2 | the two issue 1450 tests in `card.test.ts` | pass |
+| 3 | the other DoD tests, no line changed | pass |
+| 4, 5 | the diff | reviewer |
+| 6 | mutants M1-M25, each alone and restored | 24 killed; M11 equivalent: a looser fast-path guard only skips less |
