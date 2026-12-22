@@ -1,0 +1,1 @@
+- T0-R3-EXPECTED-ACTUAL: The formal (R3) review prompt asks each block reason to state the expected and the actual behaviour as short labelled clauses before the fix; the R2 prompt, the verdict schema and the reason readers are unchanged.
