@@ -103,8 +103,7 @@ A new model-free test builds two condition A snapshots whose task cards differ o
 Issue 1367: conditions A and C get one task card, so their scores cannot show what restated card prose costs. A model run is not taken: the issue 914 hold and the US$70 cap stand.
 
 ### How / Behaviour
-The test calls `snapshot` twice with `Prereg` inputs that differ only in `card`. It checks the two trees, the parsed contract, the trace search and the sizes in `short-card.md`.
-Read `tests/surface/text-pilot.test.ts`, then `eval/text-ablation/pilot/short-card.md`.
+The test calls `snapshot` twice with `Prereg` inputs that differ only in `card`. It checks the two trees, the parsed contract, the trace search and each labelled size in `short-card.md`. Read `tests/surface/text-pilot.test.ts`, then `eval/text-ablation/pilot/short-card.md`.
 
 ### System impact
 Only a test and an eval document change; no shipped code changes.
@@ -137,13 +136,13 @@ Card T0-PILOT-SHORT-CARD, goal g-20261222002851-1f7db0, issue 1367.
 ## Attempt evidence
 RED on af2a78ab (test only, `short-card.md` absent), verbatim:
 - `not ok 17 - T0-PILOT-SHORT-CARD acceptance 1: an A snapshot of the sanitized card and one of the card with its deliverable and acceptance restated differ only at the card, parse to one contract, and short-card.md records both sizes [R1] [R2] [R3] [R4]`
-- `Expected values to be strictly deep-equal:` at line 516, the last `deepEqual`: actual `['2334 bytes', '2557 bytes']`, expected `[]`.
+- `Expected values to be strictly deep-equal:` at line 516, the last `deepEqual`: actual `['2334 bytes', '2557 bytes']`, expected `[]`. R3 decision 1 bound each size to its label; the absent document then fails at line 517.
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | DoD arm 2, test `T0-PILOT-SHORT-CARD acceptance 1` | pass |
 | 2 | DoD arm 2, the other 18 tests of `text-pilot.test.ts`; `git diff` adds lines only | pass |
-| 3 | RED above; Mutants M1 to M8 on the candidate: each fails acceptance 1 (lines 508, 508, 512, 511, 509, 508, 516, 516 = cases 1, 1, 4, 3, 2, 1, 6, 6); M2 also fails harness acceptance 1 | pass |
+| 3 | RED above; Mutants M1 to M8 on the candidate: each fails acceptance 1 (lines 508, 508, 512, 511, 509, 508, 517, 517 = cases 1, 1, 4, 3, 2, 1, 6, 6); M2 also fails harness acceptance 1; after the R3 repair, swapped sizes fail at line 517 | pass |
 | 4 | R3 review of `short-card.md` | pending R3 |
 | 5 | R3 review of the diff: 2 files added to, no line removed | pending R3 |
 | 6 | DoD arm 1, `npm run typecheck` with `check:tree` | pass |

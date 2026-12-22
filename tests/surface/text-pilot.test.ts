@@ -513,7 +513,8 @@ test('T0-PILOT-SHORT-CARD acceptance 1: an A snapshot of the sanitized card and 
   assert.deepEqual(['short', 'long'].flatMap((d) => pilot.traceHits(path.join(run, d), short.traces)), []);
   const doc = path.join(root, 'eval', 'text-ablation', 'pilot', 'short-card.md');
   const text = existsSync(doc) ? readFileSync(doc, 'utf8') : '';
-  assert.deepEqual([s[TASK]!, l[TASK]!].map((t) => `${Buffer.byteLength(t)} bytes`).filter((n) => !new RegExp(`\\b${n}\\b`).test(text)), []);
+  const size = (label: string) => text.match(new RegExp(`^- ${label} card:[^\\n]*?\\b(\\d+) bytes\\b`, 'm'))?.[1];
+  assert.deepEqual([size('Short'), size('Long')], [s[TASK]!, l[TASK]!].map((t) => String(Buffer.byteLength(t))));
 });
 
 const HEADER = 'run,condition,usable,contamination,measurements,probes,typecheck,scope,dod,order';
