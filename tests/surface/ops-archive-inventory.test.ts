@@ -66,9 +66,9 @@ const GAPS = ['Under `tsc` a hook could load a module emptied for its rewrite', 
 const archived = readdirSync(path.join(import.meta.dirname, '..', '..', 'docs', 'archive')).filter((f) => /^operations-[a-z]+-history\.md$/.test(f));
 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 1: a Hooks keep row quotes each passage the extraction cards left to this card, and no row waits for a move [R1] [R2]', () => {
-  assert.deepEqual(GAPS.filter((g) => !rows.some(([cell, passages = '', d]) => cell === '| Hooks' && d === 'keep' && quoted(passages).includes(g))), [], 'a Hooks keep row quotes each gap');
+  assert.deepEqual(rows.filter(([cell, , d]) => cell === '| Hooks' && d === 'keep').slice(-GAPS.length).map(([, p]) => p), GAPS.map((g) => `"${g}"`), 'a Hooks keep row quotes each gap');
   assert.deepEqual(rows.filter(([, , d = '']) => !/^(keep|moved: [a-z]+)$/.test(d)).map(([, p]) => p), [], 'each row is keep or moved');
-  assert.equal(inventory.split('\n').filter((l) => /^\s*\|/.test(l)).length, rows.length + 2, 'each table line but the header and its rule is a row');
+  assert.match(inventory.split('\n').filter((l) => l.trim() !== '' && !rows.some((r) => r.join(' | ') === l)).join('\n'), /^# .*\nThis inventory .*\nBaseline: .*\nFinal: .*\n\| Section \| Passages \| Disposition \| Evidence \| Tests that pin it \|\n(?:\|---){5}\|\nNo candidate: .*\nTests that .*$/, 'each other line is one of the eight that are no row');
 });
 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 2: the inventory records the final size of the guide and the change the archive cards made [R3]', () => {
@@ -95,8 +95,8 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 4: each link of README.md and docs/ into 
   assert.match(guide[0]!, /^# \S/, 'the guide opens with its title');
   const anchors = [guide[0]!.slice(2), ...heads.map((h) => h.text)].map((h) => h.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-'));
   const docs = ['README.md', ...readdirSync(path.join(import.meta.dirname, '..', '..', 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`), ...archived.map((f) => `docs/archive/${f}`)];
-  // Each link destination, without its optional title, resolved from the file that holds it; a link with no path is in that file.
-  const links = docs.flatMap((f) => [...read(f).matchAll(/(?:\]\(|^ {0,3}\[[^\]\n]+\]:)\s*(?:<([^>#\n]*)#([^>\n]*)|([^\s)#]*)#([^\s)]*))/gm)].map((m) => ({ f, to: m[1] ?? m[3] ?? '', anchor: m[2] ?? m[4] ?? '' })).filter(({ to }) => path.posix.resolve('/', to ? path.posix.dirname(f) : '', to || f) === '/docs/OPERATIONS.md'));
-  assert.ok(links.some((l) => l.f === 'README.md'), 'README.md links sections of the guide');
+  // docs/OPERATIONS.md is the only tracked file of that name, so each mention of it with a `#` is checked, whatever the link syntax.
+  const links = docs.flatMap((f) => [...read(f).matchAll(f === 'docs/OPERATIONS.md' ? /(?:OPERATIONS\.md[^\s#()<>"'`]*|\]\(\s*<?|\]:\s*<?|href=["']?)#([^()<>"'`\n]*)/g : /OPERATIONS\.md[^\s#()<>"'`]*#([^()<>"'`\n]*)/g)].map((m) => ({ f, anchor: m[1]!.trim() })));
+  assert.match(read('README.md'), /\]\(docs\/OPERATIONS\.md#/, 'README.md links sections of the guide');
   assert.deepEqual(links.filter((l) => l.anchor === '' || !anchors.includes(l.anchor)), []);
 });
