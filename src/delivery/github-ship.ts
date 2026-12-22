@@ -14,7 +14,7 @@
  * that timed out or ended without an exit code ends the ship with `[SHIP-EFFECT-UNKNOWN]` (card T0-SHIP-TIMEOUT).
  * With `github.secretScan` set, a remote-mode ship runs that scan on `<base>..<head>` after the base sync and before the push, and pushes only on exit 0 (card T1-SHIP-SCAN).
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
 import { GitProbe } from '../probes/git.ts';
@@ -450,7 +450,7 @@ export class GitHubShipPath implements ShipPath {
 
   /** The calls of `ship` on the retained PR `prNumber`, with no commit, base sync, push, PR listing, creation or text (card T0-SHIP-CI-RESUME). */
   resumeCi(req: ShipRequest, prNumber: number): ShipResult {
-    return this.run(req, prNumber);
+    return this.run({ ...req, prSummary: undefined }, prNumber);
   }
 
   private run(req: ShipRequest, resumePr?: number): ShipResult {
@@ -748,8 +748,11 @@ export class GitHubShipPath implements ShipPath {
     const own = req.prSummary?.sha === head ? prSummaryBody(req.prSummary.text, `${this.options.cardsDir ?? DEFAULT_CARDS_DIR}/${req.cardId}.md`, reviewed) : undefined;
     const card = prBody(cardText, req.cardId, reviewed, this.options.cardsDir);
     if (!own || own.reason !== undefined) return { body: card.body, which: card.reason === undefined ? 'the PR summary of the card' : `the fixed line (${card.reason})` };
-    const file = path.join(wt, '.review', `pr-body-${stage}-${head}.md`);
-    mkdirSync(path.dirname(file), { recursive: true });
+    const dir = path.join(wt, '.review'), file = path.join(dir, `pr-body-${stage}-${head}.md`);
+    // No link takes the write outside `.review/`: a linked directory is refused, and an entry at the file is removed, not followed.
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${dir} is a link; the pull request text is not written`);
+    mkdirSync(dir, { recursive: true });
+    rmSync(file, { force: true });
     writeFileSync(file, own.body, 'utf8');
     return { body: readFileSync(file, 'utf8'), which: 'the PR summary of the attempt' };
   }
