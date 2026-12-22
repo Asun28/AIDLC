@@ -1,0 +1,1 @@
+- T0-ATTEMPT-PROOF-DIRECTIVE (issue 1377): where an R3 command reads the review proof of a probed success and no card item names Attempt evidence, the build narrations ask for `--evidence "review:<proof>"` with the attempt in place of the card's Attempt evidence table.

@@ -37,9 +37,17 @@ const ACCEPTANCE_TABLE = 'When allow_paths lists this card file, write a table i
 /** What the same narrations ask for directly before the table (card T0-PR-SUMMARY-ASK): the section the GitHub ship path makes the pull request text (`prBody`). No gate reads its style. */
 const PR_SUMMARY_ASK = 'When allow_paths lists this card file, write a `## PR summary` section in it before the final DoD run, for a person who reads the pull request: the headings `### What`, `### Why / Intent`, `### How / Behaviour`, `### System impact`, `### Security`, `### Tests and review`, `### Risk`, `### Ownership` and `### Docs` in that order, one to three short sentences under each, in ASD-STE100 style (at most 20 words a sentence, active voice, one meaning for each word) and New Zealand spelling, at most 6000 characters and no `@`. Where the repository holds `PR-TEMPLATE.md`, add each labelled line it names under its heading, with its answer, or with `Not applicable` or `Not verified` and the reason. The GitHub ship path makes it the text of the pull request it creates. Correct it on every repair.';
 
-/** The run-record instructions of a build or formal repair narration: the table, after the summary instruction only when the run's stored mode is remote, since a local merge creates no pull request. */
-function runRecordAsks(run: CardRun): string {
-  return run.mode === 'local' ? ACCEPTANCE_TABLE : `${PR_SUMMARY_ASK} ${ACCEPTANCE_TABLE}`;
+/** What the same narrations ask for in place of the table where `proofReadable` holds: the review proof goes with the attempt, and the formal review prompt quotes it (`attemptProof`). */
+const ATTEMPT_PROOF = 'Record the proof with the successful attempt, not in the card: pass `--evidence "review:<proof>"` to `aidlc card attempt --outcome success`, at most 4096 UTF-16 code units, one line per acceptance item: the item number, the test or command that proves it, and its actual result. Add the guard sweep and its result, and any RED output the card asks for. An item with no proof is unfinished work. Record fresh proof with every repaired candidate.';
+
+/** The run-record instructions of a build or formal repair narration: the summary instruction only when the run's stored mode is remote, since a local merge creates no pull request, then the proof instruction when `proof` holds, else the table. */
+function runRecordAsks(run: CardRun, proof = false): string {
+  return `${run.mode === 'local' ? '' : `${PR_SUMMARY_ASK} `}${proof ? ATTEMPT_PROOF : ACCEPTANCE_TABLE}`;
+}
+
+/** Whether the formal review can read the proof of a success: a formal review command quotes it, a ship path other than dry-run probes the candidate its loop DoD binds, and no requirement or acceptance item names Attempt evidence. */
+function proofReadable(deps: ActDeps, card: Card): boolean {
+  return deps.config.formalReview.command.length > 0 && deps.config.shipPath !== 'dry-run' && ![...(card.requirements ?? []), ...card.acceptance].some((item) => /attempt evidence/i.test(item));
 }
 
 /** What a formal repair narration asks of whoever makes the repair (card T0-REPAIR-CHECK). No gate reads it. */
@@ -302,9 +310,9 @@ function build(deps: ActDeps, goal: Goal, card: Card, run: CardRun, effortOverri
       // `aidlc card red` records RED on the scaffold ship path only; elsewhere the success attempt carries it (card T0-RED-PATH-TEXT).
       narration: card.tdd && !redReceipt
         ? deps.shipPath instanceof ScaffoldShipPath
-          ? `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: establish behavioural RED first with \`aidlc card red ${card.id}\` (task.ps1 -Phase red writes .review/${card.id}.red), then implement within allow_paths and run the DoD. Record the result with \`aidlc card attempt ${card.id} --outcome success --dod-receipt "<command: exit code and counts>"\` or \`aidlc card attempt ${card.id} --outcome fail --cause ...\`. ${runRecordAsks(run)}`
-          : `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: establish behavioural RED first, then implement within allow_paths and run the DoD. Record the result with \`aidlc card attempt ${card.id} --outcome success --dod-receipt "<command: exit code and counts>" --red-receipt "<sha>:<test>"\` or \`aidlc card attempt ${card.id} --outcome fail --cause ...\`. ${runRecordAsks(run)}`
-        : `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: implement/repair within allow_paths, run \`${card.dod_command}\` and the affected checks, then record the attempt outcome (\`aidlc card attempt\`) with the DoD receipt (\`--dod-receipt "<command: exit code and counts>"\`). ${runRecordAsks(run)}`,
+          ? `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: establish behavioural RED first with \`aidlc card red ${card.id}\` (task.ps1 -Phase red writes .review/${card.id}.red), then implement within allow_paths and run the DoD. Record the result with \`aidlc card attempt ${card.id} --outcome success --dod-receipt "<command: exit code and counts>"\` or \`aidlc card attempt ${card.id} --outcome fail --cause ...\`. ${runRecordAsks(run, proofReadable(deps, card))}`
+          : `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: establish behavioural RED first, then implement within allow_paths and run the DoD. Record the result with \`aidlc card attempt ${card.id} --outcome success --dod-receipt "<command: exit code and counts>" --red-receipt "<sha>:<test>"\` or \`aidlc card attempt ${card.id} --outcome fail --cause ...\`. ${runRecordAsks(run, proofReadable(deps, card))}`
+        : `${repairPrefix}${attemptLabel(attemptNo, episode, attemptIndex)} at effort ${effort}: implement/repair within allow_paths, run \`${card.dod_command}\` and the affected checks, then record the attempt outcome (\`aidlc card attempt\`) with the DoD receipt (\`--dod-receipt "<command: exit code and counts>"\`). ${runRecordAsks(run, proofReadable(deps, card))}`,
     },
   };
 }
