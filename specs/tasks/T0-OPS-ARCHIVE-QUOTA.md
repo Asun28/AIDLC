@@ -1,7 +1,7 @@
 ---
 id: T0-OPS-ARCHIVE-QUOTA
 title: "docs/archive/operations-review-history.md keeps the quota hold history of Pre-review (R2), docs/OPERATIONS.md states those rules without it and opens with the archive index; the inventory says how it counts (issue 1342 card 3, issue 1422)"
-status: todo
+status: merged
 branch: T0-OPS-ARCHIVE-QUOTA
 worktree: D:\wt\AIDLC\T0-OPS-ARCHIVE-QUOTA
 allow_paths:
@@ -130,41 +130,3 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tes
 In `_local/orch-2026-12-19/issue-1342/card3/`, on 35557297 plus the prototypes of cards 1 and 2: `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (M1 to M16, run by `mutants3.mjs`), `proto.diff`, `numstat.txt`, `size.txt`, `readers.txt`, `impact.txt`, `validate.txt`, and the Codex round `prompt-1.md` and `answer-1.txt` (AGREE).
 
 Issue 1422 part, in `_local/orch-2026-12-19/issue-1422/` on a972581b: `recount.txt` (by `count.mjs` and `merge.mjs`), `validate.txt` and the Codex rounds. `proto.diff` also holds a literal test of the sentences, with its `red.txt`, `green.txt`, `dod.txt` and `mutants.txt`. Codex round 1 dropped that test: no program reads the text, so item 10 proves it by review.
-
-## PR summary
-### What
-The guide states three quota hold rules of Pre-review (R2) without their past clauses. A new archive file keeps the original sentences.
-### Why / Intent
-Issue 1342 moves history out of `docs/OPERATIONS.md`. Issue 1422 asks the inventory to say how it counts hits.
-### How / Behaviour
-The guide opens with an archive index. The inventory quota row says `moved: review`, and its text states the line split and the hit unit.
-### System impact
-Documentation and tests only. No file under `src/` changes.
-### Security
-Not applicable: no code, input or secret changes.
-### Tests and review
-The inventory test checks each `moved:` row against the guide and its archive file. Three parse-guard tests check both texts.
-### Risk
-Low. The guide keeps each rule, its card and its issue.
-### Ownership
-The aidlc maintainers own the guide and the archive.
-### Docs
-`docs/OPERATIONS.md`, `docs/archive/operations-inventory.md` and the new `docs/archive/operations-review-history.md`.
-
-## Attempt evidence
-RED c753eca3, test files only (`_local/lanes/T0-OPS-ARCHIVE-QUOTA/red.txt`):
-- `not ok 7 - docs/OPERATIONS.md states how the word rule reads a retry-after unit (T0-PARSE-GUARD-FOLLOWUPS) [R6]`: `error: 'docs/OPERATIONS.md states the rule without its past clause'`
-- `not ok 3 - docs/OPERATIONS.md and the CHANGELOG Unreleased section state the billing hold [R3]`: `error: 'docs/OPERATIONS.md states the rule without its past clause'`
-- `not ok 3 - docs/OPERATIONS.md names the hit your <name> limit phrase and issue 385 [R4]`: `error: 'docs/OPERATIONS.md states the rule without its past clause'`
-- `not ok 13 - T0-OPS-ARCHIVE-QUOTA acceptance 2: before its first section the guide links each archive history file once, with a reading condition [R3]`: `error: 'the guide indexes the archive before its first section'`
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2, 4 | DoD: inventory, pre-review and pre-review-limit-reset tests | 84 pass, 0 fail |
-| 3, 9 | `npm run typecheck` (check:tree runs parse-guard); `node --test tests/core/parse-guard.test.ts` | exit 0; 29 pass |
-| 5 | RED list above | 4 tests fail at the named assertions |
-| 6 | `mutants3.mjs` on the candidate | M1 to M16 each fail the named test |
-| 7 | `wc -c -l` guide: base a833ce6c 542637 bytes 1172 lines; candidate 542739 bytes 1175 lines. `git show a833ce6c:docs/OPERATIONS.md` holds each archived sentence: held, held, held | pass |
-| 8, 10 | Reviewer reads the diff. Recount on 0f41ac95: per line 329 sentences on 181 lines (431 matches); whole guide 328 | for R3 |
-
-Guard sweep: the inventory test adds the `moved:` branch (M6 to M10 fail it) and the index test (M11 to M16 fail it).
