@@ -210,6 +210,16 @@ test('placeholder and instruction-shaped acceptance are warnings', () => {
   assert.equal(verb.findings.find((f) => f.sentinel === '[CARD-ACC-VERB]')?.severity, 'warn');
 });
 
+test('acceptance paths and named test proofs are facts while opening verbs warn', () => {
+  const facts = ['test/foo.test.ts :: accepts input', 'test/foo.test.ts passes', 'test\\foo.test.ts passes', 'test-utils/foo.test.ts passes', 'test.ts :: accepts input', 'tests/foo.test.ts :: accepts input', 'spec/foo.test.ts :: accepts input'];
+  const verbs = ['test that X', 'Verify that X', 'confirm X', 'check X', 'ensure X', 'test that X :: accepts input'];
+  for (const item of [...facts, ...verbs]) {
+    const r = parseCardText(templateCard({ acceptance: `\n  - 1. ${item} [dod arm 1]` }), 'T1-FOO.md');
+    assert.ok(!('error' in r), item);
+    assert.equal(r.findings.find((f) => f.sentinel === '[CARD-ACC-VERB]')?.severity, facts.includes(item) ? undefined : 'warn', `1. ${item} [dod arm 1]`);
+  }
+});
+
 test('schema violation (bad status) is an error with CARD-SCHEMA findings', () => {
   const r = parseCardText(templateCard({ status: 'done' }), 'T1-FOO.md');
   assert.ok('error' in r);

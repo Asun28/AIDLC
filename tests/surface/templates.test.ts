@@ -261,6 +261,19 @@ describe('templates (Q14 packaging)', () => {
     }
   });
 
+  test('T0-CARD-TEST-PROOF-FORM: the card templates and planner copies show the one-line test proof', () => {
+    const form = '1. tests/foo.test.ts :: rejects an empty input [R1] [dod arm 2]';
+    const ids = (items: string[] | undefined, re: RegExp) => (items ?? []).flatMap((t) => [...t.matchAll(re)].map((m) => m[1]));
+    for (const rel of ['specs/tasks/_TEMPLATE.md', 'templates/cards/_TEMPLATE.md']) {
+      const r = parseCardText(readFileSync(path.join(root, rel), 'utf8').replace(/T\?-EXAMPLE/g, 'T0-EXAMPLE'), 'T0-EXAMPLE.md');
+      assert.ok(!('error' in r), rel);
+      const acc = r.card.acceptance;
+      assert.deepEqual([ids(r.card.requirements, /^R(\d+)\. \S/g), ids(acc, /^(\d+)\. \S/g), acc[0], /^2\. reviewer-verified against the diff: \S/.test(acc[1] ?? ''), [...new Set(ids(acc, /\[R(\d+)\]/g))].sort(), r.findings.filter((f) => f.severity === 'block')], [['1', '2'], ['1', '2'], form, true, ['1', '2'], []], `${rel}: ${acc[0]}`);
+    }
+    const planners = ['templates/claude/agents/planner.md', '.claude/agents/planner.md'].map((rel) => readFileSync(path.join(root, rel), 'utf8').replace(/\s+/g, ' '));
+    for (const words of [`\`${form}\``, 'stable test name', 'observable proof criterion', 'QA could write a test from every requirement as worded.']) assert.deepEqual(planners.map((t) => t.includes(words)), [true, true], words);
+  });
+
   test('companion skills exist, are ASCII, carry frontmatter and attribution, stay under their caps and are wired', () => {
     const COMPANION_CAPS: Record<string, number> = { tdd: 3500, diagnose: 3500, grilling: 2500, 'merge-conflicts': 1500 };
     for (const [name, cap] of Object.entries(COMPANION_CAPS)) {
