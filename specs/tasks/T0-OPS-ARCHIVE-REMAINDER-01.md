@@ -127,7 +127,7 @@ In `_local/orch-2026-12-19/issue-1342/card6/`, on b8e09d4c plus the prototypes o
 
 ## PR summary
 ### What
-Two T0 bugfix paragraphs and one Goal writes paragraph lose their history. A new loop history file keeps the four moved texts.
+Three T0 bugfix paragraphs and one Goal writes paragraph lose their history. A new loop history file keeps the four moved texts.
 ### Why / Intent
 Issue 1342 moves history out of `docs/OPERATIONS.md`. This card is part 1 of the loop and ship moves.
 ### How / Behaviour
@@ -159,10 +159,12 @@ RED 9916bb1e, the two test files only (complete TAP: `_local/lanes/T0-OPS-ARCHIV
 | 8 | Reviewer reads the diff | for R3 |
 | 9 | `npm run typecheck` (check:tree included) | exit 0 |
 
-Item 7: `wc -c -l docs/OPERATIONS.md` on a clean tree: base 99c38f35 `1181 543048`; candidate `1182 542713`. `held6.mjs` reads `git show b8e09d4c:docs/OPERATIONS.md` (535219 bytes), the commit of both `From section` lines, and finds each item whole there and absent from the candidate guide:
+Item 7: `wc -c -l docs/OPERATIONS.md` on a clean tree: base 99c38f35 `1181 543048`; candidate `1182 542713`. `held6.mjs` reads `git show 99c38f35:docs/OPERATIONS.md` (543048 bytes), the commit of both `From section` lines, and finds each item whole there and absent from the candidate guide:
 - Card T0-EXIT-ZERO-NOT-MERGED-3: held true, candidate false, 559 chars
 - Card T0-DOD-VENV, issue 450: held true, candidate false, 153 chars
 - Card T0-DOD-SCAFFOLD-SHELL-4, issue 348: held true, candidate false, 178 chars
 - Card T0-STORE-RENAME-RETRY, issue 619: held true, candidate false, 84 chars
 
 Guard sweep: the card adds two archive assertions; mutants L2, L3 and L7 remove or cut each archived text and fail them.
+
+Repair 1 (R3 decision 2, archive-wrong-base): both `From section` lines name the card base 99c38f35, not the prototype revision b8e09d4c; `held6.mjs` finds each item whole there.
