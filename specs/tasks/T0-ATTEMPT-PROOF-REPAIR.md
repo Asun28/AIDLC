@@ -1,7 +1,7 @@
 ---
 id: T0-ATTEMPT-PROOF-REPAIR
 title: "Where `proofReadable` holds, the formal repair narration asks for fresh `--evidence \"review:<proof>\"` with the repaired attempt, and the next R3 prompt quotes that proof with no card edit (issue 1377, card 2 of 2)"
-status: todo
+status: merged
 branch: T0-ATTEMPT-PROOF-REPAIR
 worktree: D:\wt\AIDLC\T0-ATTEMPT-PROOF-REPAIR
 allow_paths:
@@ -84,42 +84,3 @@ The card PR, run records included, stays within 99 changed lines by `git diff --
 
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1377/`: red-c2, green-c2, dod-c2, mutants-c2, fault-points, proto-c2.diff, numstat-c2, impact-c2, validate-c2, and the Codex rounds 1 to 3 (prompt-n, answer-n; AGREE in round 3).
-
-## PR summary
-### What
-The formal repair directive asks for fresh review proof with the repaired attempt, where the formal review can read it. Before, it asked for a corrected table in the card file.
-### Why / Intent
-Issue 1377: a table edit after a repair grew the reviewed diff and changed the candidate that the table describes. Card 1 changed the build directives only.
-### How / Behaviour
-The repair site in `card-act.ts` now passes `proofReadable(deps, card)` to `runRecordAsks`. The `proof` parameter has no default, so the compiler rejects a call that omits it.
-### System impact
-CLI/API/state compatibility: only the repair directive text changes. No command, option or stored record changes.
-Performance and resource lifetime: Not applicable: the change only selects a string.
-Concurrency and locking: Not applicable: the change adds no lock and no write.
-### Security
-Permissions and trust boundaries: no change.
-Untrusted input: Not applicable: the change reads card items that the loop already parsed.
-Secrets and personal data: Not applicable: the text is fixed.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-One new test runs a success, a formal block, a repair and a second formal review. Each review prompt quotes only the proof of its own candidate, and the card file does not change.
-Failure cases: existing tests show that the dry-run ship path keeps the table in a repair.
-Evidence and verification limits: the checks ran on Windows, and CI runs the full suite. No live card has used the new repair instruction.
-### Risk
-Low: the change affects instruction text only.
-Failure and detection: a wrong condition gives a wrong instruction in the `card next` output. No gate reads that text.
-Rollback and state recovery: revert the commit. The change leaves no state.
-### Ownership
-Card T0-ATTEMPT-PROOF-REPAIR, goal g-20261222222116-bddd5a, issue 1377 (card 2 of 2).
-### Docs
-`docs/OPERATIONS.md` (Findings and dispositions) and the changelog fragment.
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-ATTEMPT-PROOF-REPAIR acceptance 1`; RED at 8f138da4: `Expected values to be strictly deep-equal` | pass |
-| 2 | the other tests of `accept-table.test.ts` and the four named files, unchanged | pass |
-| 3 | the diff of `card-act.ts`: no default, and the repair site passes `proofReadable(deps, card)` | done |
-| 4 | each alone on d206ad4c: B1 fails acceptance 1; B2 fails the T0-ACCEPT-TABLE repair, the T0-PR-SUMMARY-ASK repair and T0-LOCAL-NO-PR-SUMMARY acceptance 2. Guard sweep: the change adds no guard; B1 and B2 replace the new argument | both fail |
-| 5 | `node --test tests/scenarios/fault-points.test.ts` on the source of d206ad4c: 51 tests; in sync, no write changes | pass |
-| 6 | the diff of the paragraph and the fragment; `changelog-fragments.test.ts` | pass |
-| 7 | `npm run typecheck` | pass |
