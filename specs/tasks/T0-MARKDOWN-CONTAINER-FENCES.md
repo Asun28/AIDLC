@@ -29,6 +29,7 @@ requirements:
   - R8. The paragraph of R6 shall state (h) that lazy continuation lines are not read; (i) that list starts ignore the paragraph rules, so any list marker opens an item and an empty item stays open across a blank line.
   - R9. The module map of `docs/ARCHITECTURE.md` shall state that `lineKinds` reads each line through `markdown-containers.ts`.
   - R10. `changelog.d/T0-MARKDOWN-CONTAINER-FENCES.md` shall hold one line that states the deliverable.
+  - R11. The Item and sentence report paragraph of `docs/OPERATIONS.md` shall state that fenced code in a list item or block quote is dropped and ends a sentence, as at the top level (issue 1434).
 acceptance:
   - 1. `tests/surface/cards-validate-one.test.ts` test `T0-MARKDOWN-CONTAINER-FENCES acceptance 1` passes. Each body of issue 1418 gives the advisory `['## Mutants']`. As JavaScript strings, with `\x20` for each space directly before `#`, the bodies are F1 `- ~~~md\n\x20\x20## Design\n  ~~~\n\n## Mutants`; decision 2 item 1 `~~~md\n- ~~~\n## Design\n~~~\n## Mutants`; item 2 `- - ~~~md\n\x20\x20\x20\x20## Design\n    ~~~\n\n## Mutants`; item 3 `    - ~~~md\n\n## Mutants` and `-     ~~~md\n\n## Mutants`; item 4 `- ~~~md\n\x20\x20## Design\n\n## Mutants`; item 5 `1. parent\n   1. child\n\n    ~~~\n\x20\x20\x20## Design\n   ~~~\n\n## Mutants`; item 6 `-\t~~~md\n\x20\x20\x20\x20## Design\n    ~~~\n\n\x20\x20\x20\x20## Mutants`. [R1] [R2] [R3] [dod arm 2]
   - 2. The same file's test `T0-MARKDOWN-CONTAINER-FENCES acceptance 2` passes. Each body gives `['## Mutants']`, written as in item 1. A fence in a quote `> ~~~md\n>\x20## Design\n> ~~~\n\n## Mutants`; an item in a quote ``> - ```md\n>\x20\x20\x20## Design\n>   ```\n\n## Mutants``; a quote in an item `- > ~~~md\n  >\x20## Design\n  > ~~~\n## Mutants`; a quote marker in a top-level fence `~~~md\n> ~~~\n## Design\n~~~\n## Mutants`; a tab after a quote marker, fence unterminated `>\t~~~md\n>\t## Design\n## Mutants`; the raw-name body `-\x20## Design\n>\x20## Size estimate\n## Mutants`. [R1] [R2] [R3] [R4] [dod arm 2]
@@ -41,6 +42,7 @@ acceptance:
   - 9. Reviewer-verified against the diff. In `lineKinds` the fence and heading tests read `content` in place of `bare`, and the open-fence branch also needs `continued`. `STARTS`, `HEADING`, the fence patterns, `stripRunRecords`, `prBody`, `prSummaryBody` and `draftAdvisory` stay. The `TEST_ONLY` entry of `markdownContainers` is removed. [R1] [R2] [R3] [R4]
   - 10. Reviewer-verified against the diff. `docs/OPERATIONS.md` gains one paragraph and one blank line after the paragraph that starts `Run records of merged cards`, and no other line; the paragraph meets R6 to R8. The `docs/ARCHITECTURE.md` sentence meets R9, and the fragment meets R10. [R6] [R7] [R8] [R9] [R10] [dod arm 2]
   - 11. The typecheck is clean, `check:tree` included. [R1] [dod arm 1]
+  - 12. Reviewer-verified against the diff. The Item and sentence report paragraph meets R11. Its change is the sole exception to the no-other-line rule of acceptance 10. [R11]
 depends_on: [T0-MARKDOWN-CONTAINER-PREFIX]
 budget: 70
 tdd: true
