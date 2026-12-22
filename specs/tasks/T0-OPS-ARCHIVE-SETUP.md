@@ -124,3 +124,40 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tes
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/card4/`, on 63f21673 plus the prototypes of cards 1 to 3: `red.txt`, `green.txt`, `dod.txt`, `mutants.txt` (M1 to M16, run by `mutants4.mjs`), `proto.diff`, `red-tests.diff`, `numstat.txt`, `size.txt`, `held.txt` (by `held.mjs`), `readers.txt`, `readers-run.txt`, `pins-base.txt` (by `pins.mjs`), `setup-sweep.txt` (by `setup-sweep.mjs`), `impact.txt`, `validate.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
+
+## PR summary
+### What
+The Setup section of the guide states six rules without their dated probe, incidents and counts. A new archive file keeps those texts.
+### Why / Intent
+Issue 1342 moves history out of `docs/OPERATIONS.md`. This is archive card 4 of that series.
+### How / Behaviour
+The archive index links the new file. The six inventory rows say `moved: setup`, and two card parentheses keep the moved card ids.
+### System impact
+Documentation and tests only. No file under `src/` changes.
+### Security
+Not applicable: no code, input or secret changes.
+### Tests and review
+The inventory test checks each `moved:` row against the guide and the archive. Three pins check the guide and the archive text.
+### Risk
+Low. The guide keeps every current rule of the six paragraphs.
+### Ownership
+The aidlc maintainers own the guide and the archive.
+### Docs
+`docs/OPERATIONS.md`, `docs/archive/operations-inventory.md` and the new `docs/archive/operations-setup-history.md`.
+
+## Attempt evidence
+RED a6abc81e, test files only (`_local/lanes/T0-OPS-ARCHIVE-SETUP/red.txt`, typecheck exit 0):
+- `not ok 19 - the documents state the check [R12]`: `error: 'docs/OPERATIONS.md'`
+- `not ok 5 - docs/OPERATIONS.md, the CHANGELOG Unreleased section and both card templates carry the rule [R5]`: `error: 'docs/OPERATIONS.md holds: Card size (card T0-CARD-SIZE). ...` (the paragraph literal)
+- `not ok 6 - docs/OPERATIONS.md and the CHANGELOG Unreleased section state the refused blank values and the doctor config error [R1] [R2]`: `error: 'docs/OPERATIONS.md states the rule without the answerMarker history'`
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 to 4 | DoD: inventory, config, card, stray-processes, templates, init-base-ci, budget-doc tests | 316 pass, 0 fail |
+| 5 | RED list above | 3 tests fail at the named assertions |
+| 6 | `mutants.mjs` on the candidate | M1 to M16 each fail the named test |
+| 7 | `wc -c -l` guide: base 9fe1fd28 543882 bytes 1177 lines; candidate 542683 bytes 1178 lines. `git show 9fe1fd28:docs/OPERATIONS.md` holds each of the six archived texts: held x6 | pass |
+| 8 | Reviewer reads the diff | for R3 |
+| 9 | `npm run typecheck` (check:tree included) | exit 0 |
+
+Guard sweep: the three pins add an archive check each (M4, M5, M9 fail them) and a guide check without the moved text (M3, M6, M8 fail them).
