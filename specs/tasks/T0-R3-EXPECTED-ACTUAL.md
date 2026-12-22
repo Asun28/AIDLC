@@ -1,7 +1,7 @@
 ---
 id: T0-R3-EXPECTED-ACTUAL
 title: "The formal (R3) review prompt asks each block reason to state the expected and the actual behaviour as labelled clauses before the fix (issue 1390, card 1 of 2)"
-status: todo
+status: merged
 branch: T0-R3-EXPECTED-ACTUAL
 worktree: D:\wt\AIDLC\T0-R3-EXPECTED-ACTUAL
 allow_paths:
@@ -68,43 +68,3 @@ The pin test proves the delta: undoing these two changes gives the six pre-chang
 
 ## Size
 The card PR, run records included, stays within 99 changed lines by `git diff --numstat`. The prototype changes 57 lines outside this file. IF the card PR exceeds 99 changed lines THEN the lane stops before ship and reports.
-## PR summary
-### What
-The formal (R3) review prompt asks each block reason to state the expected and the actual behaviour before the fix. Example: `expected rejection, actual success -> reject blank input`.
-### Why / Intent
-Issue 1390: a person who repairs a finding had to work out both behaviours from one free-form sentence. A check that refuses a reason without the clauses was not added, because such a reason must still block.
-### How / Behaviour
-`verdictContract` takes a `formal` flag and puts the clauses in place of `<why>`. `buildReviewPrompt` sets the flag for the formal stage and adds the request to the finding sentence.
-### System impact
-CLI/API/state compatibility: no command, option, schema or stored record changes. The readers accept a reason with or without the clauses.
-Performance and resource lifetime: each formal prompt grows by less than 200 bytes.
-Concurrency and locking: Not applicable: only prompt text changes.
-### Security
-Permissions and trust boundaries: Not applicable: no new path or access.
-Untrusted input: Not applicable: the added text is constant.
-Secrets and personal data: Not applicable: the added text holds none.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-Acceptance 1 proves the text of both stages. Acceptance 2 proves that the readers treat both reason forms the same.
-Failure cases: a dropped flag, a flag on both stages, a lost label and a dropped sentence each fail a test.
-Evidence and verification limits: the DoD ran on Windows. No live reviewer received the new prompt.
-### Risk
-Low: a reviewer can ignore the request, and its verdict is then read as before.
-Failure and detection: block reasons without the two labels show that a reviewer ignores the request.
-Rollback and state recovery: revert the commit; no state stays behind.
-### Ownership
-Card T0-R3-EXPECTED-ACTUAL, goal g-20261222203025-319031, issue 1390 (card 1 of 2).
-### Docs
-The changelog fragment. Card 2 changes both `REVIEW.md` copies.
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-R3-EXPECTED-ACTUAL acceptance 1`; mutants M1, M2, M4, M5 and M6 each fail it | pass |
-| 2 | `T0-R3-EXPECTED-ACTUAL acceptance 2` | pass on the RED commit 28cb2d47 and after |
-| 3 | `T1-BENCH-ORDER-PRE acceptance 1`; mutant M3 (analysis-first keeps `<why>`) fails it alone | pass |
-| 4 | `T1-REVIEW-COVERAGE acceptance 2` and `T1-REVIEW-COVERAGE R3 decision 1 (F2)`, the six hashes unchanged | pass |
-| 5 | the DoD files; the other tests of `aidlc cards impact` for `src/review/pre-review.ts` | pass |
-| 6 | RED at 28cb2d47: `not ok 27 - T1-REVIEW-COVERAGE acceptance 2: in shadow the ac-coverage angle is asked for one entry per acceptance item; every other prompt is byte-equal to the one built with coverage off`: `the contract line of its stage is the one the reviewer receives`; `not ok 33 - T0-R3-EXPECTED-ACTUAL acceptance 1: each formal prompt asks for labelled expected and actual clauses before the fix in its contract line and instruction; each pre prompt keeps the shared contract [R1] [R2] [R3]`: `formal/single: the contract line asks for both clauses`; `not ok 72 - T1-BENCH-ORDER-PRE acceptance 1: analysis-first writes the schema and contract with reasons before verdict, and the default writes them as on main`: `The expression evaluated to a falsy value:` | 3 fail at an assertion |
-| 7 | the diff of `verdictContract` and `buildReviewPrompt`. Guard sweep: the one new guard is the `formal` flag (M1 never set, M2 always set) | both killed |
-| 8 | the diff of the fragment; `changelog-fragments.test.ts` | pass |
-| 9 | `npm run typecheck` | exit 0 |
