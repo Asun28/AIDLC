@@ -609,3 +609,16 @@ test('T0-CARD-WORD-REPORT acceptance 1: with report, the parse counts the raw re
   const plain = parseCardText(card(''));
   assert.ok('card' in plain && !('words' in plain), 'a parse without the option sets no words');
 });
+
+test('T0-CARD-ITEM-SENTENCE-REPORT acceptance 1: with report, the parse counts the numbered card-file items and the body sentences over 25 words [R1] [R2] [R3] [R4]', () => {
+  const w = (n: number) => Array(n).fill('w').join(' ');
+  const measures = (fm: string, body: string) => (parseCardText(`---\nid: T0-S\nstatus: todo\nallow_paths:\n  - src/s.ts\ndod_command: node --test s.test.ts\n${fm}---\n${body}`, undefined, { report: true }) as { measures?: unknown }).measures;
+  const fence = `\`\`\`\n${w(30)}.\n\`\`\`\n`;
+  const body = `${w(25)}. ${w(12)} v1.2 ${w(13)}; ${w(2)}!\n  - 4. ${w(2)}\n- ${w(3)}\n* ${w(25)}\n1. ${w(25)}\n\n\`a. b c\` ${w(24)}?\n${w(12)} https://example.com/a.b?c=d;e; ${w(13)}\n${fence}`;
+  assert.deepEqual(measures('requirements:\n  - R1. a\n  - R2. b\n  - R3 c\n    - R4. d\nacceptance:\n  - 1. x\n  - 2. y\n  - 3. z\n  - 4) q\n', body), { requirementItems: 2, acceptanceItems: 4, items: 6, sentences: 7, sentencesOver25: 2, shareOver25: 2 / 7 });
+  const none = { requirementItems: 0, acceptanceItems: 0, items: 0, sentences: 0, sentencesOver25: 0, shareOver25: null };
+  assert.deepEqual(measures('acceptance: [1. one, 2. two]\n', `${fence}Two words.\n`), none);
+  assert.deepEqual(measures('', ''), none);
+  const sentences = (b: string) => (measures('', b) as { sentences: number }).sentences;
+  assert.deepEqual(['One two three. \n- Four five', 'Use `one\ntwo`.', 'Use ``a ` b``.', 'One two\n+\nthree four', 'a b `c\n\nd` e f', 'a b `c\n- d` e f', 'x ``a b`', 'x ``a b c```', 'Use \\`one two\\`.', 'Use `one two`/`three four`.', 'One two `three.\n~~~\ncode\n~~~\nFour five six`.', 'See this \\``one. two three four` now.', 'a \\ b', 'Read [`a b`](https://example.org)', 'One two \\https://example.org; three four five.'].map(sentences), [1, 0, 0, 0, 2, 2, 1, 1, 1, 1, 2, 1, 1, 1, 1], 'a marker after trailing space, a multi-line or double-backtick span, a bare marker, a span across a blank line or a marker, unequal runs, an escaped backtick, adjacent spans, a span across a fence, an escaped backtick before a span, a lone backslash, a link with a code label, a backslash before a URL');
+});
