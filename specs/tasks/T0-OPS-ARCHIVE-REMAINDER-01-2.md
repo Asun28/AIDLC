@@ -105,3 +105,40 @@ npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tes
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1342/card6/`, on b8e09d4c plus the prototypes of cards 1 to 5 and of card T0-OPS-ARCHIVE-REMAINDER-01: `red-2.txt` (`red-2.diff` is the RED change; `red-2-no-standin.txt` is the rows alone), `green-2.txt`, `dod-2.txt`, `mutants-2.txt` (run by `mutants6.mjs`), `proto-2.diff`, `numstat-2.txt`, `size.txt`, `held-2.txt` (by `held6.mjs`), `readers.txt`, `readers-run.txt`, `windows-ship.txt` (by `windows.mjs`), `line-readers.txt` (by `line-readers.mjs`), `sweep6.txt` (by `sweep6.mjs`), `impact-2.txt`, `validate-2.txt`, and the Codex round `prompt-1.md` and `answer-1.txt` (AGREE; its optional notes are applied).
+
+## PR summary
+### What
+Three Ship gates paragraphs lose two past incidents and one obsolete statement. A new ship history file keeps the three moved texts.
+### Why / Intent
+Issue 1342 moves history out of `docs/OPERATIONS.md`. This card is part 2 of the loop and ship moves.
+### How / Behaviour
+One clause and two sentences leave three paragraphs. The three inventory rows say `moved: ship`, and the index links the new file.
+### System impact
+Documentation only. No file under `src/` or `tests/` changes.
+### Security
+Not applicable: no code, input or secret changes. The guide keeps the gitleaks instruction for closure commits.
+### Tests and review
+The inventory tests check the rows, the archive and the index. Five ship and scenario tests pass unchanged.
+### Risk
+Low. The guide keeps every current rule of the three paragraphs.
+### Ownership
+The aidlc maintainers own the guide and the archive.
+### Docs
+`docs/OPERATIONS.md`, `docs/archive/operations-inventory.md` and `docs/archive/operations-ship-history.md`.
+
+## Attempt evidence
+RED 83567d1d, the three inventory rows and a title-only archive stand-in (complete TAP: `_local/lanes/T0-OPS-ARCHIVE-REMAINDER-01-2/red.tap`):
+- `not ok 2 - acceptance 2: each row names a heading of the guide, quotes passages of its section and says move or keep [R2] [R3]`: `` error: 'moved: ship: no line From section "Ship gates (GitHub ship path)" of `docs/OPERATIONS.md` at <commit>' ``
+- `not ok 5 - T0-OPS-ARCHIVE-QUOTA acceptance 2: before its first section the guide links each archive history file once, with a reading condition [R3]`: `error: |-`, then `one link to each history file, and only to files that exist`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3, 8 | DoD: typecheck and the six test files | exit 0; check:tree 481 pass; 319 tests, 319 pass, 0 fail |
+| 4 | RED lines above | fail at the named assertions, after module load |
+| 5 | `mutants.mjs <worktree>` on the candidate | S1 to S13 each fail the test the Mutants table names |
+| 6 | sizes and `held.txt` below | pass |
+| 7 | Reviewer reads the diff | for R3 |
+
+Item 6: `wc -c -l docs/OPERATIONS.md` on a clean tree: base 2775e776 `1182 543409`; candidate `1183 543253`. `git show 2775e776:docs/OPERATIONS.md | grep -cF "<text>"` gives 1 for each of the three archived texts, and the candidate guide holds none of the moved texts (0 each).
+
+Guard sweep: the card adds no code guard. Mutants S1 to S13 loosen each archived text, row and index item, and each fails its test.
