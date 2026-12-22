@@ -1,7 +1,7 @@
 ---
 id: T0-ATTEMPT-PROOF-DIRECTIVE
 title: "Where an R3 command reads the review proof of a probed success and no card item names Attempt evidence, the build narrations ask for `--evidence \"review:<proof>\"` with the attempt in place of the card's table (issue 1377, card 1 of 2)"
-status: todo
+status: merged
 branch: T0-ATTEMPT-PROOF-DIRECTIVE
 worktree: D:\wt\AIDLC\T0-ATTEMPT-PROOF-DIRECTIVE
 allow_paths:
@@ -102,41 +102,3 @@ The card PR, run records included, stays within 99 changed lines by `git diff --
 
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1377/`: red-c1, green-c1, dod-c1, mutants-c1, fault-points, proto-c1.diff, numstat-c1, impact-c1, validate-c1, legacy-count, and the Codex rounds 1 to 3 (prompt-n, answer-n; AGREE in round 3).
-
-## PR summary
-### What
-The build directive asks for the review proof with the successful attempt, where the formal review can read it. Before, it asked for a table in the card file.
-### Why / Intent
-Issue 1377: the table grew the card file, and the review prompts can now quote a recorded proof. Cards that name Attempt evidence keep the table, because their items ask for it.
-### How / Behaviour
-`proofReadable` in `card-act.ts` tests three conditions. The project has a formal review command, its ship path is not `dry-run`, and no card item names Attempt evidence. `runRecordAsks` then returns the proof instruction or the table instruction. The formal repair directive keeps the table until card 2.
-### System impact
-CLI/API/state compatibility: only the build directive text changes. No command, option or stored record changes.
-Performance and resource lifetime: Not applicable: the change only selects a string.
-Concurrency and locking: Not applicable: the change adds no lock and no write.
-### Security
-Permissions and trust boundaries: no change.
-Untrusted input: Not applicable: the change reads card items that the loop already parsed.
-Secrets and personal data: Not applicable: the text is fixed.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-One new test reads the build directives before and after RED in seven configurations.
-Failure cases: dry-run, no formal review command, and an item that names Attempt evidence each keep the table.
-Evidence and verification limits: the DoD and the fault-point check ran on Windows. CI runs the full suite. No live card has used the new instruction.
-### Risk
-Low: the change affects instruction text only.
-Failure and detection: a wrong condition gives a wrong instruction in the `card next` output. No gate reads that text.
-Rollback and state recovery: revert the commit. The change leaves no state.
-### Ownership
-Card T0-ATTEMPT-PROOF-DIRECTIVE, goal g-20261222215344-7e696e, issue 1377 (card 1 of 2).
-### Docs
-`docs/OPERATIONS.md` (Findings and dispositions) and the changelog fragment.
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-ATTEMPT-PROOF-DIRECTIVE acceptance 1`; RED at d1ea5019: `Expected values to be strictly deep-equal`, row `github` | pass |
-| 2 | the three `T0-ACCEPT-TABLE acceptance 1` tests and the four named files, unchanged | pass |
-| 3 | A1 to A13, each alone on e49b9b57. Guard sweep: the three conditions of `proofReadable` (A1 to A6), the mode and proof choices of `runRecordAsks` (A7 to A9) | each fails acceptance 1 |
-| 4 | `node --test tests/scenarios/fault-points.test.ts` on e49b9b57: 51 tests; in sync, no write changes | pass |
-| 5 | the diff of the two paragraphs and the fragment; `changelog-fragments.test.ts` | pass |
-| 6 | `npm run typecheck` | pass |
