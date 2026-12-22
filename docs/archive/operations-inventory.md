@@ -21,10 +21,10 @@ Baseline: `docs/OPERATIONS.md` at 0f41ac95, 535,412 bytes, 1,159 lines.
 | Ambition assessment | "The refusals `plan-produced` had before" | keep | A current order of refusals. | none |
 | Sessions | "(ruling of 2026-09-27)"; "a lease recorded under the default token by an earlier version belongs to that token" | keep | An owner ruling and old-record compatibility. The section keeps its byte cap and statements. | `tests/surface/prose.test.ts` |
 | Review pools | "A record written before this card has no `limit`" | keep | Old-record compatibility. | none |
-| Hooks | "Measured on Windows in two interleaved runs of 15" | move: hook | The gain of card T0-HOOK-LAZY-2 over the code before it. `bench/baseline.json` gates the module counts now. | `tests/surface/hook-lazy.test.ts` (the paragraph) |
-| Hooks | "Before that card the Anthropic" | move: hook | Every entry reads on from just after the last placeholder word of a match (`src/core/types.ts`). | none |
-| Hooks | "Before this card the dispatcher selected no guard" | move: hook | The `PreToolUse` matcher names `NotebookEdit` (`.claude/settings.json`). | `tests/surface/notebook-edit-guards.test.ts` (the paragraph) |
-| Hooks | "Before that card, on an event whose guards did not wait" | move: hook | The entry sets `process.exitCode` and returns (`src/hooks/entry.ts`). | none |
+| Hooks | "Measured on Windows in two interleaved runs of 15" | moved: hook | The gain of card T0-HOOK-LAZY-2 over the code before it. `bench/baseline.json` gates the module counts now. | `tests/surface/hook-lazy.test.ts` (the paragraph) |
+| Hooks | "Before that card the Anthropic" | moved: hook | Every entry reads on from just after the last placeholder word of a match (`src/core/types.ts`). | none |
+| Hooks | "Before this card the dispatcher selected no guard" | moved: hook | The `PreToolUse` matcher names `NotebookEdit` (`.claude/settings.json`). | `tests/surface/notebook-edit-guards.test.ts` (the paragraph) |
+| Hooks | "Before that card, on an event whose guards did not wait" | moved: hook | The entry sets `process.exitCode` and returns (`src/hooks/entry.ts`). | none |
 | Hooks | "Before this card the entry exited 0"; "before this card the entry read for at most 2 s" | move: hook | `runHook` blocks a throw (`src/hooks/index.ts`), and the entries read stdin to its end. | none |
 | Hooks | "Before this card the throw reached" | move: hook | `runHook` blocks a config load that throws (`src/hooks/index.ts`). | none |
 | Hooks | "Before this card the command exited 1" | move: hook | The block line of `src/cli/main.ts`. The sentence on `bin/aidlc-hook.js` after it stays without its past clause. | none |
