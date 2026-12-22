@@ -103,7 +103,7 @@ Only new cards drafted from the templates change. Historical cards are not rewri
 ### Security
 No change to input handling, secrets or permissions.
 ### Tests and review
-New tests in `templates.test.ts` and `card.test.ts`. Mutants M1 to M12, the four reader mutants of acceptance 11 and six guard mutants each fail them. R3 reviews the diff.
+New tests in `templates.test.ts` and `card.test.ts`. Mutants M1 to M12 and two more forms of M5, the four reader mutants of acceptance 11 and six guard mutants each fail them. R3 reviews the diff.
 ### Risk
 Low. A doc and template change plus one regex condition.
 ### Ownership
@@ -118,7 +118,7 @@ None needed: no passage of `docs/` or `README.md` describes the item form or `[C
 | 2, 3, 5, 9 | reviewer-verified against the diff; `changelog-fragments.test.ts` | pass; for R3 |
 | 4 | DoD: typecheck with `check:tree` (481 pass, 0 fail) and the six DoD files (188 pass, 0 fail) | pass |
 | 6 | RED on 4d073c16: `not ok 17 - T0-CARD-TEST-PROOF-FORM: the card templates and planner copies show the one-line test proof`, first error line `specs/tasks/_TEMPLATE.md: 1. <one fact that means done, naming the assertion that covers it>. [dod arm 1]` | fails at the template assertion |
-| 7 | M1 to M12, each alone | 12 of 12 fail the new test |
+| 7 | M1 to M12, each alone; M5 also as item 2 `reviewer-verified against the diff: [R2]` and `... diff: [FOLLOW-UP] [R2]` (R3 decision 1) | 14 of 14 fail the new test |
 | 8 | `card.test.ts` :: acceptance paths and named test proofs are facts while opening verbs warn | pass |
 | 10 | RED on 4d073c16: `not ok 16 - acceptance paths and named test proofs are facts while opening verbs warn`, first error line `1. test/foo.test.ts :: accepts input [dod arm 1]` | fails as stated |
 | 11 | old condition, no directory exemption, no named-proof exemption, no warning on `1. test that X` | 4 of 4 fail acceptance 8 |
