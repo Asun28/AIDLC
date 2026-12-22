@@ -262,3 +262,24 @@ test('T0-CARD-SIZE-ADVISORY acceptance 1: --report gives each active T0 card ove
   assert.equal(lines.filter((l) => !/^(words|advisory) /.test(l)).join('\n'), text.stdout);
   assert.deepEqual(lines.filter((l) => /^(words|advisory) /.test(l)).map((l) => (l.startsWith('words') ? l.split(' ', 2).join(' ') : l)), ['words T0-ADV-AT', 'words T0-ADV-FENCE', 'advisory T0-ADV-FENCE ## Mutants', 'words T0-ADV-OVER', `advisory T0-ADV-OVER ${over.join('; ')}`, 'words T0-ADV-SHORT', 'advisory T0-ADV-SHORT ## Size estimate; ## Shared hunks', `words ${VALID}`, 'words T1-ADV']);
 });
+
+/** The advisory of each body, each written as the whole body of a todo `T0-` card with no other reason. */
+const advisories = async (prefix: string, bodies: string[]): Promise<Array<[string, string[] | undefined]>> => {
+  const { repo, env } = repository();
+  const ids = bodies.map((_, i) => `T0-${prefix}-${String(i + 1).padStart(2, '0')}`);
+  bodies.forEach((body, i) => writeFileSync(path.join(repo, CONFIG.cardsDir, `${ids[i]}.md`), `---\nid: ${ids[i]}\nstatus: todo\nallow_paths:\n  - src/w.ts\ndod_command: node --test w.test.ts\n---\n${body}\n`));
+  const { report } = JSON.parse((await runCliInProcess(['cards', 'validate', '--report'], { cwd: repo, env })).stdout) as { report: Array<{ id: string; advisory?: string[] }> };
+  return report.filter((x) => ids.includes(x.id)).map((x) => [x.id, x.advisory]);
+};
+
+test('T0-MARKDOWN-CONTAINER-FENCES acceptance 1: each body of issue 1418 gives the advisory only `## Mutants` [R1] [R2] [R3]', async () => {
+  const bodies = ['- ~~~md\n  ## Design\n  ~~~\n\n## Mutants', '~~~md\n- ~~~\n## Design\n~~~\n## Mutants', '- - ~~~md\n    ## Design\n    ~~~\n\n## Mutants', '    - ~~~md\n\n## Mutants',
+    '-     ~~~md\n\n## Mutants', '- ~~~md\n  ## Design\n\n## Mutants', '1. parent\n   1. child\n\n    ~~~\n   ## Design\n   ~~~\n\n## Mutants', '-\t~~~md\n    ## Design\n    ~~~\n\n    ## Mutants'];
+  assert.deepEqual(await advisories('MC', bodies), bodies.map((_, i) => [`T0-MC-0${i + 1}`, ['## Mutants']]));
+});
+
+test('T0-MARKDOWN-CONTAINER-FENCES acceptance 2: block quote and mixed forms give only `## Mutants`, and a heading line after a marker gives no reason [R1] [R2] [R3] [R4]', async () => {
+  const bodies = ['> ~~~md\n> ## Design\n> ~~~\n\n## Mutants', '> - ```md\n>   ## Design\n>   ```\n\n## Mutants', '- > ~~~md\n  > ## Design\n  > ~~~\n## Mutants', '~~~md\n> ~~~\n## Design\n~~~\n## Mutants',
+    '>\t~~~md\n>\t## Design\n## Mutants', '- ## Design\n> ## Size estimate\n## Mutants'];
+  assert.deepEqual(await advisories('MQ', bodies), bodies.map((_, i) => [`T0-MQ-0${i + 1}`, ['## Mutants']]));
+});
