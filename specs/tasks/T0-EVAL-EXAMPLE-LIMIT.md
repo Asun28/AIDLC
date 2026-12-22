@@ -1,7 +1,7 @@
 ---
 id: T0-EVAL-EXAMPLE-LIMIT
 title: "The eval case `example-regression-tests-stay-green` gives `npm test` 900000 ms (issue 1448)"
-status: todo
+status: merged
 branch: T0-EVAL-EXAMPLE-LIMIT
 worktree: D:\wt\AIDLC\T0-EVAL-EXAMPLE-LIMIT
 allow_paths:
@@ -53,63 +53,3 @@ The workflow and `aidlc.config.json` set no command limit, and no doc states one
 T0-TEMPLATE-MIRROR-ALL keeps the template copy equal, so `aidlc init` installs 900 s too.
 Order: no registered card changes these paths.
 Evidence: `_local/orch-2026-12-19/issue-1448/`; 15 changed lines outside this file.
-
-## PR summary
-
-### What
-The eval case `example-regression-tests-stay-green` gives the full `npm test` 900000 ms. Before, it used the 600000 ms default of a command check.
-
-### Why / Intent
-Issue 1448. The Agent evals job timed out on `npm test` near 600 s; the slowest passing run took 590 s. The owner chose 900 s and the full suite over a smaller command.
-
-### How / Behaviour
-The case's command check sets `timeoutMs: 900000`. The template copy under `templates/evals/` holds the same bytes, so `aidlc init` installs the same limit.
-
-### System impact
-CLI/API/state compatibility: Not applicable: one eval case file and its template copy change.
-Performance and resource lifetime: the eval runner can let `npm test` run up to 300 s longer before it stops the process tree.
-Concurrency and locking: Not applicable: no lock changes.
-
-### Security
-Permissions and trust boundaries: Not applicable: no new path or grant.
-Untrusted input: Not applicable: no new input.
-Secrets and personal data: Not applicable.
-Dependency changes: none.
-
-### Tests and review
-A new test in `tests/surface/evals.test.ts` pins the case's only check and the limit the runner receives. `tests/surface/mirror.test.ts` keeps the template copy equal.
-Failure cases: six mutants of the case and one of the template each fail a test.
-Evidence and verification limits: the DoD passed on Windows. The full suite and the build run in CI.
-
-### Risk
-Low. Only one eval case gets a longer limit.
-Failure and detection: a run over 900 s fails the Agent evals job with a timeout of the case.
-Rollback and state recovery: revert the commit. It leaves no state.
-
-### Ownership
-Card T0-EVAL-EXAMPLE-LIMIT, issue 1448.
-
-### Docs
-Not applicable: no document states the limit.
-
-## Attempt evidence
-RED: commit 344a8be5; on the base the new test fails at its first `deepEqual`, `timeoutMs: 600000` against `900000` (`not ok 1 - T0-EVAL-EXAMPLE-LIMIT acceptance 1: ...`).
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `evals.test.ts` `T0-EVAL-EXAMPLE-LIMIT acceptance 1` | pass |
-| 2 | RED commit 344a8be5, first `deepEqual` | fail as stated |
-| 3 | `mirror.test.ts`, 11 pass | pass |
-| 4 | mutants below, each run alone and restored | all killed |
-| 5 | the other DoD tests, no line changed | pass |
-| 6 | `changelog.d/T0-EVAL-EXAMPLE-LIMIT.md` | reviewer |
-| 7 | CI after ship | pending |
-
-Guard sweep (the change adds one bound, `timeoutMs: 900000`):
-- no `timeoutMs`: item 1 fails, `timeoutMs: 600000`.
-- `timeoutMs` 600000: item 1 fails.
-- `timeoutMs` 899999: item 1 fails.
-- key spelt `timeout`: item 1 fails, `timeoutMs: 600000`.
-- command `npm run test:core`: item 1 fails.
-- `expectExit` 1: item 1 fails.
-- template left at the base line: item 3 fails, `evals/example-regression.json: differs from the repo`.
