@@ -1,0 +1,1 @@
+- T0-CLOSE-SYNC-COMMIT: The close directive says when a verify skill's sync commit moves to the merge commit, for a card whose `doc_sync` or `allow_paths` names a `.claude/skills/verify-*` path or whose `doc_sync` says "sync commit".

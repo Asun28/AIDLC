@@ -1501,7 +1501,7 @@ test('T0-CLOSE-SYNC-COMMIT acceptance 1 and 2: the close directive says once whe
     [`${skill} (the sync commit, at CLOSE)`, [skill], true],
     [`docs/OPERATIONS.md, ${skill}`, card.allow_paths, true],
     ['"verify-card-run-writes check before SHIP, sync commit at CLOSE"', card.allow_paths, true],
-    ['At CLOSE the closing commit sets the Sync commit of verify-notice', card.allow_paths, true],
+    ['At CLOSE the closing commit sets the Sync commits of verify-notice and verify-alarm', card.allow_paths, true],
     ['docs/OPERATIONS.md (Hooks table row verify-before-done)', card.allow_paths, false],
     [undefined, [...card.allow_paths, '.claude/skills/ui-verify/SKILL.md'], false],
   ];
