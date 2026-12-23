@@ -1,0 +1,1 @@
+- T1-OPUS56-REVIEW-FALLBACKS: this repository's R3 fallback runs `claude-opus-5-6` and its R2 fallback `claude-sonnet-5-6`, each with the arguments and effort policy it had.

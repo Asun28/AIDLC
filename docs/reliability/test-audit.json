@@ -915,7 +915,7 @@
     },
     {
       "file": "tests/surface/config.test.ts",
-      "test": "docs/OPERATIONS.md, CLAUDE.md and the pre-review header name Codex gpt-6.3-astra as the R3 reviewer and Opus 5.5 as its fallback; CHANGELOG.md keeps the gpt-6-astra entry [T0-R3-ASTRA63-CONFIG R3]",
+      "test": "docs/OPERATIONS.md, CLAUDE.md and the pre-review header name Codex gpt-6.3-astra as the R3 reviewer and Opus 5.6 as its fallback; CHANGELOG.md keeps the gpt-6-astra entry [T0-R3-ASTRA63-CONFIG R3] [T1-OPUS56-REVIEW-FALLBACKS R3]",
       "class": "prose-pin",
       "evidence": "Finder: mixed. Prose arms: lines 129-140 and 143-150 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: line 141 (the text of `CLAUDE.md`, which is not a prose file) and line 142 (the header of `src/review/pre-review.ts`, a source-contract check), kept.",
       "coveredBy": "none",
@@ -971,7 +971,7 @@
     },
     {
       "file": "tests/surface/config.test.ts",
-      "test": "this repository runs no R2 panel: its primary command is empty and the rest of the block stays, one round per R3 cycle with coverage off, with Claude Sonnet 5.5 as the fallback; the template has no fallback [R4] [T1-EFF-REVIEW-CONFIG R1 R2] [T0-R2-OFF R1]",
+      "test": "this repository runs no R2 panel: its primary command is empty and the rest of the block stays, one round per R3 cycle with coverage off, with Claude Sonnet 5.6 as the fallback; the template has no fallback [R4] [T1-EFF-REVIEW-CONFIG R1 R2] [T0-R2-OFF R1] [T1-OPUS56-REVIEW-FALLBACKS R2]",
       "class": "prose-pin",
       "evidence": "Finder: mixed. Prose arms: line 474 (docs/OPERATIONS.md). Other arms: lines 465-471 and 475-487 (the `preReview` blocks of `aidlc.config.json` and `templates/aidlc.config.json`, raw and through `ProjectConfig`) and line 473 (the text of `CLAUDE.md`, which is not a prose file), kept.",
       "coveredBy": "none",

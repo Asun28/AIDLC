@@ -65,3 +65,19 @@ Opus 5.6 requires 30-day retention unless the organization qualifies for ZDR.
 ## Mutants
 Config: each `--model` and `reviewer` value back to 5-5, and the R3 fallback effort default `high` (items 1, 2).
 Docs: the OPERATIONS R3 sentence and JSON example, `CLAUDE.md` and the pre-review header back to 5.5 (item 3); the OPERATIONS R2 sentence back to `claude-sonnet-5-5` (item 4).
+
+## Attempt evidence
+RED at 0b2f9ab8 (test change alone): 4 tests fail, those of items 1 to 4, each at an assertion on a model id or a doc text.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/config.test.ts`, the R3 fallback test | RED, then pass |
+| 2 | `tests/surface/config.test.ts`, `this repository runs no R2 panel: ...` | RED, then pass |
+| 3 | `tests/surface/config.test.ts`, the test of the documents and the header | RED, then pass |
+| 4 | `tests/surface/config.test.ts`, the test of the R2 fallback sentence | RED, then pass |
+| 5 | The diff of `docs/ARCHITECTURE.md` and of the OPERATIONS R3 sentence | for the reviewer |
+| 6, 7 | `tests/surface/test-audit.test.ts` in `npm run typecheck` | pass |
+| 8, 9 | `tests/surface/changelog-fragments.test.ts`; the fragment is one line | pass; for the reviewer |
+| 10 | RED above; each mutant applied alone to a copy of the candidate | each fails the test it names |
+
+Mutants run: the 10 of the Mutants section, and the OPERATIONS R2 name, `--model` and `reviewer` values each alone. Guard sweep: the change adds no guard.
