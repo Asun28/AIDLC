@@ -278,7 +278,7 @@ export function withLock<R>(file: string, body: (owner: string, lock: string) =>
   } finally {
     heldLocks.pop();
     try {
-      repeatRefused(() => { if (readLockOwner(lock) === owner) unlinkSync(lock); });
+      repeatRefused(() => { if (readFileSync(lock, 'utf8') === owner) unlinkSync(lock); });
     } catch {
       /* the outcome of body stands; a lock left behind is refused with its process id named until the operator removes it */
     }
