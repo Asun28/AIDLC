@@ -212,7 +212,7 @@ test('claim', async () => {
   const want = { item: 'T1-A', cards: ['T1-A'], session: 'S1', at: within(t0, JSON.parse(r.stdout).at), generation: 1, goals: {} };
   assert.deepEqual([JSON.parse(r.stdout), claims(root).at(-1), seen, existsSync(`${ledgerFile(root)}.lock`)], [want, want, [[true, 0]], false]);
 });
-for (const [item, name] of [['T1-D', 'ready'], ['T1-H', 'ready'], ['T1-E', 'disjoint'], ['T1-F', 'disjoint']] as const) {
+for (const [item, name] of [['T1-D', 'ready'], ['T1-H', 'ready'], ['T1-E', 'disjoint: T1-E and T1-B: allow_paths "src/t1-b.ts" and "src/t1-b.ts" overlap'], ['T1-F', 'disjoint: T1-F and T1-C: allow_paths "src/t1-c.ts" and "src/t1-c.ts" overlap']] as const) {
   test(`claim ${item} refuses ${name}`, () => refused(base(), 'S1', ['claim', item], name));
 }
 test('claim of a group item records its members', async () => {
