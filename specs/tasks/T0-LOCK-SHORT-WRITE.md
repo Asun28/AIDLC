@@ -1,7 +1,7 @@
 ---
 id: T0-LOCK-SHORT-WRITE
 title: "A cut or failed write of a lock text runs no section, and its lock file is removed or named in the error, so it does not refuse every later command (issue 1516)"
-status: todo
+status: merged
 branch: T0-LOCK-SHORT-WRITE
 worktree: D:\wt\AIDLC\T0-LOCK-SHORT-WRITE
 allow_paths:

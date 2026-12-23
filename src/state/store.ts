@@ -6,7 +6,7 @@
  * reported, never silently adopted (plan v5 MS5: "acquire/update it atomically and recover
  * interrupted writes").
  */
-import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { ZodType } from 'zod';
@@ -194,8 +194,13 @@ export function recoverInterruptedWrites(dir: string): string[] {
   return found;
 }
 
-/** Create a file exclusively; returns false if it exists, or is being deleted (Windows refuses that create with EPERM while the path exists). */
+/** Create a file exclusively; returns false if it exists, or is being deleted (Windows refuses that create with EPERM while the path exists). After a failed write the file stays and its name is taken. */
 export function createExclusive(file: string, text: string): boolean {
+  return createWhole(file, text, false);
+}
+
+/** The create of `createExclusive`. A write that throws, or stores a count other than the UTF-8 length of `text` (SHORT_WRITE), is refused; a lock is then removed or named (CREATE_CLEANUP_FAILED), since a cut lock refuses every later writer. */
+function createWhole(file: string, text: string, isLock: boolean): boolean {
   mkdirSync(path.dirname(file), { recursive: true });
   let fd: number;
   try {
@@ -206,15 +211,32 @@ export function createExclusive(file: string, text: string): boolean {
     throw err;
   }
   try {
-    writeSync(fd, text, null, 'utf8');
+    const bytes = writeSync(fd, text, null, 'utf8');
+    const all = Buffer.byteLength(text, 'utf8');
+    if (bytes !== all) throw new StoreError('SHORT_WRITE', file, `short write, ${bytes} of ${all} bytes; check the free disk space`);
+  } catch (err) {
+    let own: { dev: bigint; ino: bigint } | undefined;
     try {
-      fsyncSync(fd);
-    } catch {
-      /* best effort */
+      if (isLock) {
+        // While `fd` is open, no other file has its `dev` and `ino`: a file that replaced this one stays, unless it does so after this check. An `ino` of 0 proves nothing.
+        own = fstatSync(fd, { bigint: true });
+        const named = lstatSync(file, { bigint: true });
+        if (own.ino === 0n || named.dev !== own.dev || named.ino !== own.ino) throw new Error('it may be the file of another writer');
+        unlinkSync(file);
+      }
+    } catch (left) {
+      if (own === undefined || (left as NodeJS.ErrnoException).code !== 'ENOENT') throw new StoreError('CREATE_CLEANUP_FAILED', file, `${(err as Error).message}; the cut file may stay (${(left as Error).message}); delete it only once no aidlc command is running on this state directory`);
+    } finally {
+      try { closeSync(fd); } catch { /* the error of the write stands */ }
     }
-  } finally {
-    closeSync(fd);
+    throw err;
   }
+  try {
+    fsyncSync(fd);
+  } catch {
+    /* best effort */
+  }
+  closeSync(fd);
   return true;
 }
 
@@ -241,7 +263,7 @@ export function withLock<R>(file: string, body: (owner: string, lock: string) =>
   for (;;) {
     let refusal: { error: unknown } | undefined;
     try {
-      if (createExclusive(lock, owner)) break;
+      if (createWhole(lock, owner, true)) break;
     } catch (err) {
       const { code, syscall } = err as NodeJS.ErrnoException;
       if (code !== 'EPERM' || syscall !== 'open' || ++refusals > 2) throw err;
