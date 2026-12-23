@@ -16,6 +16,7 @@
 // and with a host the constructor may only append the host assignment.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -94,7 +95,12 @@ interface Side {
 }
 
 const trimLines = (s: string): string => s.split('\n').map((l) => l.trim()).join('\n');
-const resolveModule = (file: string, spec: string): string => (spec.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)) : spec);
+/** The module a specifier names: a relative one by its path from the root, with `./` before a path that reads as a Node built-in module. */
+function resolveModule(file: string, spec: string): string {
+  if (!spec.startsWith('.')) return spec;
+  const p = path.posix.join(path.posix.dirname(file), spec);
+  return isBuiltin(p) ? `./${p}` : p;
+}
 const hasModifier = (n: ts.Node, kind: ts.SyntaxKind): boolean => ts.canHaveModifiers(n) && (ts.getModifiers(n) ?? []).some((m) => m.kind === kind);
 const ACCESS = new Set(['private', 'public', 'protected']);
 
@@ -336,7 +342,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
   const usesOf = (nodes: readonly ts.Node[], root: ts.Node, file: string): Set<string> => {
     const out = new Set<string>();
     // `require` is the loader unless the file binds it as a value: a type alias, an interface, an ambient `declare` or a type-only import binds none.
-    const decl = side.declared.get(file)!.get('require'), imp = side.imports.get(file)!.get('require'), free = decl ? ts.isTypeAliasDeclaration(decl) || ts.isInterfaceDeclaration(decl) || hasModifier(decl, ts.SyntaxKind.DeclareKeyword) : !imp || imp.typeOnly;
+    const decl = side.declared.get(file)!.get('require'), imp = side.imports.get(file)!.get('require'), free = (!imp || imp.typeOnly) && (!decl || ts.isTypeAliasDeclaration(decl) || ts.isInterfaceDeclaration(decl) || hasModifier(decl, ts.SyntaxKind.DeclareKeyword));
     /** What the import of the name `x` names; a type of the file with that name does not hide it. */
     const imported = (x: ts.Identifier): string => { const i = side.imports.get(file)!.get(x.text); return i ? side.follow(i.module, i.name, i.typeOnly).target : ''; };
     /** Whether the free name `name` loads modules: `require`, or a top-level name whose value is a call of `createRequire` of `node:module`. */
