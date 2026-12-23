@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { goalForCards, makeFixture, writeCard } from './_harness.ts';
-import { DryRunShipPath } from '../../src/delivery/ship.ts';
+import { DryRunShipPath, type PublishResult, type ShipRequest } from '../../src/delivery/ship.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { attemptProof } from '../../src/loop/card-review-common.ts';
 import { runSync, scriptedRunner, type ExecOptions, type ExecReceipt } from '../../src/probes/exec.ts';
@@ -31,7 +31,7 @@ const REVIEWERS = { preReview: { command: ['fake-r2', '{instructions}'], reviewe
 const LINE_FORM = /^loopDod=attempt \d+ exit=(\d+|none) dod_exit=\d+ (matches|DIFFERS) timedOut=(true|false) commit=([0-9a-f]{40}|-) clean=(true|false|-) durationMs=\d+ sha256=[0-9a-f]{64}$/;
 
 /** Acceptance detail 2: a card at BUILD with its worktree directory and dod.mjs, and a runner that records each call. */
-function atBuild(dodCommand: string, options: { ship?: 'github' | 'dry-run'; dodTimeoutMs?: number; dod?: Partial<ExecReceipt>; review?: boolean } = {}) {
+function atBuild(dodCommand: string, options: { ship?: 'github' | 'dry-run'; dodTimeoutMs?: number; dod?: Partial<ExecReceipt>; review?: boolean; shipPath?: DryRunShipPath } = {}) {
   const fx = makeFixture(options.review ? { config: REVIEWERS } : {});
   writeCard(fx, { id: CARD, title: 'dod record', allowPaths: ['src/t1-dr.ts'], dodCommand });
   const goalId = goalForCards(fx, [CARD]).id;
@@ -57,7 +57,7 @@ function atBuild(dodCommand: string, options: { ship?: 'github' | 'dry-run'; dod
   const recording = (command: string, args: string[], opts?: ExecOptions) => (calls.push([command, args, opts]), command === 'git' || options.dod ? script(command, args, opts) : runSync(command, args, opts));
   const ship = options.ship ?? 'github';
   const config = { ...fx.config, shipPath: ship, ...(ship === 'github' ? { repository: 'o/r' } : {}) };
-  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: recording, ...(options.dodTimeoutMs ? { dodTimeoutMs: options.dodTimeoutMs } : {}) });
+  const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: options.shipPath ?? new DryRunShipPath(['merged']), now: fx.now, runner: recording, ...(options.dodTimeoutMs ? { dodTimeoutMs: options.dodTimeoutMs } : {}) });
   const run = () => fx.store.getCardRun(goalId, CARD)!;
   const succeed = (input: Input = SUCCESS) => runner.recordAttempt(g(), card, run(), input);
   const patch = (change: (run: CardRun) => CardRun) => fx.store.updateCardRun(goalId, CARD, (stored) => change(stored!));
@@ -411,6 +411,27 @@ it('T0-ATTEMPT-PR-SUMMARY acceptance 2 - with no clean probe of this call, in pr
       assert.throws(attempt, /--pr-summary refused: no probe/);
       if (ship === 'dry-run') assert.match(attemptCli(c, `--pr-summary=${SUMMARY}`).stderr, /--pr-summary refused: no probe/);
       assert.deepEqual(c.run(), before);
+    });
+  }
+});
+
+/** The dry-run path with a `publish` that keeps each request, and a `resumeCi` that merges. */
+class Publishing extends DryRunShipPath { readonly published: ShipRequest[] = []; publish(req: ShipRequest): PublishResult { this.published.push(req); return { ok: true, prNumber: 7, detail: 'opened' }; } resumeCi(req: ShipRequest) { return this.ship(req); } }
+it('T0-SHIP-ATTEMPT-PR-SUMMARY acceptance 1 - review r3 and the ship pass only the PR summary of the latest eligible attempt, with its commit; a changed summary file refuses the publish and the ship before any push or intent, and no local ship or CI resume reads it', async () => {
+  const later = (r: CardRun) => ({ ...r, effort: { ...r.effort!, attempts: [...r.effort!.attempts, { ...firstOf(r), n: 2, artifactKey: undefined }] } });
+  const local = (r: CardRun) => ({ ...r, mode: 'local' as const }), resume = (r: CardRun) => ({ ...r, ciWait: { pr: 7, candidateSha: HEAD, candidateDigest: r.candidate!.digest, base: 'main', ownerGeneration: r.ownerGeneration! } });
+  for (const [summary, change, sent] of [[SUMMARY, undefined, { text: SUMMARY, sha: HEAD }], [undefined, undefined, undefined], [SUMMARY, later, undefined], [SUMMARY, STALE.sha, undefined], [SUMMARY, 'changed', undefined], [SUMMARY, local, undefined], [SUMMARY, resume, undefined]] as const) {
+    const ship = new Publishing(['merged']);
+    await withCtx(() => atBuild('node dod.mjs 0', { dod: {}, review: true, shipPath: ship }), async (c) => {
+      const run = c.succeed({ ...SUCCESS, prSummary: summary });
+      const unread = change === local || change === resume;
+      if (change === 'changed' || unread) writeFileSync(path.join(c.fx.paths.evidence, run.evidence[0]!.path!), 'other');
+      if (change && change !== 'changed') c.patch(change);
+      await c.pre();
+      await c.formal();
+      if (change === 'changed') assert.throws(() => c.next(), /does not hold the bytes/);
+      else c.next();
+      assert.deepEqual([ship.published.map((r) => r.prSummary), ship.requests.map((r) => r.prSummary), c.fx.ops.list().length, /does not hold the bytes/.test(c.run().publish?.error ?? '')], change === 'changed' ? [[], [], 0, true] : [unread ? [] : [sent], [sent], 1, change === resume]);
     });
   }
 });
