@@ -66,7 +66,7 @@ import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCa
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
 import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
 import { resolveRoleProfile } from '../core/roles.ts';
-import { Goal, OperationKind, OrchDirective, OrchVerdict, goalEnded, nowIso, sameLeaseOwner, type CardRun, type OrchLedger, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
+import { CARD_ID_REGEX, Goal, OperationKind, OrchDirective, OrchVerdict, goalEnded, nowIso, sameLeaseOwner, type CardRun, type OrchLedger, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
 import { areaReport, disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument, UNCLASSIFIED_AREA } from '../core/review-policy.ts';
 
 interface Ctx {
@@ -255,6 +255,27 @@ function defaultApprover(c: Ctx): string {
 
 /** The card ids of a `--cards` value, separated by commas or white space: PowerShell makes `A,B` a list, which npm's aidlc.ps1 passes on as `A B`. */
 const cardIds = (list: string): string[] => list.trim().split(/\s*,\s*|\s+/);
+
+/**
+ * The map of the `--replace` values, each `<old id>=<new id>` or a JSON map. A nonempty map that arrives without double quotes is
+ * refused: what a shell leaves of `{"A":"B,C:D"}` would read as two pairs. So is an old id given twice, of which `JSON.parse` keeps the last.
+ */
+function replacements(values: string[] | undefined): Record<string, string> | undefined {
+  const refuse = (): never => fail(`--replace takes <old id>=<new id>, once for each old id, or a JSON map: ${values!.join(' ')}`);
+  const pairs = values?.flatMap((value) => {
+    const pair = value.split('=');
+    if (pair.length === 2 && pair.every((id) => CARD_ID_REGEX.test(id))) return [pair];
+    try {
+      const map = Object.entries(JSON.parse(value) as Record<string, string>);
+      // A map of strings holds two JSON strings for each pair; more of them are a key given twice.
+      return value.trim().startsWith('{') && map.every(([, id]) => typeof id === 'string') && (value.match(/"(?:[^"\\]|\\.)*"/g) ?? []).length === 2 * map.length ? map : refuse();
+    } catch {
+      return refuse();
+    }
+  });
+  if (new Set(pairs?.map(([old]) => old)).size !== (pairs?.length ?? 0)) refuse();
+  return pairs && (Object.fromEntries(pairs) as Record<string, string>);
+}
 
 function parseData(raw: string | undefined): Record<string, unknown> {
   if (!raw) return {};
@@ -571,10 +592,10 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--reason <text>')
     .option('--text <text>', 'revised request text (a revision inside the resume)')
     .option('--cards <ids>', 'comma-separated card ids for the revised projection')
-    .option('--replace <map>', 'JSON map old->new card ids')
-    .action((id: string, o: { reason?: string; text?: string; cards?: string; replace?: string }) => {
+    .option('--replace <old=new>', 'replacement card id, once for each pair (or one JSON map)', (value: string, given: string[] = []) => [...given, value])
+    .action((id: string, o: { reason?: string; text?: string; cards?: string; replace?: string[] }) => {
       const c = ctx(g());
-      const r = c.controller.report({ goalId: id, generation: c.controller.mustGoal(id).generation, result: 'resume', data: { reason: o.reason, text: o.text, cards: o.cards === undefined ? undefined : cardIds(o.cards), replacements: o.replace ? (JSON.parse(o.replace) as Record<string, string>) : undefined } });
+      const r = c.controller.report({ goalId: id, generation: c.controller.mustGoal(id).generation, result: 'resume', data: { reason: o.reason, text: o.text, cards: o.cards === undefined ? undefined : cardIds(o.cards), replacements: replacements(o.replace) } });
       out(c, r.directive, () => `${r.goal.id} generation ${r.goal.generation}: ${r.directive.kind} — ${r.directive.narration}`);
     });
   goal
@@ -582,11 +603,11 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .description('record a requirement revision (versions the same goal)')
     .requiredOption('--text <text>', 'amended request text')
     .option('--cards <ids>', 'comma-separated card ids for the revised projection')
-    .option('--replace <map>', 'JSON map old->new card ids')
+    .option('--replace <old=new>', 'replacement card id, once for each pair (or one JSON map)', (value: string, given: string[] = []) => [...given, value])
     .option('--reason <text>')
-    .action((id: string, o: { text: string; cards?: string; replace?: string; reason?: string }) => {
+    .action((id: string, o: { text: string; cards?: string; replace?: string[]; reason?: string }) => {
       const c = ctx(g());
-      const r = c.controller.report({ goalId: id, generation: c.controller.mustGoal(id).generation, result: 'revision', data: { text: o.text, cards: o.cards === undefined ? undefined : cardIds(o.cards), replacements: o.replace ? JSON.parse(o.replace) : {}, reason: o.reason } });
+      const r = c.controller.report({ goalId: id, generation: c.controller.mustGoal(id).generation, result: 'revision', data: { text: o.text, cards: o.cards === undefined ? undefined : cardIds(o.cards), replacements: replacements(o.replace) ?? {}, reason: o.reason } });
       out(c, r.directive, () => `${r.goal.id} revision ${r.goal.revision}: ${r.directive.kind} — ${r.directive.narration}`);
     });
   goal

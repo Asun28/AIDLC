@@ -533,7 +533,7 @@ test('T0-TOOL-STOP-TEXT (issue 85 item 2): the stop for a second no-verdict in a
   assert.equal(stopped.directive.kind, 'stop', stopped.directive.narration);
   const stop = stopped.run.stop!;
   assert.equal(stop.reason, 'tool');
-  assert.equal(stop.nextAction, `inspect the retained output under .review/${s.card.id}.pre.*.log and fix the pre-review command (or clear preReview.command to skip R2); this stop is final for card ${s.card.id}: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${s.goalId} --reason "..." --replace '{"${s.card.id}":"<replacement>"}'\``);
+  assert.equal(stop.nextAction, `inspect the retained output under .review/${s.card.id}.pre.*.log and fix the pre-review command (or clear preReview.command to skip R2); this stop is final for card ${s.card.id}: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${s.goalId} --reason "..." --replace ${s.card.id}=<replacement>\``);
   assert.ok(!stop.nextAction.includes('card next'), stop.nextAction);
   if (stopped.directive.kind === 'stop') assert.deepEqual(stopped.directive.stop, stop);
   const again = next(s, stopped.run);
