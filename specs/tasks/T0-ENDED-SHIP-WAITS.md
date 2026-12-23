@@ -66,3 +66,33 @@ On 618a34da both tests fail at their first new assertion. The narration is only 
 
 ## Order
 T0-REPORT-COMMAND-FORM also changes `controller.ts` and `docs/OPERATIONS.md`, in other hunks. It goes first. T0-CI-STOP-RED-CHECKS and T0-ORCH-CLAIM-CONFLICT share only the two docs.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/scenarios/journal-lock-refusal.test.ts` | RED at a93cba4c (`no event names the process`), pass at dea260c2 |
+| 2 | `node --test tests/scenarios/ship-effect-unknown.test.ts` | RED at a93cba4c (row `running`), pass at dea260c2 |
+| 3 | The `dod_command` | typecheck exit 0; 35 tests pass, 0 fail |
+| 4 | 17 mutants, each on its own copy, run against the two files of items 1 and 2 | Each fails a test; the table below names the test |
+| 5 | `node --test tests/scenarios/fault-points.test.ts` at dea260c2 | exit 0 in 76 s; no write is added, removed or moved |
+| 6 | The diff of the two docs and the changelog line | For the reviewer |
+
+| Mutant | Failing item |
+|---|---|
+| no operation named | 1, 2 |
+| only `UNKNOWN` operations named | 1, 2 |
+| `UNKNOWN` operations not named | 2 |
+| a failed read thrown | 1 |
+| an event of another operation used | 1 |
+| an event of another type used | 1 |
+| another host counted as ended | 1 |
+| a running process counted as ended (also a pid that another program uses again) | 1 |
+| pid 0 counted as ended | 1 |
+| a pid above the range counted as ended | 1 |
+| an inconclusive probe counted as ended | 1 |
+| no process named | 1 |
+| no guard for an absent event or owner | 1, and test (b) of the same file |
+| another `on` key for the operation wait | 1 |
+| another `on` key for the review wait | 1 |
+| the present text kept for a ship request | 1 |
+| the present text kept for a formal request | 1 |
