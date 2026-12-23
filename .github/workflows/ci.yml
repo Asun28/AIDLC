@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: node bin/aidlc.js doctor --json || true
 
-  # The Windows suite in six shards; Node splits the test files by path. The option stays before the pattern: Node reads
+  # The Windows suite on Node 22, in six shards; Node splits the test files by path. The option stays before the pattern: Node reads
   # an argument after the pattern as another pattern and runs every file. Shard 1 alone runs the typecheck, which does
   # not depend on the shard; its failure fails that shard and so the check below.
   check-windows-shard:
