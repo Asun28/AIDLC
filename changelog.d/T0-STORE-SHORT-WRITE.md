@@ -1,0 +1,1 @@
+- T0-STORE-SHORT-WRITE (issue 1497): a state write that stores fewer bytes than its text has fails with `SHORT_WRITE` before the rename, so the earlier record stays.

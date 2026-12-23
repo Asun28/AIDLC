@@ -100,13 +100,15 @@ function renameRetrying(from: string, to: string): void {
   }
 }
 
-/** Write `data` to `file` atomically. Returns the bytes written. */
+/** Write `text` to `file` atomically. Returns the bytes written; a count other than its UTF-8 length throws SHORT_WRITE before the rename. */
 export function atomicWriteText(file: string, text: string): number {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = tempName(file);
   const fd = openSync(tmp, 'w');
   try {
     const bytes = writeSync(fd, text, null, 'utf8');
+    const all = Buffer.byteLength(text, 'utf8');
+    if (bytes !== all) throw new StoreError('SHORT_WRITE', file, `short write, ${bytes} of ${all} bytes, so the file was not replaced; check the free disk space`);
     try {
       fsyncSync(fd);
     } catch {
