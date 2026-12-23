@@ -219,6 +219,7 @@ describe('other failures are not repeated [R2]', () => {
     const refuse = (code: string) => (real: (...a: unknown[]) => unknown) => (...a: unknown[]) => { if (code !== 'EACCES') real(...a); throw errno(code, 0); };
     const stat = (over: object) => (real: (...a: unknown[]) => unknown) => (...a: unknown[]) => Object.assign(real(...a) as object, over);
     const other = 'it may be the file of another writer';
+    let closed = 0;
     writeFileSync(file, '{"n":1}\n');
     // The bytes stored, the end of the write, a fault of the cleanup, the lock file after it ('pid=': the cut one) and the cause that names it.
     for (const [cut, end, fault, left, cause] of [
@@ -226,7 +227,7 @@ describe('other failures are not repeated [R2]', () => {
       [5, 'short', {}, undefined, undefined],
       [30, 'short', {}, undefined, undefined],
       [5, 'ENOSPC', {}, undefined, undefined],
-      [5, 'ENOSPC', { closeSync: refuse('EIO') }, undefined, undefined],
+      [5, 'ENOSPC', { closeSync: (real: (fd: unknown) => unknown) => (fd: unknown) => { closed++; real(fd); throw errno('EIO', 0); } }, undefined, undefined],
       [5, 'ENOSPC', { unlinkSync: refuse('ENOENT') }, undefined, undefined],
       [5, 'ENOSPC', { lstatSync: () => () => { fs.unlinkSync(lock); throw errno('ENOENT', 0); } }, undefined, undefined],
       [5, 'ENOSPC', { unlinkSync: refuse('EACCES') }, 'pid=', 'EACCES: injected 0'],
@@ -264,6 +265,7 @@ describe('other failures are not repeated [R2]', () => {
       assert.deepEqual([ran, readFileSync(file, 'utf8'), left === 'pid=' ? stays?.slice(0, 4) : stays], [false, '{"n":1}\n', left], row);
       fs.rmSync(lock, { force: true });
     }
+    assert.equal(closed, 1, 'a failed write closes the descriptor');
     assert.deepEqual(updateJson(file, Rec, () => ({ n: 2 })), { n: 2 });
     let synced = 0;
     assert.equal(withFs({ fsyncSync: () => () => { synced++; throw errno('EIO', 0); } }, () => createExclusive(lock, 'naïve 證據')), true);

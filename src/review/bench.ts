@@ -630,9 +630,8 @@ function buildDraft(ctx: ExportContext, run: CardRun, id: string, d: DraftInput)
 
 /**
  * Create a case file exclusively; false when it exists. The path is checked first, since a link swapped in during the
- * export would carry the write elsewhere. The file is created empty and the text written in a second step, since `create`
- * removes nothing when its own write fails and a later export would report a partial file as an existing case. A failure
- * of the second step removes the file this call created; a failure of `create` removes nothing.
+ * export would carry the write elsewhere. The file is created empty and the text written in a second step, whose failure
+ * removes the file this call created: a later export would report a partial file as an existing case.
  */
 function createCase(ctx: ExportContext, file: string, text: string): boolean {
   if (realpathSync.native(ctx.dir) !== ctx.dir) throw new Error(`case directory ${ctx.dir} no longer resolves to itself`);
