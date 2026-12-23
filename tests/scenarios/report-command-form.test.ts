@@ -109,7 +109,7 @@ function replaceRig(command: 'amend' | 'resume') {
 
 for (const command of ['amend', 'resume'] as const) {
   test(`T0-REPLACE-PAIR-FORM acceptance 1: goal ${command} reads --replace <old id>=<new id>, once for each pair, and a JSON map [R1] [R2]`, async () => {
-    for (const [values, cards] of [[['T0-FORM=T0-FORM3'], ['T0-FORM3', 'T0-FORM2']], [['T0-FORM=T0-FORM3', 'T0-FORM2=T0-FORM4'], ['T0-FORM3', 'T0-FORM4']], [['{"T0-FORM":"T0-FORM3", "T0-FORM2":"T0-FORM4"}'], ['T0-FORM3', 'T0-FORM4']], [['{}'], ['T0-FORM', 'T0-FORM2']]] as const) {
+    for (const [values, cards] of [[['T0-FORM=T0-FORM3'], ['T0-FORM3', 'T0-FORM2']], [['T0-FORM=T0-FORM3', 'T0-FORM2=T0-FORM4'], ['T0-FORM3', 'T0-FORM4']], [[' {"T0-FORM":"T0-FORM3", "T0-FORM2":"T0-FORM4"}'], ['T0-FORM3', 'T0-FORM4']], [['{}'], ['T0-FORM', 'T0-FORM2']]] as const) {
       const { fx, id, cli, argv } = replaceRig(command);
       try {
         const r = await cli(argv(...values));
@@ -125,10 +125,10 @@ test('T0-REPLACE-PAIR-FORM acceptance 2: a map without its quotes, an old id giv
   for (const command of ['amend', 'resume'] as const) {
     const { fx, refused, argv } = replaceRig(command);
     try {
-      // The first value is what Windows PowerShell leaves of the last one, one pair whose new id is no card id.
-      for (const values of [['{T0-FORM:T0-FORM3,T0-FORM2:T0-FORM4}'], ['{T0-FORM:T0-FORM3}'], [''], ['[]'], ['{"T0-FORM":["T0-FORM3"]}'], ['T0-FORM='], ['T0-FORM=<replacement>'], ['T0-FORM=T0-FORM3 T0-FORM2=T0-FORM4'],
+      // The first value is what Windows PowerShell leaves of the first map below, one pair whose new id is no card id.
+      for (const values of [['{T0-FORM:T0-FORM3,T0-FORM2:T0-FORM4}'], ['{T0-FORM:T0-FORM3}'], [''], ['[]'], ['{"T0-FORM":["T0-FORM3"]}'], ['T0-FORM='], ['T0-FORM'], ['T0-FORM=T0-FORM3=T0-FORM4'], ['T0-FORM=<replacement>'], ['T0-FORM=T0-FORM3 T0-FORM2=T0-FORM4'],
         ['T0-FORM=T0-FORM4', 'T0-FORM=T0-FORM3'], ['{"T0-FORM":"T0-FORM4","T0-FORM":"T0-FORM3"}'], ['{"T0-FORM":"T0-FORM4"}', 'T0-FORM=T0-FORM3']]) assert.match(await refused(argv(...values)), /--replace takes <old id>=<new id>, once for each old id/, values.join(' '));
-      if (command === 'resume') assert.match(await refused(argv('{"T0-FORM":"T0-FORM3,T0-FORM2:T0-FORM4"}')), /T0-FORM3,T0-FORM2:T0-FORM4 is not in the registry/);
+      if (command === 'resume') for (const to of ['T0-FORM3,T0-FORM2:T0-FORM4', 'a"b"\\']) assert.ok((await refused(argv(JSON.stringify({ 'T0-FORM': to })))).includes(`${to} is not in the registry`), to);
     } finally {
       fx.cleanup();
     }
