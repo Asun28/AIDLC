@@ -13,6 +13,7 @@ import { admittedDecisions } from '../core/continuation.ts';
 import { MAX_R3_DECISIONS, MAX_SUBSTANTIVE_REVIEW_DECISIONS, MUTATION_OPERATORS, MutantReport, sameLeaseOwner, type CardRun, type BlockedReceipt, type Card, type FindingStage, type Goal, type OwedEvent, type ReviewFinding, type ReviewInvocation, type ReviewLedger } from '../core/types.ts';
 import { resourceKeys, type FencedError } from '../coordination/lease.ts';
 import type { ReviewQueue } from '../coordination/review-queue.ts';
+import { thrownText } from '../delivery/ship.ts';
 import { oneLine } from '../probes/git.ts';
 import { mutantsReportPath } from '../review/mutants.ts';
 import { MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, collectCandidateDiff, type MutantEvidence, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
@@ -437,13 +438,17 @@ export function findingIdentities(deps: ReviewCommonDeps, checkout: string, cand
   return identities;
 }
 
-/** The `role` text, the review proof by default, of the latest success or failure, only for a success whose loop DoD passed clean on this candidate; a missing or changed file throws. */
+/** The `role` text, the review proof by default, of the latest success or failure, only for a success whose loop DoD passed clean on this candidate; a missing or changed file throws an error that names its digest and the way on. */
 export function attemptProof(evidenceDir: string, goalId: string, card: Card, run: CardRun, candidateSha: string, candidateDigest: string, role: AttemptArtifactId['role'] = 'review-proof'): string | undefined {
   const a = run.effort?.attempts.findLast((x) => x.outcome === 'success' || x.outcome === 'fail'), d = a?.loopDod;
   if (a?.outcome !== 'success' || !a.artifactKey || !d?.ran || d.timedOut || d.clean !== true || d.commit !== candidateSha || d.command !== card.dod_command || d.expectedExit !== card.dod_exit || d.exitCode !== card.dod_exit) return undefined;
   const ref = run.evidence.find((e) => e.id === `attempt-${a.artifactKey}-${role}`);
   if (!ref || ref.candidateDigest !== candidateDigest) return undefined;
-  return readAttemptArtifact(evidenceDir, { goalId, cardId: card.id, attempt: a.artifactKey, role }, candidateDigest, ref);
+  try {
+    return readAttemptArtifact(evidenceDir, { goalId, cardId: card.id, attempt: a.artifactKey, role }, candidateDigest, ref);
+  } catch (err) {
+    throw new Error(`${thrownText(err)}. If the file is changed or missing, restore the bytes with SHA-256 ${ref.sha256} from any copy, then run \`aidlc card next ${card.id}\`. With no copy, run \`aidlc card withdraw ${card.id} --cause "<finding>"\`; if that is refused, ask the owner (docs/OPERATIONS.md, Attempt file recovery)`, { cause: err });
+  }
 }
 
 /**
