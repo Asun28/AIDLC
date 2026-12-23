@@ -1,7 +1,7 @@
 ---
 id: T0-OPS-ARCHIVE-VERIFY
 title: "docs/archive/operations-inventory.md keeps the last two Hooks passages in the guide and records the final size of docs/OPERATIONS.md, and its test checks that no row waits, each archive item cites its section and revision and each link into the guide names a heading (issue 1342, archive card 8, the last)"
-status: todo
+status: merged
 branch: T0-OPS-ARCHIVE-VERIFY
 worktree: D:\wt\AIDLC\T0-OPS-ARCHIVE-VERIFY
 allow_paths:
