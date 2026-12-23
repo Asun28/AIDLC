@@ -396,7 +396,7 @@ describe('T0-LOCK-RELEASE-RETRY: a refused release of a lock is repeated', () =>
     assert.deepEqual([replaced.outcome, replaced.waits, replaced.removals, replaced.left], [{ value: 7 }, LADDER, 23, 'pid=1 other']);
     const padded = release(mixed, (n, lock) => { if (n === 23) fs.appendFileSync(lock, '\n'); });
     assert.deepEqual([padded.outcome, padded.waits, padded.removals, padded.left], [{ value: 7 }, LADDER, 23, `${padded.own}\n`]);
-    const gone = release(mixed, (_n, lock) => fs.rmSync(lock));
+    const gone = release(mixed, (_n, lock) => fs.renameSync(lock, `${lock}.gone`));
     assert.deepEqual([gone.outcome, gone.waits, gone.removals, gone.left], [{ value: 7 }, [5], 1, undefined]);
   });
 

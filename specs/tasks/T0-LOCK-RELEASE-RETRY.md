@@ -75,7 +75,7 @@ With the store of T0-LOCK-SHORT-WRITE the nine tests of acceptance 1 to 4 fail: 
 After T0-LOCK-SHORT-WRITE, which changes the same two files. `T0-REVIEW-FIXES-DOCS` records this change in `docs/OPERATIONS.md` after this card has merged.
 
 ## Attempt evidence
-Code commit a7922ce7, on Windows. RED ran at 6754066e with the store of main: each of the nine added tests fails on its assertion. R3 decision 1 found that the release removed a lock whose text differs only in white space. The case is in `acceptance 3`: RED at 7d30ada0, and a7922ce7 compares the whole text.
+Code commit a7922ce7, on Windows. RED ran at 6754066e with the store of main: each of the nine added tests fails on its assertion. R3 decision 1 found that the release removed a lock whose text differs only in white space. The case is in `acceptance 3`: RED at 7d30ada0, and a7922ce7 compares the whole text. A repro of the finding showed that `acceptance 3` failed when it ran alone: the first `rmSync` of a process keeps the patched `unlinkSync`. It now moves the lock away with `renameSync`, and each of the nine tests passes alone and in the whole file.
 
 | Item | Proof | Result |
 |---|---|---|
