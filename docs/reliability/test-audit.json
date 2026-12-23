@@ -1699,7 +1699,7 @@
     },
     {
       "file": "tests/surface/templates.test.ts",
-      "test": "T1-REVIEW-INPUTS acceptance 4 and 5: REVIEW.md names the advisory tags, both configs carry the current policy version (REVIEW.md@11 since T0-R3-EXPECTED-ACTUAL-POLICY), and the docs record the cap refusal, the policy hash, the delta and the tags",
+      "test": "T1-REVIEW-INPUTS acceptance 4 and 5: REVIEW.md names the advisory tags, both configs carry the current policy version (REVIEW.md@12 since T0-R3-EXAMPLE-DIMENSION), and the docs record the cap refusal, the policy hash, the delta and the tags",
       "class": "prose-pin",
       "evidence": "Finder: mixed. Prose arms: lines 253-264 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: lines 246-252 (both `REVIEW.md` copies and the `reviewPolicyVersion` of both `aidlc.config.json` files, which are not prose files), kept.",
       "coveredBy": "none",
@@ -1755,7 +1755,7 @@
     },
     {
       "file": "tests/surface/templates.test.ts",
-      "test": "acceptance 11: OPERATIONS.md carries the class paragraph whole and the current version REVIEW.md@11, ARCHITECTURE.md the finding class, and the CHANGELOG Unreleased section the entry; removing any one sentence fails the check [R21]",
+      "test": "acceptance 11: OPERATIONS.md carries the class paragraph whole and the current version REVIEW.md@12, ARCHITECTURE.md the finding class, and the CHANGELOG Unreleased section the entry; removing any one sentence fails the check [R21]",
       "class": "prose-pin",
       "evidence": "Finder: pin. Prose arms: lines 690-699 (docs/OPERATIONS.md, docs/ARCHITECTURE.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",
