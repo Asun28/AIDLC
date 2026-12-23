@@ -86,7 +86,7 @@ function assertErrorResult(r: CompletionResult | undefined, error: string) {
   assert.equal(typeof r!.durationMs, 'number');
   assert.deepEqual(
     { provider: r!.provider, model: r!.model, text: r!.text, outcome: r!.outcome, error: r!.error },
-    { provider: 'claude-api', model: 'claude-opus-5-5', text: '', outcome: 'error', error },
+    { provider: 'claude-api', model: 'claude-opus-5-6', text: '', outcome: 'error', error },
   );
 }
 
@@ -184,7 +184,7 @@ for (const [label, value] of ACCEPTED) {
       assert.equal(c.calls.length, 1);
       assert.equal(r.outcome, 'ok');
       assert.deepEqual(c.calls[0]!.params, {
-        model: 'claude-opus-5-5',
+        model: 'claude-opus-5-6',
         max_tokens: 64000,
         system: 'sys',
         thinking: { type: 'adaptive', display: 'omitted' },
@@ -237,7 +237,7 @@ test('T0-CLAUDE-API-DEADLINE kept behaviour: an attempt the SDK gives up on its 
     assert.deepEqual(Object.keys(r!).sort(), [...RESULT_KEYS, 'retryAfterMs'].sort());
     assert.deepEqual(
       { provider: r!.provider, model: r!.model, text: r!.text, outcome: r!.outcome, error: r!.error, retryAfterMs: r!.retryAfterMs },
-      { provider: 'claude-api', model: 'claude-opus-5-5', text: '', outcome: 'error', error: 'api: Request timed out.', retryAfterMs: undefined },
+      { provider: 'claude-api', model: 'claude-opus-5-6', text: '', outcome: 'error', error: 'api: Request timed out.', retryAfterMs: undefined },
     );
     assert.equal(t.signals.length, 1, 'one fetch call, no retry');
     await at(6000);

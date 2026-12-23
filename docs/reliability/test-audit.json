@@ -99,7 +99,7 @@
     },
     {
       "file": "tests/core/roles.test.ts",
-      "test": "docs/OPERATIONS.md names claude-opus-5-5 as the Claude role default [R5]",
+      "test": "docs/OPERATIONS.md names claude-opus-5-6 as the Claude role default [T1-OPUS56-MODELS R4]",
       "class": "prose-pin",
       "evidence": "Finder: pin. Prose arms: line 99 (docs/OPERATIONS.md). Other arms: none.",
       "coveredBy": "none",
@@ -107,7 +107,7 @@
     },
     {
       "file": "tests/core/roles.test.ts",
-      "test": "docs/ARCHITECTURE.md names claude-opus-5-5 for the roles and the API provider [R5]",
+      "test": "docs/ARCHITECTURE.md names claude-opus-5-6 for the roles and the API provider [T1-OPUS56-MODELS R4]",
       "class": "prose-pin",
       "evidence": "Finder: pin. Prose arms: lines 103-105 (docs/ARCHITECTURE.md). Other arms: none.",
       "coveredBy": "none",
@@ -987,7 +987,7 @@
     },
     {
       "file": "tests/surface/config.test.ts",
-      "test": "T1-EFF-REVIEW-CONFIG acceptance 4: OPERATIONS says this repository runs coverage off and names claude-sonnet-5-5 for the investigator, and the CHANGELOG Unreleased section names the card [R4] [R5]",
+      "test": "T1-EFF-REVIEW-CONFIG acceptance 4: OPERATIONS says this repository runs coverage off and names claude-sonnet-5-6 for the investigator, and the CHANGELOG Unreleased section names the card [R4] [R5]",
       "class": "prose-pin",
       "evidence": "Finder: pin. Prose arms: lines 512-519 (docs/OPERATIONS.md, CHANGELOG.md). Other arms: none.",
       "coveredBy": "none",

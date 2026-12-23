@@ -10,14 +10,14 @@ import { changelogSince010 } from '../infra/changelog.ts';
 import { card } from './_fixtures.ts';
 
 describe('role profiles (MA1 / MA3)', () => {
-  test('defaults: Claude roles resolve to Opus 5.5 (investigator Sonnet 5.5); GPT roles to the configured seat [T1-OPUS55-MODELS R5] [T1-EFF-REVIEW-CONFIG R3]', () => {
+  test('defaults: Claude roles resolve to Opus 5.6 (investigator Sonnet 5.6); GPT roles to the configured seat [T1-OPUS56-MODELS R1]', () => {
     const impl = resolveRoleProfile({ role: 'implementer', family: 'claude' });
-    assert.equal(impl.model, 'claude-opus-5-5');
+    assert.equal(impl.model, 'claude-opus-5-6');
     assert.equal(impl.provider, 'anthropic');
     assert.deepEqual(impl.supportedEfforts, EFFORT_LADDERS['claude']);
     assert.equal(impl.readOnly, false);
     assert.equal(impl.roleCheck, 'not-run');
-    assert.equal(resolveRoleProfile({ role: 'investigator', family: 'claude' }).model, 'claude-sonnet-5-5');
+    assert.equal(resolveRoleProfile({ role: 'investigator', family: 'claude' }).model, 'claude-sonnet-5-6');
     assert.equal(resolveRoleProfile({ role: 'planner', family: 'gpt' }).model, DEFAULT_MODELS.gpt.planner.model);
     assert.deepEqual(resolveRoleProfile({ role: 'planner', family: 'gpt' }).supportedEfforts, EFFORT_LADDERS['gpt']);
   });
@@ -68,16 +68,16 @@ describe('role profiles (MA1 / MA3)', () => {
   });
 });
 
-describe('Claude defaults on Opus 5.5 (T1-OPUS55-MODELS acceptance 1 and 2)', () => {
-  test('DEFAULT_MODELS.claude names claude-opus-5-5 for four roles and claude-sonnet-5-5 for the investigator [R5] [T1-EFF-REVIEW-CONFIG R3]', () => {
+describe('Claude defaults on Opus 5.6 (T1-OPUS55-MODELS acceptance 1 and 2, T1-OPUS56-MODELS R1)', () => {
+  test('DEFAULT_MODELS.claude names claude-opus-5-6 for four roles and claude-sonnet-5-6 for the investigator [T1-OPUS56-MODELS R1]', () => {
     const models = Object.fromEntries(Object.entries(DEFAULT_MODELS.claude).map(([role, seat]) => [role, seat.model]));
-    assert.deepEqual(models, { planner: 'claude-opus-5-5', implementer: 'claude-opus-5-5', investigator: 'claude-sonnet-5-5', reviewer: 'claude-opus-5-5', 'release-specialist': 'claude-opus-5-5' });
+    assert.deepEqual(models, { planner: 'claude-opus-5-6', implementer: 'claude-opus-5-6', investigator: 'claude-sonnet-5-6', reviewer: 'claude-opus-5-6', 'release-specialist': 'claude-opus-5-6' });
   });
 
-  test('the comment above DEFAULT_MODELS.claude names Opus 5.5 [R5]', () => {
+  test('the comment above DEFAULT_MODELS.claude names Opus 5.6 [T1-OPUS56-MODELS R1]', () => {
     const source = readFileSync(path.join(import.meta.dirname, '..', '..', 'src', 'core', 'roles.ts'), 'utf8');
     const block = source.slice(source.indexOf('  claude: {'), source.indexOf('    planner:', source.indexOf('  claude: {')));
-    assert.match(block, /Opus 5\.5/);
+    assert.match(block, /Opus 5\.6/);
   });
 
   test('task effort over the Claude ladder reaches xhigh and never max [R5]', () => {
@@ -95,14 +95,14 @@ describe('Claude defaults on Opus 5.5 (T1-OPUS55-MODELS acceptance 1 and 2)', ()
 describe('Claude defaults documentation (T1-OPUS55-MODELS acceptance 5)', () => {
   const read = (...parts: string[]) => readFileSync(path.join(import.meta.dirname, '..', '..', ...parts), 'utf8');
 
-  test('docs/OPERATIONS.md names claude-opus-5-5 as the Claude role default [R5]', () => {
-    assert.ok(read('docs', 'OPERATIONS.md').includes('the Claude role defaults are `claude-opus-5-5`'));
+  test('docs/OPERATIONS.md names claude-opus-5-6 as the Claude role default [T1-OPUS56-MODELS R4]', () => {
+    for (const s of ['the Claude role defaults are `claude-opus-5-6` for planner, implementer, reviewer and release-specialist, with `claude-sonnet-5-6` for the investigator', '`claude-api` defaults to `claude-opus-5-6`']) assert.ok(read('docs', 'OPERATIONS.md').includes(s), s);
   });
 
-  test('docs/ARCHITECTURE.md names claude-opus-5-5 for the roles and the API provider [R5]', () => {
+  test('docs/ARCHITECTURE.md names claude-opus-5-6 for the roles and the API provider [T1-OPUS56-MODELS R4]', () => {
     const architecture = read('docs', 'ARCHITECTURE.md');
-    assert.ok(architecture.includes('Claude defaults: `claude-opus-5-5` for planner'), 'roles.ts line');
-    assert.ok(architecture.includes('default model `claude-opus-5-5`'), 'claude-api.ts line');
+    assert.ok(architecture.includes('Claude defaults: `claude-opus-5-6` for planner, implementer, reviewer and release-specialist, `claude-sonnet-5-6` for the investigator'), 'roles.ts line');
+    assert.ok(architecture.includes('default model `claude-opus-5-6`'), 'claude-api.ts line');
   });
 
   test('CHANGELOG.md carries the entry under Unreleased [R5]', () => {

@@ -1,0 +1,1 @@
+- T1-OPUS56-MODELS: new Claude goals and the Claude API provider use `claude-opus-5-6` by default, with `claude-sonnet-5-6` for the investigator; a stored goal keeps its recorded role profiles.

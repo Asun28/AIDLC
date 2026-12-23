@@ -1,7 +1,7 @@
 ---
 id: T1-OPUS56-MODELS
 title: "The Claude role defaults and the Claude API provider name claude-opus-5-6, with claude-sonnet-5-6 for the investigator, and the provider request is pinned for both 5.6 models (issue 1438)"
-status: todo
+status: merged
 branch: T1-OPUS56-MODELS
 worktree: D:\wt\AIDLC\T1-OPUS56-MODELS
 allow_paths:

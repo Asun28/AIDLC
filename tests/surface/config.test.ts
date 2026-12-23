@@ -509,12 +509,12 @@ describe('preReview.fallback (T0-R2-FALLBACK, part 2 of issue #92)', () => {
     assert.ok(unreleased.includes(entry), `CHANGELOG.md Unreleased states: ${entry}`);
     assert.ok(!unreleased.includes('- R2 reviewer swap, temporary (issue #92)'), 'the temporary CHANGELOG line of a8293d7 is removed');
   });
-  test('T1-EFF-REVIEW-CONFIG acceptance 4: OPERATIONS says this repository runs coverage off and names claude-sonnet-5-5 for the investigator, and the CHANGELOG Unreleased section names the card [R4] [R5]', () => {
+  test('T1-EFF-REVIEW-CONFIG acceptance 4: OPERATIONS says this repository runs coverage off and names claude-sonnet-5-6 for the investigator, and the CHANGELOG Unreleased section names the card [R4] [R5]', () => {
     const read = (...parts: string[]) => readFileSync(path.join(root, ...parts), 'utf8').replace(/\r\n/g, '\n');
     const operations = read('docs', 'OPERATIONS.md');
     assert.ok(operations.includes('`preReview.coverage` is `off` (the default, and what `aidlc init` installs) or `shadow`; this repository runs `off`'), 'the coverage paragraph says this repository runs off');
-    assert.ok(operations.includes('with `claude-sonnet-5-5` for the investigator'), 'the family line names the Sonnet 5.5 investigator default');
-    assert.ok(!/claude-sonnet-5(?!-5)/.test(operations), 'no claude-sonnet-5 without the .5 is left in OPERATIONS');
+    assert.ok(operations.includes('with `claude-sonnet-5-6` for the investigator'), 'the family line names the Sonnet 5.6 investigator default');
+    assert.ok(!/claude-sonnet-5(?!-[56]\b)/.test(operations), 'no claude-sonnet-5 without the .5 or .6 is left in OPERATIONS');
     const changelog = read('CHANGELOG.md');
     const unreleased = changelogSince010(changelog);
     assert.match(unreleased, /^- .*T1-EFF-REVIEW-CONFIG.*$/m, 'CHANGELOG.md Unreleased has a T1-EFF-REVIEW-CONFIG entry');
