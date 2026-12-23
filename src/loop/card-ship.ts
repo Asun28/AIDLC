@@ -12,7 +12,7 @@ import { thrownText, type ShipResult } from '../delivery/ship.ts';
 import { policyHash } from '../review/pre-review.ts';
 import { currentActor } from '../state/journal.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
-import { type ReviewCommonDeps, admitReview, collectDelta, contractChanged, invocationBlocking, lastFormalInvocation, lastReviewedSha, preReviewEligibility, revalidateReloaded, reviewCheckout, reviewPolicy, ruledPass } from './card-review-common.ts';
+import { type ReviewCommonDeps, admitReview, attemptProof, collectDelta, contractChanged, invocationBlocking, lastFormalInvocation, lastReviewedSha, preReviewEligibility, revalidateReloaded, reviewCheckout, reviewPolicy, ruledPass } from './card-review-common.ts';
 import { type PreReviewDeps, preReviewGate } from './card-pre-review.ts';
 import { type FormalGateDeps, formalReviewGate } from './card-formal-gate.ts';
 
@@ -20,7 +20,7 @@ import { type FormalGateDeps, formalReviewGate } from './card-formal-gate.ts';
  * What the functions of this file read through `deps`: members of `CardHost`, and what the functions they call in other
  * files read.
  */
-export type ShipDeps = Pick<CardHost, 'repo' | 'config' | 'store' | 'leases' | 'queue' | 'ops' | 'git' | 'shipPath' | 'allowShip' | 'clock' | 'journal' | 'save' | 'waitOn' | 'updateRun' | 'owe' | 'owedWith' | 'deliverOwed' | 'shipBindings' | 'applyShipResult'> & ReviewCommonDeps & PreReviewDeps & FormalGateDeps;
+export type ShipDeps = Pick<CardHost, 'repo' | 'config' | 'paths' | 'store' | 'leases' | 'queue' | 'ops' | 'git' | 'shipPath' | 'allowShip' | 'clock' | 'journal' | 'save' | 'waitOn' | 'updateRun' | 'owe' | 'owedWith' | 'deliverOwed' | 'shipBindings' | 'applyShipResult'> & ReviewCommonDeps & PreReviewDeps & FormalGateDeps;
 
 /**
  * The directive for a review checkout whose HEAD is not the bound candidate, when the candidate's latest R3 decision is an
@@ -73,6 +73,7 @@ export function ship(deps: ShipDeps, goal: Goal, card: Card, run: CardRun, resum
   // A ship-path decision is bound here, before any intent: the policy in force (R8) and the delta since the formal stage's
   // last reviewed candidate (R9); a delta above the cap refuses the dispatch with nothing recorded.
   const bindings = deps.shipBindings(run, policy);
+  const text = resume === undefined && run.mode === 'remote' && run.candidate ? attemptProof(deps.paths.evidence, goal.id, card, run, run.candidate.sha, run.candidate.digest, 'pr-summary') : undefined; // a changed or missing file throws before the intent
   // Fence and record intent before the external mutation, in one section of the card lease lock, the lock the takeover's
   // ledger check holds: an intent recorded first refuses the takeover, a takeover first fences this ship before any intent.
   const cardKey = resourceKeys.card(deps.repo.key, card.id);
@@ -216,7 +217,7 @@ export function ship(deps: ShipDeps, goal: Goal, card: Card, run: CardRun, resum
   let result: ShipResult;
   try {
     // `assess` stops a CI WAIT whose ship path has no `resumeCi` (card T0-SHIP-CI-WAIT-GUARDS R4), so a resume has one here.
-    result = resume !== undefined ? deps.shipPath.resumeCi!({ cardId: card.id, base: deps.config.base, mode: armed.mode, candidateSha: armed.candidate?.sha, mergeBy: armed.deadline, ...(armed.ciWait?.queued ? { queued: true } : {}) }, resume) : deps.shipPath.ship({ cardId: card.id, base: deps.config.base, mode: armed.mode, skipRed: !card.tdd, timeoutMs: 60 * 60 * 1000, candidateSha: armed.candidate?.sha });
+    result = resume !== undefined ? deps.shipPath.resumeCi!({ cardId: card.id, base: deps.config.base, mode: armed.mode, candidateSha: armed.candidate?.sha, mergeBy: armed.deadline, ...(armed.ciWait?.queued ? { queued: true } : {}) }, resume) : deps.shipPath.ship({ cardId: card.id, base: deps.config.base, mode: armed.mode, skipRed: !card.tdd, timeoutMs: 60 * 60 * 1000, candidateSha: armed.candidate?.sha, ...(text === undefined ? {} : { prSummary: { text, sha: run.candidate!.sha } }) });
   } catch (err) {
     settleThrownShip(deps, goal, card, op.id, key, err);
     throw err;
