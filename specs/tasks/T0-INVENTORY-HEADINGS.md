@@ -88,10 +88,10 @@ Item 3 and the guard sweep. "New" is `T0-INVENTORY-HEADINGS acceptance 1`.
 | heading with no text (`.*` for `.+`) | New |
 | heading of seven `#` (`{1,7}`) | none: the limit of six is unchanged from the earlier parse of `headings`, and the guide has no such line |
 
-Repair after R3 decision 1, all three findings accepted. The results above are from the repaired test.
+Repairs after R3 decisions 1 and 2, all findings accepted. The results above are from the repaired test.
 
 | Finding | Repair | Check |
 |---|---|---|
 | A linked inventory file could be written through | the test writes each file of the copy as a new file; `cpSync` is gone | by reading: Windows refused to create a symbolic link here, so the case was not run |
-| A `### Demo` in the guide breaks the test | the copy of the guide leaves out its own `Demo` headings | with `### Demo` and `# Other` in the guide, the earlier test fails and the repaired test passes |
-| A second level one heading in the guide fails the test | the test asserts that `headings` holds the title | same run |
+| A `### Demo` in the guide breaks the test | the copy leaves out the `Demo` headings of the guide and, after decision 2, the `Demo` rows of the inventory | with a `### Demo` section and its `keep` rows, or its `moved` row, in the real files, all ten tests pass; before decision 2 the `keep` rows made acceptance 1 fail |
+| A second level one heading in the guide fails the test | the test asserts that `headings` holds the title | with `# Other` in the guide, all ten tests pass |

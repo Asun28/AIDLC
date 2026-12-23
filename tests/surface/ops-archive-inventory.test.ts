@@ -109,7 +109,7 @@ test('T0-INVENTORY-HEADINGS acceptance 1: both checks refuse a row whose heading
   delete env['NODE_TEST_CONTEXT'];
   for (const d of ['tests/surface', 'docs/archive']) mkdirSync(path.join(dir, d), { recursive: true });
   for (const f of ['package.json', file, ...archived.map((a) => `docs/archive/${a}`)]) writeFileSync(path.join(dir, f), read(f));
-  writeFileSync(path.join(dir, 'docs/archive/operations-inventory.md'), inventory.replace('\n\nNo candidate:', '\n| Demo | "ZXQ text" | keep | E. | none |\n\nNo candidate:'));
+  writeFileSync(path.join(dir, 'docs/archive/operations-inventory.md'), inventory.replace(/^\| Demo \| .*\n/gm, '').replace('\n\nNo candidate:', '\n| Demo | "ZXQ text" | keep | E. | none |\n\nNo candidate:'));
   const fenced = '```\n### Demo\nZXQ text\n```\n';
   const guides = [
     ['### Demo\nZXQ text\n', 0, ''],
