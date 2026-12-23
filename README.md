@@ -41,7 +41,7 @@ aidlc init      # configuration, Claude Code skills, agents and hooks, review po
 aidlc doctor    # checks git, gh, the state directory, the configuration and the cards
 ```
 
-`aidlc init` sets the provider to `mock` and the ship path to `dry-run`. For real runs, choose the ship path (`shipPath`), the provider (`provider`) and the R3 reviewer (`formalReview.command`) in `aidlc.config.json`; [Setup](docs/OPERATIONS.md#setup) lists every key.
+`aidlc init` sets the provider to `mock` and the ship path to `dry-run`. For real runs, choose the ship path (`shipPath`), the provider (`provider`) and the R3 reviewer (`formalReview.command`) in `aidlc.config.json`; [Setup](docs/OPERATIONS.md#setup) lists every key. On the `dry-run` path, a remote card stops before its merge when `gateRequired` is `true` and `formalReview.command` is empty.
 
 `aidlc init --profile claude-github --reviewer-model <id>` writes an `aidlc.config.json` with provider `claude-code`, ship path `github`, `gateRequired: true` and an R3 reviewer that runs `claude` with that model. `--ship-path` still sets its own key, and an existing `aidlc.config.json` is kept unless `--force` is set. [docs/QUICKSTART.md](docs/QUICKSTART.md) gives the commands from a package install to a first pull request with this profile.
 

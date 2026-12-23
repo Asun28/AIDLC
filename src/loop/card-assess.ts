@@ -197,10 +197,13 @@ export function assess(deps: AssessDeps, goal: Goal, card: Card, caller: CardRun
   // merged with a known defect before this loop reads the verdict. That is STOP/capability, not a
   // reason to change ReviewGate defaults silently.
   // A pre-ship check: a run whose merge is verified (an adopted merge, card T0-ADOPT-EXTERNAL-MERGE-3 R9) ships nothing more.
+  // The dry-run path runs no reviewer: with a required review and no reviewer command, its simulated merge would close the card unreviewed.
   const capabilityBlocker =
     !run.mergeVerified && deps.config.shipPath === 'scaffold' && run.mode === 'remote' && !deps.config.gateRequired && !(card.tier === 'S' && card.review_gate)
       ? `remote autonomous delivery needs a blocking independent review path: card ${card.id} is tier ${card.tier ?? 'computed'} under an advisory ReviewGate, so the ship could merge a known defect before this loop reads the verdict; set gateRequired=true (ReviewGate='required') or run a pre-ship blocking review`
-      : undefined;
+      : !run.mergeVerified && deps.config.shipPath === 'dry-run' && run.mode === 'remote' && deps.config.gateRequired && deps.config.formalReview.command.length === 0
+        ? `gateRequired is true and formalReview.command is empty, so the dry-run ship path would record card ${card.id} as merged with no review; set formalReview.command in aidlc.config.json`
+        : undefined;
 
   // A recorded worktree counts only while it is a directory, so a run whose worktree was never made, is gone or is a file
   // goes back to PREPARE (card T0-PREPARE-WORKTREE R2); the dry-run ship path makes no worktree, and there the record

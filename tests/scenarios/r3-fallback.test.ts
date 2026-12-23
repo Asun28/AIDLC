@@ -1010,7 +1010,7 @@ test('T1-REVIEW-POLICY-PIN acceptance 3-4: a merge base without REVIEW.md gives 
 });
 
 test('T1-REVIEW-POLICY-PIN R3 decisions 1-2: a ship whose merge base read fails records no R2 hand-off and no event first, and its binding reads no second time [R4]', async () => {
-  const { fx, runner, card, g, read, stored } = policyPin({ preReview: { command: ['fake-r2', '{instructions}'], reviewer: 'fake-r2', rounds: 1, timeoutMs: 1000, onExhausted: 'ship', shell: false }, formalReview: { command: [], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } }, BLOCK.replace('src/t0-fb.ts', 'src/t1-pin.ts'));
+  const { fx, runner, card, g, read, stored } = policyPin({ gateRequired: false, preReview: { command: ['fake-r2', '{instructions}'], reviewer: 'fake-r2', rounds: 1, timeoutMs: 1000, onExhausted: 'ship', shell: false }, formalReview: { command: [], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } }, BLOCK.replace('src/t0-fb.ts', 'src/t1-pin.ts'));
   const handoffs = () => [stored().preReview.handoffs.length, fx.events(g().id).filter((e) => e.type === 'PRE_REVIEW_DECIDED' && e.data['exhausted'] === true).length];
   try {
     const round = await runner.preReview(g(), card, stored());

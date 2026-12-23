@@ -3542,7 +3542,7 @@ test('T1-REVIEW-INPUTS R3 decision 1 (F6, F7): a ship-path decision records the 
       return { ...v, raw: v.verdict ? JSON.stringify({ ...v.verdict, policy_hash: 'h'.repeat(64) }) : undefined };
     }
   }
-  const fx = makeFixture({ config: { gateRequired: true } });
+  const fx = makeFixture({ config: { gateRequired: true, mode: 'local' } });
   try {
     const blockByTag: Verdict = { verdict: 'block', reasons: [question], axes: { spec: { verdict: 'block', reasons: [question] }, standards: { verdict: 'pass', reasons: [] } }, run_status: 'success' };
     const runner = fx.runner(new HashedShipPath(['review-blocked', 'merged'], blockByTag));
