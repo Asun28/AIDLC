@@ -1,4 +1,4 @@
-// Card T1-CI-SHARD: the Windows suite of the ci workflow in four test shards behind the required check name.
+// Card T1-CI-SHARD: the Windows suite of the ci workflow in six test shards behind the required check name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -36,16 +36,16 @@ const DUCKDB: Step = {
 function shardCommand(): string {
   const script = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts['test'];
   assert.equal(script, TEST_SCRIPT);
-  return script.replace(' "tests/', ' --test-shard=${{ matrix.shard }}/4 "tests/');
+  return script.replace(' "tests/', ' --test-shard=${{ matrix.shard }}/6 "tests/');
 }
 
-test('T1-CI-SHARD acceptance 1 - the Windows suite runs in four shard jobs that run the test script of package.json with the shard option before the pattern, and only shard 1 runs the typecheck', () => {
+test('T1-CI-SHARD acceptance 1 - the Windows suite runs in six shard jobs that run the test script of package.json with the shard option before the pattern, and only shard 1 runs the typecheck', () => {
   const { jobs } = ci();
   const shard = jobs['check-windows-shard'];
   assert.ok(shard, 'ci.yml has a check-windows-shard job');
   assert.equal(shard['runs-on'], 'windows-latest');
   assert.equal(shard.strategy?.['fail-fast'], false);
-  assert.deepEqual(shard.strategy?.matrix, { shard: [1, 2, 3, 4] });
+  assert.deepEqual(shard.strategy?.matrix, { shard: [1, 2, 3, 4, 5, 6] });
   for (const key of ['if', 'permissions', 'continue-on-error']) assert.ok(!(key in shard), `no ${key} on the shard job`);
   const check = jobs['check']!.steps!;
   const steps = shard.steps ?? [];
@@ -89,7 +89,7 @@ function words(line: string): string[] {
   return (line.match(/"[^"]*"|\S+/g) ?? []).map((w) => w.replace(/"/g, ''));
 }
 
-test('T1-CI-SHARD acceptance 4 - the shard command of ci.yml, run for shards 1 to 4 over a fixture, runs each test file in exactly one shard', () => {
+test('T1-CI-SHARD acceptance 4 - the shard command of ci.yml, run for shards 1 to 6 over a fixture, runs each test file in exactly one shard', () => {
   const command = runsOf(ci().jobs['check-windows-shard']).find((r) => r.includes('--test-shard='));
   assert.ok(command, 'ci.yml has a shard command');
   const dir = tmpDir('aidlc-ci-shard-');
@@ -102,7 +102,7 @@ test('T1-CI-SHARD acceptance 4 - the shard command of ci.yml, run for shards 1 t
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) if (k.toUpperCase() !== 'NODE_TEST_CONTEXT') env[k] = v;
   const named: string[] = [];
-  for (let k = 1; k <= 4; k += 1) {
+  for (let k = 1; k <= 6; k += 1) {
     const [node, ...args] = words(command.replace('${{ matrix.shard }}', String(k)));
     assert.equal(node, 'node');
     const r = spawnSync(process.execPath, args, { cwd: dir, env, encoding: 'utf8' });

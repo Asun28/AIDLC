@@ -1,7 +1,7 @@
 ---
 id: T1-OPUS56-REVIEW-FALLBACKS
 title: "This repository's R3 fallback runs claude-opus-5-6 and its R2 fallback claude-sonnet-5-6, each with the arguments and effort policy it had (issue 1438)"
-status: todo
+status: merged
 branch: T1-OPUS56-REVIEW-FALLBACKS
 worktree: D:\wt\AIDLC\T1-OPUS56-REVIEW-FALLBACKS
 allow_paths:
