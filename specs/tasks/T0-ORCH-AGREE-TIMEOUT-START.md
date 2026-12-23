@@ -71,5 +71,5 @@ Guard sweep:
 - The three timeouts: with 1000 ms alone and the stub 1500 ms late, both tests fail.
 - `detached: true`: without it, `linger` fails, and `timeout` passes when production ends the root process alone.
 - The look for the stub file: without it, processes are left (item 5).
-- The bound of 5 s: without it, `timeout` waits for the 60 s timer when production leaves the child, in place of a failure after 5 s. Not run.
+- The bound of 5 s: without it, when production ends the root process alone, `timeout` passes after 72 s, at the 60 s timer of the child. With it, `timeout` fails (item 4).
 - `(?=\n)`: `equivalent:` each pid and its line end are one append, so no run gives a line with no end.
