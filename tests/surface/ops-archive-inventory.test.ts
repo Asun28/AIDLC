@@ -64,15 +64,15 @@ test('T0-OPS-ARCHIVE-QUOTA acceptance 2: before its first section the guide link
 // Card T0-OPS-ARCHIVE-VERIFY: the series ends with each row resolved, the final size, cited archive items and live anchors. The inventory and each history file have one closed form.
 const GAPS = ['Under `tsc` a hook could load a module emptied for its rewrite', 'a scan of 429 lease files cost 72 to 88 ms'];
 const archived = readdirSync(path.join(import.meta.dirname, '..', '..', 'docs', 'archive')).filter((f) => /^operations-[a-z]+-history\.md$/.test(f));
-// Markdown ends a line at LF, CR LF or CR. In a regular expression `^`, `$` and `.` also end one at U+2028 and U+2029, and `[^\n]` only at LF.
-const clean = (f: string): string => read(f).replace(/\r/g, '\n').replace(/[\u2028\u2029]/g, '\t');
+// Markdown ends a line at LF, CR LF or CR. In a regular expression `^`, `$` and `.` also end one at U+2028 and U+2029, and `[^\n]` only at LF. `\s` leaves out U+0085.
+const clean = (f: string): string => read(f).replace(/\r/g, '\n').replace(/[\x85\u2028\u2029]/g, '\t');
 // A code block holds examples and shell comments, so it holds no heading and no link.
 const unfenced = (f: string): string => clean(f).replace(/^```[\s\S]*?^```.*$/gm, '');
 const headings = [...unfenced('docs/OPERATIONS.md').matchAll(/^#{1,6} (.+)$/gm)].map((m) => m[1]!.trim());
 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 1: a Hooks keep row quotes each passage the extraction cards left to this card, and no row waits for a move [R1] [R2]', () => {
   assert.deepEqual(rows.filter(([, p = '']) => GAPS.some((g) => p.includes(g))).map((r) => r.slice(0, 3)), GAPS.map((g) => ['| Hooks', `"${g}"`, 'keep']), 'a Hooks keep row quotes each gap');
-  assert.match(clean('docs/archive/operations-inventory.md'), /^# .+\n\nThis inventory .+\n\nBaseline: .+\nFinal: .+\n\n\| Section \| Passages \| Disposition \| Evidence \| Tests that pin it \|\n\|(?:---\|){5}\n(?:(?!\| Section \|)(?:\| [^|\s][^|\n]* ){2}\| (?:keep|moved: [a-z]+) (?:\| [^|\s][^|\n]* ){2}\|\n)+\nNo candidate: .+\n\nTests that .+\n$/, 'the inventory holds its eight named lines and rows of five cells that say keep or moved, in order, and no other line');
+  assert.match(clean('docs/archive/operations-inventory.md'), /^# .+\n\nThis inventory .+\n\nBaseline: .+\nFinal: .+\n\n\| Section \| Passages \| Disposition \| Evidence \| Tests that pin it \|\n\|(?:---\|){5}\n(?:(?!\| Section \|)(?:\| (?! |[^|\S\n]*\|)[^|\n]+ ){2}\| (?:keep|moved: [a-z]+) (?:\| (?! |[^|\S\n]*\|)[^|\n]+ ){2}\|\n)+\nNo candidate: .+\n\nTests that .+\n$/, 'the inventory holds its eight named lines and rows of five cells that say keep or moved, in order, and no other line');
 });
 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 2: the inventory records the final size of the guide and the change the archive cards made [R3]', () => {
@@ -94,7 +94,7 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 4: each link of README.md and docs/ into 
   const links = docs.flatMap((f) => {
     const guidePath = path.posix.relative(path.posix.dirname(f), 'docs/OPERATIONS.md').replaceAll('.', '\\.');
     const link = new RegExp(`(?:\\[([^[\\]\\n]*))?\\]\\((?:(?:\\./)?${guidePath}${f === 'docs/OPERATIONS.md' ? '|' : ''})(?=([#?][^)\\n]*\\)?))`, 'g');
-    return [...unfenced(f).replace(/(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g, '`').matchAll(link)].map((m) => ({ f, link: m[0], ending: /[^\s\x85]/.test(m[1] ?? '') && m[2]!.replace(/ "[^"]*"\)$/, ')') }));
+    return [...unfenced(f).replace(/(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g, '`').matchAll(link)].map((m) => ({ f, link: m[0], ending: /\S/.test(m[1] ?? '') && m[2]!.replace(/ "[^"]*"\)$/, ')') }));
   });
   assert.ok(links.some((l) => l.f === 'README.md'), 'README.md links sections of the guide');
   assert.deepEqual(links.filter((l) => !anchors.some((a) => l.ending === `#${a})`)), []);
