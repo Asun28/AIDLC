@@ -1,7 +1,7 @@
 ---
 id: T0-SOURCE-COMMENT-REFERENCE-BUDGET
 title: "`npm run check:tree` fails when more `src/**/*.ts` comment lines hold a card, requirement or acceptance reference than the committed `BASELINE` of `tests/surface/source-comment-references.test.ts` (issue 1394)"
-status: todo
+status: merged
 branch: T0-SOURCE-COMMENT-REFERENCE-BUDGET
 worktree: D:\wt\AIDLC\T0-SOURCE-COMMENT-REFERENCE-BUDGET
 allow_paths:
