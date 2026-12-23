@@ -1,6 +1,6 @@
 ---
 id: T0-REVIEW-FIXES-DOCS
-title: "The guides record eleven changes of merged cards: the detail of a `disjoint` refusal, `SHORT_WRITE`, the removal of a cut lock file, the removal of an incomplete journal event, the `dry-run` review gate, the number in place of names in `aidlc cards impact`, a hook entry or CLI module with no callable `main`, the pull request text of a ruled commit, and command forms that each shell passes whole (issues 1494, 1497, 1498, 1500, 1503, 1358, 1360, 1513, 1514, 1515 and 1516)"
+title: "The guides record twelve changes of merged cards: the detail of a `disjoint` refusal, `SHORT_WRITE`, the removal of a cut lock file, the repeated release of a lock, the removal of an incomplete journal event, the `dry-run` review gate, the number in place of names in `aidlc cards impact`, a hook entry or CLI module with no callable `main`, the pull request text of a ruled commit, and command forms that each shell passes whole (issues 1494, 1497, 1498, 1500, 1503, 1358, 1360, 1513, 1514, 1515, 1516 and 1520)"
 status: todo
 branch: T0-REVIEW-FIXES-DOCS
 worktree: D:\wt\AIDLC\T0-REVIEW-FIXES-DOCS
@@ -34,16 +34,17 @@ requirements:
   - R18. `docs/OPERATIONS.md` shall state for a cut or failed write of a lock text (a) that no section runs, (b) the attempted removal of the lock file, (c) `CREATE_CLEANUP_FAILED`, (d) the window between the check and the removal, and (e) that an incomplete lock file is deleted only when no aidlc command is running on that state directory.
   - R19. `docs/OPERATIONS.md` shall (a) state the empty lock file of a process that ends before the write, (b) name it in place of a full disk in the journal lock paragraph, and (c) limit the sentence `aidlc never removes a lock file` to the lock file of another writer.
   - R20. `docs/OPERATIONS.md` shall state that an intent file or a mutant marker stays after such a write, and that a person deletes an incomplete marker.
+  - R21. `docs/OPERATIONS.md` shall state (a) that a refused lock release is repeated for up to 2 s, (b) which locks stay held during the waits, and (c) that the lock file stays with no message when the last try is refused.
 acceptance:
-  - 1. Reviewer-verified against the diff: the texts of R1 to R5 and R10 to R20, each of them true for the merged code of its card. The sentence that an append error is rethrown names the exception of a failed cleanup. [R1] [R2] [R3] [R4] [R5] [R10] [R11] [R12] [R13] [R14] [R15] [R16] [R17] [R18] [R19] [R20]
+  - 1. Reviewer-verified against the diff: the texts of R1 to R5 and R10 to R21, each of them true for the merged code of its card. The sentence that an append error is rethrown names the exception of a failed cleanup. [R1] [R2] [R3] [R4] [R5] [R10] [R11] [R12] [R13] [R14] [R15] [R16] [R17] [R18] [R19] [R20] [R21]
   - 2. Reviewer-verified against the diff: the Hooks load-failure sentences state R6 (a) to (c), R8 (a) to (c) and R9 (a) and (b). The handler sentence says the handler is imported only after the import or the `main` check failed, so an install whose modules load and whose entry exports callable `main` runs as before. The sentence on any other event keeps its exit 1 for a load failure. [R6] [R8] [R9]
   - 3. Reviewer-verified against the diff: in the gap (b) row the Evidence cell replaces its sentence on `bin/aidlc-hook.js` with text that states R7 (a) to (c). The quoted passage, the disposition `keep`, the other Evidence sentences and the pin cell stay. [R7]
   - 4. Attempt evidence holds the output of `probe-all.mjs` on the lane's base: it probes every discovered module, shows no timeout or spawn failure for either event, and shows only PreToolUse exits 0 or 2. [R7]
-  - 5. Attempt evidence: `node _local/orch-2026-12-19/issue-1360/docs-hits.mjs <worktree> origin/main`, run before the change is committed, exits 0. It counts the same hits of the inventory search regex in the guide before and after the change. [R1] [R3] [R4] [R6] [R8] [R9] [R10] [R11] [R13] [R14] [R15] [R16] [R17] [R18] [R19] [R20]
-  - 6. The test files of the DoD pass with no line changed. The build paragraph that `build-atomic.test.ts` pins stays whole. [R1] [R3] [R4] [R6] [R7] [R8] [R9] [R10] [R11] [R13] [R14] [R15] [R16] [R17] [R18] [R19] [R20] [dod arm 2]
-  - 7. Reviewer-verified against the diff: no other line of the four files changes, and no file outside `allow_paths` changes. [R1] [R2] [R3] [R4] [R5] [R6] [R7] [R8] [R9] [R10] [R11] [R12] [R13] [R14] [R15] [R16] [R17] [R18] [R19] [R20]
+  - 5. Attempt evidence: `node _local/orch-2026-12-19/issue-1360/docs-hits.mjs <worktree> origin/main`, run before the change is committed, exits 0. It counts the same hits of the inventory search regex in the guide before and after the change. [R1] [R3] [R4] [R6] [R8] [R9] [R10] [R11] [R13] [R14] [R15] [R16] [R17] [R18] [R19] [R20] [R21]
+  - 6. The test files of the DoD pass with no line changed. The build paragraph that `build-atomic.test.ts` pins stays whole. [R1] [R3] [R4] [R6] [R7] [R8] [R9] [R10] [R11] [R13] [R14] [R15] [R16] [R17] [R18] [R19] [R20] [R21] [dod arm 2]
+  - 7. Reviewer-verified against the diff: no other line of the four files changes, and no file outside `allow_paths` changes. [R1] [R2] [R3] [R4] [R5] [R6] [R7] [R8] [R9] [R10] [R11] [R12] [R13] [R14] [R15] [R16] [R17] [R18] [R19] [R20] [R21]
   - 8. The typecheck is clean, `check:tree` included. [dod arm 1]
-depends_on: [T0-IMPACT-COUNT-WIDE, T0-ORCH-CLAIM-CONFLICT, T0-STORE-SHORT-WRITE, T0-JOURNAL-SHORT-APPEND, T0-DRY-RUN-REVIEW-GATE, T0-OPS-ARCHIVE-VERIFY, T0-HOOK-MAIN-FAIL-CLOSED, T0-CLI-HOOK-MAIN-FAIL-CLOSED, T0-PR-TEXT-RULED-PASS, T0-SHELL-SAFE-COMMANDS, T0-REPLACE-PAIR-FORM, T0-LOCK-SHORT-WRITE]
+depends_on: [T0-IMPACT-COUNT-WIDE, T0-ORCH-CLAIM-CONFLICT, T0-STORE-SHORT-WRITE, T0-JOURNAL-SHORT-APPEND, T0-DRY-RUN-REVIEW-GATE, T0-OPS-ARCHIVE-VERIFY, T0-HOOK-MAIN-FAIL-CLOSED, T0-CLI-HOOK-MAIN-FAIL-CLOSED, T0-PR-TEXT-RULED-PASS, T0-SHELL-SAFE-COMMANDS, T0-REPLACE-PAIR-FORM, T0-LOCK-SHORT-WRITE, T0-LOCK-RELEASE-RETRY]
 budget: 54
 tdd: false
 forbid:
@@ -61,16 +62,16 @@ doc_sync: "This card is the doc sync of the code cards of `depends_on` for the t
 
 # T0-REVIEW-FIXES-DOCS
 
-Issues: 1358 and 1360 close with this card, whose code cards are merged. The code cards T0-ORCH-CLAIM-CONFLICT, T0-STORE-SHORT-WRITE, T0-JOURNAL-SHORT-APPEND and T0-DRY-RUN-REVIEW-GATE close 1494, 1497, 1498 and 1500. T0-PR-TEXT-RULED-PASS, T0-SHELL-SAFE-COMMANDS and T0-REPLACE-PAIR-FORM close 1513, 1514 and 1515. T0-IMPACT-COUNT-WIDE closes 1503. T0-LOCK-SHORT-WRITE closes 1516.
+Issues: 1358 and 1360 close with this card, whose code cards are merged. The code cards T0-ORCH-CLAIM-CONFLICT, T0-STORE-SHORT-WRITE, T0-JOURNAL-SHORT-APPEND and T0-DRY-RUN-REVIEW-GATE close 1494, 1497, 1498 and 1500. T0-PR-TEXT-RULED-PASS, T0-SHELL-SAFE-COMMANDS and T0-REPLACE-PAIR-FORM close 1513, 1514 and 1515. T0-IMPACT-COUNT-WIDE closes 1503. T0-LOCK-SHORT-WRITE closes 1516, and T0-LOCK-RELEASE-RETRY closes 1520.
 
 ## Deliverable
 The two guides, the archive inventory and the README describe the merged behaviour.
 
 ## Why one card
-Each code card had its guide text in its own contract. Every one of them then held `docs/OPERATIONS.md`, so none could run beside another card that changes that file. R1 to R5 and R10 to R12 moved here with their meaning unchanged; in R2 the function has its place in `path-match.ts`. R6 to R9 are the requirements of T0-HOOK-MAIN-FAIL-CLOSED-DOCS (issue 1358) and T0-CLI-HOOK-MAIN-FAIL-CLOSED-DOCS (issue 1360), word for word. Those two cards name this one in `superseded_by`. R13 to R20 are the guide text of the last five code cards. R3 required the statement that the `SHORT_WRITE` check does not cover lock files. T0-LOCK-SHORT-WRITE makes that statement false, so R3 no longer requires it, R18 and R19 state the behaviour of lock files, and R20 that of the other files.
+Each code card had its guide text in its own contract. Every one of them then held `docs/OPERATIONS.md`, so none could run beside another card that changes that file. R1 to R5 and R10 to R12 moved here with their meaning unchanged; in R2 the function has its place in `path-match.ts`. R6 to R9 are the requirements of T0-HOOK-MAIN-FAIL-CLOSED-DOCS (issue 1358) and T0-CLI-HOOK-MAIN-FAIL-CLOSED-DOCS (issue 1360), word for word. Those two cards name this one in `superseded_by`. R13 to R21 are the guide text of the last six code cards. R3 required the statement that the `SHORT_WRITE` check does not cover lock files. T0-LOCK-SHORT-WRITE makes that statement false, so R3 no longer requires it, R18 and R19 state the behaviour of lock files, and R20 that of the other files.
 
 ## Text
-The prototype adds or changes these sentences. A lane may word R1 to R5 and R10 to R20 in another way when the merged code differs.
+The prototype adds or changes these sentences. A lane may word R1 to R5 and R10 to R21 in another way when the merged code differs.
 
 R1, in the Claims paragraph of `docs/OPERATIONS.md`, after its first sentence:
 
@@ -90,10 +91,10 @@ R3, a paragraph of its own in `docs/OPERATIONS.md`:
 Card T0-STORE-SHORT-WRITE: a state write that stores fewer bytes than its text has fails with `SHORT_WRITE` before the rename. The error names the record and both byte counts. The stored record does not change, and the write tries to remove its temporary file. Check the free disk space first.
 ```
 
-R18 to R20, at the end of that paragraph:
+R18 to R21, at the end of that paragraph:
 
 ```text
-A lock file, the intent file of an incident and the first marker of a mutant sweep are written at their final path. A cut or failed write of one of them is an error. When the file is a lock, no section runs under it, and the command tries to remove it (card T0-LOCK-SHORT-WRITE). When the lock file may stay, the error is `CREATE_CLEANUP_FAILED`: it names the file and says when to delete it. The removal has two steps, a check and the unlink, as the release has (Sessions): a lock deleted by hand and replaced between them is removed as well. Delete an incomplete lock file only when no aidlc command is running on that state directory, because a cut process id can name another process. A process that ends between the create and the write of a lock leaves an empty lock file, which refuses later commands. `aidlc doctor` lists it in the directories that it reads. An intent file or a marker stays, and its name is taken. The next filing uses the next free name. An incomplete marker refuses each later sweep, `aidlc card attempt` and `--restore`. Delete only a marker known to have been cut during its initial creation, after the sweep has stopped.
+A lock file, the intent file of an incident and the first marker of a mutant sweep are written at their final path. A cut or failed write of one of them is an error. When the file is a lock, no section runs under it, and the command tries to remove it (card T0-LOCK-SHORT-WRITE). When the lock file may stay, the error is `CREATE_CLEANUP_FAILED`: it names the file and says when to delete it. The removal has two steps, a check and the unlink, as the release has (Sessions): a lock deleted by hand and replaced between them is removed as well. Delete an incomplete lock file only when no aidlc command is running on that state directory, because a cut process id can name another process. A process that ends between the create and the write of a lock leaves an empty lock file, which refuses later commands. `aidlc doctor` lists it in the directories that it reads. An intent file or a marker stays, and its name is taken. The next filing uses the next free name. An incomplete marker refuses each later sweep, `aidlc card attempt` and `--restore`. Delete only a marker known to have been cut during its initial creation, after the sweep has stopped. Windows can refuse the release of a lock while another process holds the lock file open. The release then repeats the read and the removal after `EPERM`, `EACCES` or `EBUSY`, with the waits of a refused rename (Goal writes) and for up to 2 s (card T0-LOCK-RELEASE-RETRY). A hook that renews a lease waits too. The locks around that lock stay held during these waits. When the last try is refused, the locked section keeps its result, the release prints nothing, and the lock file stays.
 ```
 
 R19, in the journal lock paragraph: `(its process died, its removal failed, the disk was full when it was written)` becomes `(its process died, also when the file was created and no text was written, or its removal failed)`.
