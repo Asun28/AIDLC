@@ -1,0 +1,1 @@
+- T0-CI-STOP-RED-CHECKS: when a red GitHub gate has class `unknown`, the `ci` stop and the `CI_CLASSIFIED` event name its red checks, each with its failed step and job when the records give exactly one.

@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { CLOSE_REASON, REVIEW_FIX_REASON } from '../core/card-machine.ts';
 import { checkAdmission } from '../core/deadlines.ts';
+import { redChecks } from '../core/ci-red-checks.ts';
 import { afterShipFailure, ladderNumber, reopenAfterReviewBlock, repairAction, type ShipFailureStep } from '../core/effort.ts';
 import { classifyVerdict, decideStanding, recordFindings, recordReviewOutcome, type RecordFindingsInput, type RecordFindingsResult } from '../core/review-policy.ts';
 import { classifyCiFailure, classifyCiObservation, canRerun, recordRerunIntent, type RerunDecision } from '../core/ci-policy.ts';
@@ -393,7 +394,8 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
       const steps = { transientSteps: deps.config.ci.transientSteps, scanSetupSteps: deps.config.ci.scanSetupSteps };
       // The text classifier reads the structured gate lines for names and keeps wait lines and payloads out of the log patterns.
       const cls = observed ? classifyCiObservation(observed, steps) : classifyCiFailure([{ name: 'ship-ci-gate', aggregate: true, conclusion: result.outcome === 'ci-timeout' ? 'timed_out' : 'failure', logExcerpt: text() }], undefined, steps);
-      deps.journal(goal.id).append({ type: 'CI_CLASSIFIED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { class: cls.class, evidence: cls.evidence.slice(0, 5) } });
+      const red = observed && cls.class === 'unknown' ? redChecks(observed) : [];
+      deps.journal(goal.id).append({ type: 'CI_CLASSIFIED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { class: cls.class, evidence: cls.evidence.slice(0, 5), ...(red.length ? { red } : {}) } });
       const runId = (observed ? observed.jobs[0]?.run : text().match(/runs\/(\d+)/)?.[1]) ?? `ship-${operationId}`;
       if (cls.class === 'security') {
         // A red secret or security scan is never rerun and never repaired blind: STOP/risk naming the check.
@@ -432,7 +434,7 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
           if (cls.class === 'code-defect') return refutePatch(latest, `ship ${result.outcome}: CI code defect (${cls.evidence[0] ?? ''})`);
           if (snapshotAllowed) deps.storedReason('record-changed');
           if (snapshotAllowed) return { state: 'WAIT' };
-          return { state: 'STOP', stop: makeStop('ci', decided.reason, 'diagnose the failure before any further rerun', { at: now, global: false }) };
+          return { state: 'STOP', stop: makeStop('ci', red.length ? `${decided.reason}; red: ${red.join(', ')}` : decided.reason, 'diagnose the failure before any further rerun', { at: now, global: false }) };
         },
         (next) => {
           if (decided?.allowed) return { run: next, directive: { kind: 'ship', cardId: card.id, base: deps.config.base, mode: run.mode, narration: `Transient CI failure (${cls.evidence[0] !== undefined ? JSON.stringify(cls.evidence[0]) : 'evidence'}): one same-origin rerun permitted and persisted; rerun the ship/CI for the same candidate and reconcile (aidlc card ci-reconcile ${card.id} --run ${runId}).` } };
