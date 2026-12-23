@@ -319,7 +319,8 @@ describe('T0-JOURNAL-APPEND-LOCK: Journal.append under one per-journal lock', ()
   it('T0-JOURNAL-SHORT-APPEND acceptance 1: a failed append removes only the incomplete event that it left, and the next append goes on [R1] [R2] [R3] [R4] [R7]', () => {
     const rows: Array<[string, (text: Buffer) => Buffer]> = [['no byte', (t) => t.subarray(0, 0)], ['one byte', (t) => t.subarray(0, 1)], ['a part of a character', (t) => t.subarray(0, t.indexOf(0xe8) + 1)], ['all but the last brace', (t) => t.subarray(0, -2)], ['all but the line feed', (t) => t.subarray(0, -1)], ['the whole event', (t) => t]];
     for (const lineFeed of ['\n', '']) for (const [name, part] of rows) {
-      const j = journalWith(2);
+      const j = journalWith(1);
+      j.append({ type: 'NOTE', actor: ME, data: { note: '證據' } });
       const before = textOf(j.file)!.trimEnd() + lineFeed;
       writeFileSync(j.file, before);
       const { left, whole, message } = cutAppend(j, part);
@@ -327,6 +328,8 @@ describe('T0-JOURNAL-APPEND-LOCK: Journal.append under one per-journal lock', ()
       assert.equal(j.append({ type: 'NOTE', actor: ME }).seq, whole ? 3 : 2, name);
       assert.deepEqual([j.verify().problems, j.readAll().length, /^\n|\n\n/.test(textOf(j.file)!)], [[], whole ? 4 : 3, false], name);
     }
+    const absent = settle(() => throughFs('appendFileSync', () => { throw errno('EACCES'); }, () => new Journal(path.join(dir, 'never-made.jsonl')).append({ type: 'NOTE', actor: ME })));
+    assert.equal((absent.error as Error).message, 'EACCES: simulated', 'a journal that the append did not make');
   });
 
   it('T0-JOURNAL-SHORT-APPEND acceptance 2: bytes that are no part of the event stay, a failed removal is reported, and the malformed journal refuses by its non-blank line [R2] [R5] [R6] [R7]', () => {

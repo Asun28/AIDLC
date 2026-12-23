@@ -1,0 +1,1 @@
+- T0-JOURNAL-SHORT-APPEND (issue 1498): a journal append that fails and leaves an incomplete event removes it, and a malformed journal line is reported with its file and line number.

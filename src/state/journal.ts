@@ -6,7 +6,7 @@
  * a sequence gap, or a malformed line. The journal records runtime facts; the accepted plan
  * and cards remain the requirement authority.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { ActorIdentity, JournalEvent, JournalEventType, nowIso } from '../core/types.ts';
@@ -107,29 +107,43 @@ export class Journal {
 
   /** Every event of the journal, each line parsed; a journal file that cannot be read throws READ_FAILED (`readRawLines`). */
   readAll(): JournalEvent[] {
-    return this.readRawLines().map((line) => JournalEvent.parse(JSON.parse(line)));
+    return this.readRawLines().map((line, idx) => this.parseLine(line, idx + 1));
   }
 
-  /**
-   * The non-blank lines of the journal file, for verification (does not throw on malformed lines). A file that is not there
-   * (its read fails with the code ENOENT) has none; any other failure to read it throws READ_FAILED naming the file.
-   */
-  private readRawLines(): string[] {
-    let text: string;
+  /** The event of non-blank line `n`, counted as `verify` counts it; a line that is not JSON throws MALFORMED_JSON naming the file and `n`. */
+  private parseLine(line: string, n: number): JournalEvent {
+    let value: unknown;
     try {
-      text = readFileSync(this.file, 'utf8');
+      value = JSON.parse(line);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return [];
+      throw new StoreError('MALFORMED_JSON', this.file, `non-blank line ${n}: ${(err as Error).message}`);
+    }
+    return JournalEvent.parse(value);
+  }
+
+  /** The bytes of the journal file. A file that is not there (its read fails with the code ENOENT) has none; any other failure to read it throws READ_FAILED naming the file. */
+  private readBytes(): Buffer {
+    try {
+      return readFileSync(this.file);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return Buffer.alloc(0);
       throw new StoreError('READ_FAILED', this.file, (err as Error).message);
     }
-    return text.split('\n').filter((l) => l.trim().length > 0);
+  }
+
+  /** The non-blank lines of the journal file, for verification (does not throw on malformed lines). */
+  private readRawLines(bytes: Buffer = this.readBytes()): string[] {
+    return bytes.toString('utf8').split('\n').filter((l) => l.trim().length > 0);
   }
 
   head(): { seq: number; hash: string } {
-    const lines = this.readRawLines();
+    return this.headOf(this.readRawLines());
+  }
+
+  private headOf(lines: string[]): { seq: number; hash: string } {
     const last = lines[lines.length - 1];
     if (!last) return { seq: -1, hash: GENESIS_HASH };
-    const parsed = JournalEvent.parse(JSON.parse(last));
+    const parsed = this.parseLine(last, lines.length);
     return { seq: parsed.seq, hash: parsed.hash };
   }
 
@@ -140,7 +154,7 @@ export class Journal {
    * read even when the clock moved back, and an `input.ts` the caller passes is recorded as given. The journal lock is the
    * innermost lock: a caller takes any other lock first, and an append reached from inside another append waits and is
    * refused with `LOCKED`. A held lock refuses after the 2 s deadline with `LOCKED` (a lock file that cannot be read at that
-   * moment gives its read error instead) and nothing is appended; an error of the head read or the append is rethrown once
+   * moment gives its read error instead) and nothing is appended; an error of the head read or the append (after `removePart`) is rethrown once
    * `withLock` has ended the section as it ends any section that throws. A lock file left behind for any reason refuses
    * later appends until an operator removes it.
    */
@@ -150,7 +164,8 @@ export class Journal {
     let event: JournalEvent | undefined;
     const record = `${this.file}.append`;
     withLock(record, () => {
-      const { seq, hash: prevHash } = this.head();
+      const before = this.readBytes();
+      const { seq, hash: prevHash } = this.headOf(this.readRawLines(before));
       const body = {
         seq: seq + 1,
         ts: input.ts ?? nowIso(),
@@ -164,9 +179,26 @@ export class Journal {
       };
       const hash = sha256(canonicalJson(body));
       event = JournalEvent.parse({ ...body, hash });
-      appendFileSync(this.file, JSON.stringify(event) + '\n', 'utf8');
+      // A last event with no line feed after it gets one first, so the two do not share a line.
+      const text = `${before.length > 0 && before.at(-1) !== 10 ? '\n' : ''}${JSON.stringify(event)}\n`;
+      try {
+        appendFileSync(this.file, text, 'utf8');
+      } catch (err) {
+        this.removePart(before.length, Buffer.from(text), err as Error);
+        throw err;
+      }
     }, { rank: 'journal' });
     return event!;
+  }
+
+  /** After a failed append of `text` at byte `length`, in its section: remove the start of `text` it left, unless only the last line feed is missing. That whole event, other bytes and every byte before `length` stay. */
+  private removePart(length: number, text: Buffer, cause: Error): void {
+    try {
+      const left = this.readBytes().subarray(length);
+      if (left.length > 0 && left.length < text.length - 1 && left.equals(text.subarray(0, left.length))) truncateSync(this.file, length);
+    } catch (err) {
+      throw new StoreError('APPEND_CLEANUP_FAILED', this.file, `the append failed (${cause.message}), and a part of its event may stay after byte ${length} (${(err as Error).message})`);
+    }
   }
 
   verify(): JournalVerification {
