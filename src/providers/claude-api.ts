@@ -1,9 +1,9 @@
 /**
  * Claude API provider via the official `@anthropic-ai/sdk`.
  *
- * - Default model `claude-opus-5-5`; adaptive thinking; `output_config.effort` maps the task's
- *   effort level (MA2) directly to the API effort on every request. Opus 5.5 rejects thinking
- *   disabled or with a budget, a forced `tool_choice`, non-default sampling and an assistant
+ * - Default model `claude-opus-5-6`; adaptive thinking; `output_config.effort` maps the task's
+ *   effort level (MA2) directly to the API effort on every request. Opus 5.6 rejects thinking
+ *   disabled or with a budget, a forced `tool_choice`, sampling parameters and an assistant
  *   prefill, so the request sends none of them; text is read from `text` blocks only, since a
  *   response may begin with thinking blocks.
  * - Streaming with `finalMessage()` so long planning/review outputs never hit HTTP timeouts.
@@ -75,7 +75,7 @@ export class ClaudeApiProvider implements ModelProvider {
 
   async complete(request: CompletionRequest): Promise<CompletionResult> {
     const started = Date.now();
-    const model = request.model ?? this.opts.defaultModel ?? 'claude-opus-5-5';
+    const model = request.model ?? this.opts.defaultModel ?? 'claude-opus-5-6';
     const invocationId = newInvocationId('claude-api');
     const { sdk, client } = await this.load();
     const failed = (error: string): CompletionResult => ({ invocationId, provider: this.name, model, text: '', outcome: 'error', error, durationMs: Date.now() - started });
