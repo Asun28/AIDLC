@@ -9,9 +9,9 @@ export function unresolvedSentence(o: OperationRecord): string {
   return `Operation ${o.id} (${o.kind}, ${o.status}${card}) ${state}; check the issuing command and provider before recording its current outcome with \`aidlc ops reconcile ${o.id} --status <succeeded|failed|running|cancelled|UNKNOWN>\`.`;
 }
 
-/** Whether `owner` is proved to be a process of this host that has ended: signal 0 to a pid that can name one process answers ESRCH. Any other answer proves nothing. */
+/** Whether `owner` is proved to be a process of this host that has ended: signal 0 to a pid that can name one process answers ESRCH. Any other answer proves nothing, and neither does `unknown-host`, which `hostName` gives for every host it cannot name. */
 export function ownerEnded(owner: ActorIdentity | undefined): owner is ActorIdentity {
-  if (owner === undefined || owner.host !== hostName() || owner.pid < 1 || owner.pid >= 2 ** 31) return false;
+  if (owner === undefined || owner.host === 'unknown-host' || owner.host !== hostName() || owner.pid < 1 || owner.pid >= 2 ** 31) return false;
   try { process.kill(owner.pid, 0); } catch (err) { return (err as NodeJS.ErrnoException).code === 'ESRCH'; }
   return false;
 }
