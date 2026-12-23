@@ -14,6 +14,8 @@ const OTHER = 'c'.repeat(40);
 const FIXED = 'Closed loop: worktree + TDD + independent review. DoD in specs/tasks/T1-A.md.';
 const PASS = 'Card: specs/tasks/T1-A.md. Formal review: pass.';
 const NO_PASS = 'Card: specs/tasks/T1-A.md. Formal review: no pass recorded for this commit.';
+/** The line of a head whose block a ruling lifted (card T0-PR-TEXT-RULED-PASS). */
+const RULED = "Card: specs/tasks/T1-A.md. Formal review: block, lifted by the owner's ruling.";
 /** A valid summary: the nine headings in order, one sentence under each. */
 const LINES = [
   '### What',
@@ -124,7 +126,7 @@ const SCRIPT: Record<string, Partial<ExecReceipt>> = {
 const PASS_VERDICT = { verdict: 'pass', reasons: [], sha: HEAD };
 
 /** One remote ship of T1-A in a new fixture: the result, the arguments of each `gh pr create`, and the output lines. */
-function shipOnce(opts: { verdict?: Record<string, unknown> | string; cardText?: string; requireVerdict?: boolean; script?: Record<string, Partial<ExecReceipt>> }) {
+function shipOnce(opts: { verdict?: Record<string, unknown> | string; cardText?: string; requireVerdict?: boolean; script?: Record<string, Partial<ExecReceipt>>; req?: { blockLifted?: boolean; candidateSha?: string } }) {
   const root = tmpDir('aidlc-prsum-');
   const wt = path.join(root, 'wt', 'T1-A');
   mkdirSync(path.join(wt, '.review'), { recursive: true });
@@ -138,7 +140,7 @@ function shipOnce(opts: { verdict?: Record<string, unknown> | string; cardText?:
     if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'create') creates.push(args);
     return base(cmd, args, o);
   };
-  const r = new GitHubShipPath({ mainRoot: root, worktreeRoot: path.join(root, 'wt'), repository: 'o/r', runner, sleep: () => {}, requireVerdict: opts.requireVerdict }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+  const r = new GitHubShipPath({ mainRoot: root, worktreeRoot: path.join(root, 'wt'), repository: 'o/r', runner, sleep: () => {}, requireVerdict: opts.requireVerdict }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote', ...opts.req });
   return { r, creates, lines: r.receipt.stdout.split('\n') };
 }
 /** The arguments of the one `gh pr create` of a ship, with this body. */
@@ -284,7 +286,7 @@ const isBodyView = (args: string[]): boolean => args[0] === 'pr' && args[1] === 
  * One remote ship of T1-A with every gh call recorded. By default `gh pr list` lists open pull request 8, the view of its
  * text prints `current` as its body, and `gh pr edit` exits 0; `view` and `edit` replace those receipts.
  */
-function shipReused(opts: { current?: unknown; cardText?: string; verdict?: Record<string, unknown>; view?: Partial<ExecReceipt>; edit?: Partial<ExecReceipt>; script?: Record<string, Partial<ExecReceipt>>; req?: { prSummary?: { text: string; sha: string }; candidateSha?: string }; resume?: boolean }) {
+function shipReused(opts: { current?: unknown; cardText?: string; verdict?: Record<string, unknown>; view?: Partial<ExecReceipt>; edit?: Partial<ExecReceipt>; script?: Record<string, Partial<ExecReceipt>>; req?: { prSummary?: { text: string; sha: string }; candidateSha?: string; blockLifted?: boolean }; resume?: boolean }) {
   const root = tmpDir('aidlc-prsum-reused-');
   const wt = path.join(root, 'wt', 'T1-A');
   mkdirSync(path.join(wt, '.review'), { recursive: true });
@@ -334,6 +336,8 @@ describe('T0-PR-SUMMARY-REUSED: the text of an open pull request the ship uses a
       ['the fixed line of specs/tasks under docs/cards', FIXED, 'docs/cards'],
       ['a summary with the pass line', summaryPass, undefined],
       ['a summary with the no-pass line', summaryNoPass, undefined],
+      ...[undefined, 'docs/cards'].map((dir): [string, string, string | undefined] => [`a summary with the line of a ruling, cardsDir ${dir}`, `${SUMMARY}\n\n---\n${RULED}`, dir]),
+      ['a summary with the line of a ruling on docs/cards', `${SUMMARY}\n\n---\n${RULED.replace('specs/tasks', 'docs/cards')}`, 'docs/cards'],
       ['a summary with the pass line of docs/cards', `${SUMMARY}\n\n---\nCard: docs/cards/T1-A.md. Formal review: pass.`, 'docs/cards'],
       ['a summary with the no-pass line of specs/tasks under docs/cards', summaryNoPass, 'docs/cards'],
     ];
@@ -457,4 +461,28 @@ test('T0-SHIP-PR-SUMMARY-FILE acceptance 1 - the final ship gives gh the bytes o
   const open = { stdout: JSON.stringify({ number: 8, state: 'OPEN', headRefOid: HEAD, baseRefName: 'main' }) };
   const s = shipReused({ verdict: PASS_VERDICT, cardText: card(LINES), script: { 'gh pr view': open }, req: { ...own, candidateSha: HEAD }, resume: true });
   assert.deepEqual([s.merges.length, existsSync(s.file), bodyLines(s.lines)], [1, false, []], s.r.receipt.stdout);
+});
+
+describe('T0-PR-TEXT-RULED-PASS: the pull request text of a block that a ruling lifted', () => {
+  const lifted = { blockLifted: true, candidateSha: HEAD }, body = `${SUMMARY}\n\n---\n${RULED}`;
+
+  test('acceptance 1: a new pull request and one the ship uses again state the lifted block, not a pass [R1]', () => {
+    assert.deepEqual(shipOnce({ verdict: PASS_VERDICT, cardText: card(LINES), req: lifted }).creates, createArgs(body));
+    const reused = shipReused({ verdict: PASS_VERDICT, cardText: card(LINES), current: NEW_BODY, req: lifted });
+    assert.deepEqual([reused.r.outcome, reused.edits], ['merged', editArgs(body)], reused.r.receipt.stdout);
+    const own = shipReused({ verdict: PASS_VERDICT, cardText: card(LINES), current: NEW_BODY, req: { ...lifted, prSummary: { text: OWN, sha: HEAD } } });
+    assert.deepEqual(own.edits, editArgs(`${OWN}\n\n---\n${RULED}`), 'the summary of an attempt');
+  });
+
+  test('acceptance 2: a ruling on another commit than the head leaves the pass of the head as it is [R3]', () => {
+    assert.deepEqual(shipOnce({ verdict: PASS_VERDICT, cardText: card(LINES), req: { ...lifted, candidateSha: OTHER } }).creates, createArgs(`${SUMMARY}\n\n---\n${PASS}`));
+  });
+
+  test('acceptance 3: without a pass for the head the text states no pass, and a document that names a ruling itself keeps the pass line [R1] [R3]', () => {
+    for (const verdict of [undefined, { ...PASS_VERDICT, sha: OTHER }, { ...PASS_VERDICT, run_status: 'tool_error' }]) {
+      assert.deepEqual(shipOnce({ verdict, cardText: card(LINES), requireVerdict: false, req: lifted }).creates, createArgs(`${SUMMARY}\n\n---\n${NO_PASS}`));
+    }
+    const named = { ...PASS_VERDICT, reviewer: 'ruling:bot', invocationId: 'ruling:x' };
+    assert.deepEqual(shipOnce({ verdict: named, cardText: card(LINES), req: { candidateSha: HEAD } }).creates, createArgs(`${SUMMARY}\n\n---\n${PASS}`));
+  });
 });

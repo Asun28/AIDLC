@@ -72,6 +72,8 @@ export interface ShipRequest {
   queued?: boolean;
   /** An attempt's PR summary and the commit it belongs to; the GitHub path uses it only when that commit is HEAD. */
   prSummary?: { text: string; sha: string };
+  /** The candidate's pass is a ruling that lifted a review block. The GitHub path states it in the pull request text; no gate reads it. */
+  blockLifted?: boolean;
 }
 
 /** What `publish` did (card T1-SHIP-PUBLISH): `scan` is the receipt of the clean secret scan, on every result after it. */

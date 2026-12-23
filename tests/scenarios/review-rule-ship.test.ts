@@ -549,3 +549,25 @@ test('issue 906, fault rows: a failed card-run write at that lift changes nothin
     fx.cleanup();
   }
 });
+
+test('T0-PR-TEXT-RULED-PASS acceptance 4: the ship request says that a ruling lifted a block only where one did [R1] [R3]', async () => {
+  const [ruled, passed] = [makeFixture(CONFIG), makeFixture({ config: { ...CONFIG.config, formalReview: { ...CONFIG.config.formalReview, secondPass: false } } })];
+  try {
+    const ship = new DryRunShipPath(['merged']);
+    const s = await stopped(ruled, RERAISE, ['F1'], ship);
+    s.rule('F1', 'rejected');
+    s.next();
+    const other = new DryRunShipPath(['merged']);
+    const runner = new CardRunner({ ...passed.deps, shipPath: other, runner: scriptedRunner({ 'git diff --name-only': { stdout: `${FILE}\u0000` }, 'git diff': { stdout: `+++ b/${FILE}\n+x\n` }, 'fake-r3': { stdout: '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n' } }) });
+    writeCard(passed, { id: 'T1-RS', title: 'a reviewer pass', allowPaths: [FILE] });
+    const goal = goalForCards(passed, ['T1-RS']), card = passed.card('T1-RS'), g = () => passed.goal(goal.id), run = () => passed.store.getCardRun(goal.id, 'T1-RS')!;
+    runner.next(g(), card, passed.controller.ensureCardRun(g(), 'T1-RS'));
+    runner.next(g(), card, runner.recordAttempt(g(), card, run(), { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: 'sha-1' }));
+    await runner.formalReview(g(), card, run());
+    runner.next(g(), card, run());
+    assert.deepEqual([ship, other].map((p) => p.requests.map((q) => [q.candidateSha, q.blockLifted])), [[['sha-2', true]], [['sha-1', undefined]]]);
+  } finally {
+    ruled.cleanup();
+    passed.cleanup();
+  }
+});

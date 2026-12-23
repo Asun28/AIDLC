@@ -223,7 +223,7 @@ export function ship(deps: ShipDeps, goal: Goal, card: Card, run: CardRun, resum
   let result: ShipResult;
   try {
     // `assess` stops a CI WAIT whose ship path has no `resumeCi` (card T0-SHIP-CI-WAIT-GUARDS R4), so a resume has one here.
-    result = resume !== undefined ? deps.shipPath.resumeCi!({ cardId: card.id, base: deps.config.base, mode: armed.mode, candidateSha: armed.candidate?.sha, mergeBy: armed.deadline, ...(armed.ciWait?.queued ? { queued: true } : {}) }, resume) : deps.shipPath.ship({ cardId: card.id, base: deps.config.base, mode: armed.mode, skipRed: !card.tdd, timeoutMs: 60 * 60 * 1000, candidateSha: armed.candidate?.sha, ...(text === undefined ? {} : { prSummary: { text, sha: run.candidate!.sha } }) });
+    result = resume !== undefined ? deps.shipPath.resumeCi!({ cardId: card.id, base: deps.config.base, mode: armed.mode, candidateSha: armed.candidate?.sha, mergeBy: armed.deadline, ...(armed.ciWait?.queued ? { queued: true } : {}) }, resume) : deps.shipPath.ship({ cardId: card.id, base: deps.config.base, mode: armed.mode, skipRed: !card.tdd, timeoutMs: 60 * 60 * 1000, candidateSha: armed.candidate?.sha, ...(text === undefined ? {} : { prSummary: { text, sha: run.candidate!.sha } }), ...(ruledPass(armed) ? { blockLifted: true } : {}) });
   } catch (err) {
     settleThrownShip(deps, goal, card, op.id, key, err);
     throw err;
