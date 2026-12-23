@@ -1,0 +1,1 @@
+- T0-LOCK-SHORT-WRITE (issue 1516): a cut or failed write of a lock file no longer runs the locked section, and aidlc removes the lock file, so it does not refuse later commands. When the file may stay, the error `CREATE_CLEANUP_FAILED` names it. A cut write of an incident intent file or of a mutant marker is now an error that names the file (`SHORT_WRITE`), and that file stays.

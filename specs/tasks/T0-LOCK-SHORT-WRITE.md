@@ -76,3 +76,18 @@ On 20d6273d acceptance 1 fails at its first row: the update throws `LOCK_LOST: .
 
 ## Order
 No open card shares a file with this one. `T0-REVIEW-FIXES-DOCS` records this change in `docs/OPERATIONS.md` after this card has merged.
+
+## Attempt evidence
+Code commit 646ad2e3, on Windows, with injected faults in temporary folders. No full disk was used.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/infra/store-rename-retry.test.ts, `acceptance 1` | RED at c20a52a8 (`LOCK_LOST` in place of `SHORT_WRITE`); passes at 646ad2e3. It has one more row, an `ENOENT` of the `lstat` (R8) |
+| 2 | tests/infra/update-json.test.ts, row `EPERM of write` | RED at c20a52a8 (`the empty lock file this call created is removed`); passes at 646ad2e3 |
+| 3 | `dod_command` | exit 0: 156 passed, 0 failed, 5 skipped; the typecheck step 484 passed. tests/surface/incident.test.ts is unchanged; its test of R10 failed on afdf82e1 and passes at 646ad2e3 |
+| 4 | each mutant alone on a copy of the repository, with the tests of 1, 2, 3 and 7 | the control passes; 26 of 26 mutants fail a test. They are the 21 of item 4 and the five below |
+| 5 | `node --test tests/scenarios/fault-points.test.ts` | 51 passed, 0 failed |
+| 6 | the finder of scripts/card-id-comment-ci.ts on the diff against main | no reference on a changed comment line of `src/`; the changelog file holds one line |
+| 7 | tests/infra/store-rename-retry.test.ts, `acceptance 7` | RED on the store of main (`Missing expected exception`) and at 78d4fcef (the name is not taken); passes at 646ad2e3 |
+
+The five other mutants: a forced lock guard, a cut file that is not a lock reported as `CREATE_CLEANUP_FAILED`, an `ENOENT` of the `lstat` reported, a failed `fsync` thrown, and no `close` after a whole write. No guard is `equivalent`.
