@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: node bin/aidlc.js doctor --json || true
 
-  # The Windows suite in four shards; Node splits the test files by path. The option stays before the pattern: Node reads
+  # The Windows suite in six shards; Node splits the test files by path. The option stays before the pattern: Node reads
   # an argument after the pattern as another pattern and runs every file. Shard 1 alone runs the typecheck, which does
   # not depend on the shard; its failure fails that shard and so the check below.
   check-windows-shard:
@@ -69,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -79,7 +79,7 @@ jobs:
       - run: npm ci
       - if: matrix.shard == 1
         run: npm run typecheck
-      - run: node --test --test-reporter=spec --test-shard=${{ matrix.shard }}/4 "tests/**/*.test.ts"
+      - run: node --test --test-reporter=spec --test-shard=${{ matrix.shard }}/6 "tests/**/*.test.ts"
       - run: npm run build
       - name: doctor (informational)
         shell: bash
@@ -150,7 +150,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
-  # The Windows suite on Node 24, in the four shards of check-windows-shard. It runs on pushes to main only and is not a
+  # The Windows suite on Node 24, in four shards. It runs on pushes to main only and is not a
   # required check: it continues on error, and each failure becomes a follow-up issue.
   check-windows-node24-shard:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

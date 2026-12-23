@@ -98,3 +98,19 @@ Each is applied alone to `ci.yml` and restored. M1: the matrix back to four valu
 ## Acceptance (DoD = command + exit code + assertion; paired with the closed `acceptance:` list)
 - Expected exit code: 0
 - Assertion: items 1 to 5 pass; with the test change alone items 1 and 2 fail.
+
+## Attempt evidence
+RED at 03224b42 (test change alone): 2 of 6 tests of `tests/surface/ci-shard.test.ts` fail, each by assertion.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/ci-shard.test.ts`, T1-CI-SHARD acceptance 1 | RED, then pass |
+| 2 | `tests/surface/ci-shard.test.ts`, T1-CI-SHARD acceptance 4 | RED, then pass |
+| 3 | `tests/surface/ci-shard.test.ts`, T1-CI-SHARD acceptance 2, no line changed | pass |
+| 4 | `tests/surface/ci-node24.test.ts`, T0-CI-NODE-24-WINDOWS acceptance 1, no line changed | pass |
+| 5 | `tests/surface/changelog-fragments.test.ts`, T1-CHANGELOG-FRAGMENTS acceptance 1 | pass |
+| 6 | `git diff origin/main -- .github/workflows/ci.yml`: four lines, the matrix, the shard total and the two comments | for the reviewer |
+| 7 | M1 to M6, each alone in `ci.yml` and restored | M1 and M6 fail item 1; M2 and M3 fail items 1 and 2; M4 fails item 4; M5 fails item 3 |
+| 8 | The pull request comment of R6 | not yet: it follows the R3 pass |
+
+Shards computed again on 72f6f7d5 (477 test files): the four files of the section Timing-sensitive tests are in shards 5, 2, 5 and 3, as its table states. Guard sweep: the change adds no guard.

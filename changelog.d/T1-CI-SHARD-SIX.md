@@ -1,0 +1,1 @@
+- T1-CI-SHARD-SIX (CI): the Windows suite of the `ci` workflow runs in six test shards in place of four. `check (windows-latest, 22)` still needs every shard to succeed, and the Node 24 job on main keeps four shards.
