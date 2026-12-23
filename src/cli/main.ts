@@ -31,7 +31,7 @@ import { CardRunner, ReviewPoolWaitError } from '../loop/card-runner.ts';
 import { ReleaseRunner } from '../loop/release-runner.ts';
 import { ReportInput } from '../loop/directive.ts';
 import { MAX_CODE_CARD_BUDGET, findRegistryCard, loadCardRegistry, validateRegistry, renderCard, type ParsedCard } from '../artifacts/card.ts';
-import { cardDrift, cardImpact } from '../artifacts/card-impact.ts';
+import { MAX_NAMED_TESTS, cardDrift, cardImpact, countWide } from '../artifacts/card-impact.ts';
 import { parseIntent, renderIntent, slugify } from '../artifacts/intent.ts';
 import { parseSpec } from '../artifacts/spec.ts';
 import { lessonsPath, retireLesson, retirementsReport } from '../artifacts/lessons.ts';
@@ -1132,8 +1132,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .command('impact <id>')
     .description('test files and open cards that touch the files a card may change: candidates read from text, never a complete list')
     .option('--worktree', 'read the cards and the tests of the checkout the command runs in')
+    .option('--all', `name every test file, also of a path that more than ${MAX_NAMED_TESTS} test files name`)
     .option('--max-changed-lines <n>', 'also count the committed text lines from the base to HEAD of the checkout read; exit 1 above <n>')
-    .action((id: string, o: { worktree?: boolean; maxChangedLines?: string }) => {
+    .action((id: string, o: { worktree?: boolean; all?: boolean; maxChangedLines?: string }) => {
       const limit = o.maxChangedLines !== undefined && /^\d+$/.test(o.maxChangedLines) ? Number(o.maxChangedLines) : undefined;
       if (o.maxChangedLines !== undefined && !Number.isSafeInteger(limit)) fail(`--max-changed-lines ${JSON.stringify(o.maxChangedLines)}: pass a whole number of lines from 0 to ${Number.MAX_SAFE_INTEGER}`);
       const c = ctx(g());
@@ -1148,7 +1149,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       // A `tests` entry that is itself a link is not followed either (R3 decision 1, F1): lstat does not resolve it.
       const top = lstatSync(path.join(root, 'tests'), { throwIfNoEntry: false });
       const files = !top || top.isSymbolicLink() ? [] : walk('tests');
-      const entries = cardImpact(card, all, {
+      const named = cardImpact(card, all, {
         testFiles: () => files,
         text: (f) => readFileSync(path.join(root, f), 'utf8'),
         kind: (p) => {
@@ -1156,6 +1157,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
           return !s ? 'missing' : s.isDirectory() ? 'directory' : 'file';
         },
       });
+      const entries = o.all ? named : countWide(named);
       const testFiles = files.filter((f) => f.endsWith('.ts')).length;
       // Card T0-CARD-DRIFT-REPORT: the base of R3 from the local refs (no fetch), every git read in `root`.
       // No lazy fetch and no transport (R3 decision 1): a missing object of a partial clone is `unknown`, never a remote read.
@@ -1168,7 +1170,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const changedLines = n && limit !== undefined ? { additions: n.added, deletions: n.deleted, total: n.added + n.deleted, limit } : undefined;
       out(c, { card: id, checkout: root, complete: false, testFiles, entries, drift, ...(changedLines && { changedLines }) }, () => [
         `impact ${id} in ${root}: candidates read from the text of ${testFiles} test files, not a complete list`,
-        ...entries.flatMap((e) => [`${e.path} [${e.kind}]`, ...(['references', 'mentions', 'cards'] as const).filter((k) => e[k].length > 0).map((k) => `  ${k} ${e[k].length}: ${e[k].join(', ')}`)]),
+        ...entries.flatMap((e) => [`${e.path} [${e.kind}]`, ...(e.omitted ? [`  test files ${e.omitted}: more than ${MAX_NAMED_TESTS}, so not named; --all names them`] : []), ...(['references', 'mentions', 'cards'] as const).filter((k) => e[k].length > 0).map((k) => `  ${k} ${e[k].length}: ${e[k].join(', ')}`)]),
         ...(changedLines ? [`committed text lines: ${changedLines.additions} added, ${changedLines.deletions} deleted, ${changedLines.total} total, limit ${changedLines.limit} (${changedLines.total > changedLines.limit ? 'over' : 'within'} the limit)`] : []),
       ].join('\n'));
       if (changedLines && changedLines.total > changedLines.limit) process.exitCode = 1;
