@@ -91,7 +91,7 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 4: each link of README.md and docs/ into 
   const docs = ['README.md', ...readdirSync(path.join(import.meta.dirname, '..', '..', 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`), ...archived.map((f) => `docs/archive/${f}`)];
   const links = docs.flatMap((f) => {
     const guidePath = path.posix.relative(path.posix.dirname(f), 'docs/OPERATIONS.md').replaceAll('.', '\\.');
-    const link = new RegExp(`(\\[(?:[^[\\]\\n]|\\n(?!\\s*\\n))*)?\\]\\((?:(?:\\./)?${guidePath}${f === 'docs/OPERATIONS.md' ? '|' : ''})([#?][^)\\n]*\\)?)`, 'g');
+    const link = new RegExp(`(\\[[ \\t]*[^[\\]\\s][^[\\]\\n]*)?\\]\\((?:(?:\\./)?${guidePath}${f === 'docs/OPERATIONS.md' ? '|' : ''})(?=([#?][^)\\n]*\\)?))`, 'g');
     return [...unfenced(f).replace(/(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g, '`').matchAll(link)].map((m) => ({ f, link: m[0], ending: m[1] && m[2]!.replace(/ "[^"]*"\)$/, ')') }));
   });
   assert.ok(links.some((l) => l.f === 'README.md'), 'README.md links sections of the guide');
