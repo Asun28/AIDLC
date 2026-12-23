@@ -1,0 +1,1 @@
+- T0-CARD-LEASE-DONE (issue 1525): the hook heartbeat no longer renews the card lease of a finished goal. When every goal that holds a run of the card is DONE, the lease expires 10 minutes after its last renewal. A goal that a revision reopens has its card leases renewed again.

@@ -11,10 +11,7 @@ import { hostName } from '../../src/state/paths.ts';
 
 const CARD = 'T1-HELLO';
 const ME = { session: 'win-A', pid: 1, processStart: T0, host: hostName() };
-/**
- * A goal whose card is merged and closed, the run in CLOSE. `after` moves the clock, runs one hook event and returns the
- * minutes that the leases have left; `close` records the closure steps again; `finish` takes the goal to DONE.
- */
+/** A goal whose card is merged and closed, the run in CLOSE. `after` moves the clock, runs one hook event and returns the minutes that the leases have left. */
 function closedCard(t: TestContext) {
   const fx = makeFixture({ actor: ME });
   t.after(fx.cleanup);
@@ -78,7 +75,7 @@ test('one scan leaves out the card of a DONE goal, in another repository too, an
   const others = [resourceKeys.card(fx.repo.key, 'T1-LOST'), resourceKeys.card('elsewhere', CARD)];
   for (const other of others) fx.leases.claim(other, { actor: ME, now: fx.now(), operation: 'card' });
   mkdirSync(path.join(fx.paths.cards, 'g-lost'));
-  for (const name of ['T1-LOST.json', CARD]) writeFileSync(path.join(fx.paths.cards, 'g-lost', name), '{}'); // the second is no run
+  for (const name of ['T1-LOST.json', CARD, 'HELLO.json']) writeFileSync(path.join(fx.paths.cards, 'g-lost', name), '{}'); // only the first is a run of a due card
   assert.deepEqual(after(6, [key, ...others]), [4, 10, 4]);
 }));
 

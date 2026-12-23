@@ -104,3 +104,40 @@ For the lane, before RED: the prototype leaves one line free, so shorten the tes
 
 ## Prototype
 119 changed lines without this file: `src/hooks/index.ts` 27, the test 91, the changelog 1.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/scenarios/heartbeat-done-goal.test.ts`, test 1 | fails on the base source, passes here |
+| 2 | same file, test 2 | passes on both |
+| 3 | same file, test 3 | fails on the base source, passes here |
+| 4 | same file, six tests `keeps the renewal`; the sixth has a `terminal` that is not a boolean | pass on both |
+| 5 | the other test files of the DoD, no line changed | pass |
+| 6 | the mutant table below | each mutant of the card is killed |
+| 7 | `npm run bench -- --check` | exit 0 |
+| 8 | the diff of `src/hooks/index.ts` and the changelog file | no id in an added or changed comment line |
+
+The test `one scan leaves out the card of a DONE goal, in another repository too, and renews a card whose goal has no record` covers three points of `## RED`: the other repository key, the file that is no run, and two due leases in one scan. It fails on the base source.
+
+Each mutant ran alone against `heartbeat-done-goal.test.ts` and `lease-heartbeat.test.ts`.
+
+| Mutant | Killed by |
+|---|---|
+| no lease left out | tests 1, 3 and `one scan` |
+| one DONE goal is enough | test 2 |
+| a card with no run left out | `a card with no run` |
+| every terminal goal counts as DONE | `a goal that stopped` |
+| a DONE goal that is not terminal counts | `a DONE goal that is not terminal` |
+| a truthy `terminal` counts | `a DONE goal with a malformed terminal` |
+| a goal record that cannot be read counts as DONE | `a goal record that cannot be read` and `one scan` |
+| a goal record that cannot be read renews every due lease | `one scan` |
+| a listing that fails leaves every lease out | `a listing that fails` |
+| the letter case of the card id counts | tests 1, 3 and `one scan` |
+| no check for the directory of card runs | acceptance 11 of `lease-heartbeat.test.ts` |
+| the runs listed with no due lease | test 1 |
+| a file without `.json` counts as a run | `one scan` |
+| the end of a card id is enough | `one scan` |
+| the directory check without `isDirectory()` | equivalent: the listing of a file fails, and then too every due lease is renewed |
+| no return when no lease is in use | equivalent: the loop over no lease writes nothing; the return saves the load of the lease store |
+
+Changed lines without this file: 127, 7 over the budget. The two tests that `## RED` adds to the prototype are the reason.

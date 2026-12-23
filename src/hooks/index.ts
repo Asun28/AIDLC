@@ -598,6 +598,31 @@ export function heartbeatMarkerPath(root: string, session: string): string {
 }
 
 /**
+ * The leases of `due` without those whose card has a run, with every goal that holds one terminal in DONE. Every goal counts,
+ * since the runs of two goals can carry one lease. A goal record that cannot be read counts as open.
+ */
+function leasesInUse<L extends { resourceKey: string }>(due: L[], paths: { cards: string; goals: string }): L[] {
+  const isOpen = (goalId: string): boolean => {
+    try {
+      const goal = JSON.parse(readFileSync(path.join(paths.goals, `${goalId}.json`), 'utf8')) as Goal;
+      return goal.terminal !== true || goal.state !== 'DONE';
+    } catch {
+      return true;
+    }
+  };
+  try {
+    if (!statSync(paths.cards).isDirectory()) return due;
+    const runs = readdirSync(paths.cards).flatMap((goalId) => readdirSync(path.join(paths.cards, goalId)).map((name) => ({ goalId, name: name.toLowerCase() })));
+    return due.filter(({ resourceKey }) => {
+      const held = runs.filter(({ name }) => `${resourceKey}.json`.endsWith(`:${name}`));
+      return !held.length || held.some(({ goalId }) => isOpen(goalId));
+    });
+  } catch {
+    return due;
+  }
+}
+
+/**
  * Card T0-CARD-LEASE-HEARTBEAT, R1 to R3: renew every card lease of the event's session on this host that is unreleased
  * and has less than half of its TTL left (expired included), through `LeaseStore.heartbeat` at the lease's own
  * generation, so a session that is making tool calls keeps its card lease live. The scan reads the lease files with
@@ -605,7 +630,8 @@ export function heartbeatMarkerPath(root: string, session: string): string {
  * (floor(now / `HEARTBEAT_WINDOW_MS`)) per session: the marker `<state>/heartbeat/<sha256(session) first 16 hex>` holds
  * the window of the session's last scan, and an event in that window or an earlier one does nothing more. Two hooks
  * that read the marker before either writes it may both scan; that renews the same leases twice under the lease lock,
- * which costs time only. A state without a leases directory gets nothing created, and only that directory is listed.
+ * which costs time only. A state without a leases directory gets nothing created. The scan lists that directory and, when a
+ * lease is due, the card runs: `leasesInUse` leaves out the leases of finished cards.
  * A lease that cannot be read, a released lease, a fenced heartbeat (another session took the lease over) or a lock
  * held elsewhere skips that lease. Nothing is printed,
  * returned or journaled, and no error leaves this function.
@@ -645,8 +671,10 @@ export function renewSessionCardLeases(event: HookEvent, cwd: string, env: NodeJ
       }
     }
     if (!due.length) return;
+    const inUse = leasesInUse(due, paths);
+    if (!inUse.length) return;
     const leases = openLeases ? openLeases(dir) : new (lazy.lease().LeaseStore)(dir, { timeoutMs: HEARTBEAT_LOCK_MS });
-    for (const lease of due) {
+    for (const lease of inUse) {
       try {
         leases.heartbeat(lease.resourceKey, lease.generation, { actor: lease.owner, now, ttlMs: DEFAULT_LEASE_TTL_MS });
       } catch {
