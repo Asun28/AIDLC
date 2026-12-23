@@ -55,7 +55,7 @@ export function tempName(file: string): string {
   return `${file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
 }
 
-/** The clock and the wait of the rename retry; tests replace them, undefined restores `Date.now` and `sleepSync`. */
+/** The clock and the wait of `repeatRefused`; tests replace them, undefined restores `Date.now` and `sleepSync`. */
 let renameRetry: { now: () => number; wait: (ms: number) => void } | undefined;
 export function setRenameRetryForTests(seam: { now: () => number; wait: (ms: number) => void } | undefined): void {
   renameRetry = seam;
@@ -77,21 +77,21 @@ export function setLockObserverForTests(observer: typeof lockObserver): void {
   lockObserver = observer;
 }
 
-/** Rename codes Windows gives while another process holds the target open; repeated for up to `RENAME_RETRY_MS`. */
+/** Codes Windows gives while another process holds the file open; repeated for up to `RENAME_RETRY_MS`. */
 const RENAME_REFUSED = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const RENAME_RETRY_MS = 2_000;
 
 /**
- * Rename `from` onto `to`, repeating a refusal (`RENAME_REFUSED`) after waits of 5, 10, 20, 40 and 80 ms, then 100 ms each,
- * as `scripts/build.ts` does. Any other error, or a refusal whose next wait would pass 2 s from the first rename, is thrown.
+ * Run `step`, the rename of a write or the release of a lock, repeating a refusal (`RENAME_REFUSED`) after waits of 5, 10, 20, 40 and 80 ms,
+ * then 100 ms each, as `scripts/build.ts` does. Any other error, or a refusal whose next wait would pass 2 s from the first try, is thrown.
  */
-function renameRetrying(from: string, to: string): void {
+function repeatRefused(step: () => void): void {
   const now = renameRetry?.now ?? Date.now;
   const wait = renameRetry?.wait ?? sleepSync;
   const deadline = now() + RENAME_RETRY_MS;
   for (let delay = 5; ; delay = Math.min(delay * 2, 100)) {
     try {
-      renameSync(from, to);
+      step();
       return;
     } catch (err) {
       if (!RENAME_REFUSED.has((err as NodeJS.ErrnoException | null)?.code ?? '') || now() + delay > deadline) throw err;
@@ -115,7 +115,7 @@ export function atomicWriteText(file: string, text: string): number {
       /* fsync is best effort on some filesystems */
     }
     closeSync(fd);
-    renameRetrying(tmp, file);
+    repeatRefused(() => renameSync(tmp, file));
     return bytes;
   } catch (err) {
     try {
@@ -248,7 +248,7 @@ function createWhole(file: string, text: string, isLock: boolean): boolean {
  * lock owner fails. An exclusive create refused with EPERM while the lock path is absent is retried after the same wait at
  * most twice; the third such refusal, or one after whose wait the deadline has passed, is thrown as that EPERM, and any
  * other error of the create is thrown at once. No lock is ever removed but by the writer that created it: a lock whose owner process
- * is gone is refused like any other, naming the file and the process id for the operator. The release removes only this
+ * is gone is refused like any other, naming the file and the process id for the operator. The release repeats a refusal (`repeatRefused`) and removes only this
  * section's lock, and neither it nor an unreadable lock replaces the result or error of `body`. The lock is not reentrant: nested sections take the intake lock first (card T0-INTAKE-LOCK), then the goal lease lock, then
  * the goal record lock (card T1-GOAL-UPDATE), then the card-run lock, then the card lease lock (card T0-TAKEOVER-DONE-RACE:
  * `card takeover` runs inside a goal lease section), and the journal lock last.
@@ -278,7 +278,7 @@ export function withLock<R>(file: string, body: (owner: string, lock: string) =>
   } finally {
     heldLocks.pop();
     try {
-      if (readLockOwner(lock) === owner) unlinkSync(lock);
+      repeatRefused(() => { if (readFileSync(lock, 'utf8') === owner) unlinkSync(lock); });
     } catch {
       /* the outcome of body stands; a lock left behind is refused with its process id named until the operator removes it */
     }

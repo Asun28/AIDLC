@@ -73,3 +73,36 @@ With the store of T0-LOCK-SHORT-WRITE the nine tests of acceptance 1 to 4 fail: 
 
 ## Order
 After T0-LOCK-SHORT-WRITE, which changes the same two files. `T0-REVIEW-FIXES-DOCS` records this change in `docs/OPERATIONS.md` after this card has merged.
+
+## Attempt evidence
+Code commit a7922ce7, on Windows. RED ran at 6754066e with the store of main: each of the nine added tests fails on its assertion. R3 decision 1 found that the release removed a lock whose text differs only in white space. The case is in `acceptance 3`: RED at 7d30ada0, and a7922ce7 compares the whole text. A repro of the finding showed that `acceptance 3` failed when it ran alone: the first `rmSync` of a process keeps the patched `unlinkSync`. It now moves the lock away with `renameSync`, and each of the nine tests passes alone and in the whole file.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/infra/store-rename-retry.test.ts, `acceptance 1`, with a real handle | RED: no wait, one try and the lock stays; passes at a7922ce7 |
+| 2 | the same file, `acceptance 2`, six rows | RED: no wait and one try; passes at a7922ce7 |
+| 3 | the same file, `acceptance 3` | RED: no wait and one try, and at 7d30ada0 the lock with one more line feed is removed; passes at a7922ce7 |
+| 4 | the same file, `acceptance 4` | RED: the nested part makes no wait; passes at a7922ce7 |
+| 5 | `dod_command` | exit 0: 114 passed, 0 failed; the typecheck step 484 passed. No line of an existing test changed; the `FsName` type and an import of the first file name one more function each |
+| 6 | each mutant alone on a copy, with tests/infra/store-rename-retry.test.ts | the control passes; 16 of 16 mutants, the 15 of item 6 and one more, fail a test (table below) |
+| 7 | `node --test tests/scenarios/fault-points.test.ts` | 51 passed, 0 failed |
+| 8 | scripts/card-id-comment-ci.ts at e7a5be07 and a7922ce7, the two commits that change `src/` | exit 0, no reference; the changelog file holds one line |
+
+| Mutant | Failing tests |
+|---|---|
+| one try | acceptance 1 to 4 |
+| the text read once before the tries | acceptance 1 to 4 |
+| the text checked on the first two tries only | acceptance 1 to 4 |
+| the text compared without its white space | acceptance 3 |
+| no check of the text | acceptance 1 to 4 |
+| a refused read not repeated | acceptance 1, and 2 for the read |
+| `EPERM`, `EACCES` or `EBUSY` dropped (three mutants) | the rename tests of the code, acceptance 2 of the code, and 3 |
+| another refusal code ends the retry | acceptance 3 and others |
+| every error repeated | acceptance 3 and 4, and the rename tests of other errors |
+| no wait | the rename tests and acceptance 1 to 4 |
+| a bound of 1 s | the rename tests and acceptance 2, 3 and 4 |
+| one bound for all sections | acceptance 4 |
+| the last refusal thrown | acceptance 2, 3 and 4 |
+| the error of the section returned | acceptance 2 |
+
+No guard is `equivalent`. Issue 1520 replayed with a PowerShell process that holds the lock with read and write sharing for 1.5 s: on main the lock stays and the next section gets `LOCKED`; at a7922ce7 the lock is removed and the next section runs.
