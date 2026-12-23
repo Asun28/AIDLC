@@ -122,7 +122,7 @@ test('T0-ATTEMPT-PROOF-REPAIR acceptance 1: with an R3 command on a ship path th
     head.sha = 'b'.repeat(40);
     const second = runner.recordAttempt(g(), card, repair.run, { outcome: 'success', dodReceipt: 'dod:2', evidence: 'review:| 1 | t.test.ts | pass after repair |' });
     await runner.formalReview(g(), card, runner.next(g(), card, second).run);
-    assert.deepEqual([counts(repair.directive.narration), prompts.map((p) => [p.includes('"| 1 | t.test.ts | pass |"'), p.includes('pass after repair')]), text() === before], [[1, 0, 1], [[true, false], [false, true]], true]);
+    assert.deepEqual([counts(repair.directive.narration), prompts.map((p) => ['"| 1 | t.test.ts | pass |"', '| 1 | t.test.ts | pass |', '"| 1 | t.test.ts | pass after repair |"', 'pass after repair'].map((s) => p.includes(s))), text() === before], [[1, 0, 1], [[true, true, false, false], [false, false, true, true]], true]);
   } finally {
     fx.cleanup();
   }
