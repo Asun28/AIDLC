@@ -1,7 +1,7 @@
 ---
 id: T0-ATTEMPT-FILE-RECOVERY
 title: "The error for a changed or missing attempt file gives its recorded SHA-256 and the way on, and the operations guide says where a copy can be and what to do without one (issue 1481)"
-status: todo
+status: merged
 branch: T0-ATTEMPT-FILE-RECOVERY
 worktree: D:\wt\AIDLC\T0-ATTEMPT-FILE-RECOVERY
 allow_paths:
