@@ -70,11 +70,12 @@ test('a revision that reopens a DONE goal brings the renewal back, and card clos
   close();
 }));
 
-test('one scan leaves out the card of a DONE goal, in another repository too, and renews a card whose goal has no record', onClosed(({ fx, key, after, finish }) => {
+test('one scan leaves out the card of a DONE goal, in another repository too, and renews a card whose goal record cannot be read', onClosed(({ fx, key, after, finish }) => {
   finish();
   const others = [resourceKeys.card(fx.repo.key, 'T1-LOST'), resourceKeys.card('elsewhere', CARD)];
   for (const other of others) fx.leases.claim(other, { actor: ME, now: fx.now(), operation: 'card' });
   mkdirSync(path.join(fx.paths.cards, 'g-lost'));
+  writeFileSync(fx.store.goalFile('g-lost'), '{');
   for (const name of ['T1-LOST.json', CARD, 'HELLO.json']) writeFileSync(path.join(fx.paths.cards, 'g-lost', name), '{}'); // only the first is a run of a due card
   assert.deepEqual(after(6, [key, ...others]), [4, 10, 4]);
 }));
@@ -86,6 +87,7 @@ for (const [name, change] of [
   ['a DONE goal with a malformed `terminal`', edit({ terminal: 'no' })],
   ['a DONE goal record that fails its schema', edit({ deadlines: undefined })],
   ['a goal record that cannot be read', (fx, goalId) => writeFileSync(fx.store.goalFile(goalId), '{')],
+  ['a goal with no record', (fx, goalId) => rmSync(fx.store.goalFile(goalId))],
   ['a card with no run', (fx, goalId) => rmSync(path.join(fx.paths.cards, goalId), { recursive: true })],
   ['a listing that fails', (fx) => writeFileSync(path.join(fx.paths.cards, 'a-file'), '')],
 ] as Array<[string, (fx: Fixture, goalId: string) => void]>) test(`${name} keeps the renewal`, onClosed(({ fx, goalId, after, finish }) => {

@@ -35,11 +35,11 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { droppedCards } from '../core/amendments.ts';
 import { requireAuthority } from '../core/authorization.ts';
-import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, credentialKind, goalFinished, nowIso, sameLeaseOwner, type ActorIdentity, type CardRun, type Goal, type Lease } from '../core/types.ts';
+import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, Goal, credentialKind, goalFinished, nowIso, sameLeaseOwner, type ActorIdentity, type CardRun, type Lease } from '../core/types.ts';
 import { amendedDigest } from '../core/contract.ts';
 import { ENV_NAMES } from '../core/env-name.ts';
 import { canonical, fixTaskMarkerPath, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
-import { atomicWriteText, readErrorCode } from '../state/store.ts';
+import { atomicWriteText, readErrorCode, readJson } from '../state/store.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
 import { CONFIG_FILE, DEFAULT_PRODUCTION_PATTERNS, DEFAULT_TEST_PATH_PATTERNS, loadProjectConfig, parseProjectConfig } from '../config.ts';
 import { GitProbe } from '../probes/git.ts';
@@ -604,8 +604,8 @@ export function heartbeatMarkerPath(root: string, session: string): string {
 function leasesInUse<L extends { resourceKey: string }>(due: L[], paths: { cards: string; goals: string }): L[] {
   const isOpen = (goalId: string): boolean => {
     try {
-      const goal = JSON.parse(readFileSync(path.join(paths.goals, `${goalId}.json`), 'utf8')) as Goal;
-      return goal.terminal !== true || goal.state !== 'DONE';
+      const goal = readJson(path.join(paths.goals, `${goalId}.json`), Goal);
+      return goal?.terminal !== true || goal.state !== 'DONE';
     } catch {
       return true;
     }
