@@ -87,3 +87,11 @@ Item 3 and the guard sweep. "New" is `T0-INVENTORY-HEADINGS acceptance 1`.
 | heading that starts inside a line (`^` removed) | New, `acceptance 2`, `acceptance 3` |
 | heading with no text (`.*` for `.+`) | New |
 | heading of seven `#` (`{1,7}`) | none: the limit of six is unchanged from the earlier parse of `headings`, and the guide has no such line |
+
+Repair after R3 decision 1, all three findings accepted. The results above are from the repaired test.
+
+| Finding | Repair | Check |
+|---|---|---|
+| A linked inventory file could be written through | the test writes each file of the copy as a new file; `cpSync` is gone | by reading: Windows refused to create a symbolic link here, so the case was not run |
+| A `### Demo` in the guide breaks the test | the copy of the guide leaves out its own `Demo` headings | with `### Demo` and `# Other` in the guide, the earlier test fails and the repaired test passes |
+| A second level one heading in the guide fails the test | the test asserts that `headings` holds the title | same run |

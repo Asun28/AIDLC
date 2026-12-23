@@ -1,7 +1,7 @@
 // Card T0-OPS-ARCHIVE-INVENTORY (issue 1342): the inventory names each passage of docs/OPERATIONS.md the archive cards move or keep.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 const read = (rel: string): string => readFileSync(path.join(import.meta.dirname, '..', '..', rel), 'utf8').replace(/\r\n/g, '\n');
@@ -104,11 +104,11 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 4: each link of README.md and docs/ into 
 test('T0-INVENTORY-HEADINGS acceptance 1: both checks refuse a row whose heading is only in a code block or at another level, and a passage outside the section of its first heading is refused [R1] [R2] [R3] [R4]', async () => {
   // Imported here, because the copy of this file that the child runs has no tests/infra.
   const { tmpDir } = await import('../infra/helpers.ts');
-  const root = path.join(import.meta.dirname, '..', '..'), dir = tmpDir('aidlc-inventory-'), file = 'tests/surface/ops-archive-inventory.test.ts';
+  const dir = tmpDir('aidlc-inventory-'), file = 'tests/surface/ops-archive-inventory.test.ts';
   const env = { ...process.env };
   delete env['NODE_TEST_CONTEXT'];
-  mkdirSync(path.join(dir, 'tests', 'surface'), { recursive: true });
-  for (const f of ['package.json', 'docs/archive', file]) cpSync(path.join(root, f), path.join(dir, f), { recursive: true });
+  for (const d of ['tests/surface', 'docs/archive']) mkdirSync(path.join(dir, d), { recursive: true });
+  for (const f of ['package.json', file, ...archived.map((a) => `docs/archive/${a}`)]) writeFileSync(path.join(dir, f), read(f));
   writeFileSync(path.join(dir, 'docs/archive/operations-inventory.md'), inventory.replace('\n\nNo candidate:', '\n| Demo | "ZXQ text" | keep | E. | none |\n\nNo candidate:'));
   const fenced = '```\n### Demo\nZXQ text\n```\n';
   const guides = [
@@ -121,9 +121,9 @@ test('T0-INVENTORY-HEADINGS acceptance 1: both checks refuse a row whose heading
     ['### Demo\n### Demo\nZXQ text\n', 1, 'Demo does not hold "ZXQ text"'],
   ] as const;
   for (const [text, fails, refusal] of guides) {
-    writeFileSync(path.join(dir, 'docs/OPERATIONS.md'), `${guide.join('\n')}\n${text}`);
+    writeFileSync(path.join(dir, 'docs/OPERATIONS.md'), `${guide.filter((l) => !/^#+ Demo *$/.test(l)).join('\n')}\n${text}`);
     const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', '^acceptance 2: |VERIFY acceptance 1: ', file], { cwd: dir, env, encoding: 'utf8', timeout: 60_000 });
     assert.deepEqual([r.stdout.match(/^# (?:tests|fail) \d+$/gm), r.stdout.includes(refusal)], [['# tests 2', `# fail ${fails}`], true], `${text}${r.stdout}`);
   }
-  assert.deepEqual(headings.filter((h) => h.level === 1).map((h) => h.text), ['Operations'], 'a link or a From section line may name the title');
+  assert.ok(headings.some((h) => h.level === 1 && h.text === 'Operations'), 'a link or a From section line may name the title');
 });
