@@ -35,9 +35,9 @@ acceptance:
   - 8. The typecheck is clean, `check:tree` included, and `tests/surface/check-tree.test.ts` passes in it. [R6] [dod arm 1]
 depends_on:
   - T0-CARD-ID-COMMENT-CI-2
-budget: 50
+budget: 75
 tdd: true
-sweep: "On 4d1a2f44 the `check:tree` script is at package.json:35, and the `FILES` list of tests/surface/check-tree.test.ts is at lines 11-49, as issue 1394 cites at 6caeb21e (lines 49-66 there). Its acceptance 4 (line 80) requires each test that reads `src/` whole in `check:tree`. No test counts comment references. `scripts/card-id-comments.ts` is absent on main; T0-CARD-ID-COMMENT-DETECTOR (registered, not run) adds it. Sixteen open cards hold `docs/OPERATIONS.md`, eight of them T0-OPS-ARCHIVE-* (impact.txt); this card adds one paragraph and edits no existing line. No open card holds another path of this card."
+sweep: "On 4d1a2f44 the `check:tree` script is at package.json:35, and the `FILES` list of tests/surface/check-tree.test.ts is at lines 11-49, as issue 1394 cites at 6caeb21e (lines 49-66 there). Its acceptance 4 (line 80) requires in `check:tree` each test that holds the recursive `readdirSync` call for `src/` or `tests/`. No test counts comment references. `scripts/card-id-comments.ts` is absent on main; T0-CARD-ID-COMMENT-DETECTOR (registered, not run) adds it. Sixteen open cards hold `docs/OPERATIONS.md`, eight of them T0-OPS-ARCHIVE-* (impact.txt); this card adds one paragraph and edits no existing line. No open card holds another path of this card."
 forbid:
   - network
   - "a new dependency"
@@ -48,7 +48,7 @@ non_goals:
   - "files outside `src/**/*.ts`: tests, `scripts/`, `bench/`, `.js`, `.tsx` and Markdown give nothing"
   - "a bulk rewrite or removal of existing references"
   - "a check of each added reference: the pull request step of T0-CARD-ID-COMMENT-CI-2 does that, also when the same change removes another"
-hygiene: "Prototype on 4d1a2f44 with the prototypes of T0-CARD-ID-COMMENT-DETECTOR, -CI and -CI-2: 41 changed lines outside the card file (test 35, package.json 2, check-tree test 1, docs 2, fragment 1). Budget 50 is 122% of 41. Codex card rounds: see Decision and Draft evidence."
+hygiene: "Prototype on 4d1a2f44 with the prototypes of T0-CARD-ID-COMMENT-DETECTOR, -CI and -CI-2: 41 changed lines outside the card file (test 35, package.json 2, check-tree test 1, docs 2, fragment 1). Budget 75 since the amendment of 2026-12-23: the repairs of four R3 decisions bring the change to about 67 lines. Codex card rounds: see Decision and Draft evidence."
 doc_sync: "docs/OPERATIONS.md, Ship gates: one new paragraph directly after the paragraph of T0-CARD-ID-COMMENT-CI-2 (prototype lines 966-967), and no existing line changed. The changelog fragment. The head comment of the test."
 ---
 
@@ -66,12 +66,15 @@ One part of A20 is superseded. A20 extends the detector with an opt-in matcher a
 
 In card round 1 Codex accepted that reading, the `BASELINE` constant, the doc place, the RED, the tests, the cost and the size. It required one fix: the RED file does not typecheck, since the stand-in leaves the import unused. Edits of `docs/OPERATIONS.md` stay serialized with the archive cards of issue 1342.
 
+## Amendment of 2026-12-23
+Four R3 decisions blocked the first run. Decisions 1 and 2 asked for a walk that enters no link. That walk no longer matches the pattern of `check-tree.test.ts` acceptance 4, so the lane widened the pattern, and decisions 3 and 4 each found a text that the wider pattern matches by mistake. The orchestrator and Codex decided under the owner's delegation of 2026-12-23: leave the pattern as it is, and let acceptance 1 of that file prove the two pins. A removal of the test from both pins at once is then found by no test.
+
 ## Design
 - Count: `budget` keys each finding as `<file>:<line>` in a set, so several references on one line count once. Only paths that start with `src/` and end with `.ts` count.
 - Tree: acceptance 2 reads each `.ts` file under `src/` and its subdirectories with `readdirSync` and checks that `src/core/types.ts` is among them. It prints the count as a diagnostic, then fails on a count above `BASELINE`.
 - Baseline: the constant `BASELINE` in the test file. Its comment names the commit where the lane measured it. The draft count on 4d1a2f44 is 919 (green.txt), as on 07c8a97f (`issue-1384/tree-count.txt`).
 - Lowering: after a change removes references, a person may set `BASELINE` to the printed count. No tool writes it.
-- Pins: `check:tree` and `FILES` gain the file after `route-reasons-once.test.ts`. `check-tree.test.ts` acceptance 4 requires it, since the test reads `src/` whole.
+- Pins: `check:tree` and `FILES` gain the file after `route-reasons-once.test.ts`. `check-tree.test.ts` acceptance 1 compares the two, so a removal from one of them fails. Its acceptance 4 does not find this test: the test has its own walk, which enters no link, and acceptance 4 knows only the recursive `readdirSync` call. This card does not change that pattern.
 - Doc: one paragraph in Ship gates, after the paragraph of T0-CARD-ID-COMMENT-CI-2.
 
 Cards merged before T0-CARD-ID-COMMENT-CI-2 can change the count, so the lane measures its own base. After T0-CARD-ID-COMMENT-CI-2 merges, a pull request that adds a reference fails CI. So the count on main does not grow while this card runs.
@@ -101,6 +104,8 @@ not ok 2 - T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 2: the src/**/*.ts comm
 ```
 
 ## Mutants
+The counts of the rows C1 and S1 to S8 are those of the draft, with `BASELINE` 919. On the base of the lane each count moves by the difference between its `BASELINE` and 919.
+
 Code: each row changes the candidate alone and fails the tests named (mutants.txt, by mutants.mjs).
 
 | Id | Change | Fails |
@@ -115,7 +120,7 @@ Code: each row changes the candidate alone and fails the tests named (mutants.tx
 | C8 | growth passes | acceptance 1 |
 | C9 | the walk without subdirectories | acceptance 2 |
 | C10 | the walk keeps `.tsx` files only | acceptance 2 |
-| P1 | `check:tree` without the test | check-tree acceptance 1, 4 |
+| P1 | `check:tree` without the test | check-tree acceptance 1 |
 | P2 | `FILES` without the test | check-tree acceptance 1 |
 
 Inputs: each row changes the `src/` tree of the candidate alone and gives the result named.
