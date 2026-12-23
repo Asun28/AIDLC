@@ -78,3 +78,22 @@ Sources: both 5.6 pages accept the adaptive thinking and explicit effort the pro
 Roles: the investigator or release-specialist back to 5-5 (item 2); the comment back to `Opus 5.5` (item 3).
 Provider: the default back to 5-5 (items 6, 8); `speed`, `tools: []`, `between_tools`, effort `medium` for Sonnet, `output_config.format` with or without `jsonSchema` (item 8).
 Docs: each 5.6 id of OPERATIONS or ARCHITECTURE back to 5-5 (items 9, 10); a bare `claude-sonnet-5` in OPERATIONS (item 11).
+
+## Attempt evidence
+RED at a2c742a2 (test change alone): 29 tests fail, each at an assertion on a model id or a doc text. Test files: those of `dod_command`.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1, 2, 3 | `tests/core/roles.test.ts`, the three tests the items name | RED, then pass |
+| 4 | `tests/surface/orch-cli.test.ts`, `dispatch: ...` | RED, then pass |
+| 5 | `tests/scenarios/resume-done-goal.test.ts`, acceptance 3 | RED, then pass |
+| 6, 8 | `tests/surface/providers.test.ts`, T1-OPUS56-MODELS acceptance 2 and 3 | RED, then pass |
+| 7 | `tests/surface/claude-api-deadline.test.ts`, acceptance 4 | RED, then pass |
+| 9, 10 | `tests/core/roles.test.ts`, the OPERATIONS and ARCHITECTURE tests | RED, then pass |
+| 11 | `tests/surface/config.test.ts`, T1-EFF-REVIEW-CONFIG acceptance 4 | RED, then pass |
+| 12 | The diff of item 11: the regex change the item states. No other changed assertion admits more values than before | for the reviewer |
+| 13, 14 | `tests/surface/test-audit.test.ts` in `npm run typecheck` | pass |
+| 15, 16 | `tests/surface/changelog-fragments.test.ts`; the fragment is one line | pass; for the reviewer |
+| 17 | Each mutant applied alone to a copy of the candidate | each fails the test it names |
+
+Mutants run: those of the Mutants section, the other three Opus roles, `temperature`, `top_p`, `top_k`, `tool_choice`, `thinking` disabled and an assistant prefill. Guard sweep: the change adds no guard to `src/`.
