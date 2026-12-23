@@ -21,7 +21,7 @@ test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 1: each src/**/*.ts comment 
   const at = (files: Record<string, string>) => budget({ ...base, ...files }, 2);
   assert.deepEqual([at({}), at({ 'src/a.ts': '// T0-ONE\nconst a = 1; // T0-EXAMPLE\n' }), at({ 'src/d.ts': '// requirement R2\n' }), at({ 'src/d.ts': '/* acceptance 3 */\n' }),
     at({ 'src/d.ts': '// T0-EXAMPLE, R4 and acceptance 2\n' }), at({ 'src/a.ts': 'const a = 1;\n' }), at({ 'src/d.ts': '// rationale: the receipt binds the sha\n' }),
-    at({ 'tests/e.test.ts': '// T0-TEST\n', 'scripts/f.ts': '// T0-SCRIPT\n', 'src/g.js': '// T0-JS\n', 'src/h.tsx': '// T0-TSX\n', 'src/i.md': '// T0-MD\n' })],
+    at({ 'tests/e.test.ts': '// T0-TEST\n', 'scripts/f.ts': '// T0-SCRIPT\n', 'src/g.js': '// T0-JS\n', 'src/h.tsx': '// T0-TSX\n', 'src/i.md': '// T0-MD\n', 'tests/src/j.ts': '// T0-NESTED\n', 'src/k.ts.md': '// T0-SUFFIX\n' })],
   [{ count: 2, ok: true }, { count: 3, ok: false }, { count: 3, ok: false }, { count: 3, ok: false }, { count: 3, ok: false }, { count: 1, ok: true }, { count: 2, ok: true }, { count: 2, ok: true }]);
 });
 
