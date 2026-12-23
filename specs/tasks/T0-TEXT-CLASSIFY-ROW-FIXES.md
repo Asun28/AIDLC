@@ -65,3 +65,13 @@ The row number is the line of the file before the change. "Text" is what the add
 
 ## Owner
 On 2026-12-24 the owner agreed to correct these nine rows while ruling P3 pauses the classification.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | Each added line of fragment 04 read with `git show 183f90d4:<file>` | Each holds the text of section Rows; for row 116, lines 206, 500, 287 and 230 were read |
+| 2 | `card-loop.md:79`, `card-runner.ts:3722` and bytes 1072 to 1134 of the skill read at the same base | They hold the text of section Rows; byte 1094 is the start of ` DoD and` |
+| 3 | DoD arm 4 on the base and on the change | Base: exit 1. Change: exit 0 |
+| 4 | DoD arm 5 on the base and on the change | Base: exit 1. Change: exit 0 |
+| 5 | DoD arms 2 and 3; `git diff --stat` | Exit 0 each; no line of the test or the script changed |
+| 6 | 16 mutants, one at a time, then DoD arms 3, 4 and 5 | Each fails. Arm 4 fails for rows 11, 16, 71, 107, 116, 130 and 164, also when only line 206 or only line 500 of row 116, or only line 186 or only line 206 of row 164, is missing. Arm 5 fails for the class, the action, byte 1093 and the single row; arm 3 also fails for byte 1093 |
