@@ -11,8 +11,9 @@ const root = path.resolve(import.meta.dirname, '..', '..');
 const BASELINE = 925;
 
 /** The count of distinct `<file>:<line>` with a reference in a comment of a `.ts` file under `src/` of `files`, and whether it is at most `baseline`. */
-function budget(_files: Record<string, string>, _baseline: number): { count: number; ok: boolean } {
-  return { count: 0, ok: false };
+function budget(files: Record<string, string>, baseline: number): { count: number; ok: boolean } {
+  const lines = new Set(Object.entries(files).filter(([f]) => f.startsWith('src/') && f.endsWith('.ts')).flatMap(([f, text]) => findCardIdComments(text).map(({ line }) => `${f}:${line}`)));
+  return { count: lines.size, ok: lines.size <= baseline };
 }
 
 test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 1: each src/**/*.ts comment line with a reference counts once, and only a count above the baseline fails [R1] [R2]', () => {
