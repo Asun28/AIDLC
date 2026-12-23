@@ -1,7 +1,7 @@
 ---
 id: T0-REPORT-COMMAND-FORM
 title: "The narrations that ask for a `cards-projected` or `arc-verified` report, and the refusals of one without ids or evidence, name the report command (issue 1493)"
-status: todo
+status: merged
 branch: T0-REPORT-COMMAND-FORM
 worktree: D:\wt\AIDLC\T0-REPORT-COMMAND-FORM
 allow_paths:
@@ -58,30 +58,3 @@ The refusal of `arc-verified` had the example `{"evidence":"..."}`, which passed
 
 ## RED
 On the base the three tests of the new file fail on the assertion that the narration names one report command.
-
-## Attempt evidence
-
-RED at ee45295c: 12 of the 43 tests of the seven scenario files fail, each on an assertion about a changed text. The three new tests fail because the narration names no report command.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-REPORT-COMMAND-FORM acceptance 1` for a plain and an enrolled goal | pass |
-| 2 | `T0-REPORT-COMMAND-FORM acceptance 2` | pass |
-| 3 | the diff of the six existing test files: only the expected text of a narration or a refusal changes | pass |
-| 4 | the mutants below, each alone on its own copy of the sources | 12 of 12 fail a test |
-| 5 | the After VERIFY_ARC paragraph of `docs/OPERATIONS.md` and the line of `changelog.d/T0-REPORT-COMMAND-FORM.md` | for the reviewer |
-
-| Mutant | Failing test |
-|---|---|
-| no `--cards` | acceptance 1 |
-| no `--assessment` | acceptance 1, enrolled goal |
-| `--assessment` for every goal | acceptance 1, plain goal |
-| evidence `...` in place of the empty text | acceptance 2 |
-| the refusal without ids names no command | acceptance 1 |
-| the refusal without evidence names no command | acceptance 2 |
-| `<ids>` for the goal's cards in the T0 narration | acceptance 1 |
-| `<ids>` for the goal's cards in the refusal | acceptance 1 |
-| a card id for `<ids>` with an accepted plan | `project-cards-narration.test.ts`, accepted plan |
-| a card id for `<ids>` with no registered card | `project-cards-narration.test.ts`, no registered card |
-| no `<ids>` when the list is empty | `project-cards-narration.test.ts`, both of these |
-| blank evidence accepted | acceptance 2 |
