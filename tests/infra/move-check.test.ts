@@ -687,6 +687,10 @@ test('T0-MOVE-CHECK-CREATE-REQUIRE acceptance 1: a top-level loader made by crea
   for (const [head, value] of others) passes(await made(`${head}\nconst load = 1, require = ${value};`, "require('./sample-b.ts').run({} as never, 1)"));
   // A value import named `require` binds it, also beside a type of that name.
   passes(await made("import { createRequire as require } from 'node:module';\ntype require = typeof require;\nconst load = 1;", 'require(import.meta.url)'));
+  // A type hides a value import neither in a family module that exports the import nor where the import is used.
+  const x = { 'src/sample-x.ts': "import { createRequire as make } from 'node:module';\ntype make = typeof make;\nexport { make };\n" };
+  failsOn(await check({ ...MOVED, ...x }, probe("import { make } from './sample-x.ts';\nconst load = make(import.meta.url);\n\nfunction probe(): unknown {\n  return load('./sample-b.ts').run({} as never, 1);\n}", x), { ...HOST, new: ['load', 'probe'] }), 'probe:', 'uses run');
+  failsOn(await made("import * as Make from './sample-b.ts';\ntype Make = typeof Make;\nconst load = 1, require = 1;", 'Make.run({} as never, 1)'), 'probe:', 'uses run');
 });
 
 // Card T0-MOVE-CHECK-CANON-TREE (issue 975): the canonical form is read from the syntax tree. F<n> and H<n> as above.
