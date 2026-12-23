@@ -1,7 +1,7 @@
 ---
 id: T0-PLAN-CHECKPOINT-COMMANDS
 title: "The T2 plan checkpoint gives one whole command that approves and one that rejects, each with the goal id, and the command for a ship of unknown outcome is refused when it is pasted unchanged (issue 1528)"
-status: todo
+status: merged
 branch: T0-PLAN-CHECKPOINT-COMMANDS
 worktree: D:\wt\AIDLC\T0-PLAN-CHECKPOINT-COMMANDS
 allow_paths:
@@ -64,39 +64,3 @@ No file is shared with T0-CARD-LEASE-DONE, T0-LOCK-RELEASE-RETRY or T0-REVIEW-FI
 
 ## RED
 On the base, acceptance 1 fails on the one text in place of the list, and 2 on the command without brackets.
-
-## Attempt evidence
-Code commit fced8965, on Windows. RED ran at 3f0c7508: `acceptance 1` fails on the one text in place of the list, and the reconcile test fails on the command without brackets.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | tests/scenarios/report-command-form.test.ts, `T0-PLAN-CHECKPOINT-COMMANDS acceptance 1` | RED at 3f0c7508; passes at fced8965 |
-| 2 | tests/scenarios/ship-effect-unknown.test.ts, `a ship whose effect is unknown waits on its operation for aidlc ops reconcile` | RED at 3f0c7508; passes at fced8965; only the expected command changed |
-| 3 | each mutant alone on a copy of fced8965, with the two test files | the control passes; 10 of 10 mutants fail a test (table below) |
-| 4 | each command unchanged in four shells, with a temporary state directory | both commands of R1 exit 0 with the result of R2; the command of R3 exits with 1 or 2 and aidlc does not start (table below) |
-| 5 | `node --test tests/scenarios/fault-points.test.ts` at fced8965 | 51 passed, 0 failed |
-| 6 | tests/surface/changelog-fragments.test.ts | passes; the changelog file holds one line |
-
-| Mutant | Failing test |
-|---|---|
-| the approval without the goal | item 1 |
-| the rejection without the goal | item 1 |
-| the approval without its kind | item 1 |
-| the approval with the kind `development` | item 1 |
-| the two commands in the other order | item 1 |
-| the approval alone | item 1 |
-| `aidlc plan approve` | item 1 |
-| the old text of R1 | item 1 |
-| the old text of R3 | item 2 |
-| R3 without the last bracket | item 2 |
-
-The change adds no guard, so the sweep has no other row.
-
-For R1, two T2 goals were at the checkpoint and the command named goal 1. For R3, a stub `aidlc` on the path recorded each start.
-
-| Command | Shell | Exit | Result |
-|---|---|---|---|
-| approve | Bash, PowerShell 7, Windows PowerShell 5.1, cmd.exe | 0 in each | goal 1 holds the plan-checkpoint approval and is in RUN; goal 2 stays in CARDS |
-| reject | Bash, PowerShell 7, Windows PowerShell 5.1, cmd.exe | 0 in each | goal 1 is in STOP for `checkpoint`; goal 2 stays in CARDS |
-| reconcile | Bash | 2 | aidlc did not start |
-| reconcile | PowerShell 7, Windows PowerShell 5.1, cmd.exe | 1 in each | aidlc did not start |
