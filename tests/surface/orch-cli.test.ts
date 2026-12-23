@@ -333,11 +333,11 @@ process.stdin.on('data', (d) => (input += d)).on('end', () => {
     const child = require('node:child_process').spawn(process.execPath, ['-e', 'const fs = require("node:fs"); (' + wait + ')(process.argv[1])', __filename], { cwd: p.dirname(__dirname), stdio: ['ignore', stdout, 'ignore'], detached: true, windowsHide: true });
     note(child.pid); return child; };
   if (mode === 'swap') fs.copyFileSync(p.join(__dirname, 'swap.json'), ledger);
-  if (mode === 'linger') { waiter('inherit').unref(); process.on('exit', () => note(process.pid)); } // the child holds stdout; the stub ends with its lines written
+  if (mode === 'linger') waiter('inherit').unref(); // the child holds stdout; the stub ends
   if (mode === 'hang') { note(process.pid); waiter('ignore'); return void wait(__filename); }
   const lines = { agree: ['thinking', ${JSON.stringify(AGREE_LINE)}], disagree: ['{"verdict":"disagree","reason":"same design"}'], exit3: [${JSON.stringify(AGREE_LINE)}], none: ['thinking'],
     malformed: ['{"verdict":"maybe","reason":"x"}'], blank: ['{"verdict":"agree","reason":" "}'], swap: [${JSON.stringify(AGREE_LINE)}], linger: [${JSON.stringify(AGREE_LINE)}] }[mode];
-  process.stdout.write(lines.join('\\n') + '\\n'); process.exitCode = mode === 'exit3' ? 3 : 0; });\n`;
+  process.stdout.write(lines.join('\\n') + '\\n', (error) => { if (mode === 'linger' && !error) process.on('exit', () => note(process.pid)); }); process.exitCode = mode === 'exit3' ? 3 : 0; });\n`;
 /** `base(ledger)` with the stub and a config that runs it in `mode` with `timeoutMs`; `command` replaces the stub argv. */
 function agreeRoot(mode: string, ledger: object, command?: string[], timeoutMs = 30000): string {
   const root = base(ledger);
@@ -464,32 +464,39 @@ for (const [name, swap, status, stderr, stdout] of swapRows) {
 // T1-ORCH-AGREE-2: a timeout ends the command tree, a stored verdict replays, and an empty command takes --verdict and --reason.
 const alive = (pid: number) => { try { return process.kill(pid, 0); } catch { return false; } };
 const notedPids = (root: string) => ((f) => (existsSync(f) ? readFileSync(f, 'utf8').match(/^\d+(?=\n)/gm) ?? [] : []))(path.join(root, 'pids.txt')).map(Number);
-/** Waits at most 5 s for the end of `pids`; returns which of them are alive. */
-async function aliveAfterWait(pids: number[]): Promise<boolean[]> {
-  for (const until = Date.now() + 5000; pids.some(alive) && Date.now() < until;) await new Promise((r) => setTimeout(r, 100));
-  return pids.map(alive);
+/** For each of `pids`, whether it was dead in a look that ended by `until`, a time of `performance.now()`. */
+async function deadBy(pids: number[], until: number): Promise<boolean[]> {
+  for (;; await new Promise((r) => setTimeout(r, 100))) {
+    const [dead, inTime] = [pids.map((pid) => !alive(pid)), performance.now() <= until];
+    if (!inTime || dead.every(Boolean)) return dead.map((d) => d && inTime);
+  }
 }
 /** `orch.agree.timeoutMs` runs from the spawn of the stub, so on a loaded machine it can end the stub before its part. Every attempt must refuse and
- * write nothing; when its stub did not note both pids, the next attempt has a longer time. `check` gets the two pids of the first that did. */
-async function timesOut(mode: 'linger' | 'hang', check: (pids: number[]) => Promise<void> = async () => {}): Promise<void> {
-  const roots: string[] = [];
+ * write nothing; when its stub did not note both pids, the next attempt has a longer time. Both processes of `hang` are dead within 5 s of the refusal. */
+async function timesOut(mode: 'linger' | 'hang'): Promise<void> {
+  const [roots, errors]: [string[], unknown[]] = [[], []];
   try {
+    let [pids, until]: [number[], number] = [[], 0];
     for (const timeoutMs of [1000, 5000, 25000]) {
+      if (pids.length === 2) break;
       const root = agreeRoot(mode, { claims: [claim('T1-B', { at: NOW }), mine()] }, undefined, timeoutMs);
       roots.push(root);
       const state = snapshot(path.join(root, '.aidlc'));
       await refused(root, 'S1', ['agree', 'T1-A'], 'agreement timed out');
-      const pids = notedPids(root);
+      until = performance.now() + 5000;
+      pids = notedPids(root);
       assert.deepEqual(snapshot(path.join(root, '.aidlc')), state);
-      if (pids.length === 2) return await check(pids);
     }
-    assert.fail(`the ${mode} stub did not note both pids within 25000 ms: the start failed, not the timeout`);
-  } finally { // a child that was not noted ends too, also when the removal of the directory comes first
-    for (const root of roots) rmSync(path.join(root, 'agree-stub.cjs'));
-    await aliveAfterWait(roots.flatMap(notedPids));
+    assert.equal(pids.length, 2, `the ${mode} stub did not note both pids within 25000 ms: the start failed, not the timeout`);
+    if (mode === 'hang') assert.deepEqual(await deadBy(pids, until), [true, true], 'the stub and its child were not both seen dead within 5 s of the refusal');
+  } catch (error) { errors.push(error); }
+  for (const root of roots) { // a child that was not noted ends too; a failed removal does not keep the other files
+    try { rmSync(path.join(root, 'agree-stub.cjs'), { force: true, maxRetries: 3 }); } catch (error) { errors.push(error); }
   }
+  await deadBy(roots.flatMap(notedPids), performance.now() + 5000);
+  if (errors.length > 0) throw errors.length === 1 ? errors[0] : new AggregateError(errors, errors.join('\n'));
 }
-test('timeout', () => timesOut('hang', async (pids) => assert.deepEqual(await aliveAfterWait(pids), [false, false])));
+test('timeout', () => timesOut('hang'));
 const VERDICT_A = { item: 'T1-A', generation: 1, verdict: 'agree', reason: 'disjoint', by: 'S1', at: AT };
 const VERDICT_B = { item: 'T1-B', generation: 1, verdict: 'disagree', reason: 'same design', by: 'S1', at: AT };
 for (const [item, status, stored] of [['T1-A', 0, VERDICT_A], ['T1-B', 2, VERDICT_B]] as const) {
