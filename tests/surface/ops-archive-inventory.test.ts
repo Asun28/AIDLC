@@ -104,12 +104,12 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 4: each link of README.md and docs/ into 
 test('T0-INVENTORY-HEADINGS acceptance 1: both checks refuse a row whose heading is only in a code block or at another level, and a passage outside the section of its first heading is refused [R1] [R2] [R3] [R4]', async () => {
   // Imported here, because the copy of this file that the child runs has no tests/infra.
   const { tmpDir } = await import('../infra/helpers.ts');
-  const dir = tmpDir('aidlc-inventory-'), file = 'tests/surface/ops-archive-inventory.test.ts';
-  const env = { ...process.env };
-  delete env['NODE_TEST_CONTEXT'];
+  const dir = tmpDir('aidlc-inventory-'), file = 'tests/surface/ops-archive-inventory.test.ts', { NODE_TEST_CONTEXT: _, ...env } = process.env;
   for (const d of ['tests/surface', 'docs/archive']) mkdirSync(path.join(dir, d), { recursive: true });
-  for (const f of ['package.json', file, ...archived.map((a) => `docs/archive/${a}`)]) writeFileSync(path.join(dir, f), read(f));
-  writeFileSync(path.join(dir, 'docs/archive/operations-inventory.md'), inventory.replace(/^\| Demo \| .*\n/gm, '').replace('\n\nNo candidate:', '\n| Demo | "ZXQ text" | keep | E. | none |\n\nNo candidate:'));
+  for (const f of ['package.json', file]) writeFileSync(path.join(dir, f), read(f));
+  // The copy holds only the rows its guide is written for, so no text of the real guide or of another row can change a result.
+  const demoRows = [...GAPS.map((g) => ['Hooks', g]), ['Demo', 'ZXQ text']].map(([section, passage]) => `| ${section} | "${passage}" | keep | E. | none |\n`).join('');
+  writeFileSync(path.join(dir, 'docs/archive/operations-inventory.md'), inventory.replace(/^\| (?!Section \|).*\n/gm, '').replace('\nNo candidate:', () => `${demoRows}\nNo candidate:`));
   const fenced = '```\n### Demo\nZXQ text\n```\n';
   const guides = [
     ['### Demo\nZXQ text\n', 0, ''],
@@ -121,7 +121,7 @@ test('T0-INVENTORY-HEADINGS acceptance 1: both checks refuse a row whose heading
     ['### Demo\n### Demo\nZXQ text\n', 1, 'Demo does not hold "ZXQ text"'],
   ] as const;
   for (const [text, fails, refusal] of guides) {
-    writeFileSync(path.join(dir, 'docs/OPERATIONS.md'), `${guide.filter((l) => !/^#+ Demo *$/.test(l)).join('\n')}\n${text}`);
+    writeFileSync(path.join(dir, 'docs/OPERATIONS.md'), `## Hooks\n${GAPS.join('\n')}\n${text}`);
     const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', '^acceptance 2: |VERIFY acceptance 1: ', file], { cwd: dir, env, encoding: 'utf8', timeout: 60_000 });
     assert.deepEqual([r.stdout.match(/^# (?:tests|fail) \d+$/gm), r.stdout.includes(refusal)], [['# tests 2', `# fail ${fails}`], true], `${text}${r.stdout}`);
   }

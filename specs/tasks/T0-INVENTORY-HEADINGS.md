@@ -84,14 +84,14 @@ Item 3 and the guard sweep. "New" is `T0-INVENTORY-HEADINGS acceptance 1`.
 | last of two headings with one name used | New |
 | section ended by a level one heading | New |
 | section ended by its first subsection | New, `acceptance 2` |
-| heading that starts inside a line (`^` removed) | New, `acceptance 2`, `acceptance 3` |
+| heading that starts inside a line (`^` removed) | `acceptance 2`, `acceptance 3` |
 | heading with no text (`.*` for `.+`) | New |
 | heading of seven `#` (`{1,7}`) | none: the limit of six is unchanged from the earlier parse of `headings`, and the guide has no such line |
 
-Repairs after R3 decisions 1 and 2, all findings accepted. The results above are from the repaired test.
+Repairs after R3 decisions 1 to 3, all findings accepted. The results above are from the repaired test.
 
 | Finding | Repair | Check |
 |---|---|---|
 | A linked inventory file could be written through | the test writes each file of the copy as a new file; `cpSync` is gone | by reading: Windows refused to create a symbolic link here, so the case was not run |
-| A `### Demo` in the guide breaks the test | the copy leaves out the `Demo` headings of the guide and, after decision 2, the `Demo` rows of the inventory | with a `### Demo` section and its `keep` rows, or its `moved` row, in the real files, all ten tests pass; before decision 2 the `keep` rows made acceptance 1 fail |
+| A `### Demo` in the real guide, its rows, or a row that quotes one, breaks the test (decisions 1 to 3) | the copy uses no text of the real guide: its guide is written in the test, and its inventory keeps the real lines around the rows but holds only the two `Hooks` rows that `T0-OPS-ARCHIVE-VERIFY acceptance 1` needs and the row `Demo` | all ten tests pass with each of these in the real files: `### Demo` with `keep` rows, with a `moved` row, with `# Other`, and a `Hooks` row that quotes `### Demo` in a code block or as a heading; the last two failed before decision 3 |
 | A second level one heading in the guide fails the test | the test asserts that `headings` holds the title | with `# Other` in the guide, all ten tests pass |
