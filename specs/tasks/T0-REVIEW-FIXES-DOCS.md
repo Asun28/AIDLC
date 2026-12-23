@@ -1,6 +1,6 @@
 ---
 id: T0-REVIEW-FIXES-DOCS
-title: "The guides record six changes of merged cards: the detail of a `disjoint` refusal, `SHORT_WRITE`, the removal of an incomplete journal event, the `dry-run` review gate, and a hook entry or CLI module with no callable `main` (issues 1494, 1497, 1498, 1500, 1358 and 1360)"
+title: "The guides record ten changes of merged cards: the detail of a `disjoint` refusal, `SHORT_WRITE`, the removal of an incomplete journal event, the `dry-run` review gate, the number in place of names in `aidlc cards impact`, a hook entry or CLI module with no callable `main`, the pull request text of a ruled commit, and command forms that each shell passes whole (issues 1494, 1497, 1498, 1500, 1503, 1358, 1360, 1513, 1514 and 1515)"
 status: todo
 branch: T0-REVIEW-FIXES-DOCS
 worktree: D:\wt\AIDLC\T0-REVIEW-FIXES-DOCS
@@ -8,8 +8,9 @@ allow_paths:
   - docs/ARCHITECTURE.md
   - docs/OPERATIONS.md
   - docs/archive/operations-inventory.md
+  - README.md
   - specs/tasks/T0-REVIEW-FIXES-DOCS.md
-dod_command: npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tests/infra/build-atomic.test.ts tests/surface/hook-load-fail-closed.test.ts tests/surface/budget-doc.test.ts tests/surface/coordinator-effort.test.ts tests/surface/doc-claims.test.ts tests/surface/edge-scope.test.ts tests/surface/lane-fresh-agent.test.ts tests/surface/loop-evidence-docs.test.ts tests/surface/r2-pass-notes.test.ts tests/surface/scope-stop-guidance.test.ts tests/surface/second-pass-history.test.ts tests/surface/unattended.test.ts
+dod_command: npm run typecheck && node --test tests/surface/ops-archive-inventory.test.ts tests/infra/build-atomic.test.ts tests/surface/hook-load-fail-closed.test.ts tests/surface/budget-doc.test.ts tests/surface/coordinator-effort.test.ts tests/surface/doc-claims.test.ts tests/surface/edge-scope.test.ts tests/surface/lane-fresh-agent.test.ts tests/surface/loop-evidence-docs.test.ts tests/surface/r2-pass-notes.test.ts tests/surface/scope-stop-guidance.test.ts tests/surface/second-pass-history.test.ts tests/surface/unattended.test.ts tests/surface/readme.test.ts tests/surface/command-lines.test.ts tests/scenarios/t0-flow.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
@@ -25,17 +26,22 @@ requirements:
   - R10. `docs/OPERATIONS.md` shall state, at the `shipPath` key and in the `capability` row, that a remote card with no verified merge on the `dry-run` path stops when `gateRequired` is true and `formalReview.command` is empty.
   - R11. The `capability` row of `docs/OPERATIONS.md` shall state that a card run keeps its stored stop after the correction, and that `aidlc goal cancel` and a new goal take the card on.
   - R12. The `DryRunShipPath` item of `docs/ARCHITECTURE.md` shall state the same condition and that `assess` gives the capability blocker.
+  - R13. The Pull request text paragraph of `docs/OPERATIONS.md` shall state (a) the last line of a commit whose review block a ruling lifted, (b) that HEAD is the ruled candidate, and (c) that a reused pull request has three known `Card:` lines. The `GitHubShipPath` item of `docs/ARCHITECTURE.md` shall state (a).
+  - R14. The After VERIFY_ARC paragraph of `docs/OPERATIONS.md` shall state (a) `--evidence` and why an unchanged command is refused, (b) the separators of `--cards`, and (c) the shells that need both.
+  - R15. The `arc-verified` examples of `docs/OPERATIONS.md` and `README.md` shall use `--evidence`.
+  - R16. The `goal amend` and `goal resume` texts of `docs/OPERATIONS.md` shall show `--replace <old id>=<new id>`; the second shall state (a) once for each pair, (b) that a JSON map is read, and (c) that a nonempty map received without double quotes is refused.
+  - R17. `docs/OPERATIONS.md` shall state the limit of 30 test files for one path of `aidlc cards impact`, the key `omitted` and what the entry keeps, the text line, what `--all` names, and that CI runs every `*.test.ts` file.
 acceptance:
-  - 1. Reviewer-verified against the diff: the texts of R1 to R5 and R10 to R12, each of them true for the merged code of its card. The sentence that an append error is rethrown names the exception of a failed cleanup. [R1] [R2] [R3] [R4] [R5] [R10] [R11] [R12]
+  - 1. Reviewer-verified against the diff: the texts of R1 to R5 and R10 to R17, each of them true for the merged code of its card. The sentence that an append error is rethrown names the exception of a failed cleanup. [R1] [R2] [R3] [R4] [R5] [R10] [R11] [R12] [R13] [R14] [R15] [R16] [R17]
   - 2. Reviewer-verified against the diff: the Hooks load-failure sentences state R6 (a) to (c), R8 (a) to (c) and R9 (a) and (b). The handler sentence says the handler is imported only after the import or the `main` check failed, so an install whose modules load and whose entry exports callable `main` runs as before. The sentence on any other event keeps its exit 1 for a load failure. [R6] [R8] [R9]
   - 3. Reviewer-verified against the diff: in the gap (b) row the Evidence cell replaces its sentence on `bin/aidlc-hook.js` with text that states R7 (a) to (c). The quoted passage, the disposition `keep`, the other Evidence sentences and the pin cell stay. [R7]
   - 4. Attempt evidence holds the output of `probe-all.mjs` on the lane's base: it probes every discovered module, shows no timeout or spawn failure for either event, and shows only PreToolUse exits 0 or 2. [R7]
-  - 5. Attempt evidence: `node _local/orch-2026-12-19/issue-1360/docs-hits.mjs <worktree> origin/main`, run before the change is committed, exits 0. It counts the same hits of the inventory search regex in the guide before and after the change. [R1] [R3] [R4] [R6] [R8] [R9] [R10] [R11]
-  - 6. The test files of the DoD pass with no line changed. The build paragraph that `build-atomic.test.ts` pins stays whole. [R1] [R3] [R4] [R6] [R7] [R8] [R9] [R10] [R11] [dod arm 2]
-  - 7. Reviewer-verified against the diff: no other line of the three files changes, and no file outside `allow_paths` changes. [R1] [R2] [R3] [R4] [R5] [R6] [R7] [R8] [R9] [R10] [R11] [R12]
+  - 5. Attempt evidence: `node _local/orch-2026-12-19/issue-1360/docs-hits.mjs <worktree> origin/main`, run before the change is committed, exits 0. It counts the same hits of the inventory search regex in the guide before and after the change. [R1] [R3] [R4] [R6] [R8] [R9] [R10] [R11] [R13] [R14] [R15] [R16] [R17]
+  - 6. The test files of the DoD pass with no line changed. The build paragraph that `build-atomic.test.ts` pins stays whole. [R1] [R3] [R4] [R6] [R7] [R8] [R9] [R10] [R11] [R13] [R14] [R15] [R16] [R17] [dod arm 2]
+  - 7. Reviewer-verified against the diff: no other line of the four files changes, and no file outside `allow_paths` changes. [R1] [R2] [R3] [R4] [R5] [R6] [R7] [R8] [R9] [R10] [R11] [R12] [R13] [R14] [R15] [R16] [R17]
   - 8. The typecheck is clean, `check:tree` included. [dod arm 1]
-depends_on: [T0-ORCH-CLAIM-CONFLICT, T0-STORE-SHORT-WRITE, T0-JOURNAL-SHORT-APPEND, T0-DRY-RUN-REVIEW-GATE, T0-OPS-ARCHIVE-VERIFY, T0-HOOK-MAIN-FAIL-CLOSED, T0-CLI-HOOK-MAIN-FAIL-CLOSED]
-budget: 32
+depends_on: [T0-IMPACT-COUNT-WIDE, T0-ORCH-CLAIM-CONFLICT, T0-STORE-SHORT-WRITE, T0-JOURNAL-SHORT-APPEND, T0-DRY-RUN-REVIEW-GATE, T0-OPS-ARCHIVE-VERIFY, T0-HOOK-MAIN-FAIL-CLOSED, T0-CLI-HOOK-MAIN-FAIL-CLOSED, T0-PR-TEXT-RULED-PASS, T0-SHELL-SAFE-COMMANDS, T0-REPLACE-PAIR-FORM]
+budget: 52
 tdd: false
 forbid:
   - network
@@ -44,23 +50,24 @@ forbid:
 non_goals:
   - "moving the gap (b) passage to the archive: the build paragraph is pinned whole, and the decision of issue 1358 keeps its disposition"
   - "a changelog fragment: each code card of `depends_on` records its behaviour change"
-  - "other text of the three files"
-hygiene: "tdd false: text only. Prototype: 20 changed lines outside the card file (docs/ARCHITECTURE.md 6, docs/OPERATIONS.md 12, inventory 2). Budget 32 leaves one more rewrite of each of the six changed paragraphs and rows that hold more than one part."
-doc_sync: "This card is the doc sync of the code cards of `depends_on` for the two guides and the inventory."
+  - "the `tool` row of `docs/OPERATIONS.md`, which T0-REPLACE-PAIR-FORM changes with the test that pins it"
+  - "other text of the four files"
+hygiene: "tdd false: text only. Prototype: 36 changed lines outside the card file (docs/ARCHITECTURE.md 8, docs/OPERATIONS.md 24, inventory 2, README.md 2). Budget 52 leaves one more rewrite of each of the seven changed paragraphs and rows that hold more than one part."
+doc_sync: "This card is the doc sync of the code cards of `depends_on` for the two guides, the inventory and the README."
 ---
 
 # T0-REVIEW-FIXES-DOCS
 
-Issues: 1358 and 1360 close with this card, whose code cards are merged. The code cards T0-ORCH-CLAIM-CONFLICT, T0-STORE-SHORT-WRITE, T0-JOURNAL-SHORT-APPEND and T0-DRY-RUN-REVIEW-GATE close 1494, 1497, 1498 and 1500.
+Issues: 1358 and 1360 close with this card, whose code cards are merged. The code cards T0-ORCH-CLAIM-CONFLICT, T0-STORE-SHORT-WRITE, T0-JOURNAL-SHORT-APPEND and T0-DRY-RUN-REVIEW-GATE close 1494, 1497, 1498 and 1500. T0-PR-TEXT-RULED-PASS, T0-SHELL-SAFE-COMMANDS and T0-REPLACE-PAIR-FORM close 1513, 1514 and 1515. T0-IMPACT-COUNT-WIDE closes 1503.
 
 ## Deliverable
-The two guides and the archive inventory describe the merged behaviour.
+The two guides, the archive inventory and the README describe the merged behaviour.
 
 ## Why one card
-Each code card had its guide text in its own contract. Every one of them then held `docs/OPERATIONS.md`, so none could run beside another card that changes that file. R1 to R5 and R10 to R12 moved here with their meaning unchanged; in R2 the function has its place in `path-match.ts`. R6 to R9 are the requirements of T0-HOOK-MAIN-FAIL-CLOSED-DOCS (issue 1358) and T0-CLI-HOOK-MAIN-FAIL-CLOSED-DOCS (issue 1360), word for word. Those two cards name this one in `superseded_by`.
+Each code card had its guide text in its own contract. Every one of them then held `docs/OPERATIONS.md`, so none could run beside another card that changes that file. R1 to R5 and R10 to R12 moved here with their meaning unchanged; in R2 the function has its place in `path-match.ts`. R6 to R9 are the requirements of T0-HOOK-MAIN-FAIL-CLOSED-DOCS (issue 1358) and T0-CLI-HOOK-MAIN-FAIL-CLOSED-DOCS (issue 1360), word for word. Those two cards name this one in `superseded_by`. R13 to R17 are the guide text of the last four code cards.
 
 ## Text
-The prototype adds or changes these sentences. A lane may word R1 to R5 and R10 to R12 in another way when the merged code differs.
+The prototype adds or changes these sentences. A lane may word R1 to R5 and R10 to R17 in another way when the merged code differs.
 
 R1, in the Claims paragraph of `docs/OPERATIONS.md`, after its first sentence:
 
@@ -133,6 +140,43 @@ R12, at the end of the `DryRunShipPath` item of `docs/ARCHITECTURE.md`:
 
 ```text
 With `gateRequired: true` and an empty `formalReview.command`, `assess` (`src/loop/card-assess.ts`) gives a remote run on that path a capability blocker until its merge is verified (card T0-DRY-RUN-REVIEW-GATE).
+```
+
+R13, in the Pull request text paragraph of `docs/OPERATIONS.md`, before `and` and the `no pass recorded` line; its reuse sentence says three `Card:` lines, not two, and its sentence on the card path says "In all four lines", not "In the three lines":
+
+```text
+`Card: <cardsDir>/<card>.md. Formal review: block, lifted by the owner's ruling.` when, besides, HEAD is the candidate whose review block a ruling lifted (`blockLifted` of the ship request, card T0-PR-TEXT-RULED-PASS),
+```
+
+R13, in the `GitHubShipPath` item of `docs/ARCHITECTURE.md`, after the `Formal review: pass.` line:
+
+```text
+`Card: <p>. Formal review: block, lifted by the owner's ruling.` (a ruling lifted the review block of that commit, card T0-PR-TEXT-RULED-PASS)
+```
+
+R14, in place of the sentence "The `arc-verified` command holds empty evidence, so an unchanged copy is refused.":
+
+```text
+The `arc-verified` command ends with `--evidence ""`, so an unchanged copy is refused. `--evidence "<text>"` sets `data.evidence` and holds no inner double quotes, which Windows PowerShell 5.1 and npm's `aidlc.cmd` remove (card T0-SHELL-SAFE-COMMANDS). The one `--cards` argument takes ids separated by commas or white space, because PowerShell passes `A,B` through npm's `aidlc.ps1` as `A B`.
+```
+
+R15, the T0 example of `docs/OPERATIONS.md` and the first run of `README.md`:
+
+```text
+aidlc report --result arc-verified --evidence "regression test green on integrated SHA"
+aidlc report --result arc-verified --evidence "node --test tests/claims.test.mjs: exit 0, 2 pass, 0 fail"
+```
+
+R16, the `goal amend` text shows `[--replace T2-OLD=T2-NEW]` and the `goal resume` text `[--replace <old id>=<new id>]`; the second gets, at the start of its parenthesis:
+
+```text
+`--replace` is given once for each pair, or once as a JSON map; a nonempty map received without double quotes is refused, card T0-REPLACE-PAIR-FORM;
+```
+
+R17, a paragraph of its own in `docs/OPERATIONS.md`, after the paragraph that opens `Card impact (card T0-CARDS-IMPACT-CLI)`:
+
+```text
+Widely read paths (card T0-IMPACT-COUNT-WIDE). When more than 30 test files refer to a path or hold it as text, `aidlc cards impact <id>` gives their number in place of their names. In the JSON the entry keeps `path`, `kind` and `cards`, its `references` and `mentions` are empty, and `omitted` holds the number. The text form gives the line `test files <n>: more than 30, so not named; --all names them`. With `--all` the report names each file that it counted. CI runs every `*.test.ts` file under `tests/`, named or not.
 ```
 
 The text adds no hit of the inventory search regex: no "earlier", "now" or "(issue <n>)" in the guide.
