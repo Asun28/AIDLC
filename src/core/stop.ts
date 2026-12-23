@@ -15,7 +15,7 @@ const GLOBAL_REASONS: ReadonlySet<StopReason> = new Set<StopReason>(['auth', 'au
  * candidate only when one was built (`candidate`, default true; a stop at PREPARE has none, issue 111).
  */
 export function toolStopNextAction(goalId: string, cardId: string, cause: string, candidate = true): string {
-  return `${cause}; this stop is final for card ${cardId}: fix the cause, register a replacement card${candidate ? ' that carries the candidate' : ''}, then run \`aidlc goal resume ${goalId} --reason "..." --replace '{"${cardId}":"<replacement>"}'\``;
+  return `${cause}; this stop is final for card ${cardId}: fix the cause, register a replacement card${candidate ? ' that carries the candidate' : ''}, then run \`aidlc goal resume ${goalId} --reason "..." --replace ${cardId}=<replacement>\``;
 }
 
 export function makeStop(

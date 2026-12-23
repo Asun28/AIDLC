@@ -1,0 +1,1 @@
+- T0-REPLACE-PAIR-FORM: `aidlc goal resume` and `aidlc goal amend` take `--replace <old id>=<new id>`, once for each pair, and a final `tool` stop prints that form; a JSON map is still read, and a value of neither form or an old id given twice is refused with the option name.
