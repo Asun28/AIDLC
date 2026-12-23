@@ -1,0 +1,1 @@
+- T0-IMPACT-MAX-CHANGED-LINES (issue 1383): `aidlc cards impact <id> --max-changed-lines <n>` reports the committed text lines added and deleted from the base to HEAD, their total and the limit, and exits 1 above the limit.

@@ -1,0 +1,1 @@
+- T0-R3-EXPECTED-ACTUAL-POLICY: Both `REVIEW.md` copies ask a formal (R3) block reason to state why it violates as labelled `expected` and `actual` clauses; the R2 reason format is unchanged, and `reviewPolicyVersion` is `REVIEW.md@11`.

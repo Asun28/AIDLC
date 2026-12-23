@@ -1,0 +1,1 @@
+- T0-LOCAL-NO-PR-SUMMARY (issue 1375): a card run stored in local mode gets no PR summary instruction in its build and formal repair narrations, and keeps the acceptance table instruction.

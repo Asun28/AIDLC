@@ -1,7 +1,7 @@
 # Pull request text
 
 Every pull request has the nine sections below, in this order. The loop takes them from the
-`## PR summary` section of the card file. A person who opens a pull request by hand gets the same
+`--pr-summary` text of the successful attempt where the build directive asks for it, else from the `## PR summary` section of the card file. A person who opens a pull request by hand gets the same
 headings from `.github/pull_request_template.md`. `REVIEW.md` is the reviewer's policy. This file
 is the author's.
 

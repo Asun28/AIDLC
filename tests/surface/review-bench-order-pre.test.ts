@@ -91,6 +91,8 @@ async function runBench(fx: Fixture, stage: 'pre' | 'formal', extra: Record<stri
 const ANALYSIS_FIRST_CONTRACT =
   '{"reasons":["[spec|standards] [P0|P1|P2] <dimension> @ <file:line>: <why> -> <fix>"],"axes":{"spec":{"verdict":"pass|block","reasons":[]},"standards":{"verdict":"pass|block","reasons":[]}},"verdict":"pass|block"}';
 const REASONS_FIRST = 'Write the reasons before the verdict.';
+/** A contract line as R3 states it: the `<why>` of R2 as labelled expected and actual clauses. */
+const formal = (contract: string) => contract.replace(': <why> -> <fix>', ': expected <behavior>, actual <behavior> -> <fix>');
 const MAIN_SCHEMA_TEXT = JSON.stringify(VERDICT_SCHEMA, null, 2) + '\n';
 const schemaArg = (c: Call) => c.args[c.args.indexOf('--schema') + 1]!;
 const optionsOf = (r: unknown) => (r as { options?: unknown }).options;
@@ -107,7 +109,7 @@ test('T1-BENCH-ORDER-PRE acceptance 1: analysis-first writes the schema and cont
     const plainSchema = schemaArg(plain.calls[0]!);
     assert.equal(path.basename(plainSchema), 'verdict.schema.json');
     assert.equal(readFileSync(plainSchema, 'utf8'), MAIN_SCHEMA_TEXT);
-    assert.ok(plain.calls[0]!.input.split('\n').includes(VERDICT_CONTRACT));
+    assert.ok(plain.calls[0]!.input.split('\n').includes(formal(VERDICT_CONTRACT)));
     assert.ok(!plain.calls[0]!.input.includes(REASONS_FIRST));
     assert.equal(first.calls[0]!.input, plain.calls[0]!.input, '--order verdict-first prompts as a run without --order');
     assert.equal(schemaArg(first.calls[0]!), plainSchema);
@@ -126,7 +128,7 @@ test('T1-BENCH-ORDER-PRE acceptance 1: analysis-first writes the schema and cont
     assert.deepEqual(asSet(parsed), asSet(VERDICT_SCHEMA) as unknown, 'the reordered schema accepts the same documents');
     assert.equal(readFileSync(plainSchema, 'utf8'), MAIN_SCHEMA_TEXT, 'the default schema file keeps its bytes');
     // The contract line moves the verdict last and is followed by the added sentence; the rest of the prompt is unchanged.
-    assert.equal(analysis.calls[0]!.input, plain.calls[0]!.input.replace(`\n${VERDICT_CONTRACT}\n`, `\n${ANALYSIS_FIRST_CONTRACT}\n${REASONS_FIRST}\n`));
+    assert.equal(analysis.calls[0]!.input, plain.calls[0]!.input.replace(`\n${formal(VERDICT_CONTRACT)}\n`, `\n${formal(ANALYSIS_FIRST_CONTRACT)}\n${REASONS_FIRST}\n`));
     assert.notEqual(analysis.calls[0]!.input, plain.calls[0]!.input);
     assert.equal(analysis.report.cases[0]!.outcome, 'hit');
 

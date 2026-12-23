@@ -10,6 +10,8 @@ import { type CardRun, cardOwedEvent, type Card, type Goal, type OwedEvent } fro
 import { baselineEffort, implementerLadder } from '../core/roles.ts';
 import { resourceKeys } from '../coordination/lease.ts';
 import { OPEN_OPERATION_STATUSES } from '../coordination/reconcile.ts';
+import { lineKinds } from '../artifacts/run-records.ts';
+import { prSummaryBody } from '../delivery/github-ship.ts';
 import { mutantsMarkerPath } from '../review/mutants.ts';
 import { currentActor } from '../state/journal.ts';
 import { type AttemptArtifactId, writeAttemptArtifact } from '../state/attempt-artifacts.ts';
@@ -30,8 +32,10 @@ export function clearsPendingRepair(pending: CardRun['pendingRepair'], input: { 
 }
 
 /** Record an attempt outcome and, on success, the DoD/RED receipts. */
-export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: CardRun, input: { outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCountedReason?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string; checksGained?: string[]; checksLost?: string[]; artifacts?: Partial<Record<AttemptArtifactId['role'], string>> }): CardRun {
+export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: CardRun, input: { outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCountedReason?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string; checksGained?: string[]; checksLost?: string[]; artifacts?: Partial<Record<AttemptArtifactId['role'], string>>; prSummary?: string }): CardRun {
   const now = deps.clock();
+  // The `--evidence "review:<proof>"` of a success is its review proof: a file, never inline evidence.
+  if (input.outcome === 'success' && input.evidence?.startsWith('review:')) input = { ...input, evidence: undefined, artifacts: { ...input.artifacts, 'review-proof': input.evidence.slice(7) } };
   // The stored run, as everywhere: a caller's snapshot never writes its generation, a stop or older evidence back. This
   // writer applies no fence (see docs/OPERATIONS.md, Sessions): what it records lands on the stored run as it is.
   run = deps.store.getCardRun(goal.id, card.id) ?? run;
@@ -55,6 +59,10 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
   if (gate) throw new Error(gate);
   // A success that lost checks contradicts itself: lost checks are a failed check, recorded as one.
   if (input.outcome === 'success' && input.checksLost?.length) throw new Error(`a successful attempt cannot report lost checks (${input.checksLost.join(', ')}); record the attempt as fail with the cause`);
+  // The PR summary is the public text of a success, checked whole as the ship checks a card's section, which a level 1 or 2 heading would end.
+  const summary = input.prSummary, unfit = summary === undefined ? undefined : input.outcome !== 'success' ? `the outcome is ${input.outcome}` : summary.split(/\r?\n/).map(lineKinds()).includes('heading') ? 'a level 1 or 2 heading outside a fence' : prSummaryBody(summary, card.id, false).reason;
+  if (unfit) throw new Error(`--pr-summary refused: ${unfit}; nothing was recorded`);
+  if (summary !== undefined) input = { ...input, artifacts: { ...input.artifacts, 'pr-summary': summary } };
   // A success on a tdd card binds the candidate and ends the episode; without a RED receipt the card could never ship, so
   // it is refused before anything is recorded and the caller records it again with the receipt. The receipt checked is the
   // one the save below records, and a blank one is none (card T0-RED-RECEIPT-NONBLANK).
@@ -120,6 +128,8 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
     // Each review gate finds its decisions by the candidate digest, so with a gate configured a success that binds no
     // candidate could never ship (card T0-SUCCESS-NO-CANDIDATE, issue 968): it is refused before the attempt is recorded.
     if (!candidate && (deps.config.preReview.command.length > 0 || deps.config.formalReview.command.length > 0)) throw new Error(`a successful attempt on card ${card.id} binds no candidate: the worktree ${run.worktree ?? '(none recorded)'} gave none and the run holds none, so no review decision could be found for it; no attempt was recorded. Record it again with --candidate-sha <sha> of the committed candidate, or from a worktree whose candidate the loop can read`);
+    // The PR summary binds only a commit the probe of this call read, clean since a dirty one is refused above, the commit its loop DoD record names.
+    if (summary !== undefined && !probed) throw new Error(`--pr-summary refused: no probe of this call read a clean commit in the worktree ${run.worktree ?? '(none recorded)'}; nothing was recorded`);
     // The DoD receipt is the session's own statement and has no default (card T0-DOD-RECEIPT-REQUIRED): after every refusal above, before the save.
     if (typeof input.dodReceipt !== 'string' || input.dodReceipt.trim() === '') throw new Error(`a successful attempt on card ${card.id} needs a DoD receipt: the attempt carries none or a blank one, and nothing was recorded; record it again with --dod-receipt "<command: exit code and counts>"`);
     // Every refusal has passed: the loop runs the DoD once and records what it gave on the attempt; the record rides on
@@ -141,6 +151,7 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
   // The files of a success that stands are written before the one save, keyed by its ATTEMPT_FINISHED, which keeps its key and place and names them (issue 1393).
   const finished = owed[finishedEvent]!, written = outcome === 'success' ? Object.entries(input.artifacts ?? {}).flatMap(([role, text]) => text === undefined ? [] : [[role, writeAttemptArtifact(deps.paths.evidence, { goalId: goal.id, cardId: card.id, attempt: finished.key, role: role as AttemptArtifactId['role'] }, text, candidate?.digest ?? '', now)] as const]) : [];
   if (written.length) owed[finishedEvent] = cardOwedEvent(finished.key, 'ATTEMPT_FINISHED', goal.generation, { ...finished.data, attempt: finished.key, n: finishedN, candidateSha: candidate?.sha, candidateDigest: candidate?.digest, artifacts: Object.fromEntries(written) });
+  if (written.length) episode = { ...episode, attempts: episode.attempts.map((a) => (a.n === finishedN ? { ...a, artifactKey: finished.key } : a)) };
   // A failed check, or lost checks, leave no DoD evidence: neither the active receipt nor the one a block retained.
   const checksHold = input.outcome === 'not-counted' && !input.checksLost?.length;
   // The finished attempt and its owed events land in one write; the events are appended after it (card T0-JOURNAL-FAULT-EVENTS).

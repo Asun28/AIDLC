@@ -1,7 +1,7 @@
 ---
 id: T0-R3-EXPECTED-ACTUAL
 title: "The formal (R3) review prompt asks each block reason to state the expected and the actual behaviour as labelled clauses before the fix (issue 1390, card 1 of 2)"
-status: todo
+status: merged
 branch: T0-R3-EXPECTED-ACTUAL
 worktree: D:\wt\AIDLC\T0-R3-EXPECTED-ACTUAL
 allow_paths:

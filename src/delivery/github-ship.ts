@@ -14,7 +14,7 @@
  * that timed out or ended without an exit code ends the ship with `[SHIP-EFFECT-UNKNOWN]` (card T0-SHIP-TIMEOUT).
  * With `github.secretScan` set, a remote-mode ship runs that scan on `<base>..<head>` after the base sync and before the push, and pushes only on exit 0 (card T1-SHIP-SCAN).
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
 import { GitProbe } from '../probes/git.ts';
@@ -437,7 +437,7 @@ export class GitHubShipPath implements ShipPath {
         cardText = undefined;
       }
       step = 'gh pr create';
-      const args = ['pr', 'create', '--draft', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', prTitle(cardText, req.cardId), '--body', prBody(cardText, req.cardId, false, this.options.cardsDir).body];
+      const args = ['pr', 'create', '--draft', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', prTitle(cardText, req.cardId), '--body', this.finalBody(req, wt, head, cardText, false, 'draft').body];
       const create = this.runner('gh', args, { cwd: wt, timeoutMs: GH_MS, killTree: true });
       const prNumber = Number(create.stdout.match(/\/pull\/(\d+)/)?.[1]);
       const createFailed = failed('gh pr create --draft', create, GH_MS) ?? (prNumber ? undefined : `gh pr create --draft printed no pull request number: ${create.stdout.trim()}`);
@@ -629,8 +629,8 @@ export class GitHubShipPath implements ShipPath {
       cardText = undefined;
     }
     const reviewed = v.verdict?.verdict === 'pass' && (v.verdict.sha === undefined || v.verdict.sha === head) && (v.verdict.run_status ?? 'success') === 'success';
-    const text = prBody(cardText, req.cardId, reviewed, this.options.cardsDir);
-    const which = text.reason === undefined ? 'the PR summary of the card' : `the fixed line (${text.reason})`;
+    const text = resumePr === undefined ? this.finalBody(req, wt, head, cardText, reviewed, 'final') : { body: '', which: '' }; // a CI resume sends no text
+    const which = text.which;
     if (!prNumber) {
       const create = this.runner('gh', ['pr', 'create', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', prTitle(cardText, req.cardId), '--body', text.body], { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
       const unknownCreate = effectUnknown(`gh pr create --base ${base} --head ${req.cardId}`, create, GH_MS);
@@ -741,6 +741,20 @@ export class GitHubShipPath implements ShipPath {
     this.writeToken(req.cardId, formatMergeToken({ tip: head, mergedPr: prNumber, utc: new Date().toISOString() }));
     log.push('[SAGA-DONE]');
     return { ...classifyShipOutput(this.receipt(log, 0, started)), prNumber };
+  }
+
+  /** The PR text and its source: an accepted request summary of `head`, as the bytes read back from its file in `.review/`, else `prBody` of the card. */
+  private finalBody(req: ShipRequest, wt: string, head: string, cardText: string | undefined, reviewed: boolean, stage: 'draft' | 'final'): { body: string; which: string } {
+    const own = req.prSummary?.sha === head ? prSummaryBody(req.prSummary.text, `${this.options.cardsDir ?? DEFAULT_CARDS_DIR}/${req.cardId}.md`, reviewed) : undefined;
+    const card = prBody(cardText, req.cardId, reviewed, this.options.cardsDir);
+    if (!own || own.reason !== undefined) return { body: card.body, which: card.reason === undefined ? 'the PR summary of the card' : `the fixed line (${card.reason})` };
+    const dir = path.join(wt, '.review'), file = path.join(dir, `pr-body-${stage}-${head}.md`);
+    // No link takes the write outside `.review/`: a linked directory is refused, and an entry at the file is removed, not followed.
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${dir} is a link; the pull request text is not written`);
+    mkdirSync(dir, { recursive: true });
+    rmSync(file, { force: true });
+    writeFileSync(file, own.body, 'utf8');
+    return { body: readFileSync(file, 'utf8'), which: 'the PR summary of the attempt' };
   }
 
   /**

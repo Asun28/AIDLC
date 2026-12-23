@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-ATTEMPT-EVIDENCE
 title: "`review pre` and `review r3` quote the review proof bound to the candidate under `## Attempt proof`, and a missing or changed proof file refuses the review before the reviewer runs (issue 1376, card 2 of 2)"
-status: todo
+status: merged
 branch: T0-REVIEW-ATTEMPT-EVIDENCE
 worktree: D:\wt\AIDLC\T0-REVIEW-ATTEMPT-EVIDENCE
 allow_paths:

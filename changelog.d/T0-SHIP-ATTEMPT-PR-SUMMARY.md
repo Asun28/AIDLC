@@ -1,0 +1,1 @@
+- T0-SHIP-ATTEMPT-PR-SUMMARY (issue 1379): `aidlc review r3` and the ship pass the PR summary of the latest eligible attempt to the ship path; a changed or missing summary file stops both before any push.

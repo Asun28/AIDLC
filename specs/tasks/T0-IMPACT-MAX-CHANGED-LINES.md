@@ -1,7 +1,7 @@
 ---
 id: T0-IMPACT-MAX-CHANGED-LINES
 title: "`aidlc cards impact <id> --max-changed-lines <n>` reports the committed text lines from the base to HEAD of the checkout it reads and exits 1 above `<n>` (issue 1383)"
-status: todo
+status: merged
 branch: T0-IMPACT-MAX-CHANGED-LINES
 worktree: D:\wt\AIDLC\T0-IMPACT-MAX-CHANGED-LINES
 allow_paths:

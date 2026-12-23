@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-ATTEMPT-PR-SUMMARY
 title: "`aidlc review r3` and the ship pass the verified `pr-summary` file of the latest eligible attempt to the ship path, with its commit, and a changed file refuses them before any push or intent (issue 1379, part 2 of 2)"
-status: todo
+status: merged
 branch: T0-SHIP-ATTEMPT-PR-SUMMARY
 worktree: D:\wt\AIDLC\T0-SHIP-ATTEMPT-PR-SUMMARY
 allow_paths:

@@ -1,7 +1,7 @@
 ---
 id: T0-R3-EXPECTED-ACTUAL-POLICY
 title: "Both REVIEW.md copies ask a formal (R3) block reason for labelled expected and actual clauses, and reviewPolicyVersion moves to REVIEW.md@11 (issue 1390, card 2 of 2)"
-status: todo
+status: merged
 branch: T0-R3-EXPECTED-ACTUAL-POLICY
 worktree: D:\wt\AIDLC\T0-R3-EXPECTED-ACTUAL-POLICY
 allow_paths:

@@ -1,7 +1,7 @@
 ---
 id: T0-ATTEMPT-PROOF-DIRECTIVE
 title: "Where an R3 command reads the review proof of a probed success and no card item names Attempt evidence, the build narrations ask for `--evidence \"review:<proof>\"` with the attempt in place of the card's table (issue 1377, card 1 of 2)"
-status: todo
+status: merged
 branch: T0-ATTEMPT-PROOF-DIRECTIVE
 worktree: D:\wt\AIDLC\T0-ATTEMPT-PROOF-DIRECTIVE
 allow_paths:

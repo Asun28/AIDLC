@@ -1,7 +1,7 @@
 ---
 id: T0-REMOTE-PR-SUMMARY-E2E
 title: "A remote GitHub run passes a proof table and an attempt summary with each success through one R3 block and its repair: R3 quotes each table, the ship request carries the repaired summary, and closure changes only the card status (issue 1380, card 2 of 2)"
-status: todo
+status: merged
 branch: T0-REMOTE-PR-SUMMARY-E2E
 worktree: D:\wt\AIDLC\T0-REMOTE-PR-SUMMARY-E2E
 allow_paths:

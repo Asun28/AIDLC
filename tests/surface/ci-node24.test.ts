@@ -1,5 +1,5 @@
-// Card T0-CI-NODE-24: the check-node24 job of the ci workflow runs the suite on Node 24 on pushes only and is not a
-// required check; every other job stays on Node 22.
+// Cards T0-CI-NODE-24 and T0-CI-NODE-24-WINDOWS: the check-node24 and check-windows-node24-shard jobs of the ci workflow run
+// the suite on Node 24 on pushes only and are not required checks; every other job stays on Node 22.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -26,6 +26,21 @@ const NODE24_JOB = {
     { run: 'npm ci' },
     { run: 'npm run typecheck' },
     { run: 'npm test' },
+    { run: 'npm run build' },
+  ],
+};
+
+const WINDOWS_NODE24_JOB = {
+  if: "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+  'runs-on': 'windows-latest',
+  'continue-on-error': true,
+  strategy: { 'fail-fast': false, matrix: { shard: [1, 2, 3, 4] } },
+  steps: [
+    { uses: 'actions/checkout@v7' },
+    { uses: 'actions/setup-node@v7', with: { 'node-version': 24, cache: 'npm' } },
+    { run: 'npm ci' },
+    { if: 'matrix.shard == 1', run: 'npm run typecheck' },
+    { run: 'node --test --test-reporter=spec --test-shard=${{ matrix.shard }}/4 "tests/**/*.test.ts"' },
     { run: 'npm run build' },
   ],
 };
@@ -61,7 +76,7 @@ test('T0-CI-NODE-24 acceptance 2: the required checks, engines.node and the Node
   const seen: string[] = [];
   for (const file of files) {
     for (const [id, job] of Object.entries(workflowJobs(file))) {
-      if (file === 'ci.yml' && id === 'check-node24') continue;
+      if (file === 'ci.yml' && ['check-node24', 'check-windows-node24-shard'].includes(id)) continue;
       for (const version of nodeVersions(job)) {
         seen.push(`${file}:${id}`);
         assert.equal(version, '22', `${file} job ${id} sets Node ${version}`);
@@ -69,4 +84,8 @@ test('T0-CI-NODE-24 acceptance 2: the required checks, engines.node and the Node
     }
   }
   assert.ok(seen.includes('ci.yml:check'), 'the check job sets a Node version through its matrix');
+});
+
+test('T0-CI-NODE-24-WINDOWS acceptance 1: ci.yml has the check-windows-node24-shard job of the card [R1]', () => {
+  assert.deepEqual(workflowJobs('ci.yml')['check-windows-node24-shard'], WINDOWS_NODE24_JOB);
 });

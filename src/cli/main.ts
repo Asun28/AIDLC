@@ -841,10 +841,11 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--dod-receipt <text>', 'the DoD command, its exit code and counts (required on success)')
     .option('--red-receipt <text>')
     .option('--candidate-sha <sha>')
-    .action((cardId: string, o: { goal?: string; outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCounted?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string }) => {
+    .option('--pr-summary <text>', 'the nine ### sections of the PR summary, on a success whose probe reads a clean commit')
+    .action((cardId: string, o: { goal?: string; outcome: 'success' | 'fail' | 'not-counted'; cause?: string; notCounted?: 'expected-red' | 'quota' | 'admission-hold' | 'tool-outage' | 'env-setup'; progress?: boolean; evidence?: string; dodReceipt?: string; redReceipt?: string; candidateSha?: string; prSummary?: string }) => {
       const c = ctx(g());
       const { goalRec, parsed, run } = cardCtx(c, cardId, o.goal);
-      const updated = runnerFor(c).recordAttempt(goalRec, parsed.card, run, { outcome: o.outcome, cause: o.cause, notCountedReason: o.notCounted, progress: o.progress, evidence: o.evidence, dodReceipt: o.dodReceipt, redReceipt: o.redReceipt, candidateSha: o.candidateSha });
+      const updated = runnerFor(c).recordAttempt(goalRec, parsed.card, run, { outcome: o.outcome, cause: o.cause, notCountedReason: o.notCounted, progress: o.progress, evidence: o.evidence, dodReceipt: o.dodReceipt, redReceipt: o.redReceipt, candidateSha: o.candidateSha, prSummary: o.prSummary });
       // A success the loop-run DoD refuted is stored as a failed attempt (card T1-DOD-GATE R6).
       const last = updated.effort?.attempts.at(-1);
       const refuted = o.outcome === 'success' && last?.outcome === 'fail' ? `fail: the loop-run DoD refuted the success (${last.cause})` : undefined;
@@ -1131,7 +1132,10 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .command('impact <id>')
     .description('test files and open cards that touch the files a card may change: candidates read from text, never a complete list')
     .option('--worktree', 'read the cards and the tests of the checkout the command runs in')
-    .action((id: string, o: { worktree?: boolean }) => {
+    .option('--max-changed-lines <n>', 'also count the committed text lines from the base to HEAD of the checkout read; exit 1 above <n>')
+    .action((id: string, o: { worktree?: boolean; maxChangedLines?: string }) => {
+      const limit = o.maxChangedLines !== undefined && /^\d+$/.test(o.maxChangedLines) ? Number(o.maxChangedLines) : undefined;
+      if (o.maxChangedLines !== undefined && !Number.isSafeInteger(limit)) fail(`--max-changed-lines ${JSON.stringify(o.maxChangedLines)}: pass a whole number of lines from 0 to ${Number.MAX_SAFE_INTEGER}`);
       const c = ctx(g());
       // Card T0-CARDS-IMPACT-CLI: the registry and the tests of one checkout, main's unless --worktree.
       const root = o.worktree ? c.repo.worktreeRoot : c.root;
@@ -1159,10 +1163,15 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const git = new GitProbe((cmd, args, opts) => runSync(cmd, args, { ...opts, env: { ...opts?.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }));
       const base = git.resolveBase(root, c.config.base, c.config.mode === 'local')?.oid;
       const drift = cardDrift(`${c.config.cardsDir}/${id}.md`, card.allow_paths, base, { lastCommitOf: (tip, f) => git.lastCommitOf(root, tip, f), changedBetween: (from, to, fs) => git.changedBetween(root, from, to, fs) });
-      out(c, { card: id, checkout: root, complete: false, testFiles, entries, drift }, () => [
+      // Only on request: a git error (no merge base, a missing object) throws before any output.
+      const n = limit === undefined ? undefined : base === undefined ? fail(`--max-changed-lines: no ref gives a commit for the base ${c.config.base} in ${root}`) : git.numstat(root, base);
+      const changedLines = n && limit !== undefined ? { additions: n.added, deletions: n.deleted, total: n.added + n.deleted, limit } : undefined;
+      out(c, { card: id, checkout: root, complete: false, testFiles, entries, drift, ...(changedLines && { changedLines }) }, () => [
         `impact ${id} in ${root}: candidates read from the text of ${testFiles} test files, not a complete list`,
         ...entries.flatMap((e) => [`${e.path} [${e.kind}]`, ...(['references', 'mentions', 'cards'] as const).filter((k) => e[k].length > 0).map((k) => `  ${k} ${e[k].length}: ${e[k].join(', ')}`)]),
+        ...(changedLines ? [`committed text lines: ${changedLines.additions} added, ${changedLines.deletions} deleted, ${changedLines.total} total, limit ${changedLines.limit} (${changedLines.total > changedLines.limit ? 'over' : 'within'} the limit)`] : []),
       ].join('\n'));
+      if (changedLines && changedLines.total > changedLines.limit) process.exitCode = 1;
     });
   cards
     .command('project')

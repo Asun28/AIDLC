@@ -1,0 +1,1 @@
+- T0-ATTEMPT-PR-SUMMARY (issue 1378): `card attempt --outcome success --pr-summary <text>` checks the PR summary as the ship checks a card's section and writes it as the `pr-summary` file of a success on a commit the attempt probed clean.

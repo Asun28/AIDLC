@@ -1,7 +1,7 @@
 ---
 id: T0-ATTEMPT-PROOF-REPAIR
 title: "Where `proofReadable` holds, the formal repair narration asks for fresh `--evidence \"review:<proof>\"` with the repaired attempt, and the next R3 prompt quotes that proof with no card edit (issue 1377, card 2 of 2)"
-status: todo
+status: merged
 branch: T0-ATTEMPT-PROOF-REPAIR
 worktree: D:\wt\AIDLC\T0-ATTEMPT-PROOF-REPAIR
 allow_paths:

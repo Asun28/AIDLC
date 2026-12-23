@@ -1,7 +1,7 @@
 ---
 id: T0-REMOTE-PR-SUMMARY-DIRECTIVE
 title: "On the GitHub ship path, the build and formal repair narrations of a remote run ask for the PR summary with `--pr-summary` on the successful attempt in place of a card section, unless a card item names the PR summary (issue 1380, card 1 of 2)"
-status: todo
+status: merged
 branch: T0-REMOTE-PR-SUMMARY-DIRECTIVE
 worktree: D:\wt\AIDLC\T0-REMOTE-PR-SUMMARY-DIRECTIVE
 allow_paths:

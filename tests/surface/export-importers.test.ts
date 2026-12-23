@@ -22,7 +22,6 @@ const TEST_ONLY: Group[] = [
   { module: 'src/probes/toolchain.ts', reason: 'the toolchain-probe test pins this timeout', names: ['TOOLCHAIN_PROBE_TIMEOUT_MS'] },
   { module: 'src/review/bench.ts', reason: 'the review-bench tests read a checkout with this function', names: ['checkoutLines'] },
   { module: 'src/review/pre-review.ts', reason: 'the review tests pin these contracts and limits and call these steps of a review on fixture verdicts', names: ['SURVIVING_MUTANTS_MAX_BYTES', 'ruleFilesIn', 'ADVISORY_TAG', 'preExistingAdvisory', 'renderPriorFindings', 'VERDICT_CONTRACT', 'COVERAGE_CONTRACT', 'VERDICT_SCHEMA', 'expandCommand', 'PERSPECTIVES', 'readVerdict', 'citedReason', 'enforceCitations', 'classifyPreReview', 'finalizeReview', 'reviewerEnv', 'validatePerspectives', 'joinCoverage', 'aggregateVerdicts'] },
-  { module: 'src/state/attempt-artifacts.ts', reason: 'the attempt-artifact tests read the files of an attempt with it until the review of issue 1376 reads them', names: ['readAttemptArtifact'] },
   { module: 'src/state/bounds.ts', reason: 'the bounds test imports the module as a namespace and reads none of it by this name', names: ['BOUNDS'] },
   { module: 'src/state/claims.ts', reason: 'the claims tests call these path and listing helpers', names: ['checkoutRelative', 'formatWorkingTree'] },
 ];

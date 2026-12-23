@@ -1,7 +1,7 @@
 ---
 id: T0-ATTEMPT-PR-SUMMARY
 title: "`card attempt --outcome success --pr-summary <text>` checks the PR summary as the ship checks a card's section and writes it as the attempt's `pr-summary` file, only on a commit the same call probed (issue 1378)"
-status: todo
+status: merged
 branch: T0-ATTEMPT-PR-SUMMARY
 worktree: D:\wt\AIDLC\T0-ATTEMPT-PR-SUMMARY
 allow_paths:

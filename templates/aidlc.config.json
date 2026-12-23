@@ -10,7 +10,7 @@
   "mode": "remote",
   "shipPath": "dry-run",
   "reviewPool": "default",
-  "reviewPolicyVersion": "REVIEW.md@10",
+  "reviewPolicyVersion": "REVIEW.md@12",
   "reviewer": "reviewer",
   "maxWorkers": 2,
   "family": "claude",

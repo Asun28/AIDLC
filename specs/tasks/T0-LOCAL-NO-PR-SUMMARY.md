@@ -1,7 +1,7 @@
 ---
 id: T0-LOCAL-NO-PR-SUMMARY
 title: "A card run stored in local mode gets the acceptance table instruction and no PR summary instruction in its build and formal repair narrations (issue 1375)"
-status: todo
+status: merged
 branch: T0-LOCAL-NO-PR-SUMMARY
 worktree: D:\wt\AIDLC\T0-LOCAL-NO-PR-SUMMARY
 allow_paths:

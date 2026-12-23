@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-ATTEMPT-PROOF
 title: "`card attempt --evidence \"review:<proof>\"` writes the review proof of a success as its attempt file, and `attemptProof` reads it only when the latest success or failure is a success whose loop DoD passed clean on the candidate (issue 1376, card 1 of 2)"
-status: todo
+status: merged
 branch: T0-REVIEW-ATTEMPT-PROOF
 worktree: D:\wt\AIDLC\T0-REVIEW-ATTEMPT-PROOF
 allow_paths:
