@@ -228,3 +228,24 @@ The text adds no hit of the inventory search regex: no "earlier", "now" or "(iss
 
 ## Size
 The card PR, run records included, stays within 99 changed lines by `git diff --numstat`. IF it exceeds 99 changed lines THEN the lane stops before ship and reports.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | each text of R1 to R5 and R10 to R22 read against the merged code of its card on 185e0809; the `capability` commands of R11 run in a scratch repository | true for that code; the two wordings that differ from Text are below |
+| 2 | the diff of the Hooks paragraph, read against `bin/aidlc-hook.js`, `bin/aidlc.js` and `bin/hook-load-failure.js` | R6, R8 and R9 are stated |
+| 3 | the diff of the gap (b) row | only the sentence on `bin/aidlc-hook.js` differs |
+| 4 | `probe-all.mjs` on 185e0809, output below | exit 0, 114 of 114 modules, no `prompt error:` |
+| 5 | `docs-hits.mjs <worktree> origin/main`, before the commit | exit 0, hits at origin/main 385, in the working tree 385 |
+| 6 | DoD arm 2 | 230 pass, 0 fail; no test file differs |
+| 7 | `git diff --numstat origin/main` | README.md 2, ARCHITECTURE.md 10, OPERATIONS.md 32, inventory 2: 46 lines |
+| 8 | DoD arm 1 | typecheck clean, `check:tree` 484 pass, 0 fail |
+
+R11: once `aidlc next` has read the stop of the card, the goal is terminal and `aidlc goal cancel` is refused, so the text says "unless the goal has stopped already". R22: a goal record that is missing or fails its schema also counts as not DONE.
+
+```text
+modules discovered: 114; probed: 114; PreToolUse exit 0: 98; exit 2: 16; other: 0
+pre 0 | prompt 0: 98 modules: artifacts/ambition.ts, artifacts/card-impact.ts, artifacts/card.ts, artifacts/frontmatter.ts, artifacts/intent.ts, artifacts/lessons.ts, artifacts/markdown-containers.ts, artifacts/plan.ts, artifacts/run-records.ts, artifacts/spec.ts, audit/manifest.ts, audit/verifier.ts, cli/main.ts, coordination/lease.ts, coordination/reconcile.ts, coordination/review-queue.ts, core/arc.ts, core/card-goal.ts, core/card-machine.ts, core/ci-red-checks.ts, core/continuation.ts, core/deadlines.ts, core/effort.ts, core/goal-machine.ts, core/health.ts, core/iana-zones.ts, core/limit-reset.ts, core/migrate.ts, core/orch.ts, core/path-match.ts, core/quoted-text.ts, core/release-machine.ts, core/review-effort.ts, core/review-policy.ts, core/roles.ts, core/router.ts, core/stop.ts, core/trial-compare.ts, delivery/github-ship.ts, delivery/ops.ts, delivery/ship.ts, delivery/web-devtools-checks.ts, delivery/web-devtools.ts, delivery/web.ts, delivery/worktree.ts, evals/runner.ts, hooks/lazy.ts, index.ts, loop/card-act.ts, loop/card-assess.ts, loop/card-attempt.ts, loop/card-closure.ts, loop/card-findings.ts, loop/card-formal-gate.ts, loop/card-formal-review.ts, loop/card-host.ts, loop/card-pre-review.ts, loop/card-review-common.ts, loop/card-runner.ts, loop/card-ship-result.ts, loop/card-ship.ts, loop/context-pack.ts, loop/controller.ts, loop/directive.ts, loop/release-runner.ts, loop/run-driver.ts, loop/wait-text.ts, loop/worktree-reclaim.ts, maintain/bands.ts, maintain/incident.ts, probes/base-sync.ts, probes/cpu.ts, probes/exec-tree-helper.ts, probes/gh.ts, probes/hook-wiring.ts, probes/processes.ts, probes/toolchain.ts, probes/virtualenv.ts, providers/claude-api.ts, providers/claude-code.ts, providers/mock.ts, providers/types.ts, review/bench.ts, review/formal-artifacts.ts, review/mutant-gen.ts, review/mutants.ts, review/pre-review.ts, review/repro.ts, review/stats.ts, scaffold/init.ts, state/attempt-artifacts.ts, state/board.ts, state/bounds.ts, state/claims.ts, state/goal-store.ts, state/journal.ts, state/orch-ledger.ts, state/status.ts
+pre 2+blocked | prompt 1: 16 modules: config.ts, core/amendments.ts, core/authorization.ts, core/ci-policy.ts, core/contract.ts, core/env-name.ts, core/parse-guard.ts, core/types.ts, hooks/entry.ts, hooks/index.ts, hooks/protect-git.ts, hooks/stdin-script.ts, probes/exec.ts, probes/git.ts, state/paths.ts, state/store.ts
+exit 0
+```

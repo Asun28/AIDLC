@@ -64,7 +64,7 @@ aidlc card next T0-CLAIM-NO-ADJUSTER    # close: the dry-run ship recorded a sim
 aidlc card close T0-CLAIM-NO-ADJUSTER --all
 aidlc card close T0-CLAIM-NO-ADJUSTER --skip-lesson "first run"
 aidlc next                              # verify-arc
-aidlc report --result arc-verified --data '{"evidence":"node --test tests/claims.test.mjs: exit 0, 2 pass, 0 fail"}'
+aidlc report --result arc-verified --evidence "node --test tests/claims.test.mjs: exit 0, 2 pass, 0 fail"
 aidlc next                              # done
 ```
 
