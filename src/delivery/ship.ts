@@ -70,6 +70,8 @@ export interface ShipRequest {
   mergeBy?: string;
   /** A resume of a PR in GitHub's merge queue: observe the queue, never merge (card T0-SHIP-MERGE-QUEUE). */
   queued?: boolean;
+  /** An attempt's PR summary and the commit it belongs to; the GitHub path uses it only when that commit is HEAD. */
+  prSummary?: { text: string; sha: string };
 }
 
 /** What `publish` did (card T1-SHIP-PUBLISH): `scan` is the receipt of the clean secret scan, on every result after it. */
