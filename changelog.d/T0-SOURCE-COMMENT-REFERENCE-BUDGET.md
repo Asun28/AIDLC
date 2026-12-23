@@ -1,0 +1,1 @@
+- T0-SOURCE-COMMENT-REFERENCE-BUDGET: `npm run check:tree` fails when more `src/**/*.ts` comment lines hold a card, requirement or acceptance reference than the `BASELINE` of `tests/surface/source-comment-references.test.ts`, and passes when fewer do.
