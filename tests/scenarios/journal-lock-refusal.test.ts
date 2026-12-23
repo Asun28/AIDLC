@@ -203,6 +203,32 @@ test('T0-ENDED-SHIP-WAITS acceptance 1: the waits a ship leaves when its process
   assert.equal(ship.requests.length, 1, 'after the named commands the card ships once');
 });
 
+test('T0-WAIT-EACH-ISSUER acceptance 1: a wait on three operations of a card names each one, and gives a pid only with the operation that its ended process issued [R1] [R2]', (t) => {
+  const fx = fixture(t);
+  const c = atBuild(fx, 'T1-WEI', new DryRunShipPath(['merged']));
+  const rows = [
+    { status: 'UNKNOWN', pid: deadPid(), state: 'has no recorded outcome', ended: true },
+    { status: 'issued', pid: process.pid, state: 'may still be running', ended: false },
+    { status: 'running', pid: deadPid() - 4, state: 'may still be running', ended: true },
+  ] as const;
+  const ops = rows.map((row) => {
+    fx.advance(1); // the ledger lists the operations by the time of their intent
+    const { id } = fx.ops.recordIntent({ kind: 'merge', goalId: c.goalId, cardId: 'T1-WEI', target: 'main', ownerGeneration: 0, timeoutMs: 60_000 }, fx.now());
+    fx.ops.markIssued(id, undefined, fx.now());
+    if (row.status === 'UNKNOWN') fx.ops.markResult(id, 'UNKNOWN', {}, fx.now());
+    else if (row.status === 'running') fx.ops.markRunning(id, fx.now());
+    return { ...row, id };
+  });
+  // The journal holds the events in another order than the ledger holds the operations.
+  for (const { id, pid } of [ops[2]!, ops[0]!, ops[1]!]) fx.journal(c.goalId).append({ type: 'OPERATION_ISSUED', goalId: c.goalId, cardId: 'T1-WEI', actor: { session: `win-${pid}`, pid, processStart: T0, host: hostname() }, data: { operationId: id } });
+  const { directive } = c.next();
+  assert.equal(directive.kind, 'wait', directive.narration);
+  assert.equal(directive.narration, [
+    `reconciling unknown operations: ${ops[0]!.id}.`,
+    ...ops.map((o) => `Operation ${o.id} (merge, ${o.status}, card T1-WEI) ${o.state}; check the issuing command and provider before recording its current outcome with \`aidlc ops reconcile ${o.id} --status <succeeded|failed|running|cancelled|UNKNOWN>\`.${o.ended ? ` The process that issued it (pid ${o.pid}) has ended, so waiting records no outcome.` : ''}`),
+  ].join(' '));
+});
+
 /** The scenario ops runner, counting each command. */
 function countingRunner(): { runner: SyncRunner; runs: Record<string, number> } {
   const runs: Record<string, number> = {};
