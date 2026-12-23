@@ -338,9 +338,10 @@ process.stdin.on('data', (d) => (input += d)).on('end', () => {
   const lines = { agree: ['thinking', ${JSON.stringify(AGREE_LINE)}], disagree: ['{"verdict":"disagree","reason":"same design"}'], exit3: [${JSON.stringify(AGREE_LINE)}], none: ['thinking'],
     malformed: ['{"verdict":"maybe","reason":"x"}'], blank: ['{"verdict":"agree","reason":" "}'], swap: [${JSON.stringify(AGREE_LINE)}], linger: [${JSON.stringify(AGREE_LINE)}] }[mode];
   process.stdout.write(lines.join('\\n') + '\\n', (error) => { if (mode === 'linger' && !error) process.on('exit', () => note(process.pid)); }); process.exitCode = mode === 'exit3' ? 3 : 0; });\n`;
-/** `base(ledger)` with the stub and a config that runs it in `mode` with `timeoutMs`; `command` replaces the stub argv. */
-function agreeRoot(mode: string, ledger: object, command?: string[], timeoutMs = 30000): string {
+/** `base(ledger)` with the stub and a config that runs it in `mode` with `timeoutMs`; `command` replaces the stub argv. `roots` gets the root before the stub is written. */
+function agreeRoot(mode: string, ledger: object, command?: string[], timeoutMs = 30000, roots: string[] = []): string {
   const root = base(ledger);
+  roots.push(root);
   writeFileSync(path.join(root, 'agree-stub.cjs'), STUB);
   const argv = command ?? [process.execPath, path.join(root, 'agree-stub.cjs'), mode, ...(mode === 'swap' ? [ledgerFile(root)] : [])];
   writeFileSync(path.join(root, 'aidlc.config.json'), JSON.stringify({ orch: { agree: { command: argv, timeoutMs } } }));
@@ -479,11 +480,11 @@ async function timesOut(mode: 'linger' | 'hang'): Promise<void> {
     let [pids, until]: [number[], number] = [[], 0];
     for (const timeoutMs of [1000, 5000, 25000]) {
       if (pids.length === 2) break;
-      const root = agreeRoot(mode, { claims: [claim('T1-B', { at: NOW }), mine()] }, undefined, timeoutMs);
-      roots.push(root);
-      const state = snapshot(path.join(root, '.aidlc'));
-      await refused(root, 'S1', ['agree', 'T1-A'], 'agreement timed out');
-      until = performance.now() + 5000;
+      const root = agreeRoot(mode, { claims: [claim('T1-B', { at: NOW }), mine()] }, undefined, timeoutMs, roots);
+      const [state, before] = [snapshot(path.join(root, '.aidlc')), readFileSync(ledgerFile(root))];
+      const r = await lane(root, 'S1', 'agree', 'T1-A');
+      until = performance.now() + 5000; // before any read, so that a slow read does not move it
+      assert.deepEqual([r.status, r.stderr, readFileSync(ledgerFile(root))], [1, 'aidlc: agreement timed out\n', before]);
       pids = notedPids(root);
       assert.deepEqual(snapshot(path.join(root, '.aidlc')), state);
     }

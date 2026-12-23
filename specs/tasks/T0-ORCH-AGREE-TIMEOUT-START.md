@@ -72,7 +72,8 @@ Guard sweep, each row again on the repaired candidate:
 - `detached: true`: without it, `linger` fails, and `timeout` passes when production ends the root process alone.
 - The look for the stub file: without it, processes are left (item 5).
 - The bound of 5 s: without it, when production ends the root process alone, `timeout` passes at the 60 s timer of the child. With it, `timeout` fails (item 4).
-- `inTime`: with a first look 6000 ms after the refusal, `timeout` fails. With a late death counted, it passes.
+- `inTime`: with 6000 ms between the refusal and the read of the ledger, `timeout` fails. With a late death counted, it passes.
 - `!error`: with a reply write that fails, `linger` fails with the message of R2. Without the guard, it passes.
 - The `try` of each removal: with a first removal that throws and the stub 30000 ms late, `timeout` reports the failed start and the failed removal.
+- `roots.push` before the write of the stub: with a config write that throws, `timeout` reports that error and the stub file is gone.
 - `(?=\n)`: `equivalent:` each pid and its line end are one append, so no run gives a line with no end.
