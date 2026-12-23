@@ -291,3 +291,23 @@ test('T0-IMPACT-MAX-CHANGED-LINES acceptance 2: a limit that is not a whole numb
   git(main, ['branch', '-m', 'main', 'trunk']);
   assert.deepEqual(await run(main, '--max-changed-lines', '99'), [1, '', `aidlc: --max-changed-lines: no ref gives a commit for the base main in ${main}\n`]);
 });
+
+test('T0-IMPACT-COUNT-WIDE acceptance 1: a path that 31 test files name gives their number, one that 30 name gives the names, and --all names them all, in both output modes [R1] [R2] [R3] [R4]', async () => {
+  const { main, cli } = fixture();
+  // With the test files of the fixture: src/target.ts has 1 reference and 30 mentions, docs/manual.md has 30 mentions.
+  const names = Array.from({ length: 30 }, (_, i) => `tests/wide/w${String(i).padStart(2, '0')}.test.ts`);
+  names.forEach((name, i) => writeAt(main, name, `// src/target.ts${i < 29 ? ' docs/manual.md' : ''}\n`));
+  const run = async (...argv: string[]): Promise<string> => {
+    const r = await cli(argv, main);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return r.stdout;
+  };
+  const id = git(main, ['rev-parse', 'main']), manual = ['tests/surface/manual.test.ts', ...names.slice(0, 29)];
+  const report = (target: Entry): Report & { drift: unknown } => ({ card: ID, checkout: main, complete: false, testFiles: 32, entries: [target, entry('docs/manual.md', [], manual, []), ...UNSEARCHED], drift: { status: 'compared', base: id, basis: id, changed: [], notCompared: [] } });
+  const text = (target: string[]): string => [`impact ${ID} in ${main}: candidates read from the text of 32 test files, not a complete list`, 'src/target.ts [file]', ...target, '  cards 1: T0-OTHER', 'docs/manual.md [file]', `  mentions 30: ${manual.join(', ')}`, 'docs [not-expanded]', 'src/later.ts [missing]', ''].join('\n');
+  const short: Entry & { omitted: number } = { ...entry('src/target.ts', [], [], ['T0-OTHER']), omitted: 31 };
+  assert.deepEqual(json(await run('cards', 'impact', ID)), report(short));
+  assert.deepEqual(json(await run('cards', 'impact', ID, '--all')), report(entry('src/target.ts', ['tests/core/deep/target.test.ts'], names, ['T0-OTHER'])));
+  assert.equal(await run('--no-json', 'cards', 'impact', ID), text(['  test files 31: more than 30, so not named; --all names them']));
+  assert.equal(await run('--no-json', 'cards', 'impact', ID, '--all'), text(['  references 1: tests/core/deep/target.test.ts', `  mentions 30: ${names.join(', ')}`]));
+});

@@ -1,7 +1,7 @@
 ---
 id: T0-IMPACT-COUNT-WIDE
 title: "`aidlc cards impact` gives the number of test files in place of their names for a path that more than 30 of them name, and `--all` gives every name (issue 1503)"
-status: todo
+status: merged
 branch: T0-IMPACT-COUNT-WIDE
 worktree: D:\wt\AIDLC\T0-IMPACT-COUNT-WIDE
 allow_paths:
