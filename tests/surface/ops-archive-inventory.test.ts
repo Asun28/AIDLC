@@ -1,8 +1,8 @@
 // Card T0-OPS-ARCHIVE-INVENTORY (issue 1342): the inventory names each passage of docs/OPERATIONS.md the archive cards move or keep.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 const read = (rel: string): string => readFileSync(path.join(import.meta.dirname, '..', '..', rel), 'utf8').replace(/\r\n/g, '\n');
 const inventory = read('docs/archive/operations-inventory.md');
@@ -97,4 +97,31 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 4: each link of README.md and docs/ into 
   });
   assert.ok(links.some((l) => l.f === 'README.md'), 'README.md links sections of the guide');
   assert.deepEqual(links.filter((l) => !anchors.some((a) => l.ending === `#${a})`)), []);
+});
+
+test('T0-INVENTORY-HEADINGS acceptance 1: both checks refuse a row whose heading is only in a code block or at another level, and a passage outside the section of its first heading is refused [R1] [R2] [R3] [R4]', async () => {
+  // Imported here, because the copy of this file that the child runs has no tests/infra.
+  const { tmpDir } = await import('../infra/helpers.ts');
+  const root = path.join(import.meta.dirname, '..', '..'), dir = tmpDir('aidlc-inventory-'), file = 'tests/surface/ops-archive-inventory.test.ts';
+  const env = { ...process.env };
+  delete env['NODE_TEST_CONTEXT'];
+  mkdirSync(path.join(dir, 'tests', 'surface'), { recursive: true });
+  for (const f of ['package.json', 'docs/archive', file]) cpSync(path.join(root, f), path.join(dir, f), { recursive: true });
+  writeFileSync(path.join(dir, 'docs/archive/operations-inventory.md'), inventory.replace('\n\nNo candidate:', '\n| Demo | "ZXQ text" | keep | E. | none |\n\nNo candidate:'));
+  const fenced = '```\n### Demo\nZXQ text\n```\n';
+  const guides = [
+    ['### Demo\nZXQ text\n', 0, ''],
+    [`${fenced}\n##### Demo\n`, 2, 'has no heading Demo'],
+    [`${fenced}\n# Demo\n`, 2, 'has no heading Demo'],
+    [`${fenced}\n### Demo\n`, 1, 'Demo does not hold "ZXQ text"'],
+    ['### Demo  \nZXQ text\n', 0, ''],
+    ['### Demo\n#### Part\n# Other\nZXQ text\n', 0, ''],
+    ['### Demo\n### Demo\nZXQ text\n', 1, 'Demo does not hold "ZXQ text"'],
+  ] as const;
+  for (const [text, fails, refusal] of guides) {
+    writeFileSync(path.join(dir, 'docs/OPERATIONS.md'), `${guide.join('\n')}\n${text}`);
+    const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', '^acceptance 2: |VERIFY acceptance 1: ', file], { cwd: dir, env, encoding: 'utf8', timeout: 60_000 });
+    assert.deepEqual([r.stdout.match(/^# (?:tests|fail) \d+$/gm), r.stdout.includes(refusal)], [['# tests 2', `# fail ${fails}`], true], `${text}${r.stdout}`);
+  }
+  assert.deepEqual(headings.filter((h) => h.level === 1).map((h) => h.text), ['Operations'], 'a link or a From section line may name the title');
 });
