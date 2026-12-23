@@ -1,0 +1,1 @@
+- T0-R3-EXAMPLE-DIMENSION: Two block reason examples in both `REVIEW.md` copies agree with the policy: the formal (R3) example names dimension 9 on the `[standards]` axis, the Untrusted content example carries `[P0]`, and `reviewPolicyVersion` is `REVIEW.md@12`.
