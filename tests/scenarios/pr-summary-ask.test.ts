@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
 import { test } from 'node:test';
-import { goalForCards, makeFixture, writeCard } from './_harness.ts';
+import { goalForCards, makeFixture, writeCard, type CardSpec } from './_harness.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 import { DryRunShipPath, ScaffoldShipPath, type ShipPath } from '../../src/delivery/ship.ts';
@@ -29,8 +30,8 @@ class NoRedScaffold extends ScaffoldShipPath {
   }
 }
 
-function firstBuild(fx: ReturnType<typeof makeFixture>, shipPath?: ShipPath) {
-  writeCard(fx, { id: 'T0-PS', title: 'summary instruction', allowPaths: ['src/t0-ps.ts'] });
+function firstBuild(fx: ReturnType<typeof makeFixture>, shipPath?: ShipPath, spec: Partial<CardSpec> = {}) {
+  writeCard(fx, { id: 'T0-PS', title: 'summary instruction', allowPaths: ['src/t0-ps.ts'], ...spec });
   const goal = goalForCards(fx, ['T0-PS']);
   const card = fx.card('T0-PS');
   const runner = fx.runner(shipPath);
@@ -82,7 +83,7 @@ test('T0-PR-SUMMARY-ASK acceptance 1: the build directive with a RED receipt ask
 });
 
 /** The narration of the R3 repair of a run created in `mode`, read with the configured mode set to `configured`. */
-async function repairNarration(mode: 'local' | 'remote', configured = mode): Promise<string> {
+async function repairNarration(mode: 'local' | 'remote', configured = mode, shipPath = 'dry-run'): Promise<string> {
   const reason = '[spec] 6 tests missing @ src/t0-ps.ts:1: no RED -> add a failing test';
   const fx = makeFixture({ config: { mode, gateRequired: true, formalReview: { command: ['fake-r3', '--schema', '{schema}', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
   try {
@@ -101,7 +102,8 @@ async function repairNarration(mode: 'local' | 'remote', configured = mode): Pro
     assert.equal(ready.directive.kind, 'review', ready.directive.narration);
     const block = await runner.formalReview(fx.goal(goal.id), card, ready.run);
     assert.equal(block.classified.outcome, 'block-defect');
-    fx.config.mode = configured;
+    Object.assign(fx.config, { mode: configured, shipPath, repository: 'o/r' });
+    mkdirSync(block.run.worktree!, { recursive: true });
     const repair = runner.next(fx.goal(goal.id), card, block.run);
     assert.equal(repair.directive.kind, 'build', repair.directive.narration);
     assert.ok(repair.directive.narration.startsWith('Review block to repair: '), repair.directive.narration);
@@ -137,4 +139,26 @@ test('T0-LOCAL-NO-PR-SUMMARY acceptance 2: the R3 repair directive follows the m
   assertTableWithoutSummary(await repairNarration('local'));
   assertTableWithoutSummary(await repairNarration('local', 'remote'));
   assertAsksOnceBeforeTable(await repairNarration('remote', 'local'));
+});
+
+/** The attempt summary instruction, as the card words it; how often a narration holds it, the section instruction, the proof instruction and the table. */
+const ATTEMPT_SUMMARY = 'Pass the PR summary with the successful attempt, not in the card: `--pr-summary "<text>"` to `aidlc card attempt --outcome success`, the nine `### ` sections of `PR-TEMPLATE.md` with its labelled lines, within its rules and without the `## PR summary` heading. The GitHub ship path makes it the public text of the pull request, so keep the review proof out of it. Pass a fresh summary with every repaired candidate.';
+const counts = (n: string) => [ATTEMPT_SUMMARY, PR_SUMMARY_ASK, '--evidence "review:<proof>"', ACCEPTANCE_TABLE].map((s) => n.split(s).length - 1);
+const R3 = { formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } };
+
+test('T0-REMOTE-PR-SUMMARY-DIRECTIVE acceptance 1: a remote GitHub run asks for the summary with the attempt before and after RED and in the R3 repair; the scaffold and dry-run paths and an item that names the PR summary keep the section, and local mode asks for none [R1] [R2] [R3] [R4]', async () => {
+  for (const [config, ship, spec, want] of [[R3, 'github', {}, [1, 0, 1, 0]], [{}, 'github', {}, [1, 0, 0, 1]], [{ ...R3, gateRequired: true }, 'scaffold', {}, [0, 1, 1, 0]], [R3, 'dry-run', {}, [0, 1, 0, 1]], [{ ...R3, mode: 'local' }, 'github', {}, [0, 0, 1, 0]], [R3, 'github', { acceptance: ['1. The PR summary names the issue. [dod arm 1]'] }, [0, 1, 1, 0]], [R3, 'github', { requirements: ['R1. The card shall keep its pr summary.'] }, [0, 1, 1, 0]]] as const) {
+    const fx = makeFixture({ config });
+    try {
+      const { goal, card, run } = firstBuild(fx, undefined, spec as Partial<CardSpec>), g = () => fx.goal(goal.id);
+      Object.assign(fx.config, { shipPath: ship, repository: 'o/r' });
+      mkdirSync(run.worktree!, { recursive: true });
+      const runner = fx.runner(ship === 'scaffold' ? new NoRedScaffold({ mainRoot: fx.tmp, worktreeRoot: fx.config.worktreeRoot }) : undefined);
+      const before = runner.next(g(), card, run).directive.narration, red = runner.recordAttempt(g(), card, run, { outcome: 'not-counted', notCountedReason: 'expected-red', redReceipt: 'red:1' });
+      assert.deepEqual([ship, before.includes('RED first'), counts(before), counts(runner.next(g(), card, red).directive.narration)], [ship, true, want, want]);
+    } finally {
+      fx.cleanup();
+    }
+  }
+  assert.deepEqual(counts(await repairNarration('remote', 'remote', 'github')), [1, 0, 1, 0]);
 });
