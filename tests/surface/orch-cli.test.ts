@@ -73,7 +73,7 @@ test('dispatch: the ready cards are items, a held card and an unmet dependency a
   const root = fixture({ cards: [{ id: 'T1-A' }, { id: 'T1-B', dependsOn: ['T0-M'] }, { id: 'T0-M', merged: true }, { id: 'T1-D', dependsOn: ['T1-A'] }, { id: 'T1-H' }], ledger: { holds: [hold] } });
   const d = await orch(root, 50);
   assert.deepEqual({ kind: d.kind, cpuBusy: d.cpuBusy, lanes: d.lanes, holds: d.holds }, { kind: 'dispatch', cpuBusy: 50, lanes: { target: 4, running: 0, free: 4 }, holds: [hold] });
-  assert.deepEqual(d.items, ['T1-A', 'T1-B'].map((id) => ({ id, kind: 'card', cards: [id], model: 'claude-opus-5-5', effort: 'medium' })));
+  assert.deepEqual(d.items, ['T1-A', 'T1-B'].map((id) => ({ id, kind: 'card', cards: [id], model: 'claude-opus-5-6', effort: 'medium' })));
 });
 
 const cases: { name: string; setup: Setup; want: Partial<OrchDirective> & { item?: string[] } }[] = [

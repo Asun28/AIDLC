@@ -133,22 +133,24 @@ function fakeClaudeClient(message: Record<string, unknown>): { sent: Record<stri
 const claudeMessage = (content: unknown[], stopReason = 'end_turn') => ({ model: 'claude-opus-5-5', content, stop_reason: stopReason, usage: { input_tokens: 10, output_tokens: 5 } });
 const REQUEST: CompletionRequest = { role: 'planner', system: 'sys', prompt: 'plan it', effort: 'xhigh' };
 
-test('T1-OPUS55-MODELS acceptance 3: with no model and no defaultModel the provider sends claude-opus-5-5 [R5]', async () => {
+test('T1-OPUS56-MODELS acceptance 2: with no model and no defaultModel the provider sends claude-opus-5-6 [R2]', async () => {
   const { sent, client } = fakeClaudeClient(claudeMessage([{ type: 'text', text: 'ok' }]));
   await new ClaudeApiProvider({ client }).complete(REQUEST);
-  assert.equal(sent[0]!['model'], 'claude-opus-5-5');
+  assert.equal(sent[0]!['model'], 'claude-opus-5-6');
 });
 
-test('T1-OPUS55-MODELS acceptance 3: the request carries the effort and no setting Opus 5.5 rejects [R6]', async () => {
-  for (const effort of ['low', 'medium', 'high', 'xhigh', 'max'] as const) {
-    const { sent, client } = fakeClaudeClient(claudeMessage([{ type: 'text', text: 'ok' }]));
-    await new ClaudeApiProvider({ client }).complete({ ...REQUEST, effort });
+test('T1-OPUS56-MODELS acceptance 3: for claude-opus-5-6 and claude-sonnet-5-6, with or without jsonSchema, the request carries the effort and no setting either model rejects [R3]', async () => {
+  // No model is the default, claude-opus-5-6.
+  for (const model of [undefined, 'claude-opus-5-6', 'claude-sonnet-5-6']) for (const jsonSchema of [undefined, { type: 'object' }]) for (const effort of ['low', 'medium', 'high', 'xhigh', 'max'] as const) {
+    const { sent, client } = fakeClaudeClient(claudeMessage([{ type: 'text', text: '{}' }]));
+    await new ClaudeApiProvider({ client }).complete({ ...REQUEST, model, jsonSchema, effort });
     const params = sent[0]!;
+    assert.equal(params['model'], model ?? 'claude-opus-5-6');
     assert.deepEqual(params['output_config'], { effort }, `output_config.effort is the request's effort (${effort})`);
     const thinking = params['thinking'] as { type?: string } | undefined;
     assert.ok(thinking === undefined || thinking.type === 'adaptive', `thinking absent or adaptive: ${JSON.stringify(thinking)}`);
     assert.ok(thinking === undefined || !('budget_tokens' in thinking), 'no thinking budget');
-    for (const rejected of ['temperature', 'top_p', 'top_k', 'tool_choice']) assert.equal(rejected in params, false, `no ${rejected}`);
+    for (const rejected of ['temperature', 'top_p', 'top_k', 'tool_choice', 'tools', 'speed']) assert.equal(rejected in params, false, `no ${rejected}`);
     const messages = params['messages'] as Array<{ role: string }>;
     assert.equal(messages.at(-1)?.role, 'user', 'no assistant prefill');
   }
