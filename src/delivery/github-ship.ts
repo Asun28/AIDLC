@@ -450,7 +450,7 @@ export class GitHubShipPath implements ShipPath {
 
   /** The calls of `ship` on the retained PR `prNumber`, with no commit, base sync, push, PR listing, creation or text (card T0-SHIP-CI-RESUME). */
   resumeCi(req: ShipRequest, prNumber: number): ShipResult {
-    return this.run({ ...req, prSummary: undefined }, prNumber);
+    return this.run(req, prNumber);
   }
 
   private run(req: ShipRequest, resumePr?: number): ShipResult {
@@ -629,7 +629,7 @@ export class GitHubShipPath implements ShipPath {
       cardText = undefined;
     }
     const reviewed = v.verdict?.verdict === 'pass' && (v.verdict.sha === undefined || v.verdict.sha === head) && (v.verdict.run_status ?? 'success') === 'success';
-    const text = this.finalBody(req, wt, head, cardText, reviewed, 'final');
+    const text = resumePr === undefined ? this.finalBody(req, wt, head, cardText, reviewed, 'final') : { body: '', which: '' }; // a CI resume sends no text
     const which = text.which;
     if (!prNumber) {
       const create = this.runner('gh', ['pr', 'create', '--repo', this.options.repository, '--base', base, '--head', req.cardId, '--title', prTitle(cardText, req.cardId), '--body', text.body], { cwd: wt, timeoutMs: limit(GH_MS), killTree: true });
