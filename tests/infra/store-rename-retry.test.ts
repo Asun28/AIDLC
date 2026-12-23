@@ -359,7 +359,7 @@ describe('T0-LOCK-RELEASE-RETRY: a refused release of a lock is repeated', () =>
       try { outcome = { value: withLock(file, (owner) => { own = owner; return body(lock); }) }; } catch (error) { outcome = { error }; }
       return h.waits;
     }), { onWait: (h) => onWait(h.waits.length, lock) });
-    return { file, own, waits, tries: calls.readFileSync, removals: calls.unlinkSync, outcome: outcome!, left: existsSync(lock) ? readFileSync(lock, 'utf8') : undefined };
+    return { file, own, waits, tries: calls.readFileSync, removals: calls.unlinkSync, outcome: outcome!, get left() { return existsSync(lock) ? readFileSync(lock, 'utf8') : undefined; } };
   }
 
   it('acceptance 1: a lock file that another handle holds open is removed once the handle is closed, and the next section takes the lock [R1] [R3]', () => {
@@ -369,6 +369,7 @@ describe('T0-LOCK-RELEASE-RETRY: a refused release of a lock is repeated', () =>
     const close = () => { if (fd !== undefined) fs.closeSync(fd); fd = undefined; };
     try {
       const r = release((_step, n) => (!windows && n <= 2 ? errno('EBUSY', n) : undefined), (n) => { if (n === 2) close(); }, (lock) => { if (windows) fd = fs.openSync(lock, 0x10000000); return 7; });
+      close();
       assert.deepEqual([r.outcome, r.waits, r.tries, r.removals, r.left], [{ value: 7 }, [5, 10], 3, 1, undefined]);
       assert.equal(withLock(r.file, () => 8), 8);
     } finally {
