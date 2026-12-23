@@ -123,7 +123,7 @@ test('T0-CI-STOP-RED-CHECKS acceptance 2: the ci stop of an unknown red gate and
   const red = '"check" at step "Run npm run bench -- --check" (actions/runs/123/job/456)';
   assert.deepEqual(classified(BENCH_FAILED), ['stop', `unclassified failure: diagnose before any rerun; red: ${red}`, { class: 'unknown', evidence: ['transient: socket hang up'], red: [red] }]);
   assert.deepEqual(classified(SETUP_FAILED), ['ship', undefined, { class: 'transient', evidence: [] }]);
-  assert.deepEqual(classified(RUFF_FAILED), ['build', undefined, { class: 'code-defect', evidence: ['code: F401 [*]'] }]);
+  assert.deepEqual(classified(RUFF_FAILED), ['build', undefined, { class: 'code-defect', evidence: ['code: ruff'] }]);
 });
 
 const FORGED_ROWS: Array<[string, unknown[] | null | undefined, unknown[]]> = [
