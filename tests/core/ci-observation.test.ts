@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { classifyCiFailure, classifyCiObservation, gateChecksPayload, gateStepPayload, type CiObservation } from '../../src/core/ci-policy.ts';
+import { redChecks } from '../../src/core/ci-red-checks.ts';
 
 type Options = Parameters<typeof classifyCiFailure>[2];
 /** The `ciEvidence` lines `GitHubShipPath` prints for `o`, with a step line for each job as for a record it read (src/delivery/github-ship.ts), classified as the card runner reads them. */
@@ -77,3 +78,18 @@ test('T0-CI-OBSERVATION-SCAN acceptance 2: beside job 0789, whose record was not
   const text = classifyCiFailure([{ name: 'ship-ci-gate', aggregate: true, conclusion: 'failure', logExcerpt: unreadLines.join('\n') }]);
   assert.deepEqual([classifyCiObservation(UNREAD), text].map((r) => [r.class, r.evidence]), [['security', [`security: ${SCAN}`]], ['unknown', [`scan-setup: ${JSON.stringify(SCAN)} failed at ${JSON.stringify(INSTALL)} before its scan`]]]);
 });
+/** 80 characters, the last one a surrogate pair. */
+const LONG = `${'x'.repeat(79)}\u{1f600}`;
+const RED_ROWS: Array<[string, CiObservation, string[]]> = [
+  ['one check with its failed step', { gate: 'red', checks: [red('bench')], jobs: [job('bench', 'Run bench')] }, ['"bench" at step "Run bench" (actions/runs/123/job/456)']],
+  ['a job record with no failed step', { gate: 'red', checks: [red('bench')], jobs: [job('bench', null)] }, ['"bench" at an unknown step (actions/runs/123/job/456)']],
+  ['a job record with a blank step name', { gate: 'red', checks: [red('bench')], jobs: [job('bench', ' ')] }, ['"bench" at an unknown step (actions/runs/123/job/456)']],
+  ['five checks, one with a job record', { gate: 'red', checks: ['a', 'b', 'c', 'd', 'bench'].map((n) => red(n)), jobs: [job('bench', 'Run bench')] }, ['"a"', '"b"', '"c"', '"d"', '"bench" at step "Run bench" (actions/runs/123/job/456)']],
+  ['two checks of one name and one job record', { gate: 'red', checks: [red('bench'), red('bench')], jobs: [job('bench', 'Run bench')] }, ['"bench"', '"bench"']],
+  ['one check and two job records of its name', { gate: 'red', checks: [red('bench')], jobs: [job('bench', 'Run bench'), { ...job('bench', 'Run lint'), job: '789' }] }, ['"bench"']],
+  ['seven checks', { gate: 'red', checks: ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((n) => red(n)), jobs: [] }, ['"a"', '"b"', '"c"', '"d"', '"e"', '2 more']],
+  ['a check name of 81 characters and a step name of 80', { gate: 'red', checks: [red(LONG + 'y')], jobs: [job(LONG + 'y', LONG)] }, [`"${LONG}"... at step "${LONG}" (actions/runs/123/job/456)`]],
+  ['names with a quote, a line end, control and format characters and both separators', { gate: 'red', checks: [red('a"\n\x7f\x9b')], jobs: [job('a"\n\x7f\x9b', '\u202eb\u2028\u2029\u{e0001}')] }, ['"a\\"\\n\\u007f\\u009b" at step "\\u202eb\\u2028\\u2029\\udb40\\udc01" (actions/runs/123/job/456)']],
+  ['a red check at the CI timeout', { gate: 'timeout', checks: [red('bench')], jobs: [job('bench', 'Run bench')] }, []],
+];
+for (const [label, obs, want] of RED_ROWS) test(`T0-CI-STOP-RED-CHECKS acceptance 1: redChecks of ${label} [R2] [R3] [R4] [R5]`, () => assert.deepEqual(redChecks(obs), want));

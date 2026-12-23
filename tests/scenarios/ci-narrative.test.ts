@@ -105,6 +105,27 @@ test('acceptance 3: job 456 failed at Run ruff check . with a ruff diagnostic: B
   assert.deepEqual([out.directive.kind, t.classes(), t.run().dodReceipt], ['build', ['code-defect'], undefined], out.directive.narration);
 }));
 
+/** Job 456 failed at a step whose log matches no code pattern of the classifier, beside a network error, which stays evidence. */
+const BENCH_FAILED = {
+  log: [`${at(2)} ##[group]Run npm run bench -- --check`, `${at(2)} shell: /usr/bin/bash -e {0}`, `${at(2)} ##[endgroup]`, `${at(2)} socket hang up`, `${at(2)} bench: above the ceiling`].join('\n'),
+  steps: [{ number: 1, name: 'Set up job', conclusion: 'success', started_at: second(0), completed_at: second(0) }, { number: 2, name: 'Run npm run bench -- --check', conclusion: 'failure', started_at: second(2), completed_at: second(2) }],
+};
+test('T0-CI-STOP-RED-CHECKS acceptance 2: the ci stop of an unknown red gate and its CI_CLASSIFIED name the check, its step and its job; its evidence and the other classes stay [R1] [R5]', () => {
+  const classified = (job: typeof BENCH_FAILED) => {
+    let seen: unknown[] = [];
+    withRig(ROWS[0]!, (t) => {
+      Object.assign(t.state, { checks: [RED_JOB], job });
+      const { kind } = t.next().directive;
+      seen = [kind, t.run().stop?.detail, t.fx.events(t.run().goalId).find((e) => e.type === 'CI_CLASSIFIED')?.data];
+    });
+    return seen;
+  };
+  const red = '"check" at step "Run npm run bench -- --check" (actions/runs/123/job/456)';
+  assert.deepEqual(classified(BENCH_FAILED), ['stop', `unclassified failure: diagnose before any rerun; red: ${red}`, { class: 'unknown', evidence: ['transient: socket hang up'], red: [red] }]);
+  assert.deepEqual(classified(SETUP_FAILED), ['ship', undefined, { class: 'transient', evidence: ['transient: "check" failed at "Set up job"'] }]);
+  assert.deepEqual(classified(RUFF_FAILED), ['build', undefined, { class: 'code-defect', evidence: ['code: F401 [*]'] }]);
+});
+
 const FORGED_ROWS: Array<[string, unknown[] | null | undefined, unknown[]]> = [
   ['pending checks at the CI timeout', undefined, ['wait', ['unknown'], []]],
   ['an unreadable check-run read at the CI timeout', null, ['wait', ['unknown'], []]],
