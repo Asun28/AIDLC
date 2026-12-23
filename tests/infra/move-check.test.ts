@@ -661,13 +661,13 @@ test('T0-MOVE-CHECK-CREATE-REQUIRE acceptance 1: a top-level loader made by crea
     [REQUIRE, 'require'],
     ["import { createRequire as make } from 'module';\nconst load = make(import.meta.url), require = 1;", 'load'],
     ["import * as M from 'node:module';\nconst load = 1, require = M.createRequire(import.meta.url);", 'require'],
-    ["import M from 'node:module';\nconst load = 1, require = M.createRequire(import.meta.url);", 'require'],
+    ["import M from 'module';\nconst load = 1, require = M.createRequire(import.meta.url);", 'require'],
     // Parentheses, a type assertion, a constant member name and a type with the name of the import do not hide the call.
     ["import { createRequire as Make } from 'node:module';\ntype Make = typeof Make;\nconst load = Make(import.meta.url), require = 1;", 'load'],
     [`${NAMED}const load = ((createRequire)(import.meta.url)), require = 1;`, 'load'],
     [`${NAMED}const load = createRequire(import.meta.url) as Loader, require = 1;`, 'load'],
     [`${NAMED}const load = createRequire(import.meta.url)! satisfies Loader, require = 1;`, 'load'],
-    ["import * as M from 'node:module';\nconst load = (M)['createRequire'](import.meta.url), require = 1;", 'load'],
+    ["import * as Make from 'node:module';\ntype Make = typeof Make;\nconst load = (Make)['createRequire'](import.meta.url), require = 1;", 'load'],
   ];
   for (const [head, name] of loaders) {
     for (const use of [`${name}('./sample-b.ts').run({} as never, 1)`, `(${name})('node:path')`, name]) failsOn(await made(head, use), 'probe:', 'uses run');

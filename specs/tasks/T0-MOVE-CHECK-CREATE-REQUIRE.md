@@ -53,3 +53,28 @@ The issue waits for a planned move card. `src/loop/card-ship-result.ts` has 51,0
 
 ## RED
 On the base, acceptance 1 fails at its first form: the check lists no failure.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/infra/move-check.test.ts`, test `T0-MOVE-CHECK-CREATE-REQUIRE acceptance 1` | RED at ab048d24: 1 of 25 fails, `no failure starts with "probe:" and holds ["uses run"]: []`. Green on the candidate. |
+| 2 | the same command | 25 of 25 pass; the diff changes no line of another test. |
+| 3 | each mutant below applied alone to a copy, the whole test file run | the control passes; each mutant fails a test. |
+| 4 | `node scripts/move-check.ts --base-ref origin/main --prefix src/loop/card- --class CardRunner` | exit 0, `move check passed`, 13 files. |
+| 5 | `changelog.d/T0-MOVE-CHECK-CREATE-REQUIRE.md`, form checked by `tests/surface/changelog-fragments.test.ts` | one line; the text is for the reviewer. |
+
+Mutants, by guard. "Acceptance 1" is the new test.
+
+| Guard | Loosened forms | Failing test |
+|---|---|---|
+| the module and function by import name | any module; any function of `node:module`; only `node:module` | acceptance 1 |
+| the module and function as a member | any module; any member; only `node:module`; no namespace import; no default import | acceptance 1 |
+| the value is a call | an uncalled `createRequire` makes a loader | acceptance 1 |
+| the variable of the name | only the name `require`; only the first variable of a statement | acceptance 1 |
+| `require` itself | never a loader; a loader when the file binds it; a loader whatever its value | `RESOLVE H4c`, `RESOLVE H12`; `RESOLVE H12`; acceptance 1 |
+| wrappers | parentheses, `!`, `as` and `satisfies` around the call; parentheses around the function; around the module; the constant member name | acceptance 1 |
+| a type with the name of the import | hides a named import; hides a namespace import | acceptance 1 |
+| use of a loader | a read as a value uses nothing; a call loads nothing; a call counts as a read as a value; a parameter with the name is the loader | acceptance 1 |
+
+`equivalent:` the anchors `^` and `$` of the two patterns. A resolved target starts with `import:` or another prefix, and `node:module` exports no longer name that starts with `createRequire` or `default`.

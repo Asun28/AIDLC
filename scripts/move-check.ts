@@ -98,6 +98,11 @@ const resolveModule = (file: string, spec: string): string => (spec.startsWith('
 const hasModifier = (n: ts.Node, kind: ts.SyntaxKind): boolean => ts.canHaveModifiers(n) && (ts.getModifiers(n) ?? []).some((m) => m.kind === kind);
 const ACCESS = new Set(['private', 'public', 'protected']);
 
+/** The member name of an access, when it is constant. */
+const memberKey = (n: ts.Node): string | undefined => (ts.isPropertyAccessExpression(n) ? n.name.text : ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) ? n.argumentExpression.text : undefined);
+/** The expression inside parentheses and type assertions. */
+const bare = (e: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isAssertionExpression(e) || ts.isSatisfiesExpression(e) ? bare(e.expression) : e);
+
 /** True when the identifier is read as a name in scope: not a property name, a member name or a declaration name. */
 function isReference(n: ts.Identifier): boolean {
   const p = n.parent;
@@ -329,13 +334,24 @@ function parseSide(files: Files, options: MoveOptions): Side {
   const usesOf = (nodes: readonly ts.Node[], root: ts.Node, file: string): Set<string> => {
     const out = new Set<string>();
     // `require` is the loader unless the file binds it as a value: a type alias, an interface, an ambient `declare` or a type-only import binds none.
-    const decl = side.declared.get(file)!.get('require'), imp = side.imports.get(file)!.get('require'), freeRequire = decl ? ts.isTypeAliasDeclaration(decl) || ts.isInterfaceDeclaration(decl) || hasModifier(decl, ts.SyntaxKind.DeclareKeyword) : !imp || imp.typeOnly;
+    const decl = side.declared.get(file)!.get('require'), imp = side.imports.get(file)!.get('require'), free = decl ? ts.isTypeAliasDeclaration(decl) || ts.isInterfaceDeclaration(decl) || hasModifier(decl, ts.SyntaxKind.DeclareKeyword) : !imp || imp.typeOnly;
+    /** What the import of the name `x` names; a type of the file with that name does not hide it. */
+    const imported = (x: ts.Identifier): string => { const i = side.imports.get(file)!.get(x.text); return i ? side.follow(i.module, i.name, i.typeOnly).target : ''; };
+    /** Whether the free name `name` loads modules: `require`, or a top-level name whose value is a call of `createRequire` of `node:module`. */
+    const loads = (name: string): boolean => {
+      const st = side.declared.get(file)!.get(name);
+      const init = st && ts.isVariableStatement(st) ? st.declarationList.declarations.find((d) => ts.isIdentifier(d.name) && d.name.text === name)?.initializer : undefined;
+      const made = init && bare(init);
+      if (!made || !ts.isCallExpression(made)) return name === 'require' && free;
+      const f = bare(made.expression), of = memberKey(f) === 'createRequire' ? bare((f as ts.AccessExpression).expression) : undefined;
+      return ts.isIdentifier(f) ? /^import:(?:node:)?module#createRequire$/.test(imported(f)) : of !== undefined && ts.isIdentifier(of) && /^import:(?:node:)?module#(?:\*|default)$/.test(imported(of));
+    };
     const chain = (start: ts.Node, first: string): string[] => {
       let n = start, mod = first;
       for (;;) {
         let p = n.parent;
         while (ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAwaitExpression(p)) [n, p] = [p, p.parent];
-        const key = ts.isPropertyAccessExpression(p) ? p.name.text : ts.isElementAccessExpression(p) && ts.isStringLiteralLike(p.argumentExpression) ? p.argumentExpression.text : undefined;
+        const key = memberKey(p);
         if (key === undefined) return reach(mod);
         const t = side.follow(mod, key, false).target, inner = moduleOf(t);
         if (inner === undefined) return t.startsWith('fam:') ? [t.slice(4)] : [];
@@ -350,10 +366,10 @@ function parseSide(files: Files, options: MoveOptions): Side {
         const t = resolve(file, n.text), mod = moduleOf(t);
         if (t.startsWith('fam:')) out.add(t.slice(4));
         else if (mod !== undefined) for (const u of chain(n, mod)) out.add(u);
-        // `require` read as a value, not called, can load any family file.
-        if (n.text === 'require' && freeRequire && !(ts.isCallExpression(n.parent) && n.parent.expression === n)) for (const u of topFns) out.add(u);
+        // A loader read as a value, not called, can load any family file.
+        if (loads(n.text) && !(ts.isCallExpression(n.parent) && n.parent.expression === n)) for (const u of topFns) out.add(u);
       }
-      const loader = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require' && !boundInside(n.expression, root) && freeRequire));
+      const loader = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && loads(n.expression.text) && !boundInside(n.expression, root)));
       if (loader) {
         let arg: ts.Expression | undefined = n.arguments[0];
         while (arg && ts.isParenthesizedExpression(arg)) arg = arg.expression;
