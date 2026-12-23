@@ -559,8 +559,8 @@ describe('state/store updateJson: the absent-path EPERM retry (T0-LOCK-EPERM-RET
     const fileE = seed('other-write.json');
     const writeRefusal = withSyscall('EPERM', 'write');
     expect('EPERM of write', fileE, writeRefusal, onLockFd(`${fileE}.lock`, 'writeSync', () => { throw writeRefusal; }, () => traced(`${fileE}.lock`, () => {}, update(fileE))), ['create']);
-    assert.equal(textOf(`${fileE}.lock`), '', 'the empty lock file this call created stays');
-    unlinkSync(`${fileE}.lock`);
+    assert.equal(textOf(`${fileE}.lock`), undefined, 'the empty lock file this call created is removed');
+    assert.deepEqual(update(fileE)(), { id: 'x', n: 2 }, 'and the next update lands');
 
     const fileF = seed('other-close.json');
     const closeRefusal = withSyscall('EPERM', 'close');

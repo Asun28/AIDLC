@@ -4,7 +4,7 @@ import fs, { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:f
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
-import { StoreError, atomicWriteText, setRenameRetryForTests, updateJson } from '../../src/state/store.ts';
+import { StoreError, atomicWriteText, createExclusive, setRenameRetryForTests, updateJson } from '../../src/state/store.ts';
 import { cleanup, tmpDir } from './helpers.ts';
 
 const root = tmpDir('aidlc-rename-retry-');
@@ -23,7 +23,7 @@ const START = Date.parse('2026-01-01T00:00:00.000Z');
 // The retry delays of R1: 5, 10, 20, 40, 80, then 100 ms each.
 const LADDER = [5, 10, 20, 40, 80, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100];
 
-type FsName = 'renameSync' | 'writeSync' | 'fsyncSync';
+type FsName = 'renameSync' | 'writeSync' | 'fsyncSync' | 'closeSync' | 'unlinkSync' | 'fstatSync' | 'lstatSync';
 const fsRecord = fs as unknown as Record<string, unknown>;
 /** Route `node:fs` functions through replacements for the length of `body` (the ESM binding of a builtin follows the CJS export after a sync). */
 function withFs<T>(patch: Partial<Record<FsName, (real: (...a: unknown[]) => unknown) => (...a: unknown[]) => unknown>>, body: () => T): T {
@@ -210,6 +210,64 @@ describe('other failures are not repeated [R2]', () => {
       writing(14, () => assert.equal(atomicWriteText(file, text), 14));
       assert.deepEqual([h.renames, readFileSync(file, 'utf8'), temps(dir)], [1, text, []]);
     });
+  });
+
+  it('T0-LOCK-SHORT-WRITE acceptance 1: a lock whose text is cut or refused runs no section and is removed or named, and a file that replaced it stays [R1] [R2] [R3] [R4] [R5] [R6] [R8]', () => {
+    const file = path.join(scratch(), 'rec.json');
+    const lock = `${file}.lock`;
+    const Rec = z.object({ n: z.number() });
+    const refuse = (code: string) => (real: (...a: unknown[]) => unknown) => (...a: unknown[]) => { if (code !== 'EACCES') real(...a); throw errno(code, 0); };
+    const stat = (over: object) => (real: (...a: unknown[]) => unknown) => (...a: unknown[]) => Object.assign(real(...a) as object, over);
+    const other = 'it may be the file of another writer';
+    writeFileSync(file, '{"n":1}\n');
+    // The bytes stored, the end of the write, a fault of the cleanup, the lock file after it ('pid=': the cut one) and the cause that names it.
+    for (const [cut, end, fault, left, cause] of [
+      [0, 'short', {}, undefined, undefined],
+      [5, 'short', {}, undefined, undefined],
+      [30, 'short', {}, undefined, undefined],
+      [5, 'ENOSPC', {}, undefined, undefined],
+      [5, 'ENOSPC', { closeSync: refuse('EIO') }, undefined, undefined],
+      [5, 'ENOSPC', { unlinkSync: refuse('ENOENT') }, undefined, undefined],
+      [5, 'ENOSPC', { lstatSync: () => () => { fs.unlinkSync(lock); throw errno('ENOENT', 0); } }, undefined, undefined],
+      [5, 'ENOSPC', { unlinkSync: refuse('EACCES') }, 'pid=', 'EACCES: injected 0'],
+      [5, 'ENOSPC', { fstatSync: refuse('ENOENT') }, 'pid=', 'ENOENT: injected 0'],
+      [5, 'ENOSPC', {}, '', other],
+      [0, 'short', {}, 'pid=1 other', other],
+      [0, 'short', { fstatSync: stat({ ino: 0n }), lstatSync: stat({ ino: 0n }) }, 'pid=1 other', other],
+      [0, 'short', { fstatSync: stat({ ino: 7n }), lstatSync: stat({ ino: 7n, dev: -1n }) }, 'pid=1 other', other],
+    ] as const) {
+      let all = 0;
+      const writeSync = (real: (...a: unknown[]) => unknown) => (fd: unknown, text: unknown) => {
+        all = Buffer.byteLength(String(text));
+        if (cut > 0) real(fd, Buffer.from(String(text)).subarray(0, cut));
+        if (left !== undefined && left !== 'pid=') {
+          fs.rmSync(lock);
+          fs.appendFileSync(lock, left);
+        }
+        if (end === 'ENOSPC') throw errno(end, 0);
+        return cut;
+      };
+      let ran = false;
+      let thrown: unknown;
+      try {
+        withFs({ writeSync, ...fault }, () => updateJson(file, Rec, () => { ran = true; return { n: 2 }; }));
+      } catch (error) {
+        thrown = error;
+      }
+      const row = JSON.stringify([cut, end, Object.keys(fault), left, cause]);
+      const write = end === 'short' ? `SHORT_WRITE: short write, ${cut} of ${all} bytes; check the free disk space (${lock})` : 'ENOSPC: injected 0';
+      const message = cause === undefined ? write : `CREATE_CLEANUP_FAILED: ${write}; the cut file may stay (${cause}); delete it only once no aidlc command is running on this state directory (${lock})`;
+      const store = message !== 'ENOSPC: injected 0';
+      const { code, file: named } = thrown as StoreError;
+      assert.deepEqual([(thrown as Error).message, code, thrown instanceof StoreError, named], [message, message.slice(0, message.indexOf(':')), store, store ? lock : undefined], row);
+      const stays = existsSync(lock) ? readFileSync(lock, 'utf8') : undefined;
+      assert.deepEqual([ran, readFileSync(file, 'utf8'), left === 'pid=' ? stays?.slice(0, 4) : stays], [false, '{"n":1}\n', left], row);
+      fs.rmSync(lock, { force: true });
+    }
+    assert.deepEqual(updateJson(file, Rec, () => ({ n: 2 })), { n: 2 });
+    let synced = 0;
+    assert.equal(withFs({ fsyncSync: () => () => { synced++; throw errno('EIO', 0); } }, () => createExclusive(lock, 'naïve 證據')), true);
+    assert.deepEqual([synced, readFileSync(lock, 'utf8')], [1, 'naïve 證據']);
   });
 
   it('an fsync throwing EIO still writes with one rename', () => {
