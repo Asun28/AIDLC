@@ -61,3 +61,39 @@ This card, T0-REPLACE-PAIR-FORM and T0-ORCH-CLAIM-CONFLICT change `src/cli/main.
 
 ## RED
 On the base, acceptance 1 fails on the named command and 2 on `cards not found` for the list joined by a space.
+
+## Attempt evidence
+
+| # | Proof | Result |
+|---|---|---|
+| 1 | `T0-REPORT-COMMAND-FORM acceptance 2` in tests/scenarios/report-command-form.test.ts | fails on the RED commit ab6e1671, passes |
+| 2 | `T0-SHELL-SAFE-COMMANDS acceptance 2` in the same file | fails on ab6e1671 with `cards not found in specs/tasks: T0-FORM T0-FORM2 T0-FORM4`, passes |
+| 3 | `git diff 422b89a5 --numstat -- tests`: one line changed in each of the four files, the expected command | the four files fail on ab6e1671, pass |
+| 4 | the mutants below, each on its own copy | the control passes, 15 of 15 killed |
+| 5 | the shell table below | as R1, R3 and R4 state |
+| 6 | tests/surface/changelog-fragments.test.ts | passes |
+
+Mutants. Acceptance 2 of T0-SHELL-SAFE-COMMANDS kills 1 to 10, and acceptance 2 of T0-REPORT-COMMAND-FORM kills 11 to 15.
+- 1 to 6, ids split on commas only: all commands; `goal resume`; `goal amend`; `goal repair`; `report` cards-projected; `report` arc-failed.
+- 7 to 10, the guards of the split: no trim; white space only; at most one white space on each side of a comma; one white space between ids.
+- 11 to 15: no `--evidence` option; its value not passed on; a blank value not passed on; `data.evidence` replaced when `--evidence` is absent; a printed evidence that is not blank.
+- `o.cards === undefined` of `goal resume` and `goal amend`: without it the typecheck refuses the call.
+
+Exit codes, base 422b89a5 -> this change, for every `aidlc report` command that `src` prints: `projectedForm` (three narrations and one refusal), `verifiedForm`, and the `responseRoute` of the plan checkpoint. Each run is a script file with the printed command, on a scratch state directory. `aidlc.ps1` and `aidlc.cmd` come from the `cmd-shim` that npm holds. P7 is PowerShell 7, P5 is Windows PowerShell 5.1.
+
+| Printed command | P7 node | P7 .ps1 | P7 .cmd | P5 node | P5 .ps1 | P5 .cmd |
+|---|---|---|---|---|---|---|
+| cards-projected, two ids, unchanged | 0 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 1 -> 0 | 0 -> 0 |
+| the same with `--assessment <file>`, unchanged | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 |
+| the same with a real file | 0 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 1 -> 0 | 0 -> 0 |
+| `--cards <ids>`, unchanged | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 |
+| `--cards <ids>` with two real ids | 0 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 1 -> 0 | 0 -> 0 |
+| `--cards <ids> --assessment <file>`, unchanged | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 |
+| the same with two real ids and a real file | 0 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 1 -> 0 | 0 -> 0 |
+| `--result approved\|rejected`, unchanged | not started | not started | not started | not started | not started | not started |
+| `--result approved` | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| `--result rejected` | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| arc-verified, unchanged | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 |
+| arc-verified with a check result | 0 -> 0 | 0 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 |
+
+Each exit 1 left the goal record and its events unchanged. The four `<ids>` rows ran on both narrations that print them, a goal in CARDS with no card and an accepted plan, with the same exit codes. PowerShell itself refuses the placeholders `<ids>` and `<file>` as a parse error. "not started": PowerShell reads `|` as a pipe and does not find a command `rejected`, so aidlc does not run and gives no exit code; the goal is unchanged. The unchanged arc-verified is refused by `requires data.evidence`, or by `'--evidence <text>' argument missing` where the shell dropped the empty argument (P7 .cmd and all of P5).

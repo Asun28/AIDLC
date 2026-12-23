@@ -253,6 +253,9 @@ function defaultApprover(c: Ctx): string {
   return new GitProbe().userIdentity(c.root) ?? 'user';
 }
 
+/** The card ids of a `--cards` value, separated by commas or white space: PowerShell makes `A,B` a list, which npm's aidlc.ps1 passes on as `A B`. */
+const cardIds = (list: string): string[] => list.trim().split(/\s*,\s*|\s+/);
+
 function parseData(raw: string | undefined): Record<string, unknown> {
   if (!raw) return {};
   try {
@@ -571,7 +574,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--replace <map>', 'JSON map old->new card ids')
     .action((id: string, o: { reason?: string; text?: string; cards?: string; replace?: string }) => {
       const c = ctx(g());
-      const r = c.controller.report({ goalId: id, generation: c.controller.mustGoal(id).generation, result: 'resume', data: { reason: o.reason, text: o.text, cards: o.cards?.split(',').map((s) => s.trim()), replacements: o.replace ? (JSON.parse(o.replace) as Record<string, string>) : undefined } });
+      const r = c.controller.report({ goalId: id, generation: c.controller.mustGoal(id).generation, result: 'resume', data: { reason: o.reason, text: o.text, cards: o.cards === undefined ? undefined : cardIds(o.cards), replacements: o.replace ? (JSON.parse(o.replace) as Record<string, string>) : undefined } });
       out(c, r.directive, () => `${r.goal.id} generation ${r.goal.generation}: ${r.directive.kind} — ${r.directive.narration}`);
     });
   goal
@@ -583,7 +586,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--reason <text>')
     .action((id: string, o: { text: string; cards?: string; replace?: string; reason?: string }) => {
       const c = ctx(g());
-      const r = c.controller.report({ goalId: id, generation: c.controller.mustGoal(id).generation, result: 'revision', data: { text: o.text, cards: o.cards?.split(',').map((s) => s.trim()), replacements: o.replace ? JSON.parse(o.replace) : {}, reason: o.reason } });
+      const r = c.controller.report({ goalId: id, generation: c.controller.mustGoal(id).generation, result: 'revision', data: { text: o.text, cards: o.cards === undefined ? undefined : cardIds(o.cards), replacements: o.replace ? JSON.parse(o.replace) : {}, reason: o.reason } });
       out(c, r.directive, () => `${r.goal.id} revision ${r.goal.revision}: ${r.directive.kind} — ${r.directive.narration}`);
     });
   goal
@@ -593,7 +596,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--detail <text>')
     .action((id: string, o: { cards: string; detail?: string }) => {
       const c = ctx(g());
-      const r = c.controller.report({ goalId: id, generation: c.controller.mustGoal(id).generation, result: 'arc-failed', data: { repairCards: o.cards.split(',').map((s) => s.trim()), detail: o.detail } });
+      const r = c.controller.report({ goalId: id, generation: c.controller.mustGoal(id).generation, result: 'arc-failed', data: { repairCards: cardIds(o.cards), detail: o.detail } });
       out(c, r.directive, () => `${r.directive.kind} — ${r.directive.narration}`);
     });
   goal
@@ -663,6 +666,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--data <json>', 'result payload')
     .option('--plan-ref <path>', 'shortcut for plan-produced')
     .option('--cards <ids>', 'shortcut for cards-projected / repair cards')
+    .option('--evidence <text>', 'shortcut for arc-verified: the check results')
     .option('--kind <kind>', 'authorization kind for approved')
     .option('--by <who>')
     .option('--env <environment>')
@@ -670,14 +674,15 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--ops <list>', 'comma-separated operations for a production authorization')
     .option('--detail <text>')
     .option('--assessment <file>', 'ambition assessment JSON for plan-produced and cards-projected (docs/OPERATIONS.md, Ambition assessment)')
-    .action((goalId: string | undefined, o: { result: string; goal?: string; card?: string; attempt?: string; data?: string; planRef?: string; cards?: string; kind?: string; by?: string; env?: string; candidate?: string; ops?: string; detail?: string; assessment?: string }) => {
+    .action((goalId: string | undefined, o: { result: string; goal?: string; card?: string; attempt?: string; data?: string; planRef?: string; cards?: string; evidence?: string; kind?: string; by?: string; env?: string; candidate?: string; ops?: string; detail?: string; assessment?: string }) => {
       const c = ctx(g());
       const id = latestActiveGoalId(c, goalId ?? o.goal);
       const data = parseData(o.data);
       // The file is read against the invocation directory (the -C directory when given); one that cannot be read or parsed exits 1 and names it.
       if (o.assessment !== undefined) try { data['assessment'] = JSON.parse(readFileSync(fileArg(o.assessment, '--assessment'), 'utf8')) as unknown; } catch (err) { fail(`--assessment ${o.assessment} must be a readable JSON file: ${(err as Error).message}`); }
       if (o.planRef) data['planRef'] = o.planRef;
-      if (o.cards) data[o.result === 'arc-failed' ? 'repairCards' : 'cards'] = o.cards.split(',').map((s) => s.trim());
+      if (o.cards) data[o.result === 'arc-failed' ? 'repairCards' : 'cards'] = cardIds(o.cards);
+      if (o.evidence !== undefined) data['evidence'] = o.evidence;
       if (o.kind) data['kind'] = o.kind;
       if (o.by !== undefined) data['by'] = o.by;
       else if (o.result === 'approved' && !('by' in data)) data['by'] = defaultApprover(c);

@@ -1,0 +1,1 @@
+- T0-SHELL-SAFE-COMMANDS: the `aidlc report` commands that aidlc prints work in PowerShell 7 and Windows PowerShell 5.1 through `node`, `aidlc.ps1` and `aidlc.cmd`. `aidlc report` takes `--evidence <text>`. A `--cards` list may also separate ids by white space.
