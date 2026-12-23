@@ -64,7 +64,33 @@ test('rows A1 to A4: admitClaim returns the ready item, or fails ready or disjoi
   assert.deepEqual([orch.admitClaim('group:T0-A+T0-B', a1), orch.selectOrch(a1).items[0]], [{ ok: true, item }, item], 'A1');
   assert.deepEqual(orch.admitClaim('group:T0-A+T0-B', input(cards.slice(0, 2), { claims: [claim(['T0-B'])] })), { ok: false, failed: 'ready' }, 'A2');
   assert.deepEqual(orch.admitClaim('T0-A', input(cards.slice(0, 2), { claims: [claim(['T0-A'])] })), { ok: false, failed: 'ready' }, 'A3');
-  assert.deepEqual(orch.admitClaim('T0-C', input(cards, { goals: [{ id: 'g-1', cards: ['T0-G'] }] })), { ok: false, failed: 'disjoint' }, 'A4');
+  assert.deepEqual(orch.admitClaim('T0-C', input(cards, { goals: [{ id: 'g-1', cards: ['T0-G'] }] })), { ok: false, failed: 'disjoint', detail: 'T0-C and T0-G: allow_paths "src/loop/c.ts" and "src/loop/" overlap' }, 'A4');
+});
+
+test('T0-ORCH-CLAIM-CONFLICT acceptance 1: a refused claim names the first member and busy card that conflict and the first rule they fail; admission stays that of resourcesDisjoint [R1] [R2] [R3]', () => {
+  const long = `src/${'l'.repeat(90)}.ts`;
+  const rows: Array<[string, Partial<Card>, Partial<Card>, string | undefined]> = [
+    ['paths before resources', { allow_paths: ['src/a.ts'], resources: ['port:80'] }, { allow_paths: ['src/'], resources: ['port:80'] }, 'allow_paths "src/a.ts" and "src/" overlap'],
+    ['a resource in another case', { resources: ['port:80'] }, { resources: ['db', 'PORT:80'] }, 'both name the resource "PORT:80"'],
+    ['a resource before the lists', { resources: ['db'], parallelizable_with: ['T0-X'] }, { resources: ['db'], parallelizable_with: ['T0-Y'] }, 'both name the resource "db"'],
+    ['two lists, neither with the other card', { parallelizable_with: ['T0-X'] }, { parallelizable_with: ['T0-Y'] }, 'neither parallelizable_with list names the other card'],
+    ['only the list of the running card names the other', { parallelizable_with: ['T0-X'] }, { parallelizable_with: ['T0-M'] }, undefined],
+    ['only the list of the member names the other', { parallelizable_with: ['T0-B', 'T0-LAST'] }, { parallelizable_with: ['T0-Y'] }, undefined],
+    ['the running card has an empty list', { parallelizable_with: ['T0-X'] }, {}, undefined],
+    ['the member has an empty list', {}, { parallelizable_with: ['T0-Y'] }, undefined],
+    ['a long path', { allow_paths: [long] }, { allow_paths: [long] }, `allow_paths "${long.slice(0, 80)}"... and "${long.slice(0, 80)}"... overlap`],
+    ['a resource with a line end', { resources: ['a\n\x9b'] }, { resources: ['a\n\x9b'] }, 'both name the resource "a\\n\\u009b"'],
+  ];
+  const claimed = (item: string, members: Card[], ...busy: Card[]) => ((r) => (r.ok ? undefined : r))(orch.admitClaim(item, input([...members, ...busy], { goals: [{ id: 'g-1', cards: busy.map((c) => c.id) }] })));
+  for (const [label, member, other, rule] of rows) {
+    const got = claimed('T0-M', [card('T0-M', { allow_paths: ['src/m.ts'], ...member })], card('T0-FREE', { allow_paths: ['docs/x.md'] }), ...['T0-B', 'T0-LAST'].map((id) => card(id, { allow_paths: ['src/b.ts'], ...other })));
+    assert.deepEqual(got, rule && { ok: false, failed: 'disjoint', detail: `T0-M and T0-B: ${rule}` }, label);
+  }
+  const group = [bug('T0-M1', ['src/state/1.ts']), bug('T0-M2', ['src/state/2.ts'])];
+  const got = claimed('group:T0-M1+T0-M2', group, card('T0-B2', { allow_paths: ['src/state/2.ts'] }), card('T0-B1', { allow_paths: ['src/state/1.ts'] }));
+  assert.deepEqual(got, { ok: false, failed: 'disjoint', detail: 'T0-M1 and T0-B1: allow_paths "src/state/1.ts" and "src/state/1.ts" overlap' }, 'the first member of a group, before the first busy card');
+  const second = claimed('group:T0-M1+T0-M2', group, card('T0-B2', { allow_paths: ['src/state/2.ts'] }));
+  assert.deepEqual(second, { ok: false, failed: 'disjoint', detail: 'T0-M2 and T0-B2: allow_paths "src/state/2.ts" and "src/state/2.ts" overlap' }, 'the second member of a group');
 });
 
 test('row S: a card with superseded_by is in no item, and admitClaim of an item that holds one fails ready [R1] [R2]', () => {

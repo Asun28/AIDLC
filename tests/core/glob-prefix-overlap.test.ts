@@ -53,5 +53,5 @@ test('T0-GLOB-PREFIX-OVERLAP acceptance 3: aidlc orch admits a card beside a run
   const input: orch.OrchInput = { cards, merged: [], goals: [], claims, status: {}, holds: [], target: 3, smallBugBudget: 0, model: 'claude-opus-5-5', ladder: ['low', 'medium', 'high', 'xhigh', 'max'] };
   const selection = orch.selectOrch(input);
   assert.deepEqual([selection.items.map((i) => i.id), selection.reasons], [['T0-SRC'], ['T0-EVAL: not resourcesDisjoint with T1-GLOB']]);
-  assert.deepEqual([orch.admitClaim('T0-SRC', input).ok, orch.admitClaim('T0-EVAL', input)], [true, { ok: false, failed: 'disjoint' }]);
+  assert.deepEqual([orch.admitClaim('T0-SRC', input).ok, orch.admitClaim('T0-EVAL', input)], [true, { ok: false, failed: 'disjoint', detail: 'T0-EVAL and T1-GLOB: allow_paths "eval/x/" and "eval/x/probes/**" overlap' }]);
 });

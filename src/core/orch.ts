@@ -1,4 +1,5 @@
 import { resourcesDisjoint } from './arc.ts';
+import { resourceConflict } from './path-match.ts';
 import { baselineEffort } from './roles.ts';
 import type { Card, CardId, EffortLevel, OrchClaim, OrchHold, OrchItem, OrchLedger } from './types.ts';
 
@@ -89,13 +90,16 @@ export function liveClaims(ledger: Pick<OrchLedger, 'claims'>, now: string, ttlM
   });
 }
 
-/** The ready item with id `id` when each of its cards is disjoint with every running claim member (`runningMembers`) and every goal card, else the failed check (spec R21, R22). */
-export function admitClaim(id: string, input: OrchInput): { ok: true; item: OrchItem } | { ok: false; failed: 'ready' | 'disjoint' } {
+/** The ready item with id `id` when each of its cards is disjoint with every running claim member (`runningMembers`) and every goal card, else the failed check. `disjoint` has the first member and busy card that conflict and their rule as `detail`. */
+export function admitClaim(id: string, input: OrchInput): { ok: true; item: OrchItem } | { ok: false; failed: 'ready' } | { ok: false; failed: 'disjoint'; detail: string } {
   const item = readyItems(input).find((i) => i.id === id);
   if (!item) return { ok: false, failed: 'ready' };
   const busy = busyCards(input);
   const members = input.cards.filter((c) => item.cards.includes(c.id));
-  if (members.some((m) => busy.some((b) => !resourcesDisjoint(m, b)))) return { ok: false, failed: 'disjoint' };
+  for (const m of members) for (const b of busy) {
+    const rule = resourceConflict(m, b);
+    if (rule !== undefined) return { ok: false, failed: 'disjoint', detail: `${m.id} and ${b.id}: ${rule}` };
+  }
   return { ok: true, item };
 }
 

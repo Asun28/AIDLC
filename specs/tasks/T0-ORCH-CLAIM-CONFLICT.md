@@ -54,3 +54,17 @@ A refused claim says why: `aidlc: disjoint: T1-E and T1-B: allow_paths "src/t1-b
 
 ## RED
 On the base, acceptance 1, both rows of acceptance 2 and both tests of acceptance 3 fail on the expected text.
+
+## Attempt evidence
+RED `e5bf20bd`: on the base sources the five tests of items 1 to 3 fail on the missing detail text, not on a load error.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-ORCH-CLAIM-CONFLICT acceptance 1` in `tests/core/orch-groups.test.ts` | pass |
+| 2 | `claim T1-E refuses disjoint: ...` and `claim T1-F refuses disjoint: ...` in `tests/surface/orch-cli.test.ts` | pass |
+| 3 | row A4 in `orch-groups.test.ts`, acceptance 3 in `glob-prefix-overlap.test.ts`, and the other tests of the three files | pass |
+| 4 | the mutant list below, each mutant alone on a copy of the candidate; the unchanged copy passes | 18 of 18 fail a test |
+| 5 | reviewer: `resourceConflict` in `src/core/path-match.ts`, its call in `resourcesDisjoint` of `src/core/arc.ts`, `changelog.d/T0-ORCH-CLAIM-CONFLICT.md` | for R3 |
+
+Mutants that fail `T0-ORCH-CLAIM-CONFLICT acceptance 1`: resources before paths; lists before resources; no path rule; no resource rule; exact letter case; no list rule; a one-sided list refused; the list of the member not read; the list of the running card not read; an empty list of the member read as a list; an empty list of the running card read as a list; a raw path; a raw resource; running cards before members; the last running card; only the first member.
+Mutants that fail a `claim` test of `orch-cli.test.ts`: the bare word (T1-E and T1-F); a detail on the `ready` refusal (T1-D and T1-H).
