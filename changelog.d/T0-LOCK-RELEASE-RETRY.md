@@ -1,0 +1,1 @@
+- T0-LOCK-RELEASE-RETRY (issue 1520): a lock release that Windows refuses while another process holds the lock file open is tried again, with up to 1,955 ms of waits in all, as the rename of a state write is. When a later try succeeds, no lock file stays to refuse each later write of its record.
