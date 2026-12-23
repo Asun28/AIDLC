@@ -38,7 +38,7 @@ test('acceptance 4: the JSON of each directive of the closure paths and of verif
     assert.equal(json(a), `{${base(a, 'RUN')},"narration":"Goal is coordinated by session win-A (generation 0). Attach read-only, or take over after reconciliation with \`aidlc goal takeover\` once the lease expires.","skills":["tdd"],"kind":"wait","on":"owner:win-A","until":"2026-09-11T00:10:00.000Z","pollSeconds":120}`);
     setActorForTests(actorA);
     driveCardToDone(fx, a, 'T1-A');
-    const arc = `{${base(a, 'VERIFY_ARC')},"narration":"All required cards closed. Verify the whole goal on the final integrated artifact, then report arc-verified (with evidence) or arc-failed (with the coherent repair cards).","skills":["tdd"],"kind":"verify-arc","cards":["T1-A"],"integratedChecks":["requested outcome verified on the integrated candidate"],"repairCyclesLeft":1}`;
+    const arc = `{${base(a, 'VERIFY_ARC')},"narration":"All required cards closed. Verify the whole goal on the final integrated artifact, then report arc-verified with the check results as its evidence (\`aidlc report --goal ${a} --result arc-verified --data '{\\"evidence\\":\\"\\"}'\`; empty evidence is refused) or arc-failed (with the coherent repair cards).","skills":["tdd"],"kind":"verify-arc","cards":["T1-A"],"integratedChecks":["requested outcome verified on the integrated candidate"],"repairCyclesLeft":1}`;
     assert.equal(json(a), arc);
     assert.equal(json(a), arc);
     fx.controller.report({ goalId: a, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
