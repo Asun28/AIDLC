@@ -109,7 +109,7 @@ test('a ship whose effect is unknown waits on its operation for aidlc ops reconc
     const [op] = mergeOps(fx);
     assert.equal(r.directive.kind, 'wait', r.directive.narration);
     if (r.directive.kind === 'wait') assert.equal(r.directive.on, `operation:${op!.id}`);
-    assert.ok(r.directive.narration.includes(`aidlc ops reconcile ${op!.id} --status succeeded|failed|cancelled`), r.directive.narration);
+    assert.ok(r.directive.narration.includes(`\`aidlc ops reconcile ${op!.id} --status <succeeded|failed|cancelled>\``), r.directive.narration);
     assert.ok(r.directive.narration.includes(`aidlc card next ${CARD}`), r.directive.narration);
     assert.deepEqual([op!.status, op!.error, op!.finishedAt, op!.evidenceRef], ['UNKNOWN', LINE, fx.now(), `ship-${op!.id}`]);
     const results = fx.events(goal.id).filter((e) => e.type === 'OPERATION_RESULT' && e.data['operationId'] === op!.id);
