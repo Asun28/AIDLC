@@ -258,3 +258,36 @@ test('drift R3 decision 1: a partial clone with missing history trees gives unkn
   const r = await f.cli(['cards', 'impact', ID], clone);
   assert.deepEqual([driftOf(r.stdout), git(clone, ['rev-list', '--objects', '--missing=print', 'HEAD']).includes(`?${git(f.main, ['rev-parse', `${f.first}^{tree}`])}`)], [{ status: 'unknown', reason: 'card' }, true]);
 });
+
+// The committed text lines from the base to HEAD against `--max-changed-lines`: the JSON key, '' for no stdout.
+const lines = (stdout: string): unknown => stdout && (JSON.parse(stdout) as { changedLines?: unknown }).changedLines;
+
+test('T0-IMPACT-MAX-CHANGED-LINES acceptance 1: 99 committed lines, a card edit and a deletion among them, pass a limit of 99, and 100 exit 1 after the report, in both output modes [R1] [R2] [R3]', async () => {
+  const { worktree, cli } = fixture();
+  const check = async (status: number, additions: number, total: number, note: string): Promise<void> => {
+    const [j, t] = [await cli(['cards', 'impact', ID, '--worktree', '--max-changed-lines', '99'], worktree), await cli(['--no-json', 'cards', 'impact', ID, '--worktree', '--max-changed-lines', '99'], worktree)];
+    assert.deepEqual([j.status, lines(j.stdout), t.status, t.stdout.split('\n').at(-2)], [status, { additions, deletions: 1, total, limit: 99 }, status, `committed text lines: ${additions} added, 1 deleted, ${total} total, limit 99 (${note} the limit)`]);
+  };
+  writeFileSync(path.join(worktree, CONFIG.cardsDir, `${ID}.md`), '## Attempt evidence\n', { flag: 'a' });
+  unlinkSync(path.join(worktree, 'docs', 'manual.md'));
+  writeAt(worktree, 'bin/blob', '\u0000\u0001\n');
+  writeAt(worktree, 'src/n.ts', 'x\n'.repeat(97));
+  for (const args of [['add', '-A'], ['commit', '-q', '-m', '99 lines']]) git(worktree, args);
+  writeAt(worktree, 'src/target.ts', 'x\n'.repeat(5));
+  await check(0, 98, 99, 'within');
+  writeAt(worktree, 'src/n.ts', 'x\n'.repeat(98));
+  git(worktree, ['commit', '-q', '-m', '100 lines', 'src/n.ts']);
+  await check(1, 99, 100, 'over');
+});
+
+test('T0-IMPACT-MAX-CHANGED-LINES acceptance 2: a limit that is not a whole number, no base or a diff git cannot compute exits 1 with no report; 0 is a limit; without the option nothing changes [R4] [R5] [R6]', async () => {
+  const { main, worktree, cli } = fixture();
+  const run = async (cwd: string, ...argv: string[]): Promise<unknown[]> => { const r = await cli(['cards', 'impact', ID, ...argv], cwd); return [r.status, lines(r.stdout), r.stderr]; };
+  for (const bad of ['-1', '1.5', '1e2', '0x9', ' 9', '', '9007199254740992']) assert.deepEqual(await run(main, '--max-changed-lines', bad), [1, '', `aidlc: --max-changed-lines ${JSON.stringify(bad)}: pass a whole number of lines from 0 to 9007199254740991\n`]);
+  assert.deepEqual(await run(main, '--max-changed-lines', '0'), [0, { additions: 0, deletions: 0, total: 0, limit: 0 }, '']);
+  for (const args of [['checkout', '-q', '--orphan', 'lone'], ['commit', '-q', '-m', 'no history in common with main']]) git(worktree, args);
+  assert.deepEqual(await run(worktree, '--worktree'), [0, undefined, '']);
+  assert.match((await run(worktree, '--worktree', '--max-changed-lines', '99')).join(' '), /^1  aidlc: git diff --numstat [0-9a-f]{40}\.\.\.HEAD failed/);
+  git(main, ['branch', '-m', 'main', 'trunk']);
+  assert.deepEqual(await run(main, '--max-changed-lines', '99'), [1, '', `aidlc: --max-changed-lines: no ref gives a commit for the base main in ${main}\n`]);
+});
