@@ -265,7 +265,7 @@ const PR_SUMMARY_MAX = 6000;
  * Any other text gets the fixed line and the first reason that applies; with no `@` in the text GitHub notifies no account.
  * Both lines name `<cardsDir>/<cardId>.md`, `cardsDir` as given and `specs/tasks` when undefined (card T0-PR-SUMMARY-CARDS-DIR).
  */
-export function prBody(cardText: string | undefined, cardId: string, reviewed: boolean, cardsDir?: string): { body: string; reason?: string } {
+export function prBody(cardText: string | undefined, cardId: string, reviewed: Reviewed, cardsDir?: string): { body: string; reason?: string } {
   const card = `${cardsDir ?? DEFAULT_CARDS_DIR}/${cardId}.md`;
   const fixed = (reason: string) => ({ body: `Closed loop: worktree + TDD + independent review. DoD in ${card}.`, reason });
   if (cardText === undefined) return fixed('no card file');
@@ -279,8 +279,13 @@ export function prBody(cardText: string | undefined, cardId: string, reviewed: b
   return prSummaryBody(summary, card, reviewed);
 }
 
+/** How the formal review of the head ended: a pass, a block that a ruling lifted (`lifted`), or no pass. */
+type Reviewed = boolean | 'lifted';
+/** The last line of a pull request text that holds a summary. */
+const reviewLine = (card: string, reviewed: Reviewed): string => `Card: ${card}. Formal review: ${reviewed === 'lifted' ? "block, lifted by the owner's ruling" : reviewed ? 'pass' : 'no pass recorded for this commit'}.`;
+
 /** The text and reason of `prBody` for a whole summary, checked as given: no extraction, line-end change or trimming. A `### ` line in a fenced code block is no heading (card T0-PR-SUMMARY-FENCES). */
-export function prSummaryBody(summary: string, card: string, reviewed: boolean): { body: string; reason?: string } {
+export function prSummaryBody(summary: string, card: string, reviewed: Reviewed): { body: string; reason?: string } {
   const fixed = (reason: string) => ({ body: `Closed loop: worktree + TDD + independent review. DoD in ${card}.`, reason });
   const lines = summary.split(/\r?\n/);
   const inner = lines.map(lineKinds());
@@ -291,7 +296,7 @@ export function prSummaryBody(summary: string, card: string, reviewed: boolean):
   if (summary.includes('@')) return fixed('the character @');
   // No process starts with an argument that holds U+0000, so such a summary cannot be the `--body` of `gh pr create`.
   if (summary.includes('\0')) return fixed('a NUL character');
-  return { body: `${summary}\n\n---\nCard: ${card}. Formal review: ${reviewed ? 'pass' : 'no pass recorded for this commit'}.` };
+  return { body: `${summary}\n\n---\n${reviewLine(card, reviewed)}` };
 }
 
 /** A pull request text with each CRLF made LF and trailing white space removed: the form two texts are compared in. */
@@ -299,7 +304,7 @@ const normalBody = (body: string): string => body.replace(/\r\n/g, '\n').trimEnd
 
 /**
  * Whether the ship wrote a pull request text (card T0-PR-SUMMARY-REUSED): after `normalBody`, the text is the fixed line
- * or its last line is one of the two `Card:` lines `prBody` writes, for the card path of `cardsDir` (`specs/tasks` when
+ * or its last line is one of the three `Card:` lines `prBody` writes, for the card path of `cardsDir` (`specs/tasks` when
  * undefined) or of `specs/tasks`, the path of every text written before card T0-PR-SUMMARY-CARDS-DIR. Any other text is
  * one a person wrote, and the ship keeps it.
  */
@@ -308,7 +313,7 @@ export function shipWroteBody(body: string, cardId: string, cardsDir?: string): 
   const last = text.slice(text.lastIndexOf('\n') + 1);
   return [cardsDir ?? DEFAULT_CARDS_DIR, 'specs/tasks'].some((dir) => {
     const card = `${dir}/${cardId}.md`;
-    return text === prBody(undefined, cardId, false, dir).body || last === `Card: ${card}. Formal review: pass.` || last === `Card: ${card}. Formal review: no pass recorded for this commit.`;
+    return text === prBody(undefined, cardId, false, dir).body || [true, false, 'lifted' as const].some((r) => last === reviewLine(card, r));
   });
 }
 
@@ -628,7 +633,8 @@ export class GitHubShipPath implements ShipPath {
     } catch {
       cardText = undefined;
     }
-    const reviewed = v.verdict?.verdict === 'pass' && (v.verdict.sha === undefined || v.verdict.sha === head) && (v.verdict.run_status ?? 'success') === 'success';
+    const passed = v.verdict?.verdict === 'pass' && (v.verdict.sha === undefined || v.verdict.sha === head) && (v.verdict.run_status ?? 'success') === 'success';
+    const reviewed = passed && req.blockLifted && req.candidateSha === head ? 'lifted' : passed;
     const text = resumePr === undefined ? this.finalBody(req, wt, head, cardText, reviewed, 'final') : { body: '', which: '' }; // a CI resume sends no text
     const which = text.which;
     if (!prNumber) {
@@ -744,7 +750,7 @@ export class GitHubShipPath implements ShipPath {
   }
 
   /** The PR text and its source: an accepted request summary of `head`, as the bytes read back from its file in `.review/`, else `prBody` of the card. */
-  private finalBody(req: ShipRequest, wt: string, head: string, cardText: string | undefined, reviewed: boolean, stage: 'draft' | 'final'): { body: string; which: string } {
+  private finalBody(req: ShipRequest, wt: string, head: string, cardText: string | undefined, reviewed: Reviewed, stage: 'draft' | 'final'): { body: string; which: string } {
     const own = req.prSummary?.sha === head ? prSummaryBody(req.prSummary.text, `${this.options.cardsDir ?? DEFAULT_CARDS_DIR}/${req.cardId}.md`, reviewed) : undefined;
     const card = prBody(cardText, req.cardId, reviewed, this.options.cardsDir);
     if (!own || own.reason !== undefined) return { body: card.body, which: card.reason === undefined ? 'the PR summary of the card' : `the fixed line (${card.reason})` };

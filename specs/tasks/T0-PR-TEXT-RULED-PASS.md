@@ -57,3 +57,24 @@ The card run is the source: `ruledPass` finds the ruling of the candidate, and t
 
 ## RED
 On the base the new tests and the new rows fail: the text says `Formal review: pass.`, `shipWroteBody` returns false for the line of R1, and the request of a ruled candidate has no field for it.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/infra/pr-summary.test.ts` | RED at 565687af (`Formal review: pass.` in place of the line of R1), pass with the change; it also covers the summary of an attempt |
+| 2 | Same command, the three new rows | RED at 565687af (`shipWroteBody` returns false), pass with the change |
+| 3 | Same command | Pass on the base and with the change, because these texts stay as they are; mutants 3 to 5 fail it. No earlier assertion changed |
+| 4 | `node --test tests/scenarios/review-rule-ship.test.ts` | RED at 565687af (`undefined` in place of `true`), pass with the change |
+| 5 | 8 mutants, each alone on a temporary copy, run against the two test files | Each fails a test; the unchanged copy passes; the table below names the item |
+| 6 | `tests/surface/changelog-fragments.test.ts` in the `dod_command`, and the diff | Pass; the text is for the reviewer |
+
+| Mutant | Failing item |
+|---|---|
+| 1. the text ignores the ruling | 1 |
+| 2. `shipWroteBody` without the line of R1 | 2 |
+| 3. the ruling read without the pass for HEAD | 3 |
+| 4. the candidate not compared with HEAD | 3 |
+| 5. each pass of the candidate read as a ruling | 3 |
+| 6. the summary of an attempt ignores the ruling | 1 |
+| 7. the request never names a ruling | 4 |
+| 8. the request always names a ruling | 4 |

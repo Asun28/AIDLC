@@ -1,0 +1,1 @@
+- T0-PR-TEXT-RULED-PASS: the pull request text of a commit whose review block a ruling lifted ends with `Formal review: block, lifted by the owner's ruling.` in place of `Formal review: pass.`

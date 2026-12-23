@@ -483,6 +483,6 @@ describe('T0-PR-TEXT-RULED-PASS: the pull request text of a block that a ruling 
       assert.deepEqual(shipOnce({ verdict, cardText: card(LINES), requireVerdict: false, req: lifted }).creates, createArgs(`${SUMMARY}\n\n---\n${NO_PASS}`));
     }
     const named = { ...PASS_VERDICT, reviewer: 'ruling:bot', invocationId: 'ruling:x' };
-    assert.deepEqual(shipOnce({ verdict: named, cardText: card(LINES) }).creates, createArgs(`${SUMMARY}\n\n---\n${PASS}`));
+    assert.deepEqual(shipOnce({ verdict: named, cardText: card(LINES), req: { candidateSha: HEAD } }).creates, createArgs(`${SUMMARY}\n\n---\n${PASS}`));
   });
 });
