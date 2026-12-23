@@ -12,7 +12,7 @@ import { MockProvider } from '../../src/providers/mock.ts';
 import { runGoal } from '../../src/loop/run-driver.ts';
 
 /** The `verify-arc` narration of a goal whose listed cards are all merged. */
-const verifyArcNarration = (goalId: string) => `All required cards closed. Verify the whole goal on the final integrated artifact, then report arc-verified with the check results as its evidence (\`aidlc report --goal ${goalId} --result arc-verified --data '{"evidence":""}'\`; empty evidence is refused) or arc-failed (with the coherent repair cards).`;
+const verifyArcNarration = (goalId: string) => `All required cards closed. Verify the whole goal on the final integrated artifact, then report arc-verified with the check results as its evidence (\`aidlc report --goal ${goalId} --result arc-verified --evidence ""\`; empty evidence is refused) or arc-failed (with the coherent repair cards).`;
 
 /** The error a call throws, or undefined when it returns. */
 function refusal(fn: () => unknown): Error | undefined {

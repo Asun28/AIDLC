@@ -27,7 +27,7 @@ test('T0-ARC-VERIFIED-EVIDENCE acceptance 1 and 3: arc-verified without valid da
     assert.throws(report({}), /arc-verified is refused: T1-A not merged/);
     fx.store.saveCardRun({ ...fx.store.getCardRun(id, 'T1-A')!, mergeVerified: true });
     assert.throws(report({}, 1), /stale report/);
-    const example = `aidlc report --goal ${id} --result arc-verified --data '{"evidence":""}'`;
+    const example = `aidlc report --goal ${id} --result arc-verified --evidence ""`;
     const rows: Array<[string, Record<string, unknown>]> = [
       ['missing', {}], ['null', { evidence: null }], ['empty', { evidence: '' }], ['blank', { evidence: ' \t\n' }], ['number', { evidence: 1 }],
       ['empty list', { evidence: [] }], ['blank entry', { evidence: ['dod:ok', '  '] }], ['number entry', { evidence: ['dod:ok', 2] }],

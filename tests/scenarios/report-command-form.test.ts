@@ -9,11 +9,11 @@ import { driveCardToDone, makeFixture, writeCard } from './_harness.ts';
 const TEXT = 'do T0-FORM';
 const WINDOW = { ambitionExperiment: { from: '2026-09-10T00:00:00.000Z', until: '2026-09-12T00:00:00.000Z' } };
 
-/** The arguments of the one `aidlc report` command that `text` names, a single-quoted word without its quotes. */
+/** The arguments of the one `aidlc report` command that `text` names, a quoted word without its quotes. */
 function named(text: string): string[] {
   const commands = [...text.matchAll(/`aidlc (report [^`]+)`/g)];
   assert.equal(commands.length, 1, text);
-  return [...commands[0]![1]!.matchAll(/'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2]!);
+  return [...commands[0]![1]!.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]!);
 }
 
 /** A T0 goal for the card T0-FORM, and the CLI on its state folder; `refused` also checks that the goal record and its events stay. */
@@ -55,13 +55,38 @@ test('T0-REPORT-COMMAND-FORM acceptance 2: the verify-arc narration names the ar
     fx.controller.report({ goalId: id, generation: 0, result: 'cards-projected', data: { cards: ['T0-FORM'] } });
     driveCardToDone(fx, id, 'T0-FORM');
     const command = named(fx.controller.next(id).narration);
-    assert.deepEqual(command, ['report', '--goal', id, '--result', 'arc-verified', '--data', '{"evidence":""}']);
+    assert.deepEqual(command, ['report', '--goal', id, '--result', 'arc-verified', '--evidence', '']);
+    // Windows PowerShell and npm's aidlc.cmd drop the empty last argument.
+    assert.match(await refused(command.slice(0, -1)), /'--evidence <text>' argument missing/);
     const refusal = await refused(command);
     assert.match(refusal, /arc-verified requires data\.evidence/);
     assert.deepEqual(named(refusal), command);
-    const r = await cli(command.map((word) => word.replace('""', '"npm run check: exit 0"')));
+    const r = await cli([...command.slice(0, -1), 'npm run check: exit 0']);
     assert.deepEqual([r.status, fx.events(id).filter((e) => e.type === 'GOAL_STATE' && e.data['evidence'] === 'npm run check: exit 0').length], [0, 1], r.stderr);
   } finally {
     fx.cleanup();
+  }
+});
+
+test('T0-SHELL-SAFE-COMMANDS acceptance 2: card ids that a shell joined with a space are the same list, in a report and in a goal command [R4]', async () => {
+  const commands = (id: string): string[][] => [['report', '--goal', id, '--result', 'cards-projected'], ['goal', 'amend', id, '--text', TEXT], ['goal', 'resume', id, '--text', TEXT], ['goal', 'repair', id], ['report', '--goal', id, '--result', 'arc-failed']];
+  for (const list of ['T0-FORM,T0-FORM2,T0-FORM4', 'T0-FORM T0-FORM2 T0-FORM4', ' T0-FORM , T0-FORM2 T0-FORM4 ']) {
+    for (const n of [0, 1, 2, 3, 4]) {
+      const { fx, id, cli } = rig({});
+      try {
+        for (const other of ['T0-FORM2', 'T0-FORM3', 'T0-FORM4']) writeCard(fx, { id: other, title: other });
+        if (n === 2) assert.equal((await cli(['goal', 'cancel', id])).status, 0);
+        if (n >= 3) {
+          fx.controller.report({ goalId: id, generation: 0, result: 'cards-projected', data: { cards: ['T0-FORM'] } });
+          driveCardToDone(fx, id, 'T0-FORM');
+          fx.controller.next(id);
+        }
+        // A repair names new cards, which join the merged one.
+        const r = await cli([...commands(id)[n]!, '--cards', n >= 3 ? list.replace('T0-FORM', 'T0-FORM3') : list]);
+        assert.deepEqual([r.status, fx.goal(id).cards], [0, n >= 3 ? ['T0-FORM', 'T0-FORM3', 'T0-FORM2', 'T0-FORM4'] : ['T0-FORM', 'T0-FORM2', 'T0-FORM4']], `${n} ${JSON.stringify(list)}: ${r.stderr}`);
+      } finally {
+        fx.cleanup();
+      }
+    }
   }
 });
