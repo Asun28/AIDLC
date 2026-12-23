@@ -18,8 +18,8 @@ function budget(files: Record<string, string>, baseline: number): { count: numbe
 
 /** The text of each regular `.ts` file under `src/` of `root`, by its path from `root` with `/`. A link is not followed. */
 function sources(root: string): Record<string, string> {
-  return Object.fromEntries(readdirSync(path.join(root, 'src'), { recursive: true }).map((e) => `src/${String(e).replace(/\\/g, '/')}`)
-    .filter((f) => f.endsWith('.ts')).map((f) => [f, readFileSync(path.join(root, f), 'utf8')]));
+  return Object.fromEntries(readdirSync(path.join(root, 'src'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.ts'))
+    .map((e) => path.join(e.parentPath, e.name)).map((f) => [path.relative(root, f).split(path.sep).join('/'), readFileSync(f, 'utf8')]));
 }
 
 test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 1: each src/**/*.ts comment line with a reference counts once, and only a count above the baseline fails [R1] [R2]', () => {
