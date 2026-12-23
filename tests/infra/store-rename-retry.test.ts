@@ -194,6 +194,24 @@ describe('other failures are not repeated [R2]', () => {
     assert.deepEqual(temps(dir), []);
   });
 
+  it('T0-STORE-SHORT-WRITE acceptance 1: a write of fewer bytes than the UTF-8 text throws SHORT_WRITE before the rename, keeps the record and removes the temporary file; a full write lands [R1] [R2] [R3] [R4]', () => {
+    const dir = scratch();
+    const file = path.join(dir, 'rec.json');
+    writeFileSync(file, 'old\n');
+    const text = 'naïve 證據\n';
+    const bytes = Buffer.from(text);
+    assert.deepEqual([text.length, bytes.length], [9, 14]);
+    underSeam(file, () => undefined, (h) => {
+      const writing = (n: number, body: () => void) => withFs({ writeSync: (real) => (fd) => real(fd, bytes.subarray(0, n)) }, body);
+      for (const n of [0, 9, 13]) {
+        writing(n, () => assert.throws(() => atomicWriteText(file, text), (err) => err instanceof StoreError && err.message === `SHORT_WRITE: short write, ${n} of 14 bytes, so the file was not replaced; check the free disk space (${file})`, String(n)));
+        assert.deepEqual([h.renames, readFileSync(file, 'utf8'), temps(dir)], [0, 'old\n', []], String(n));
+      }
+      writing(14, () => assert.equal(atomicWriteText(file, text), 14));
+      assert.deepEqual([h.renames, readFileSync(file, 'utf8'), temps(dir)], [1, text, []]);
+    });
+  });
+
   it('an fsync throwing EIO still writes with one rename', () => {
     const dir = scratch();
     const file = path.join(dir, 'rec.json');
