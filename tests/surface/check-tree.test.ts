@@ -81,7 +81,10 @@ test('acceptance 3: the typecheck script runs the compiler and then check:tree [
 test('acceptance 4: no test file with the whole-tree call form is outside check:tree [R4]', () => {
   const form = (dir: string) => `readdirSync(path.join(root, '${dir}'), { withFileTypes: true, recursive: true })`;
   assert.deepEqual(unlisted({ 'a.ts': form('tests'), 'b.ts': form('src'), 'c.ts': "readdirSync(path.join(root, 'src'), {}); walk({ recursive: true })" }, ['b.ts']), ['a.ts']);
-  assert.deepEqual(unlisted({ 'd.ts': form('src'), 'e.ts': `${form('docs')}; const dirs = [path.join(root, 'docs')];`, 'f.ts': "const dirs = [path.join(root, 'src')];" }, []), ['d.ts', 'f.ts']);
+  assert.deepEqual(unlisted({ 'd.ts': form('src'), 'e.ts': form('docs') }, []), ['d.ts']);
+  const walk = (dir: string) => `const dirs = [path.join(root, '${dir}')];\n  for (const d of dirs) for (const e of readdirSync(d, {})) {\n    const f = path.join(d, e.name);\n    if (e.isDirectory()) dirs.push(f);\n`;
+  assert.deepEqual(unlisted({ 'src.ts': walk('src'), 'tests.ts': walk('tests'), 'docs.ts': walk('docs'), 'array.ts': "const dirs = [path.join(root, 'src')];", 'other-list.ts': walk('src').replace('of dirs', 'of others'),
+    'other-dir.ts': walk('src').replace('readdirSync(d,', 'readdirSync(x,'), 'top-level.ts': walk('src').replace('dirs.push(', 'names.push(') }, []), ['src.ts', 'tests.ts']);
   const texts: Record<string, string> = {};
   for (const entry of readdirSync(path.join(root, 'tests'), { recursive: true })) {
     const rel = `tests/${String(entry).replace(/\\/g, '/')}`;
