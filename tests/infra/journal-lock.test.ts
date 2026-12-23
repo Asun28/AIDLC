@@ -21,7 +21,7 @@ const AT = '2026-11-11T00:00:00.000Z';
 /** A pid no platform has (pid 1 is init on Linux, alive and unsignallable). */
 const DEAD_PID = 999999999;
 
-type FsName = 'readFileSync' | 'openSync' | 'appendFileSync' | 'writeFileSync';
+type FsName = 'readFileSync' | 'openSync' | 'appendFileSync' | 'truncateSync' | 'writeFileSync';
 
 /** Route one `node:fs` function through `wrap` while `body` runs (the ESM binding of a builtin follows the CJS export after a sync). */
 function throughFs<T>(name: FsName, wrap: (real: (...args: unknown[]) => unknown, args: unknown[]) => unknown, body: () => T): T {
@@ -300,6 +300,47 @@ describe('T0-JOURNAL-APPEND-LOCK: Journal.append under one per-journal lock', ()
     const v = j.verify();
     assert.deepEqual(v.problems, []);
     assert.equal(v.events, 3);
+  });
+
+  /** The outcome of an append whose write leaves the bytes `part` makes of its text and then throws ENOSPC. */
+  const cutAppend = (j: Journal, part: (text: Buffer) => Buffer) => {
+    let left: Buffer = Buffer.alloc(0);
+    let whole = false;
+    const thrown = settle(() => throughFs('appendFileSync', (real, args) => {
+      const text = Buffer.from(String(args[1]));
+      left = part(text);
+      whole = left.length >= text.length - 1;
+      real(args[0], left);
+      throw errno('ENOSPC');
+    }, () => j.append({ type: 'NOTE', actor: ME, data: { note: '證據' } })));
+    return { left: left.toString('utf8'), whole, message: (thrown.error as Error).message };
+  };
+
+  it('T0-JOURNAL-SHORT-APPEND acceptance 1: a failed append removes only the incomplete event that it left, and the next append goes on [R1] [R2] [R3] [R4] [R7]', () => {
+    const rows: Array<[string, (text: Buffer) => Buffer]> = [['no byte', (t) => t.subarray(0, 0)], ['one byte', (t) => t.subarray(0, 1)], ['a part of a character', (t) => t.subarray(0, t.indexOf(0xe8) + 1)], ['all but the last brace', (t) => t.subarray(0, -2)], ['all but the line feed', (t) => t.subarray(0, -1)], ['the whole event', (t) => t]];
+    for (const lineFeed of ['\n', '']) for (const [name, part] of rows) {
+      const j = journalWith(1);
+      j.append({ type: 'NOTE', actor: ME, data: { note: '證據' } });
+      const before = textOf(j.file)!.trimEnd() + lineFeed;
+      writeFileSync(j.file, before);
+      const { left, whole, message } = cutAppend(j, part);
+      assert.deepEqual([message, textOf(j.file)], ['ENOSPC: simulated', whole ? before + left : before], name);
+      assert.equal(j.append({ type: 'NOTE', actor: ME }).seq, whole ? 3 : 2, name);
+      assert.deepEqual([j.verify().problems, j.readAll().length, /^\n|\n\n/.test(textOf(j.file)!)], [[], whole ? 4 : 3, false], name);
+    }
+    const absent = settle(() => throughFs('appendFileSync', () => { throw errno('EACCES'); }, () => new Journal(path.join(dir, 'never-made.jsonl')).append({ type: 'NOTE', actor: ME })));
+    assert.equal((absent.error as Error).message, 'EACCES: simulated', 'a journal that the append did not make');
+  });
+
+  it('T0-JOURNAL-SHORT-APPEND acceptance 2: bytes that are no part of the event stay, a failed removal is reported, and the malformed journal refuses by its non-blank line [R2] [R5] [R6] [R7]', () => {
+    const j = journalWith(2);
+    writeFileSync(j.file, `\n${textOf(j.file)}`);
+    const before = textOf(j.file)!;
+    assert.equal(throughFs('truncateSync', () => { throw errno('EIO'); }, () => cutAppend(j, (t) => t.subarray(0, 9))).message, `APPEND_CLEANUP_FAILED: the append failed (ENOSPC: simulated), and a part of its event may stay after byte ${Buffer.byteLength(before)} (EIO: simulated) (${j.file})`);
+    writeFileSync(j.file, before);
+    assert.equal(cutAppend(j, () => Buffer.from('other')).message, 'ENOSPC: simulated');
+    for (const use of [() => j.readAll(), () => j.head(), () => j.append({ type: 'NOTE', actor: ME })]) assert.match((settle<unknown>(use).error as Error).message, /^MALFORMED_JSON: non-blank line 3: .+\.jsonl\)$/);
+    assert.deepEqual([j.verify().problems[0]!.line, textOf(j.file)], [3, `${before}other`]);
   });
 
   it('an append reached from inside another append of the same process is refused [R4]', () => {

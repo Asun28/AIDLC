@@ -58,3 +58,34 @@ After a failed append whose cleanup succeeds, the journal holds no incomplete pa
 
 ## RED
 On 618a34da acceptance 1 fails at the row `one byte`: the `{` stays after the last event. Acceptance 2 fails at the message of the failed removal: the error is `ENOSPC: simulated` alone.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/infra/journal-lock.test.ts` | RED at 246acf9f (row `one byte`), pass at 789068e1 |
+| 2 | `node --test tests/infra/journal-lock.test.ts` | RED at 246acf9f (`ENOSPC: simulated` alone), pass at 789068e1 |
+| 3 | The `dod_command` | The other tests of both files are unchanged and pass |
+| 4 | `npm run bench -- --check` in the `dod_command` | exit 0; `bench/baseline.json` unchanged |
+| 5 | 17 mutants, each alone on a temporary copy, run against the two new tests | Each fails a test; the table below names the item |
+| 6 | `node --test tests/scenarios/fault-points.test.ts` at 789068e1 | exit 0, 51 tests pass, in 279 s |
+| 7 | The changelog line in the diff | For the reviewer |
+
+| Mutant | Failing item |
+|---|---|
+| no cut | 1, 2 |
+| a whole event cut | 1 |
+| an event that lacks only its line feed cut | 1 |
+| the bound of the cut one byte lower | 1 |
+| foreign bytes cut | 2 |
+| a cut with no byte left (a journal that was never made) | 1 |
+| a cut after the last line feed | 1 |
+| no line feed for an open last event | 1 |
+| a line feed for every event | 1 |
+| a line feed for an empty journal | 1 |
+| a failed cut not reported | 2 |
+| the append error swallowed | 1, 2 |
+| the bare JSON error | 2 |
+| a line count from zero in `head` | 2 |
+| a line count from zero in `readAll` | 2 |
+| the length of the journal in UTF-16 code units | 1 |
+| the length of the event in UTF-16 code units | 1 |
