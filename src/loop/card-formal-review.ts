@@ -235,7 +235,8 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
   let published: CardRun['publish'];
   if (deps.shipPath.publish && deps.allowShip && persisted.mode === 'remote' && persisted.publish?.head !== candidateSha) {
     try {
-      const result = deps.shipPath.publish({ cardId: card.id, base: deps.config.base, mode: 'remote', candidateSha });
+      const text = attemptProofOf(deps.paths.evidence, goal.id, card, persisted, candidateSha, candidateDigest, 'pr-summary'); // a changed or missing file throws before the push
+      const result = deps.shipPath.publish({ cardId: card.id, base: deps.config.base, mode: 'remote', candidateSha, ...(text === undefined ? {} : { prSummary: { text, sha: candidateSha } }) });
       published = { at: now, head: candidateSha, ...(result.ok && result.prNumber ? { prNumber: result.prNumber } : { error: result.detail }), ...(result.scan ? { scan: result.scan } : {}) };
     } catch (err) {
       published = { at: now, head: candidateSha, error: thrownText(err) };
