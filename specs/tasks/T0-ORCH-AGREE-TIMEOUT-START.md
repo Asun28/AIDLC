@@ -47,3 +47,29 @@ Issue: 1495
 
 ## Deliverable
 A slow start of the stub no longer fails `timeout` or empties `linger`, and `timeout` proves on Windows that the process tree is ended.
+
+## Attempt evidence
+Windows 11, Node 22, CPU load 48 to 100 % from other work. Each row of acceptance 3 to 5 is one run of the two tests in a scratch copy with the named change.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/orch-cli.test.ts` (DoD) | both tests pass |
+| 2 | The same run, and the diff | the other tests pass; their rows and bodies are unchanged; the shared row test gains one line that only `linger` takes |
+| 3 | Base, stub 1500 ms late | `timeout` fails with `ENOENT`, `linger` passes |
+| 3 | Candidate, stub 1500 ms late | both pass |
+| 3 | Candidate, stub 30000 ms late | both fail with `did not note both pids within 25000 ms: the start failed, not the timeout` |
+| 4 | Production ends the root process alone | base: `timeout` passes; candidate: `timeout` fails |
+| 4 | Any count of pids is taken, stub 1500 ms late | `timeout` fails |
+| 4 | Production settles at the exit of the stub | `linger` fails |
+| 4 | Stub 1500 ms late, `linger` starts no child | base: `linger` passes; candidate: `linger` fails |
+| 5 | Each test alone, production ends the root process alone, stub stops 40000 ms before it notes its child | the test fails with the message of R2; no process left |
+| 5 | As above, and no process looks for the stub file | the test fails; 3 processes left per test, which then ended at their 60 s timer |
+| 6 | Read `wait` in `STUB` | the child and the `hang` stub run it: `setTimeout(() => process.exit(), 60000)` |
+
+Guard sweep:
+- `pids.length === 2`: with any count, `timeout` fails (item 4).
+- The three timeouts: with 1000 ms alone and the stub 1500 ms late, both tests fail.
+- `detached: true`: without it, `linger` fails, and `timeout` passes when production ends the root process alone.
+- The look for the stub file: without it, processes are left (item 5).
+- The bound of 5 s: without it, `timeout` waits for the 60 s timer when production leaves the child, in place of a failure after 5 s. Not run.
+- `(?=\n)`: `equivalent:` each pid and its line end are one append, so no run gives a line with no end.
