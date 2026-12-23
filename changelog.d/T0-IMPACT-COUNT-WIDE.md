@@ -1,0 +1,1 @@
+- T0-IMPACT-COUNT-WIDE: `aidlc cards impact <id>` gives the number of test files in place of their names for a path that more than 30 test files refer to or mention, in the JSON key `omitted`; `--all` names every file as before (issue 1503).

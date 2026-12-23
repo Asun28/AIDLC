@@ -24,6 +24,8 @@ export interface ImpactEntry {
   references: string[];
   mentions: string[];
   cards: string[];
+  /** The number of test files that `countWide` took out of `references` and `mentions`. */
+  omitted?: number;
 }
 
 const slashed = (item: string): string => item.replace(/\\/g, '/');
@@ -73,6 +75,16 @@ export function cardImpact(card: ImpactCard, cards: readonly ImpactCard[], reade
     return { path: p, kind, references, mentions, cards: listing };
   });
 }
+
+/** A path that more test files than this name is widely read. */
+export const MAX_NAMED_TESTS = 30;
+
+/** `entries` with the number of test files in place of their names for each widely read path. */
+export const countWide = (entries: readonly ImpactEntry[]): ImpactEntry[] =>
+  entries.map((e) => {
+    const omitted = e.references.length + e.mentions.length;
+    return omitted > MAX_NAMED_TESTS ? { ...e, references: [], mentions: [], omitted } : e;
+  });
 
 /** The two git reads of `cardDrift` (`GitProbe.lastCommitOf` and `changedBetween` bound to a checkout); undefined is no answer. */
 export interface DriftReader {
