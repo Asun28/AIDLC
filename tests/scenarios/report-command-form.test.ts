@@ -58,11 +58,17 @@ test('T0-REPORT-COMMAND-FORM acceptance 2: the verify-arc narration names the ar
     assert.deepEqual(command, ['report', '--goal', id, '--result', 'arc-verified', '--evidence', '']);
     // Windows PowerShell and npm's aidlc.cmd drop the empty last argument.
     assert.match(await refused(command.slice(0, -1)), /'--evidence <text>' argument missing/);
+    await refused([...command, '--data', '{"evidence":"given in --data"}']);
     const refusal = await refused(command);
     assert.match(refusal, /arc-verified requires data\.evidence/);
     assert.deepEqual(named(refusal), command);
     const r = await cli([...command.slice(0, -1), 'npm run check: exit 0']);
     assert.deepEqual([r.status, fx.events(id).filter((e) => e.type === 'GOAL_STATE' && e.data['evidence'] === 'npm run check: exit 0').length], [0, 1], r.stderr);
+    writeCard(fx, { id: 'T0-MERGED', title: 'merged' });
+    const { id: other } = fx.controller.createGoal({ text: TEXT, source: 'natural-language', explicitSize: 'T0', affectedSurfaces: [] }, { cards: ['T0-MERGED'] });
+    writeCard(fx, { id: 'T0-MERGED', title: 'merged', status: 'merged' });
+    fx.controller.report({ goalId: other, generation: 0, result: 'cards-projected', data: { cards: ['T0-MERGED'] } });
+    assert.equal((await cli(['report', '--goal', other, '--result', 'arc-verified', '--data', '{"evidence":"dod:ok"}'])).status, 0, 'the evidence of --data alone');
   } finally {
     fx.cleanup();
   }
@@ -70,7 +76,7 @@ test('T0-REPORT-COMMAND-FORM acceptance 2: the verify-arc narration names the ar
 
 test('T0-SHELL-SAFE-COMMANDS acceptance 2: card ids that a shell joined with a space are the same list, in a report and in a goal command [R4]', async () => {
   const commands = (id: string): string[][] => [['report', '--goal', id, '--result', 'cards-projected'], ['goal', 'amend', id, '--text', TEXT], ['goal', 'resume', id, '--text', TEXT], ['goal', 'repair', id], ['report', '--goal', id, '--result', 'arc-failed']];
-  for (const list of ['T0-FORM,T0-FORM2,T0-FORM4', 'T0-FORM T0-FORM2 T0-FORM4', ' T0-FORM , T0-FORM2 T0-FORM4 ']) {
+  for (const list of ['T0-FORM,T0-FORM2,T0-FORM4', 'T0-FORM T0-FORM2 T0-FORM4', ' T0-FORM  ,  T0-FORM2  T0-FORM4 ']) {
     for (const n of [0, 1, 2, 3, 4]) {
       const { fx, id, cli } = rig({});
       try {
