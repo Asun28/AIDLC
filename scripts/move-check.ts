@@ -101,7 +101,10 @@ const ACCESS = new Set(['private', 'public', 'protected']);
 /** The member name of an access, when it is constant. */
 const memberKey = (n: ts.Node): string | undefined => (ts.isPropertyAccessExpression(n) ? n.name.text : ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) ? n.argumentExpression.text : undefined);
 /** The expression inside parentheses and type assertions. */
-const bare = (e: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isAssertionExpression(e) || ts.isSatisfiesExpression(e) ? bare(e.expression) : e);
+function bare(e: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isAssertionExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+  return e;
+}
 
 /** True when the identifier is read as a name in scope: not a property name, a member name or a declaration name. */
 function isReference(n: ts.Identifier): boolean {
@@ -224,8 +227,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
           topFile.set(n, file);
           declared.set(n, st);
           // `export default <name>` and `export = <name>`, in parentheses or assertions, export what the name resolves to; another expression is its own declaration.
-          let value = ts.isExportAssignment(st) ? st.expression : undefined;
-          while (value && (ts.isParenthesizedExpression(value) || ts.isNonNullExpression(value) || ts.isAssertionExpression(value) || ts.isSatisfiesExpression(value))) value = value.expression;
+          const value = ts.isExportAssignment(st) ? bare(st.expression) : undefined;
           if (ts.isExportAssignment(st)) exported.set(n, value && ts.isIdentifier(value) ? { kind: 'local', local: value.text, module: '', typeOnly: false } : { kind: 'decl', local: n, module: '', typeOnly: false });
           else if (hasModifier(st, ts.SyntaxKind.ExportKeyword) && hasModifier(st, ts.SyntaxKind.DefaultKeyword)) exported.set('default', { kind: 'local', local: n, module: '', typeOnly: false });
           else if (hasModifier(st, ts.SyntaxKind.ExportKeyword)) exported.set(n, { kind: 'decl', local: n, module: '', typeOnly: ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) });

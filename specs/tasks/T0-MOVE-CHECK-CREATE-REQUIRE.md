@@ -78,3 +78,5 @@ Mutants, by guard. "Acceptance 1" is the new test.
 | use of a loader | a read as a value uses nothing; a call loads nothing; a call counts as a read as a value; a parameter with the name is the loader | acceptance 1 |
 
 `equivalent:` the anchors `^` and `$` of the two patterns. A resolved target starts with `import:` or another prefix, and `node:module` exports no longer name that starts with `createRequire` or `default`.
+
+Repair of R3 decision 1, F1: `bare` removes the wrappers with a loop, and the export branch of `parseSide` uses it in place of its own copy of that loop. The four wrapper mutants ran again on the repair and each fails acceptance 1. No test tells the loop from the recursion: the parser and the check walk nested expressions by recursion too.
