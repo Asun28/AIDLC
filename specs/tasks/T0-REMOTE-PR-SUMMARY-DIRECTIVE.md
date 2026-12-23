@@ -100,3 +100,32 @@ The card PR, run records included, stays within 99 changed lines by `git diff --
 
 ## Draft evidence
 `_local/orch-2026-12-19/issue-1380/`: red-c1, green-c1, dod-c1, mutants-c1, fault-points, comment-refs, proto-c1.diff, numstat-c1, impact-c1, validate-c1, and the Codex rounds `prompt-1.md`, `prompt-2.md`, `answer-1.txt`, `answer-2.txt` (AGREE in round 2).
+
+## PR summary
+### What
+A remote run on the GitHub ship path now asks for the PR summary with `aidlc card attempt --pr-summary "<text>"`. Before, the build directive asked for a `## PR summary` section in the card file.
+### Why / Intent
+Issue 1380, card 1 of 2. A summary in the card file makes the reviewed diff longer than the change itself. The option to move every ship path was not taken: only the GitHub path reads the summary of an attempt.
+### How / Behaviour
+`runRecordAsks` chooses the instruction from the stored mode, the ship path and the card items. A card whose items name the PR summary keeps the section. Read `card-act.ts` first, then the test, then the documents.
+### System impact
+CLI/API/state compatibility: only the directive text changes. No command, option, configuration key or stored record changes.
+Performance and resource lifetime: Not applicable: the code only builds text.
+Concurrency and locking: Not applicable: no lock, write or order of writes changes.
+### Security
+Permissions and trust boundaries: no new path, process or permission.
+Untrusted input: the code tests card items against one fixed pattern and does not run them.
+Secrets and personal data: the new instruction says that the text is public and keeps the review proof out of it.
+Dependency changes: Not applicable: no package changes.
+### Tests and review
+One new test reads the build directive before and after RED for seven configurations, and the directive of one R3 repair.
+Failure cases: a local run, the scaffold and dry-run paths, an item that names the PR summary, and an item that names only the option.
+Evidence and verification limits: the tests ran on Windows with scripted reviewers. The end-to-end run is card 2 of issue 1380. CI runs the full suite.
+### Risk
+Low: a wrong choice changes where the author writes the summary, not a gate.
+Failure and detection: without a valid summary, the pull request gets the fixed line, and the ship output names the reason.
+Rollback and state recovery: revert the commit. No stored state needs a repair.
+### Ownership
+Card T0-REMOTE-PR-SUMMARY-DIRECTIVE, goal g-20261223020125-63f0fa, issue 1380.
+### Docs
+`docs/OPERATIONS.md` (PR summary instruction), `docs/ARCHITECTURE.md` (`GitHubShipPath`), both `PR-TEMPLATE.md` copies and the changelog fragment.

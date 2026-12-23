@@ -1,0 +1,1 @@
+- T0-REMOTE-PR-SUMMARY-DIRECTIVE (issue 1380): on the GitHub ship path, the build and formal repair narrations of a remote run ask for the PR summary with `--pr-summary` on the successful attempt in place of a `## PR summary` section in the card, unless a card item names the PR summary.
