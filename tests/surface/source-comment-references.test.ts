@@ -16,10 +16,12 @@ function budget(files: Record<string, string>, baseline: number): { count: numbe
   return { count: lines.size, ok: lines.size <= baseline };
 }
 
-/** The text of each regular `.ts` file under `src/` of `root`, by its path from `root` with `/`. A link is not followed. */
+/** The text of each regular `.ts` file under `src/` of `root`, by its path from `root` with `/`. The recursive listing enters a linked directory, so what lies below a link is left out. */
 function sources(root: string): Record<string, string> {
-  return Object.fromEntries(readdirSync(path.join(root, 'src'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.ts'))
-    .map((e) => path.join(e.parentPath, e.name)).map((f) => [path.relative(root, f).split(path.sep).join('/'), readFileSync(f, 'utf8')]));
+  const entries = readdirSync(path.join(root, 'src'), { recursive: true, withFileTypes: true }).map((e) => ({ e, f: path.join(e.parentPath, e.name) }));
+  const links = entries.filter(({ e }) => e.isSymbolicLink()).map(({ f }) => f + path.sep);
+  return Object.fromEntries(entries.filter(({ e, f }) => e.isFile() && f.endsWith('.ts') && !links.some((l) => f.startsWith(l)))
+    .map(({ f }) => [path.relative(root, f).split(path.sep).join('/'), readFileSync(f, 'utf8')]));
 }
 
 test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 1: each src/**/*.ts comment line with a reference counts once, and only a count above the baseline fails [R1] [R2]', () => {
@@ -41,7 +43,7 @@ test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 2: the src/**/*.ts comment l
 
 test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 2, the walk: a linked directory adds no file, a directory named like a file is read through, and a name keeps its characters [R3]', () => {
   const root = tmpDir();
-  const files: Record<string, string> = { 'src/a.ts': 'a', 'src/dir.ts/b.ts': 'b', ...(path.sep === '/' ? { 'src/c\\d.ts': 'c' } : {}) };
+  const files: Record<string, string> = { 'src/a.ts': 'a', 'src/dir.ts/b.ts': 'b', 'src/link.ts': 'l', ...(path.sep === '/' ? { 'src/c\\d.ts': 'c' } : {}) };
   for (const [f, text] of Object.entries({ ...files, 'tests/e.ts': 'e', 'src/f.md': 'f' })) {
     mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
     writeFileSync(path.join(root, f), text);
