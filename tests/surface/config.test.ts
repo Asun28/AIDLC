@@ -108,12 +108,12 @@ describe('formalReview.fallback validation and this repository config (T0-R3-FAL
     assert.ok(r3.command.every((a) => a.length > 0), 'no empty argument for the Windows shell to drop');
   });
 
-  test('aidlc.config.json runs the read-only Claude Opus 5.5 R3 ran on before as the fallback, with its effort policy [T0-R3-CODEX-ASTRA R2]', () => {
+  test('aidlc.config.json runs the read-only Claude Opus 5.6 as the fallback, on the arguments and effort policy R3 ran on before [T0-R3-CODEX-ASTRA R2] [T1-OPUS56-REVIEW-FALLBACKS R1]', () => {
     const repoConfig = ProjectConfig.parse(JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'aidlc.config.json'), 'utf8')));
     const fallback = repoConfig.formalReview.fallback;
-    assert.ok(fallback, 'Opus 5.5 runs while Codex is held on quota');
-    assert.deepEqual(fallback.command, ['claude', '-p', '--model', 'claude-opus-5-5', '--effort', '{effort}', '--tools', 'Read,Grep,Glob', '--setting-sources=', '--strict-mcp-config', '--no-session-persistence'], 'the arguments R3 ran on before, unchanged');
-    assert.equal(fallback.reviewer, 'claude-opus-5-5');
+    assert.ok(fallback, 'Opus 5.6 runs while Codex is held on quota');
+    assert.deepEqual(fallback.command, ['claude', '-p', '--model', 'claude-opus-5-6', '--effort', '{effort}', '--tools', 'Read,Grep,Glob', '--setting-sources=', '--strict-mcp-config', '--no-session-persistence'], 'the arguments R3 ran on before, unchanged');
+    assert.equal(fallback.reviewer, 'claude-opus-5-6');
     assert.equal(fallback.timeoutMs, 1_200_000);
     assert.equal(fallback.maxDiffBytes, 800_000);
     assert.deepEqual(fallback.effort, { default: 'medium', high: { minChangedLines: 500, paths: ['src/core/**', 'src/coordination/**', 'src/state/**'] } });
@@ -123,23 +123,23 @@ describe('formalReview.fallback validation and this repository config (T0-R3-FAL
     assert.ok(fallback.command.every((a) => a.length > 0), 'no empty argument for the Windows shell to drop');
   });
 
-  test('docs/OPERATIONS.md, CLAUDE.md and the pre-review header name Codex gpt-6.3-astra as the R3 reviewer and Opus 5.5 as its fallback; CHANGELOG.md keeps the gpt-6-astra entry [T0-R3-ASTRA63-CONFIG R3]', () => {
+  test('docs/OPERATIONS.md, CLAUDE.md and the pre-review header name Codex gpt-6.3-astra as the R3 reviewer and Opus 5.6 as its fallback; CHANGELOG.md keeps the gpt-6-astra entry [T0-R3-ASTRA63-CONFIG R3] [T1-OPUS56-REVIEW-FALLBACKS R3]', () => {
     const read = (...parts: string[]) => readFileSync(path.join(import.meta.dirname, '..', '..', ...parts), 'utf8').replace(/\r\n/g, '\n');
     const flat = (text: string) => text.replace(/\n \* /g, ' ').replace(/\s+/g, ' ');
     const ops = read('docs', 'OPERATIONS.md');
     const opsSentences = [
       'In this repository R3 is Codex `gpt-6.3-astra` in a read-only sandbox at `medium` for every candidate (cards T0-R3-CODEX-ASTRA and T0-R3-ASTRA63-CONFIG); it receives the effort level `{effort}` expands to as `-c model_reasoning_effort=<level>` and the verdict schema through `--output-schema`.',
-      'Its fallback, which runs while Codex is held on quota, is the headless Claude Opus 5.5 that R3 ran on before (card T0-R3-OPUS-PRIMARY), limited to the Read, Grep and Glob tools, with no setting sources (no hooks or plugins) and no MCP servers (`--strict-mcp-config`, which also drops the account connectors); it receives the level as `--effort <level>` and keeps its effort policy, `high` from 500 changed lines or a change under `src/core`, `src/coordination` or `src/state`:',
+      'Its fallback, which runs while Codex is held on quota, is headless Claude Opus 5.6 on the arguments R3 ran on before (card T0-R3-OPUS-PRIMARY), limited to the Read, Grep and Glob tools, with no setting sources (no hooks or plugins) and no MCP servers (`--strict-mcp-config`, which also drops the account connectors); it receives the level as `--effort <level>` and keeps its effort policy, `high` from 500 changed lines or a change under `src/core`, `src/coordination` or `src/state`:',
       '"command": ["codex", "exec", "-m", "gpt-6.3-astra", "-c", "model_reasoning_effort={effort}", "--sandbox", "read-only", "--output-schema", "{schema}"], "reviewer": "codex", "timeoutMs": 1200000,',
-      '"command": ["claude", "-p", "--model", "claude-opus-5-5", "--effort", "{effort}", "--tools", "Read,Grep,Glob", "--setting-sources=", "--strict-mcp-config", "--no-session-persistence"], "reviewer": "claude-opus-5-5", "timeoutMs": 1200000,',
+      '"command": ["claude", "-p", "--model", "claude-opus-5-6", "--effort", "{effort}", "--tools", "Read,Grep,Glob", "--setting-sources=", "--strict-mcp-config", "--no-session-persistence"], "reviewer": "claude-opus-5-6", "timeoutMs": 1200000,',
       'Codex `gpt-6-sol`, the primary until Codex became unavailable, is refused for a Codex login with a ChatGPT account ("The \'gpt-6-sol\' model is not supported when using Codex with a ChatGPT account"), so R3 ran on `gpt-6-astra` and runs on `gpt-6.3-astra` from card T0-R3-ASTRA63-CONFIG.',
       'To run R3 without Codex again, move the fallback\'s `command`, `reviewer` and `effort` up to `formalReview` and remove `formalReview.fallback`, as card T0-R3-OPUS-PRIMARY did, since a Codex fallback would be dispatched on an Opus quota hold and fail as well.',
       'The base-sync reviewer, `codex-base-sync`, runs the same Codex command on the same login, so it shares the primary\'s quota but not its review pool (`<reviewPool>/codex-base-sync` against `<reviewPool>/codex`), and a hold on one pool does not hold the other.',
     ];
     for (const sentence of opsSentences) assert.ok(ops.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
     assert.ok(!ops.includes('In this repository R3 is a headless Claude Opus 5.5 with no fallback'), 'docs/OPERATIONS.md no longer names Opus 5.5 as the R3 reviewer');
-    assert.ok(flat(read('CLAUDE.md')).includes('this repo uses Codex gpt-6.3-astra for R3, with Claude Opus 5.5 as the fallback)'), 'CLAUDE.md names the R3 reviewer');
-    assert.ok(flat(read('src', 'review', 'pre-review.ts')).includes('as its last line: Codex `gpt-6.3-astra` in a read-only sandbox for R3, with a read-only headless `claude -p` (Opus 5.5) as its fallback, in this repository.'), 'the pre-review header names the R3 reviewer');
+    assert.ok(flat(read('CLAUDE.md')).includes('this repo uses Codex gpt-6.3-astra for R3, with Claude Opus 5.6 as the fallback)'), 'CLAUDE.md names the R3 reviewer');
+    assert.ok(flat(read('src', 'review', 'pre-review.ts')).includes('as its last line: Codex `gpt-6.3-astra` in a read-only sandbox for R3, with a read-only headless `claude -p` (Opus 5.6) as its fallback, in this repository.'), 'the pre-review header names the R3 reviewer');
     const changelog = read('CHANGELOG.md');
     const unreleased = changelogSince010(changelog);
     const changelogSentences = [
@@ -434,10 +434,10 @@ describe('ConfigError and the doctor catch (T0-PARSE-GUARD-FOLLOWUPS)', () => {
 describe('preReview.fallback (T0-R2-FALLBACK, part 2 of issue #92)', () => {
   const root = path.resolve(import.meta.dirname, '..', '..');
   const configOf = (file: string) => JSON.parse(readFileSync(path.join(root, file), 'utf8')) as { preReview: Record<string, unknown> };
-  /** This repository's fallback, as R4 of the card states it, on Claude Sonnet 5.5 since T1-EFF-REVIEW-CONFIG (R2). */
+  /** This repository's fallback, as R4 of the card states it, on Claude Sonnet 5.6 since T1-OPUS56-REVIEW-FALLBACKS (R2). */
   const SONNET = {
-    command: ['claude', '-p', '--model', 'claude-sonnet-5-5', '--effort', '{effort}', '--tools', 'Read,Grep,Glob', '--setting-sources=', '--strict-mcp-config', '--no-session-persistence'],
-    reviewer: 'claude-sonnet-5-5',
+    command: ['claude', '-p', '--model', 'claude-sonnet-5-6', '--effort', '{effort}', '--tools', 'Read,Grep,Glob', '--setting-sources=', '--strict-mcp-config', '--no-session-persistence'],
+    reviewer: 'claude-sonnet-5-6',
     timeoutMs: 1_200_000,
     maxDiffBytes: 800_000,
     answerMarker: '',
@@ -462,7 +462,7 @@ describe('preReview.fallback (T0-R2-FALLBACK, part 2 of issue #92)', () => {
     assert.throws(withFallback({ command: ['claude'], reviewer: 'f', effort: { default: 'max', xhigh: { minChangedLines: 1 } } }), issueAt('preReview.fallback.effort.xhigh'));
     assert.doesNotThrow(withFallback({ command: ['claude', '--effort', '{effort}'], reviewer: 'claude-sonnet-5-5', effort: SONNET.effort }));
   });
-  test('this repository runs no R2 panel: its primary command is empty and the rest of the block stays, one round per R3 cycle with coverage off, with Claude Sonnet 5.5 as the fallback; the template has no fallback [R4] [T1-EFF-REVIEW-CONFIG R1 R2] [T0-R2-OFF R1]', () => {
+  test('this repository runs no R2 panel: its primary command is empty and the rest of the block stays, one round per R3 cycle with coverage off, with Claude Sonnet 5.6 as the fallback; the template has no fallback [R4] [T1-EFF-REVIEW-CONFIG R1 R2] [T0-R2-OFF R1] [T1-OPUS56-REVIEW-FALLBACKS R2]', () => {
     const raw = configOf('aidlc.config.json').preReview;
     assert.deepEqual(raw['command'], []);
     assert.equal(raw['reviewer'], 'deepseek-v4-pro');
@@ -499,7 +499,7 @@ describe('preReview.fallback (T0-R2-FALLBACK, part 2 of issue #92)', () => {
       "The fallback is dispatched with settings built from its own fields and the fallback schema's defaults only (`preReviewFallbackSettings`, `src/config.ts`): a `timeoutMs`, `shell`, `maxDiffBytes`, `answerMarker` or `effort` the fallback omits is the fallback default, never the primary's value, so a fallback without `shell` runs with the platform default under a primary that sets `shell`, and one without `answerMarker` reads its verdict without the primary's marker; only `rounds`, `perspectives`, `coverage` and `onExhausted` are the primary's.",
       'Without `preReview.fallback` every gate decision, directive, round and hold is as before.',
       'A review effort policy also takes an optional `xhigh` rule of the same shape as `high`, checked before it: a candidate whose added plus deleted lines reach its `minChangedLines` or that changes a path matching its `paths` runs at `xhigh`, an `xhigh` rule with a `max` default is refused, and a collected diff with no `diff --git ` section selects `xhigh` under such a rule.',
-      'This repository runs DeepSeek as the R2 primary, one round per R3 cycle (`rounds: 1`) with coverage off (card T1-EFF-REVIEW-CONFIG), with Claude Sonnet 5.5 as the fallback (`claude -p --model claude-sonnet-5-5 --effort {effort}` with the read-only tools of the R3 fallback, reviewer `claude-sonnet-5-5`, `answerMarker` empty since `claude -p` prints no marker line), at `high`, or `xhigh` from 500 changed lines or a change under `src/core/**`, `src/coordination/**` or `src/state/**`; the installed template configures no fallback, since its R2 command is empty.',
+      'This repository runs DeepSeek as the R2 primary, one round per R3 cycle (`rounds: 1`) with coverage off (card T1-EFF-REVIEW-CONFIG), with Claude Sonnet 5.6 as the fallback (`claude -p --model claude-sonnet-5-6 --effort {effort}` with the read-only tools of the R3 fallback, reviewer `claude-sonnet-5-6`, `answerMarker` empty since `claude -p` prints no marker line), at `high`, or `xhigh` from 500 changed lines or a change under `src/core/**`, `src/coordination/**` or `src/state/**`; the installed template configures no fallback, since its R2 command is empty.',
     ];
     for (const sentence of opsSentences) assert.ok(operations.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
     assert.ok(!operations.includes('Until the DeepSeek account has balance again (issue #92)'), 'the temporary sentence of a8293d7 is removed');
