@@ -10,7 +10,7 @@ import { makeFixture, writeCard, goalForCards } from './_harness.ts';
 
 const LESSON = '0 lessons so far in docs/LESSONS.md: check every card against the lessons of the `lessons` field before it is registered.';
 const IMPACT = 'After each draft card file exists, read `aidlc cards impact <id>` (with `--worktree` for a card edited in a worktree): every listed test is in its DoD or was read and found unaffected, and every other listed card is ordered by `depends_on` or named in `sweep`.';
-const SUFFIX = ` and report cards-projected. ${LESSON} ${IMPACT}`;
+const form = (goalId: string, ids: string) => `\`aidlc report --goal ${goalId} --result cards-projected --cards ${ids}\``;
 
 for (const ids of [['T0-NARR-ONE'], ['T0-NARR-ONE', 'T0-NARR-TWO']]) {
   test(`the project-cards narration of a T0 goal with ${ids.length} resolved card(s) names cards validate --card for each`, () => {
@@ -21,7 +21,7 @@ for (const ids of [['T0-NARR-ONE'], ['T0-NARR-ONE', 'T0-NARR-TWO']]) {
       const d = fx.controller.next(goal.id);
       assert.equal(d.kind, 'project-cards');
       const commands = ids.map((id) => `aidlc cards validate --card ${id}`).join('; ');
-      assert.equal(d.narration, `T0 route with resolved card ${ids.join(',')}: validate the card (${commands})${SUFFIX}`);
+      assert.equal(d.narration, `T0 route with resolved card ${ids.join(',')}: validate the card (${commands}) and report cards-projected: ${form(goal.id, ids.join(','))}. ${LESSON} ${IMPACT}`);
       assert.ok(!d.narration.includes('(aidlc cards validate)'));
     } finally {
       fx.cleanup();
@@ -49,7 +49,7 @@ test('the project-cards narration of a goal with no registered card is the text 
     writeFileSync(path.join(fx.tmp, 'plans', 'p.md'), '# Plan\n');
     const d = fx.controller.report({ goalId: g.id, generation: 0, result: 'plan-produced', data: { planRef: 'plans/p.md' } }).directive;
     assert.equal(d.kind, 'project-cards');
-    assert.equal(d.narration, `No cards registered for this goal; project and report cards-projected. ${LESSON} ${IMPACT}`);
+    assert.equal(d.narration, `No cards registered for this goal; project and report cards-projected: ${form(g.id, '<ids>')}. ${LESSON} ${IMPACT}`);
   } finally {
     fx.cleanup();
   }
@@ -63,7 +63,7 @@ test('the project-cards narration of a goal with an accepted plan is the text of
     const run = goalForCards(fx, ['T1-B', 'T1-C'], { size: 'T1' });
     const d = fx.controller.report({ goalId: run.id, generation: 0, result: 'revision', data: { text: 'build it again', cards: ['T1-B'] } }).directive;
     assert.equal(d.kind, 'project-cards');
-    assert.equal(d.narration, `Plan accepted; project cards into the registry (human sign-off writes the card files), validate them, then report cards-projected with the card ids. ${LESSON} ${IMPACT}`);
+    assert.equal(d.narration, `Plan accepted; project cards into the registry (human sign-off writes the card files), validate them, then report cards-projected with the card ids: ${form(run.id, '<ids>')}. ${LESSON} ${IMPACT}`);
   } finally {
     fx.cleanup();
   }

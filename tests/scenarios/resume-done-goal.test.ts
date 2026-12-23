@@ -50,7 +50,7 @@ test('T0-DONE-GOAL-TERMINAL acceptance 2: a resume with only replacements on a D
 
 const BASE_DIRECTIVE = {
   goalId: '<id>', generation: 1, revision: 1, goalState: 'VERIFY_ARC', deadline: '2026-09-11T03:00:00.000Z', kind: 'verify-arc', skills: ['tdd'], cards: ['T1-A'], integratedChecks: ['requested outcome verified on the integrated candidate'], repairCyclesLeft: 1,
-  narration: 'All required cards closed. Verify the whole goal on the final integrated artifact, then report arc-verified (with evidence) or arc-failed (with the coherent repair cards).',
+  narration: `All required cards closed. Verify the whole goal on the final integrated artifact, then report arc-verified with the check results as its evidence (\`aidlc report --goal <id> --result arc-verified --data '{"evidence":""}'\`; empty evidence is refused) or arc-failed (with the coherent repair cards).`,
 };
 const BASE_GOAL = {
   schemaVersion: 1, id: '<id>', generation: 1, revision: 1, state: 'VERIFY_ARC', target: 'development', terminal: false, linkedFrom: '<id>@0', writes: 7, maxWorkers: 2, reviewPool: 'default', createdAt: '2026-09-11T00:00:00.000Z',

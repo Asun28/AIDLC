@@ -1,0 +1,1 @@
+- T0-REPORT-COMMAND-FORM: the narrations of `aidlc next` that ask for a `cards-projected` or `arc-verified` report, and the refusals of a report without card ids or evidence, name the whole report command.

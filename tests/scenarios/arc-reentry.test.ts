@@ -11,8 +11,8 @@ import { Goal, type CardRun, type DeliveryTarget } from '../../src/core/types.ts
 import { MockProvider } from '../../src/providers/mock.ts';
 import { runGoal } from '../../src/loop/run-driver.ts';
 
-/** The `verify-arc` narration of main at 92796d4f, for a goal whose listed cards are all merged. */
-const MAIN_VERIFY_ARC_NARRATION = 'All required cards closed. Verify the whole goal on the final integrated artifact, then report arc-verified (with evidence) or arc-failed (with the coherent repair cards).';
+/** The `verify-arc` narration of a goal whose listed cards are all merged. */
+const verifyArcNarration = (goalId: string) => `All required cards closed. Verify the whole goal on the final integrated artifact, then report arc-verified with the check results as its evidence (\`aidlc report --goal ${goalId} --result arc-verified --data '{"evidence":""}'\`; empty evidence is refused) or arc-failed (with the coherent repair cards).`;
 
 /** The error a call throws, or undefined when it returns. */
 function refusal(fn: () => unknown): Error | undefined {
@@ -182,7 +182,7 @@ test('arc-verified is decided by the merge predicate over the listed cards', () 
     // Every listed card merged: main's narration, and arc-verified is accepted.
     const merged = verifyArcRecord(fx, passing);
     seed(merged, passing);
-    assert.equal(fx.controller.next(merged).narration, MAIN_VERIFY_ARC_NARRATION);
+    assert.equal(fx.controller.next(merged).narration, verifyArcNarration(merged));
     fx.controller.report({ goalId: merged, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(fx.goal(merged).state, 'CLOSE');
 
@@ -197,7 +197,7 @@ test('arc-verified is decided by the merge predicate over the listed cards', () 
     fx.controller.report({ goalId: revised, generation: 0, result: 'revision', data: { text: 'drop the open card', cards: ['T1-MERGED-NORUN'] } });
     assert.equal(fx.goal(revised).state, 'VERIFY_ARC');
     assert.equal(fx.store.getCardRun(revised, 'T1-TODO-RUNOPEN')?.mergeVerified, false, 'the removed card keeps its run');
-    assert.equal(fx.controller.next(revised).narration, MAIN_VERIFY_ARC_NARRATION);
+    assert.equal(fx.controller.next(revised).narration, verifyArcNarration(revised));
     fx.controller.report({ goalId: revised, generation: 0, result: 'arc-verified', data: { evidence: ['dod:ok'] } });
     assert.equal(fx.goal(revised).state, 'CLOSE');
   } finally {

@@ -83,7 +83,7 @@ for (const [name, state, data, message, generation] of [
   ['a goal in VERIFY_ARC', 'VERIFY_ARC', { cards: ['T1-A'] }, /^Error: cards-projected is refused in VERIFY_ARC: /, 0],
   ['a goal in DELIVER', 'DELIVER', { cards: ['T1-A'] }, /^Error: cards-projected is refused in DELIVER: /, 0],
   ['a goal in CLOSE', 'CLOSE', { cards: ['T1-A'] }, /^Error: cards-projected is refused in CLOSE: /, 0],
-  ['no data.cards', undefined, {}, /^Error: cards-projected requires data\.cards \(ids\)$/, 0],
+  ['no data.cards', undefined, {}, /^Error: cards-projected requires data\.cards \(ids\): `aidlc report --goal \S+ --result cards-projected --cards T1-A --assessment <file>`$/, 0],
   ['a stale generation', undefined, { cards: ['T1-A'] }, /^Error: stale report: observed generation 1, current 0/, 1],
   ['a terminal goal', 'STOP', { cards: ['T1-A'] }, /^Error: goal \S+ is terminal \(STOP\)/, 0],
 ] as const) {
