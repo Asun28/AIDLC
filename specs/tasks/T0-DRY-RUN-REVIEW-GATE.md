@@ -59,3 +59,43 @@ On 5818f0ef both rows of acceptance 1 fail: the new run gets `prepare`, and the 
 T0-ENDED-SHIP-WAITS changes `src/loop/card-assess.ts` at another place, so the two cards do not run at the same time. Either order works. This card shares no file with T0-ORCH-CLAIM-CONFLICT, T0-STORE-SHORT-WRITE and T0-JOURNAL-SHORT-APPEND, so it can run beside them.
 
 `T0-REVIEW-FIXES-DOCS` records this change in `docs/OPERATIONS.md` and `docs/ARCHITECTURE.md` after this card has merged.
+
+## Attempt evidence
+RED on 0f29ddbb (the new test file on main c16f2b20): `node --test tests/scenarios/dry-run-review-gate.test.ts` exits 1. Both rows of acceptance 1 fail: the new run gets `prepare`, the run that is ready to ship gets `close`. Acceptance 2 and 3 pass.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | DoD arm 2, `acceptance 1`, two tests | both pass |
+| 2 | DoD arm 2, `acceptance 2` | pass |
+| 3 | DoD arm 2, `acceptance 3` | pass |
+| 4 | DoD arm 3, the two tests by name | both ran and passed: `ok 1 - T1-REVIEW-POLICY-PIN R3 decisions 1-2`, `ok 2 - T1-REVIEW-INPUTS R3 decision 1 (F6, F7)`; tests 2, pass 2, fail 0 |
+| 5 | each defect of the table below alone, on copies of main c16f2b20 (before) and of the candidate (after) | 14 of 14 fail before, 14 of 14 fail after; with no defect both tests pass |
+| 6 | each mutant of the table below alone, `node --test tests/scenarios/dry-run-review-gate.test.ts` | 7 of 7 fail; with no mutant all pass |
+| 7 | the diff of `README.md` and `changelog.d/T0-DRY-RUN-REVIEW-GATE.md` | for the reviewer |
+
+| Defect of item 5 | Before | After |
+|---|---|---|
+| A1 the merge base is read after the hand-off and its event | fails | fails |
+| A2 the hand-off alone is recorded before the read | fails | fails |
+| A3 the event alone is recorded before the read | fails | fails |
+| A4 the binding reads the merge base a second time | fails | fails |
+| B1 the policy hash is not in the ledger | fails | fails |
+| B2 the hash the document names is ignored | fails | fails |
+| B3 the policy hash is not in the event | fails | fails |
+| B4 a tagged-only block counts as a block | fails | fails |
+| B5 a tagged-only block counts as a block under a required gate only | fails | fails |
+| B6 the notes are missing from the stop | fails | fails |
+| B7 the DoD receipt is cleared | fails | fails |
+| B8 the notes are missing from the event | fails | fails |
+| B9 the DoD receipt is kept as the receipt of a block | fails | fails |
+| B10 no ship-path decision is recorded | fails | fails |
+
+| Mutant of item 6 | Test that fails |
+|---|---|
+| M1 no blocker | acceptance 1, both rows |
+| M2 `gateRequired` is not read | acceptance 2 and 3 |
+| M3 `formalReview.command` is not read | acceptance 2 |
+| M4 the mode is not read | acceptance 2 |
+| M5 the verified merge is not read | acceptance 3 |
+| M6 the ship path is not read | acceptance 2 |
+| M7 the detail names no setting to change | acceptance 1, both rows |

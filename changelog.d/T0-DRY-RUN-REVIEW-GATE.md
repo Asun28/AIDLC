@@ -1,0 +1,1 @@
+- T0-DRY-RUN-REVIEW-GATE (issue 1500): on the `dry-run` ship path, `aidlc card next` stops a remote card for `capability` when `gateRequired` is true and `formalReview.command` is empty. Before, the simulated merge closed the card with no review.
