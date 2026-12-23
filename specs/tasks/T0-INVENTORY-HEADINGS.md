@@ -57,3 +57,33 @@ On 5818f0ef acceptance 1 fails at its second guide, `### Demo` with the passage 
 
 ## Order
 This card changes one test file and no doc, so it shares no file with the open cards of issues 1494 to 1498 and 1500.
+
+## Attempt evidence
+RED: commit 1d1d6cb9 holds the new test and the earlier code. `node --test tests/surface/ops-archive-inventory.test.ts` exits 1: 9 pass, acceptance 1 fails at its second guide, where both checks pass and two failures are expected.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-INVENTORY-HEADINGS acceptance 1` | pass: the three accepted and four refused guides, and the title in `headings` |
+| 2 | the other nine tests in `node --test tests/surface/ops-archive-inventory.test.ts` | 10 tests, 10 pass; one parse gives `headings`, and `heads` filters it |
+| 3 | each mutant alone in a copy of the repository, whole test file run | each of the 12 mutants fails a test, listed below |
+| 4 | the item in a copy of the files, tests of the base and of the candidate run | a `From section "Demo"` line and a README link to `#demo` pass with `##### Demo` in the guide, on both |
+
+Item 3 and the guard sweep. "New" is `T0-INVENTORY-HEADINGS acceptance 1`.
+
+| Mutant | Fails |
+|---|---|
+| headings read with the code blocks | New |
+| level one in `heads` | New, `T0-OPS-ARCHIVE-QUOTA acceptance 2` |
+| levels five and six in `heads` | New |
+| lines of a code block removed | New, `acceptance 2` |
+| `T0-OPS-ARCHIVE-VERIFY acceptance 1` with `headings` | New |
+| `T0-OPS-ARCHIVE-VERIFY acceptance 1` with no check | New |
+| passage looked up in the whole guide | New |
+| `headings` with level two to four only | New |
+| spaces at the end of a heading kept, or one space only cut | New |
+| last of two headings with one name used | New |
+| section ended by a level one heading | New |
+| section ended by its first subsection | New, `acceptance 2` |
+| heading that starts inside a line (`^` removed) | New, `acceptance 2`, `acceptance 3` |
+| heading with no text (`.*` for `.+`) | New |
+| heading of seven `#` (`{1,7}`) | none: the limit of six is unchanged from the earlier parse of `headings`, and the guide has no such line |

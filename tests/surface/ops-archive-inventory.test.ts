@@ -7,8 +7,12 @@ import path from 'node:path';
 const read = (rel: string): string => readFileSync(path.join(import.meta.dirname, '..', '..', rel), 'utf8').replace(/\r\n/g, '\n');
 const inventory = read('docs/archive/operations-inventory.md');
 const guide = read('docs/OPERATIONS.md').split('\n');
-// A heading is `##` to `####`: the `#` lines in the guide's code blocks are shell comments.
-const heads = guide.flatMap((line, at) => { const m = /^(#{2,4}) (.+)$/.exec(line); return m ? [{ at, level: m[1]!.length, text: m[2]! }] : []; });
+/** The text of `f` with the lines of each code block empty: a code block holds examples and shell comments, so it holds no heading and no link. */
+const unfenced = (f: string): string => read(f).replace(/^```[\s\S]*?^```.*$/gm, (block) => block.replace(/[^\n]/g, ''));
+/** Each heading of the guide outside a code block, with its line, its level and its text without the spaces at its end. */
+const headings = unfenced('docs/OPERATIONS.md').split('\n').flatMap((line, at) => { const m = /^(#{1,6}) (.+)$/.exec(line); return m ? [{ at, level: m[1]!.length, text: m[2]!.replace(/ +$/, '') }] : []; });
+/** The headings that open a section: `##` to `####`. Each check of a row reads this list. */
+const heads = headings.filter((h) => h.level >= 2 && h.level <= 4);
 /** The line after the section a heading opens, its subsections included. */
 const end = (h: (typeof heads)[number]): number => heads.find((n) => n.at > h.at && n.level <= h.level)?.at ?? guide.length;
 const quoted = (text: string): string[] => [...text.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
@@ -61,15 +65,13 @@ test('T0-OPS-ARCHIVE-QUOTA acceptance 2: before its first section the guide link
   assert.deepEqual(index.map((l) => /\(archive\/([^)]+)\)/.exec(l)![1]).sort(), files.sort(), 'one link to each history file, and only to files that exist');
 });
 
-// Card T0-OPS-ARCHIVE-VERIFY: the series ends with each row resolved, the final size, cited archive items and live anchors. The inventory and each history file have one closed form. A code block holds examples and shell comments, so it holds no heading and no link.
+// Card T0-OPS-ARCHIVE-VERIFY: the series ends with each row resolved, the final size, cited archive items and live anchors. The inventory and each history file have one closed form.
 const GAPS = ['Under `tsc` a hook could load a module emptied for its rewrite', 'a scan of 429 lease files cost 72 to 88 ms'];
 const archived = readdirSync(path.join(import.meta.dirname, '..', '..', 'docs', 'archive')).filter((f) => /^operations-[a-z]+-history\.md$/.test(f));
-const unfenced = (f: string): string => read(f).replace(/^```[\s\S]*?^```.*$/gm, '');
-const headings = [...unfenced('docs/OPERATIONS.md').matchAll(/^#{1,6} (.*[^ \n]) *$/gm)].map((m) => m[1]!);
 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 1: a Hooks keep row quotes each passage the extraction cards left to this card, and no row waits for a move [R1] [R2]', () => {
   assert.deepEqual(rows.filter((r) => GAPS.some((g) => r.join().includes(g))).map((r) => r.slice(0, 3)), GAPS.map((g) => ['| Hooks', `"${g}"`, 'keep']), 'a Hooks keep row quotes each gap');
-  assert.deepEqual(rows.filter(([s = '']) => !headings.includes(s.slice(2))), [], 'each row names a heading outside a code block');
+  assert.deepEqual(rows.filter((_, i) => rowHeads[i] === undefined), [], 'each row names a heading outside a code block');
   assert.match(inventory, /^# .+\n\nThis inventory .+\n\nBaseline: .+\nFinal: .+\n\n\| Section \| Passages \| Disposition \| Evidence \| Tests that pin it \|\n\|(?:---\|){5}\n(?:(?!\| Section \|)(?:\| (?! |[^|\S\n]*\|)[^|\n]+ ){2}\| (?:keep|moved: [a-z]+) (?:\| (?! |[^|\S\n]*\|)[^|\n]+ ){2}\|\n)+\nNo candidate: .+\n\nTests that .+\n$/, 'the inventory holds its eight named lines and rows of five cells that say keep or moved, in order, and no other line');
 });
 
@@ -81,13 +83,13 @@ test('T0-OPS-ARCHIVE-VERIFY acceptance 3: each archive item follows a line that 
   for (const f of archived) {
     const text = read(`docs/archive/${f}`);
     assert.match(text, /^# .+\n\nThis file keeps .+\n(?:(?:\n## .+\n)?\nFrom section "[^"\n]+" of `docs\/OPERATIONS\.md` at [0-9a-f]{8}(?:, .+)?\n\n(?:- (?:Card [^":\s][^":\n]*: )?"[^"\s][^"\n]*"\n)+)+$/, `${f} holds its title, its introduction and groups of one From section line and its quoted items, and no other line`);
-    for (const [, heading] of text.matchAll(/^From section "([^"]+)"/gm)) assert.ok(headings.some((h) => h === heading), `${f}: the guide has no heading ${heading}`);
+    for (const [, heading] of text.matchAll(/^From section "([^"]+)"/gm)) assert.ok(headings.some((h) => h.text === heading), `${f}: the guide has no heading ${heading}`);
     for (const [, passage = ''] of text.matchAll(/^- [^"\n]*"([^"\n]+)"$/gm)) assert.ok(!guide.join('\n').includes(passage), `${f}: "${passage.slice(0, 60)}" left the guide`);
   }
 });
 
 test('T0-OPS-ARCHIVE-VERIFY acceptance 4: each link of README.md and docs/ into the guide names its title or a heading [R6]', () => {
-  const anchors = headings.map((h) => h.toLowerCase().replace(/[^\p{L}\p{Nd} _-]/gu, '').replace(/ /g, '-')).filter((a) => a !== '');
+  const anchors = headings.map((h) => h.text.toLowerCase().replace(/[^\p{L}\p{Nd} _-]/gu, '').replace(/ /g, '-')).filter((a) => a !== '');
   const docs = ['README.md', ...readdirSync(path.join(import.meta.dirname, '..', '..', 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`), ...archived.map((f) => `docs/archive/${f}`)];
   assert.deepEqual([...docs, 'docs/archive/operations-inventory.md'].filter((f) => /[\r\x85\u2028\u2029\ufeff]/.test(read(f))), [], 'a line end and white space are the same in Markdown and in a regular expression');
   const links = docs.flatMap((f) => {
@@ -115,7 +117,7 @@ test('T0-INVENTORY-HEADINGS acceptance 1: both checks refuse a row whose heading
     [`${fenced}\n# Demo\n`, 2, 'has no heading Demo'],
     [`${fenced}\n### Demo\n`, 1, 'Demo does not hold "ZXQ text"'],
     ['### Demo  \nZXQ text\n', 0, ''],
-    ['### Demo\n#### Part\n# Other\nZXQ text\n', 0, ''],
+    ['### Demo\n#### Part\n# Other\n## \nZXQ text\n', 0, ''],
     ['### Demo\n### Demo\nZXQ text\n', 1, 'Demo does not hold "ZXQ text"'],
   ] as const;
   for (const [text, fails, refusal] of guides) {
