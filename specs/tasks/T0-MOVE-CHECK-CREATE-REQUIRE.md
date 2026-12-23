@@ -1,0 +1,55 @@
+---
+id: T0-MOVE-CHECK-CREATE-REQUIRE
+title: "The move check reads a top-level name made by `createRequire` of `node:module` as a module loader, so a use of a moved method through it counts (issue 1090)"
+status: todo
+branch: T0-MOVE-CHECK-CREATE-REQUIRE
+worktree: D:\wt\AIDLC\T0-MOVE-CHECK-CREATE-REQUIRE
+allow_paths:
+  - scripts/move-check.ts
+  - tests/infra/move-check.test.ts
+  - changelog.d/T0-MOVE-CHECK-CREATE-REQUIRE.md
+  - specs/tasks/T0-MOVE-CHECK-CREATE-REQUIRE.md
+dod_command: npm run typecheck && node --test tests/infra/move-check.test.ts tests/surface/changelog-fragments.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R1. WHERE a top-level variable of a family file has a call of `createRequire` of `node:module` or `module` as its value, `scripts/move-check.ts` shall read a call of that name as it reads a call of `require`.
+  - R2. WHERE such a name is read as a value, or called in parentheses as `(load)(...)`, the check shall count a use of every family function, as for `require`.
+  - R3. The check shall find `createRequire` under its import name, under another name given in the import, and as the member `.createRequire` or `['createRequire']` of a namespace import or a default import of the module. Neither parentheses or type assertions around the call, the function or the module, nor a type of the file with the name of the import, hide it.
+  - R4. A name whose value is another call, or `createRequire` with no call, shall load nothing, as before.
+  - R5. `changelog.d/T0-MOVE-CHECK-CREATE-REQUIRE.md` shall hold one line that states the deliverable.
+acceptance:
+  - "1. tests/infra/move-check.test.ts :: `T0-MOVE-CHECK-CREATE-REQUIRE acceptance 1` (four ways to name `createRequire`, three of them on the second variable of a statement; the call in parentheses, with `as`, with `!` and `satisfies`, by `['createRequire']`, and with a type that has the name of the import; a member call, a call in parentheses and a read as a value refused; a family module without the method and a module outside the family accepted; `typeof` of the loader accepted; five values that make no loader) [R1] [R2] [R3] [R4] [dod arm 2]"
+  - "2. The other tests of the file pass with no line changed; `RESOLVE H4c` and `RESOLVE H12` hold the rules of `require` itself. [R4] [dod arm 2]"
+  - "3. Attempt evidence: each mutant alone fails a test of the file: `createRequire` of any module, by import name or as a member; any function of `node:module`, by import name or as a member; no namespace import; no default import; only `node:module`; only the name `require`; only the first variable of a statement; a read as a value uses nothing; a call loads nothing; `require` itself no loader; each wrapper of R3 and the constant member name not read; a type that hides the import. [R1] [R2] [R3] [R4]"
+  - "4. Attempt evidence: `node scripts/move-check.ts --base-ref origin/main --prefix src/loop/card- --class CardRunner` exits 0 on the candidate. [R4]"
+  - "5. reviewer-verified against the diff: the text of R5. [R5]"
+depends_on: []
+parallelizable_with: []
+budget: 66
+tdd: true
+sweep: "`git grep -n createRequire -- src scripts` on 43b0ac82: `src/hooks/lazy.ts` only, so no family file `src/loop/card-*.ts` changes its result."
+forbid:
+  - network
+non_goals:
+  - "each other way to make a loader, which is outside this rule: inside a function; by an assignment after the declaration; from a `createRequire` that is copied, destructured, called at once with the module, read through `M.default` or the export `Module`, or named by a key in another form than R3 gives; from `process.getBuiltinModule`; as part of a larger expression; or in another family file that exports it. No family file holds one, and a finding on such a form is a follow-up issue"
+  - "a loader whose root is another file: the check reads its relative paths from the file that holds it, as for `require`"
+  - "a sentence in `docs/OPERATIONS.md`: its rule that a use through `require()` of a family file fails the check stays true"
+diagnosis:
+  root_cause: "The check took each top-level value named `require` for a plain constant, so it did not look at what its call loads."
+  same_class: "A loader with another name, which R1 covers."
+doc_sync: none
+---
+
+# T0-MOVE-CHECK-CREATE-REQUIRE
+
+Issue: 1090
+
+## Deliverable
+The move check refuses a unit that uses a moved method through a loader made by `createRequire`. Before, `require('./sample-b.ts').run(...)` counted no use of `run` when the file made `require` itself.
+
+## Why now
+The issue waits for a planned move card. `src/loop/card-ship-result.ts` has 51,049 bytes on 43b0ac82 and its limit is 53,000, so the next card that adds 2 KB there needs a move. On 2026-12-24 the owner agreed to make this fix before that card is planned.
+
+## RED
+On the base, acceptance 1 fails at its first form: the check lists no failure.
