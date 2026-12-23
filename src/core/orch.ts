@@ -90,7 +90,7 @@ export function liveClaims(ledger: Pick<OrchLedger, 'claims'>, now: string, ttlM
   });
 }
 
-/** The ready item with id `id` when each of its cards is disjoint with every running claim member (`runningMembers`) and every goal card, else the failed check (spec R21, R22). `disjoint` has the first member and busy card that conflict and their rule as `detail`. */
+/** The ready item with id `id` when each of its cards is disjoint with every running claim member (`runningMembers`) and every goal card, else the failed check. `disjoint` has the first member and busy card that conflict and their rule as `detail`. */
 export function admitClaim(id: string, input: OrchInput): { ok: true; item: OrchItem } | { ok: false; failed: 'ready' } | { ok: false; failed: 'disjoint'; detail: string } {
   const item = readyItems(input).find((i) => i.id === id);
   if (!item) return { ok: false, failed: 'ready' };
