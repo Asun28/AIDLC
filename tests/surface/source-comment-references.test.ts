@@ -2,7 +2,7 @@
 // reference, each counted once, stay at or below BASELINE. After a change removes some, lower BASELINE by hand to the printed count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { findCardIdComments } from '../../scripts/card-id-comments.ts';
 import { tmpDir } from '../infra/helpers.ts';
@@ -16,12 +16,15 @@ function budget(files: Record<string, string>, baseline: number): { count: numbe
   return { count: lines.size, ok: lines.size <= baseline };
 }
 
-/** The text of each regular `.ts` file under `src/` of `root`, by its path from `root` with `/`. The recursive listing enters a linked directory, so what lies below a link is left out. */
+/** The text of each regular `.ts` file under `src/` of `root`, by its path from `root` with `/`. No link is entered; Node's recursive listing would enter one. */
 function sources(root: string): Record<string, string> {
-  const entries = readdirSync(path.join(root, 'src'), { recursive: true, withFileTypes: true }).map((e) => ({ e, f: path.join(e.parentPath, e.name) }));
-  const links = entries.filter(({ e }) => e.isSymbolicLink()).map(({ f }) => f + path.sep);
-  return Object.fromEntries(entries.filter(({ e, f }) => e.isFile() && f.endsWith('.ts') && !links.some((l) => f.startsWith(l)))
-    .map(({ f }) => [path.relative(root, f).split(path.sep).join('/'), readFileSync(f, 'utf8')]));
+  const files: Record<string, string> = {}, dirs = [path.join(root, 'src')];
+  for (const dir of dirs) for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const f = path.join(dir, e.name);
+    if (e.isDirectory()) dirs.push(f);
+    else if (e.isFile() && f.endsWith('.ts')) files[path.relative(root, f).split(path.sep).join('/')] = readFileSync(f, 'utf8');
+  }
+  return files;
 }
 
 test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 1: each src/**/*.ts comment line with a reference counts once, and only a count above the baseline fails [R1] [R2]', () => {
@@ -41,13 +44,18 @@ test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 2: the src/**/*.ts comment l
   assert.ok(ok, `${count} src/**/*.ts comment lines hold a card, requirement or acceptance reference, above BASELINE ${BASELINE}: remove the new one`);
 });
 
-test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 2, the walk: a linked directory adds no file, a directory named like a file is read through, and a name keeps its characters [R3]', () => {
+test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 2, the walk: a linked directory adds no file and need not be readable, a directory named like a file is read through, and a name keeps its characters [R3]', () => {
   const root = tmpDir();
-  const files: Record<string, string> = { 'src/a.ts': 'a', 'src/dir.ts/b.ts': 'b', 'src/link.ts': 'l', ...(path.sep === '/' ? { 'src/c\\d.ts': 'c' } : {}) };
+  const files: Record<string, string> = { 'src/a.ts': 'a', 'src/dir.ts/b.ts': 'b', ...(path.sep === '/' ? { 'src/c\\d.ts': 'c' } : {}) };
   for (const [f, text] of Object.entries({ ...files, 'tests/e.ts': 'e', 'src/f.md': 'f' })) {
     mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
     writeFileSync(path.join(root, f), text);
   }
-  symlinkSync(path.join(root, 'tests'), path.join(root, 'src', 'link'), 'junction');
-  assert.deepEqual(sources(root), files);
+  symlinkSync(path.join(root, 'tests'), path.join(root, 'src', 'link.ts'), 'junction');
+  chmodSync(path.join(root, 'tests'), 0o000); // no effect on Windows
+  try {
+    assert.deepEqual(sources(root), files);
+  } finally {
+    chmodSync(path.join(root, 'tests'), 0o700);
+  }
 });

@@ -53,8 +53,8 @@ const LINES = [
   '# in this repository `npm run typecheck` also runs `npm run check:tree`: the tests that read whole directories of the tree or pin a document that any card can change',
 ];
 
-/** The call form of a test that reads `src/` or `tests/` whole. */
-const CALL_FORM = /readdirSync\(path\.join\(\w+, '(?:src|tests)'\), \{[^}]*recursive: true/;
+/** The call forms of a test that reads `src/` or `tests/` whole: a recursive listing, or a list of directories that starts with one of the two. */
+const CALL_FORM = /readdirSync\(path\.join\(\w+, '(?:src|tests)'\), \{[^}]*recursive: true|= \[path\.join\(\w+, '(?:src|tests)'\)\]/;
 
 /** The paths whose text holds the call form and that `listed` does not name. */
 function unlisted(texts: Record<string, string>, listed: readonly string[]): string[] {
@@ -81,7 +81,7 @@ test('acceptance 3: the typecheck script runs the compiler and then check:tree [
 test('acceptance 4: no test file with the whole-tree call form is outside check:tree [R4]', () => {
   const form = (dir: string) => `readdirSync(path.join(root, '${dir}'), { withFileTypes: true, recursive: true })`;
   assert.deepEqual(unlisted({ 'a.ts': form('tests'), 'b.ts': form('src'), 'c.ts': "readdirSync(path.join(root, 'src'), {}); walk({ recursive: true })" }, ['b.ts']), ['a.ts']);
-  assert.deepEqual(unlisted({ 'd.ts': form('src'), 'e.ts': form('docs') }, []), ['d.ts']);
+  assert.deepEqual(unlisted({ 'd.ts': form('src'), 'e.ts': `${form('docs')}; const dirs = [path.join(root, 'docs')];`, 'f.ts': "const dirs = [path.join(root, 'src')];" }, []), ['d.ts', 'f.ts']);
   const texts: Record<string, string> = {};
   for (const entry of readdirSync(path.join(root, 'tests'), { recursive: true })) {
     const rel = `tests/${String(entry).replace(/\\/g, '/')}`;
