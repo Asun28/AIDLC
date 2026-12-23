@@ -1,0 +1,1 @@
+- T0-ATTEMPT-FILE-RECOVERY (issue 1481): the error for a changed or missing attempt file gives its SHA-256 and the way on, and `docs/OPERATIONS.md` says where a copy can be and what to do without one.

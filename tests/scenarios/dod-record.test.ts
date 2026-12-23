@@ -435,3 +435,29 @@ it('T0-SHIP-ATTEMPT-PR-SUMMARY acceptance 1 - review r3 and the ship pass only t
     });
   }
 });
+
+it('T0-ATTEMPT-FILE-RECOVERY acceptance 1 - a changed or missing attempt file gives an error with its digest and the way on, and its restored bytes let the refused command pass', async () => {
+  for (const role of ['pr-summary', 'review-proof'] as const) for (const fault of ['changed', 'missing'] as const) {
+    const ship = new Publishing(['merged']), proof = role === 'review-proof';
+    await withCtx(() => atBuild('node dod.mjs 0', { dod: {}, review: true, shipPath: ship }), async (c) => {
+      const ref = c.succeed({ ...SUCCESS, ...(proof ? { evidence: `review:${PROOF}` } : { prSummary: SUMMARY }) }).evidence[0]!, file = path.join(c.fx.paths.evidence, ref.path!), bytes = readFileSync(file);
+      const steps = `. If the file is changed or missing, restore the bytes with SHA-256 ${ref.sha256} from any copy, then run \`aidlc card next ${CARD}\`. With no copy, run \`aidlc card withdraw ${CARD} --cause "<finding>"\`; if that is refused, ask the owner (docs/OPERATIONS.md, Attempt file recovery)`;
+      const told = (text = '') => (assert.deepEqual([(fault === 'changed' ? /does not hold the bytes/ : /ENOENT/).test(text), text.slice(-steps.length)], [true, steps]), true);
+      const spoil = () => (fault === 'changed' ? writeFileSync(file, 'other') : rmSync(file));
+      for (const review of [c.pre, c.formal]) {
+        spoil();
+        if (proof) await assert.rejects(review(), (err: Error) => told(err.message));
+        else await review();
+        if (proof || review === c.pre) writeFileSync(file, bytes);
+        if (proof) await review();
+      }
+      if (!proof) {
+        told(c.run().publish?.error);
+        assert.throws(() => c.next(), (err: Error) => told(err.message));
+        writeFileSync(file, bytes);
+      }
+      c.next();
+      assert.deepEqual(ship.requests.map((r) => r.prSummary?.text), [proof ? undefined : SUMMARY]);
+    });
+  }
+});
