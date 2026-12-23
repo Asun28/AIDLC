@@ -65,3 +65,51 @@ After T0-SHELL-SAFE-COMMANDS, which changes the same lines of `src/cli/main.ts` 
 
 ## RED
 On the base, acceptance 1 fails for the pair form, 2 on the message that does not name `--replace`, and 3 on the named command.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-REPLACE-PAIR-FORM acceptance 1`, one test for amend and one for resume | pass; on the base both fail: `T0-FORM=T0-FORM3` is not valid JSON |
+| 2 | `T0-REPLACE-PAIR-FORM acceptance 2`: the eight texts of R3 and the three of R4, plus one id alone and three ids joined by `=` | pass; on the base the message does not name `--replace` |
+| 3 | `T0-REPLACE-PAIR-FORM acceptance 3` | pass; on the base it fails on the refusal, which names the JSON form |
+| 4 | `git diff origin/main...HEAD -- tests`: in the five files only the `--replace` part of an expected text changes | nine lines in five files |
+| 5 | the mutants below, each on its own copy of the sources | 23 of 23 killed; the control passes |
+| 6 | the shell table below | exit 0 for each command with real ids |
+| 7 | `tests/surface/changelog-fragments.test.ts` and `changelog.d/T0-REPLACE-PAIR-FORM.md` | pass |
+
+Mutants. Test 1, 2 and 3 are the acceptance tests of `report-command-form.test.ts`.
+
+| Mutant | Fails |
+|---|---|
+| a map without its quotes read as pairs | 2 |
+| a JSON map with an old id twice accepted | 2 |
+| a JSON list accepted | 2 |
+| a map with a value that is no string accepted | 2 |
+| two values with one old id accepted | 2 |
+| pair ids not checked; only the old id checked | 2; 2 |
+| the count of ids in a pair not checked; one id accepted; three ids accepted | 2; 2; 2 |
+| only the last value kept, for resume; for amend | 1 and 2; 1 and 2 |
+| a JSON map refused | 1 and 2 |
+| resume without its replacements; amend without them | 1, 2 and 3; 1 and 2 |
+| the stop text in the old form | 3 and `stop records` |
+| the refusal on a terminal goal in the old form | 3 |
+| the `tool` row of the guide in the old form | `T0-TOOL-STOP-TEXT` of `t0-flow` |
+| white space around a JSON map refused | 1 |
+| a map with no string (`{}`) refused | 1 |
+| an escaped quote read as the end of a string; a backslash read alone | 2; 2 |
+| text that is no JSON refused without the option name | 2 |
+
+Shell table: exit codes, base 0d43331f -> this change. The command is written to a script file, which the shell runs with a scratch state directory. `aidlc`, `aidlc.ps1` and `aidlc.cmd` are made by `cmd-shim`. On the base the ids fill the JSON map that the base prints. "tool stop" is the printed command of R5, "refusal" the command in the refusal on a terminal goal, and "amend" is `goal amend` with the same `--replace` part.
+
+| Command | PS 7 node | PS 7 .ps1 | PS 7 .cmd | PS 5.1 node | PS 5.1 .ps1 | PS 5.1 .cmd | bash node | bash `aidlc` | bash .cmd |
+|---|---|---|---|---|---|---|---|---|---|
+| tool stop, one pair | 0 -> 0 | 0 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| tool stop, two pairs | 0 -> 0 | 0 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| tool stop, unchanged | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 2 | 1 -> 2 | 1 -> 2 |
+| refusal, one pair | 0 -> 0 | 0 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| refusal, two pairs | 0 -> 0 | 0 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| refusal, unchanged | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 1 | 1 -> 2 | 1 -> 2 | 1 -> 2 |
+| amend, one pair | 0 -> 0 | 0 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| amend, two pairs | 0 -> 0 | 0 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+
+The tool stop rows ran with the text for a built candidate and with the text without one, with the same exit codes. Each exit 0 replaced exactly the cards named. Each exit that is not 0 left the goal record and its events unchanged. The unchanged tool stop command is refused by R3 through node and `aidlc.ps1` in PowerShell, by cmd.exe through `aidlc.cmd`, and by bash as a syntax error (exit 2). The unchanged refusal command is a syntax error in each shell.
