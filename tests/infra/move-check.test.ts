@@ -679,11 +679,14 @@ test('T0-MOVE-CHECK-CREATE-REQUIRE acceptance 1: a top-level loader made by crea
   const others: Array<[string, string]> = [
     ["import { createRequire } from './ext.ts';", 'createRequire(import.meta.url)'],
     ["import * as M from './ext.ts';", 'M.createRequire(import.meta.url)'],
+    ["import { createRequire } from '../module';", 'createRequire(import.meta.url)'],
     ["import { findPackageJSON } from 'node:module';", 'findPackageJSON(import.meta.url)'],
     ["import * as M from 'node:module';", 'M.findPackageJSON(import.meta.url)'],
     ["import { createRequire } from 'node:module';", 'createRequire'],
   ];
   for (const [head, value] of others) passes(await made(`${head}\nconst load = 1, require = ${value};`, "require('./sample-b.ts').run({} as never, 1)"));
+  // A value import named `require` binds it, also beside a type of that name.
+  passes(await made("import { createRequire as require } from 'node:module';\ntype require = typeof require;\nconst load = 1;", 'require(import.meta.url)'));
 });
 
 // Card T0-MOVE-CHECK-CANON-TREE (issue 975): the canonical form is read from the syntax tree. F<n> and H<n> as above.
