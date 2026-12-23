@@ -1599,7 +1599,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
   const members = (item: string) => (item.startsWith('group:') ? item.slice(6).split('+') : [item]); // spec R12
   const live = (input: OrchInput, item: string, generation: number) => (input.claims.some((x) => x.item === item && x.generation === generation) ? undefined : 'live');
   orch.command('claim <item>').description('record a claim of a ready item disjoint from the running lanes; prints the claim')
-    .action((item: string) => orchLane((m, file, input, session) => m.recordClaim(file, { item, cards: members(item), session, at: nowIso() }, (ledger) => ((r) => (r.ok ? undefined : r.failed))(m.admitClaim(item, input(ledger))))));
+    .action((item: string) => orchLane((m, file, input, session) => m.recordClaim(file, { item, cards: members(item), session, at: nowIso() }, (ledger) => ((r) => (r.ok ? undefined : r.failed === 'disjoint' ? `disjoint: ${r.detail}` : r.failed))(m.admitClaim(item, input(ledger))))));
   orch.command('bind <item>').description('record the goal of a member card in the live claim of an item held by this session; prints the claim')
     .requiredOption('--card <id>').requiredOption('--goal <id>').requiredOption('--generation <n>')
     .action((item: string, o: { card: string; goal: string; generation: string }) => orchLane((m, file, input, session, c) => m.bindClaim(file, { item, card: o.card, goal: o.goal, generation: Number(o.generation), session }, (ledger) =>

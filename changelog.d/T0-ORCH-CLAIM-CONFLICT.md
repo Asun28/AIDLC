@@ -1,0 +1,1 @@
+- T0-ORCH-CLAIM-CONFLICT: a `disjoint` refusal of `aidlc orch claim` names the first member and running card that conflict and the rule they fail.

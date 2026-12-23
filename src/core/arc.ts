@@ -7,7 +7,7 @@
  * disjointness alone does not isolate shared ports, databases or builds. A child STOP blocks
  * its dependents; an empty ready set with required gaps is WAIT or STOP, never DONE.
  */
-import { overlappingEntries } from './path-match.ts';
+import { resourceConflict } from './path-match.ts';
 import { MAX_INTEGRATION_REPAIR_CYCLES, MAX_WORKERS_DEFAULT, type Card, type CardId } from './types.ts';
 
 export type CardOutcome = 'closed' | 'running' | 'stopped' | 'waiting' | 'todo';
@@ -84,11 +84,7 @@ export function topologicalOrder(cards: Card[]): { order: CardId[]; cycle?: Card
 
 /** Two cards are isolated only when paths AND declared shared resources are disjoint. */
 export function resourcesDisjoint(a: Card, b: Card): boolean {
-  if (overlappingEntries(a.allow_paths, b.allow_paths)) return false;
-  const ra = new Set(a.resources.map((r) => r.toLowerCase()));
-  for (const r of b.resources) if (ra.has(r.toLowerCase())) return false;
-  if (a.parallelizable_with.length && !a.parallelizable_with.includes(b.id) && b.parallelizable_with.length && !b.parallelizable_with.includes(a.id)) return false;
-  return true;
+  return resourceConflict(a, b) === undefined;
 }
 
 export function selectArc(input: ArcInput): ArcSelection {
