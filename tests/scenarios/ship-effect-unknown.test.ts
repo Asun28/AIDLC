@@ -279,7 +279,7 @@ test('after a reconcile the card ships again without a second effect [R6]', () =
       const r = next();
       if (status === 'running' || status === 'UNKNOWN') {
         assert.equal(r.directive.kind, 'wait', status);
-        assert.match(r.directive.narration, status === 'running' ? /attached to running operation/ : /reconciling unknown operations/, status);
+        assert.match(r.directive.narration, new RegExp(`^${status === 'running' ? 'attached to running operation' : 'reconciling unknown operations:'} ${first.id}\\. Operation ${first.id} \\(merge, ${status}, .+\`aidlc ops reconcile ${first.id} --status `), status);
         assert.equal(ship.requests.length, 1, `${status}: nothing ships`);
         assert.equal(mergeOps(fx).length, 1, status);
       } else {

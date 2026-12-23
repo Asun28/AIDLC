@@ -8,7 +8,7 @@
  */
 import { checkAdmission } from './deadlines.ts';
 import { makeStop } from './stop.ts';
-import type { CardState, StopRecord } from './types.ts';
+import type { CardState, OperationRecord, StopRecord } from './types.ts';
 
 export interface CardEvidence {
   now: string;
@@ -55,6 +55,8 @@ export interface CardDecision {
   admitMutations: boolean;
   /** The PR of the CI WAIT decision (card T0-SHIP-CI-WAIT-GUARDS R1); no other decision has it. */
   ciWait?: number;
+  /** The operations past their intent with no recorded outcome that the selection read, set by `assess`: a WAIT on them names each. */
+  operations?: OperationRecord[];
 }
 
 export const CLOSE_REASON = 'merge verified; complete only missing closure steps';

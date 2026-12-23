@@ -5,16 +5,18 @@
 import { reviewRequestKey } from '../core/review-policy.ts';
 import { hasUnreconciledRerun } from '../core/ci-policy.ts';
 import { makeStop } from '../core/stop.ts';
-import { type CardRun, operationIdOf, type Card, type Goal, type OperationRecord } from '../core/types.ts';
+import { type CardRun, operationIdOf, type Card, type Goal, type OperationRecord, type ReviewRequest } from '../core/types.ts';
 import { FencedError, resourceKeys } from '../coordination/lease.ts';
 import { OPEN_PAST_INTENT_STATUSES } from '../coordination/reconcile.ts';
 import { thrownText, type ShipResult } from '../delivery/ship.ts';
+import { shellArg } from '../delivery/worktree.ts';
 import { policyHash } from '../review/pre-review.ts';
 import { currentActor } from '../state/journal.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
 import { type ReviewCommonDeps, admitReview, attemptProof, collectDelta, contractChanged, invocationBlocking, lastFormalInvocation, lastReviewedSha, preReviewEligibility, revalidateReloaded, reviewCheckout, reviewPolicy, ruledPass } from './card-review-common.ts';
 import { type PreReviewDeps, preReviewGate } from './card-pre-review.ts';
 import { type FormalGateDeps, formalReviewGate } from './card-formal-gate.ts';
+import { ownerEnded } from './wait-text.ts';
 
 /**
  * What the functions of this file read through `deps`: members of `CardHost`, and what the functions they call in other
@@ -122,9 +124,13 @@ export function ship(deps: ShipDeps, goal: Goal, card: Card, run: CardRun, resum
   // The key without the stage is a formal request's, or one an earlier version's ship shared with it (card T0-SHIP-REQUEST-STAGE).
   const sharedKey = reviewRequestKey(parts);
   const shared = deps.queue.get(sharedKey);
+  // The holder of a running request settles it; once that process has ended, only `aidlc review release` frees its slot.
+  const joinRunning = (on: string, { slotOwner }: ReviewRequest) => deps.waitOn(run, card, `review:${on}`, 60, ownerEnded(slotOwner)
+    ? `A matching review still holds its slot in the shared pool, but the process that holds it (pid ${slotOwner.pid}) has ended, so waiting does not free it. Free it with \`aidlc review release ${shellArg(on, process.platform)} --reason "<why>"\`, then run \`aidlc card next ${card.id}\`.`
+    : 'A matching review is already running in the shared pool; join it instead of launching another.');
   if (shared?.state === 'running') {
     if (recorded) deps.ops.markResult(op.id, 'cancelled', { error: 'joined running review request' }, now);
-    return deps.waitOn(run, card, `review:${sharedKey}`, 60, 'A matching review is already running in the shared pool; join it instead of launching another.');
+    return joinRunning(sharedKey, shared);
   }
   if ((shared?.state === 'queued' || shared?.state === 'retry-after') && shared.requesters.every((r) => r === requester)) deps.queue.cancel(sharedKey, 'superseded by the ship request of the same candidate', now);
   let enq = deps.queue.enqueue({ ...parts, pool: goal.reviewPool, stage: 'ship', requester, deadline: run.deadline, now });
@@ -136,7 +142,7 @@ export function ship(deps: ShipDeps, goal: Goal, card: Card, run: CardRun, resum
   deps.journal(goal.id).append({ type: 'REVIEW_REQUESTED', goalId: goal.id, cardId: card.id, generation: goal.generation, data: { key, status: enq.status } });
   if (enq.status === 'joined' && enq.request.state === 'running') {
     if (recorded) deps.ops.markResult(op.id, 'cancelled', { error: 'joined running review request' }, now);
-    return deps.waitOn(run, card, `review:${key}`, 60, 'A matching review is already running in the shared pool; join it instead of launching another.');
+    return joinRunning(key, enq.request);
   }
   const admit = admitReview(deps, goal, card, key, now);
   // `admitReview` asks with its key, so an admission is always this request's own.

@@ -24,12 +24,13 @@ import { type ReviewCommonDeps, blockAnswered, classRepairNote, formalAllowance,
 import { type ClosureDeps, close, settleShipRequest } from './card-closure.ts';
 import { type ShipDeps, ship } from './card-ship.ts';
 import { foreignDispatch, pathKind } from './card-assess.ts';
+import { operationWait } from './wait-text.ts';
 
 /**
  * What the functions of this file read through `deps`: members of `CardHost`, and what the functions they call in other
  * files read.
  */
-export type ActDeps = Pick<CardHost, 'config' | 'repo' | 'git' | 'leases' | 'clock' | 'owe' | 'owedWith' | 'worktreePath' | 'lessonsFile' | 'buildSkills' | 'save' | 'storedReason' | 'deliverOwed' | 'shipPath'> & ReviewCommonDeps & ClosureDeps & ShipDeps;
+export type ActDeps = Pick<CardHost, 'journal' | 'config' | 'repo' | 'git' | 'leases' | 'clock' | 'owe' | 'owedWith' | 'worktreePath' | 'lessonsFile' | 'buildSkills' | 'save' | 'storedReason' | 'deliverOwed' | 'shipPath'> & ReviewCommonDeps & ClosureDeps & ShipDeps;
 
 /** What the build and formal repair narrations ask for before the final DoD run (card T0-ACCEPT-TABLE). No code reads the table. */
 const ACCEPTANCE_TABLE = 'When allow_paths lists this card file, write a table in its `## Attempt evidence` section before the final DoD run, one row per acceptance item: the item number, the test or command that proves it, and its result. A row with no proof is unfinished work. Correct the table on every repair.';
@@ -131,7 +132,7 @@ export function act(deps: ActDeps, goal: Goal, card: Card, run: CardRun, next: C
       // A CI WAIT that no stop of `assess` replaced resumes the retained PR through `ship` (card T0-SHIP-CI-WAIT-RESUME R1).
       if (decision.ciWait !== undefined) return ship(deps, goal, card, next, decision.ciWait);
       next = write.save(next);
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: decision.reason, pollSeconds: 60, narration: decision.reason } };
+      return { run: next, directive: { kind: 'wait', cardId: card.id, on: decision.reason, pollSeconds: 60, narration: operationWait(decision.reason, decision.operations ?? [], () => deps.journal(goal.id).filter((e) => e.type === 'OPERATION_ISSUED')) } };
     }
     case 'CLOSE':
       settleShipRequest(deps, goal, card);

@@ -239,6 +239,7 @@ export function assess(deps: AssessDeps, goal: Goal, card: Card, caller: CardRun
     ciWait: run.ciWait && run.ciWait.candidateSha === run.candidate?.sha && run.ciWait.candidateDigest === run.candidate?.digest ? run.ciWait.pr : undefined,
   };
   const selected = selectCardState(evidence);
+  selected.operations = unknownOps;
   // A CI WAIT the run cannot resume is a STOP that keeps `ciWait`, decided before any save (card T0-SHIP-CI-WAIT-GUARDS R2 to R5).
   const ciStop = selected.ciWait !== undefined ? ciWaitStop(deps, run, now) : undefined;
   // A stop the machine builds here from a recorded decision (`reviewStop`) has its generic text: the runner names the ruling.
