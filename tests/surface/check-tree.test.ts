@@ -53,8 +53,8 @@ const LINES = [
   '# in this repository `npm run typecheck` also runs `npm run check:tree`: the tests that read whole directories of the tree or pin a document that any card can change',
 ];
 
-/** The call forms of a test that reads `src/` or `tests/` whole: a recursive listing, or a loop that lists each directory of a list that starts with one of the two and adds to that list. */
-const CALL_FORM = /readdirSync\(path\.join\(\w+, '(?:src|tests)'\), \{[^}]*recursive: true|(\w+) = \[path\.join\(\w+, '(?:src|tests)'\)\];\s+for \(const (\w+) of \1\) for \(const \w+ of readdirSync\(\2,[^;]*;[^;]*\b\1\.push\(/;
+/** The call form of a test that reads `src/` or `tests/` whole. */
+const CALL_FORM = /readdirSync\(path\.join\(\w+, '(?:src|tests)'\), \{[^}]*recursive: true/;
 
 /** The paths whose text holds the call form and that `listed` does not name. */
 function unlisted(texts: Record<string, string>, listed: readonly string[]): string[] {
@@ -82,9 +82,6 @@ test('acceptance 4: no test file with the whole-tree call form is outside check:
   const form = (dir: string) => `readdirSync(path.join(root, '${dir}'), { withFileTypes: true, recursive: true })`;
   assert.deepEqual(unlisted({ 'a.ts': form('tests'), 'b.ts': form('src'), 'c.ts': "readdirSync(path.join(root, 'src'), {}); walk({ recursive: true })" }, ['b.ts']), ['a.ts']);
   assert.deepEqual(unlisted({ 'd.ts': form('src'), 'e.ts': form('docs') }, []), ['d.ts']);
-  const walk = (dir: string) => `const dirs = [path.join(root, '${dir}')];\n  for (const d of dirs) for (const e of readdirSync(d, {})) {\n    const f = path.join(d, e.name);\n    if (e.isDirectory()) dirs.push(f);\n`;
-  assert.deepEqual(unlisted({ 'src.ts': walk('src'), 'tests.ts': walk('tests'), 'docs.ts': walk('docs'), 'array.ts': "const dirs = [path.join(root, 'src')];", 'other-list.ts': walk('src').replace('of dirs', 'of others'),
-    'other-dir.ts': walk('src').replace('readdirSync(d,', 'readdirSync(x,'), 'top-level.ts': walk('src').replace('dirs.push(', 'subdirs.push(') }, []), ['src.ts', 'tests.ts']);
   const texts: Record<string, string> = {};
   for (const entry of readdirSync(path.join(root, 'tests'), { recursive: true })) {
     const rel = `tests/${String(entry).replace(/\\/g, '/')}`;

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { findCardIdComments } from '../../scripts/card-id-comments.ts';
 import { tmpDir } from '../infra/helpers.ts';
 
-/** The count of acceptance 2 at b888b216. Lower it by hand; no tool changes it. */
+/** The count of acceptance 2 at b244e896. Lower it by hand; no tool changes it. */
 const BASELINE = 925;
 
 /** The count of distinct `<file>:<line>` with a reference in a comment of a `.ts` file under `src/` of `files`, and whether it is at most `baseline`. */
