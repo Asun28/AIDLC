@@ -111,11 +111,10 @@ const BENCH_FAILED = {
   steps: [{ number: 1, name: 'Set up job', conclusion: 'success', started_at: second(0), completed_at: second(0) }, { number: 2, name: 'Run npm run bench -- --check', conclusion: 'failure', started_at: second(2), completed_at: second(2) }],
 };
 test('T0-CI-STOP-RED-CHECKS acceptance 2: the ci stop of an unknown red gate and its CI_CLASSIFIED name the check, its step and its job; its evidence and the other classes stay [R1] [R5]', () => {
-  const classified = (job: typeof BENCH_FAILED, ships = 1) => {
+  const classified = (job: typeof BENCH_FAILED, ships = 1) => { // before each ship an earlier rerun is settled as failed
     let seen: unknown[] = [];
     withRig(ROWS[0]!, (t) => {
       Object.assign(t.state, { checks: [RED_JOB], job });
-      // Before each ship a recorded rerun is settled as failed, so a second ship of the transient gate finds its allowance used.
       const kinds = Array.from({ length: ships }, () => (t.fx.store.updateCardRun(t.run().goalId, ROWS[0]!.card, (r) => ({ ...r!, ci: { reruns: r!.ci.reruns.map((x) => ({ ...x, outcome: 'failure' as const })) } })), t.next().directive.kind));
       seen = [kinds, t.run().stop?.detail, t.fx.events(t.run().goalId).find((e) => e.type === 'CI_CLASSIFIED')?.data];
     });
