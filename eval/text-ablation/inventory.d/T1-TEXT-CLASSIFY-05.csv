@@ -132,7 +132,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/diagnose/SKILL.md,55-55,2651,2693,the regression test comes before the fix,restates,path:docs/OPERATIONS.md:921,delete
 .claude/skills/diagnose/SKILL.md,55-56,2693,2770,the regression test sits at a seam that exercises the real bug pattern at its call site,judgment,none,keep
 .claude/skills/diagnose/SKILL.md,56-57,2770,2809,no correct seam is itself the finding,restates,path:.claude/skills/tdd/SKILL.md:27,delete
-.claude/skills/diagnose/SKILL.md,57-57,2809,2832,record the missing seam on the card,judgment,none,keep
+.claude/skills/diagnose/SKILL.md,57-57,2809,2832,record the missing seam on the card,enforceable,proposed:a cards validate rule that a bugfix card whose diagnosis names no regression test states the missing seam,convert
 .claude/skills/diagnose/SKILL.md,57-57,2832,2838,run the regression test and see it fail,restates,path:.claude/skills/tdd/SKILL.md:61,delete
 .claude/skills/diagnose/SKILL.md,57-57,2838,2843,fix the code,restates,path:.claude/skills/tdd/SKILL.md:64,delete
 .claude/skills/diagnose/SKILL.md,57-57,2843,2849,run the regression test and see it pass,restates,path:.claude/skills/tdd/SKILL.md:64,delete
@@ -173,7 +173,8 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/merge-conflicts/SKILL.md,22-22,993,1041,"fix what the merge broke, inside allow_paths",restates,path:.claude/skills/tdd/SKILL.md:64,delete
 .claude/skills/merge-conflicts/SKILL.md,23-23,1041,1054,stage the merge,judgment,none,keep
 .claude/skills/merge-conflicts/SKILL.md,23-23,1054,1072,commit the merge,judgment,none,keep
-.claude/skills/merge-conflicts/SKILL.md,23-24,1072,1134,the merge is a new candidate: DoD and the R2/R3 review run again,restates,path:.claude/skills/aidlc-loop/card-loop.md:79,delete
+.claude/skills/merge-conflicts/SKILL.md,23-23,1072,1094,the merge is a new candidate,restates,path:src/loop/card-runner.ts:3722,delete
+.claude/skills/merge-conflicts/SKILL.md,23-24,1094,1134,DoD and the R2/R3 review run again,restates,path:.claude/skills/aidlc-loop/card-loop.md:79 path:src/loop/card-runner.ts:3722,delete
 .claude/skills/merge-conflicts/SKILL.md,24-24,1134,1166,no stale approval carries over,restates,path:.claude/skills/aidlc-loop/card-loop.md:80,delete
 .claude/skills/merge-conflicts/SKILL.md,25-25,1166,1216,"when no resolution by intent is possible, run git merge --abort",judgment,none,keep
 .claude/skills/merge-conflicts/SKILL.md,25-26,1216,1286,then STOP/card with the conflicting paths and both intents,judgment,none,keep
