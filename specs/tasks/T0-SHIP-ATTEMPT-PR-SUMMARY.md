@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-ATTEMPT-PR-SUMMARY
 title: "`aidlc review r3` and the ship pass the verified `pr-summary` file of the latest eligible attempt to the ship path, with its commit, and a changed file refuses them before any push or intent (issue 1379, part 2 of 2)"
-status: todo
+status: merged
 branch: T0-SHIP-ATTEMPT-PR-SUMMARY
 worktree: D:\wt\AIDLC\T0-SHIP-ATTEMPT-PR-SUMMARY
 allow_paths:
@@ -96,40 +96,3 @@ npm run typecheck && node --test tests/scenarios/dod-record.test.ts tests/scenar
 
 ## Draft evidence
 In `_local/orch-2026-12-19/issue-1379/`: `red-c2.txt` (by `red-excerpt.mjs`) and `red-c2-full.txt`, `green-c2.txt`, `dod-c2.txt`, `mutants-c2.txt`, `fault-points.txt`, `comment-refs.txt`, `proto-c2.diff`, `numstat-c2.txt`, `impact-c2.txt`, `validate-c2.txt`, `issue.md`, `issue-edits.txt`, and the Codex rounds `prompt-<n>.md` and `answer-<n>.txt`.
-
-## PR summary
-### What
-`aidlc review r3` and the ship now send the PR summary of the attempt to the ship path. Before, no caller sent it, so the pull request took its text from the card file.
-### Why / Intent
-Issue 1379, step 2 of 3. A summary in the card file makes the reviewed diff longer than the change itself.
-### How / Behaviour
-`attemptProof` takes a `role` and reads the `pr-summary` file under the rules of the review proof. Only the latest success or failure can supply it, and its loop DoD must have passed on this commit. Read `card-review-common.ts` first, then `card-formal-review.ts` and `card-ship.ts`.
-### System impact
-CLI/API/state compatibility: no command, option or stored record changes. An attempt with no summary gives the same requests as before.
-Performance and resource lifetime: each publish and each ship reads one file of at most 6000 characters.
-Concurrency and locking: no new lock. The ship refuses a candidate that another process changes after the read.
-### Security
-Permissions and trust boundaries: the read stays in the evidence directory, at a path the code makes from the attempt.
-Untrusted input: the summary file. Its bytes must match the SHA-256 that the attempt recorded.
-Secrets and personal data: the summary is public by intent. No check looks for secrets in it.
-Dependency changes: Not applicable: no package changes.
-### Tests and review
-One new test runs the review and the ship for seven cases and compares each request.
-Failure cases: a changed file, an older attempt, a stale DoD commit, a local ship and a CI resume. An existing test covers a missing file.
-Evidence and verification limits: the tests use scripted reviewers and a dry-run ship path. They ran on Windows; CI runs the full suite.
-### Risk
-Low: the new text goes out only when an attempt has a summary file.
-Failure and detection: a changed or missing file puts an error in the `publish` record, and `aidlc card next` stops with an error that names the file.
-Rollback and state recovery: revert the commit. For a changed file, record the success again with `--pr-summary`.
-### Ownership
-Card T0-SHIP-ATTEMPT-PR-SUMMARY, goal g-20261223010746-1e0c18, issue 1379.
-### Docs
-`docs/OPERATIONS.md` (Audit), `docs/ARCHITECTURE.md` (Persisted state) and the changelog fragment.
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-SHIP-ATTEMPT-PR-SUMMARY acceptance 1`; RED at e02847a1: `Expected values to be strictly deep-equal`, at its `assert.deepEqual` | pass |
-| 2 | M1 to M7, each alone on a copy of the candidate code. Guard sweep, also alone: no resume guard, no `remote` guard, and `prSummary` sent with no text in the publish or in the ship | all fail 1 |
-| 3 | `node --test tests/scenarios/fault-points.test.ts` on adbf396b: 51 tests pass; in sync, no write changes | pass |
-| 4 | the diff of the paragraph, the row and the fragment; `changelog-fragments.test.ts` | pass |
-| 5 | `npm run typecheck`; `ship-publish-wire.test.ts` and the 20 other tests of `dod-record.test.ts`, unchanged | pass |
