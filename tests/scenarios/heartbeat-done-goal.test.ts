@@ -84,6 +84,7 @@ for (const [name, change] of [
   ['a goal that stopped', edit({ state: 'STOP' })],
   ['a DONE goal that is not terminal', edit({ terminal: false })],
   ['a DONE goal with a malformed `terminal`', edit({ terminal: 'no' })],
+  ['a DONE goal record that fails its schema', edit({ deadlines: undefined })],
   ['a goal record that cannot be read', (fx, goalId) => writeFileSync(fx.store.goalFile(goalId), '{')],
   ['a card with no run', (fx, goalId) => rmSync(path.join(fx.paths.cards, goalId), { recursive: true })],
   ['a listing that fails', (fx) => writeFileSync(path.join(fx.paths.cards, 'a-file'), '')],
