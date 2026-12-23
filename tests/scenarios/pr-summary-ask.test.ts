@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { goalForCards, makeFixture, writeCard, type CardSpec } from './_harness.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
@@ -161,4 +161,34 @@ test('T0-REMOTE-PR-SUMMARY-DIRECTIVE acceptance 1: a remote GitHub run asks for 
     }
   }
   assert.deepEqual(counts(await repairNarration('remote', 'remote', 'github')), [1, 0, 1, 0]);
+});
+
+/** A proof table of the form the proof instruction asks for, one per candidate, and a valid summary. */
+const TABLE = (result: string) => `| 1 | tests/t0-ps.test.ts | ${result} |\n| 2 | node --test tests/t0-ps.test.ts | exit 0 |`;
+const SUMMARY = (tag: string) => ['What', 'Why / Intent', 'How / Behaviour', 'System impact', 'Security', 'Tests and review', 'Risk', 'Ownership', 'Docs'].map((h) => `### ${h}\n${tag}\n`).join('\n');
+test('T0-REMOTE-PR-SUMMARY-E2E acceptance 1: through one R3 block and its repair, R3 quotes the whole proof table of each candidate and no summary, the ship takes the summary of the repaired one, and the card file changes only by its status at closure [R1] [R2] [R3] [R4] [R5]', async () => {
+  const block = { verdict: 'block', reasons: ['[spec] 6 tests missing @ src/t0-ps.ts:1: no RED -> add a failing test'] };
+  const fx = makeFixture({ config: { gateRequired: true, ...R3 } });
+  try {
+    const { goal, card, run } = firstBuild(fx);
+    Object.assign(fx.config, { shipPath: 'github', repository: 'o/r' });
+    mkdirSync(run.worktree!, { recursive: true });
+    const head = { sha: 'a'.repeat(40) }, prompts: string[] = [], g = () => fx.goal(goal.id), file = `${fx.cardsDir}/T0-PS.md`, before = readFileSync(file, 'utf8'), ship = Object.assign(new DryRunShipPath(['merged']), { readMergeToken: () => ({ tip: head.sha }) });
+    const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: scriptedRunner({
+      'git rev-parse --verify HEAD': () => ({ stdout: `${head.sha}\n` }), 'git status': {}, 'git diff --name-only': { stdout: 'src/t0-ps.ts\u0000' }, 'git diff': { stdout: '+x\n' }, 'node --test': {},
+      'fake-r3': (args: string[]) => (prompts.push(args[0]!), { stdout: JSON.stringify(prompts.length > 1 ? { verdict: 'pass', reasons: [] } : { ...block, axes: { spec: block, standards: { verdict: 'pass', reasons: [] } } }) + '\n' }),
+    }) });
+    const first = runner.next(g(), card, run).directive.narration;
+    const next = runner.next(g(), card, runner.recordAttempt(g(), card, run, { outcome: 'not-counted', notCountedReason: 'expected-red', redReceipt: 'red:1' }));
+    const built = runner.recordAttempt(g(), card, next.run, { outcome: 'success', dodReceipt: 'dod:1', evidence: `review:${TABLE('pass')}`, prSummary: SUMMARY('summary-1') });
+    const repair = runner.next(g(), card, (await runner.formalReview(g(), card, runner.next(g(), card, built).run)).run);
+    head.sha = 'b'.repeat(40);
+    const repaired = runner.recordAttempt(g(), card, repair.run, { outcome: 'success', dodReceipt: 'dod:2', evidence: `review:${TABLE('pass after repair')}`, prSummary: SUMMARY('summary-2') });
+    const shipped = runner.next(g(), card, (await runner.formalReview(g(), card, runner.next(g(), card, repaired).run)).run), unchanged = readFileSync(file, 'utf8') === before;
+    runner.markClosure(g(), card, shipped.run, { metadata: true });
+    assert.deepEqual([[first, next.directive.narration, repair.directive.narration].map(counts), prompts.map((p) => [JSON.stringify(TABLE('pass')), JSON.stringify(TABLE('pass after repair')), '| pass |', '| pass after repair |', 'summary-'].map((s) => p.includes(s))), ship.requests.map((r) => r.prSummary), unchanged, readFileSync(file, 'utf8')],
+      [[[1, 0, 1, 0], [1, 0, 1, 0], [1, 0, 1, 0]], [[true, false, true, false, false], [false, true, false, true, false]], [{ text: SUMMARY('summary-2'), sha: head.sha }], true, before.replace('status: todo', 'status: merged')]);
+  } finally {
+    fx.cleanup();
+  }
 });
