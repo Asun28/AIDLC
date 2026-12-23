@@ -1,7 +1,7 @@
 ---
 id: T0-CI-STOP-RED-CHECKS
 title: "The `ci` stop and the `CI_CLASSIFIED` event of an unclassified red GitHub gate name its red checks, with the failed step and job where the records give exactly one (issue 1492)"
-status: todo
+status: merged
 branch: T0-CI-STOP-RED-CHECKS
 worktree: D:\wt\AIDLC\T0-CI-STOP-RED-CHECKS
 allow_paths:
@@ -54,33 +54,3 @@ The stop names what failed: `unclassified failure: diagnose before any rerun; re
 
 ## RED
 On the base with a stand-in `redChecks` that returns `[]`, nine of the ten rows of acceptance 1 and acceptance 2 fail on their assertion. The timeout row pins what stays.
-
-## Attempt evidence
-
-RED at cca56c02: with a stand-in `redChecks` that returns `[]`, nine of the ten rows of acceptance 1 and acceptance 2 fail on their assertion.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-CI-STOP-RED-CHECKS acceptance 1`, ten rows of `tests/core/ci-observation.test.ts` | pass |
-| 2 | `T0-CI-STOP-RED-CHECKS acceptance 2` of `tests/scenarios/ci-narrative.test.ts`; its transient gate ships twice, so it also pins a `ci` stop that names no check | pass |
-| 3 | the other 42 and 14 tests of the two files, with no line of them changed | pass |
-| 4 | the mutants below, each alone on its own copy of the sources | 28 of 28 fail a new test |
-| 5 | the row `ci` of `docs/OPERATIONS.md`, the `src/core/` paragraph of `docs/ARCHITECTURE.md` and the line of `changelog.d/T0-CI-STOP-RED-CHECKS.md` | for the reviewer |
-
-| Guard | Loosened forms | Failing test |
-|---|---|---|
-| class `unknown` | any class | acceptance 2 |
-| stop text | no stop text; `; red: ` also with no names | acceptance 2 |
-| event field | no field; an empty field | acceptance 2 |
-| evidence | dropped beside the names | acceptance 2 |
-| gate `red` | a timeout gate | acceptance 1, CI timeout |
-| one check of the name | a shared check name | acceptance 1, two checks of one name |
-| one job of the name | the first of two jobs; any job | acceptance 1, two job records; five checks |
-| limit of five | no limit; six | acceptance 1, seven checks |
-| `<n> more` | never; also at five | acceptance 1, seven checks; five checks |
-| blank step name | printed | acceptance 1, blank step name |
-| 80 characters | no limit; 79; 81; UTF-16 units | acceptance 1, names of 81 and 80 |
-| `...` | never; also at 80 | acceptance 1, names of 81 and 80 |
-| escaped characters | control, format, line separator or paragraph separator left raw; the first mark only; no `u` flag; the first unit of a pair only | acceptance 1, control and format characters |
-
-`observed &&` is equivalent: a ship result with no observation has no checks to name, and the typecheck refuses the call without it.
