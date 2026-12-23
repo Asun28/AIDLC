@@ -1,7 +1,7 @@
 ---
 id: T0-STORE-SHORT-WRITE
 title: "A state write that stores fewer bytes than its text has fails with `SHORT_WRITE` before the rename, so the earlier record stays (issue 1497)"
-status: todo
+status: merged
 branch: T0-STORE-SHORT-WRITE
 worktree: D:\wt\AIDLC\T0-STORE-SHORT-WRITE
 allow_paths:
@@ -53,23 +53,3 @@ A short write no longer replaces a good record: `SHORT_WRITE: short write, 9 of 
 
 ## RED
 On 618a34da acceptance 1 fails with `Missing expected exception: 0`: the cut write is renamed onto the record.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `node --test tests/infra/store-rename-retry.test.ts` | RED at a39b502e (`Missing expected exception: 0`), pass at 617c43c8 |
-| 2 | The `dod_command` | The other tests of the three files are unchanged and pass, with the short write row of `attempt-artifacts.test.ts`; the length check of `writeAttemptArtifact` is removed |
-| 3 | 8 mutants, each alone on a temporary copy, run against `store-rename-retry.test.ts` and `attempt-artifacts.test.ts` | Each fails a test; the unchanged copy passes; the table below names the item |
-| 4 | `node --test tests/scenarios/fault-points.test.ts` at 617c43c8 | exit 0, 51 tests pass |
-| 5 | The changelog line in the diff | For the reviewer |
-
-| Mutant | Failing item |
-|---|---|
-| no check | 1, 2 |
-| the length in UTF-16 code units | 1, 2 |
-| only an empty write refused | 1, 2 |
-| a write one byte short accepted | 1 |
-| a plain `Error` | 1 |
-| the check after the rename | 1 |
-| no removal of the temporary file | 1, 2 |
-| the error names the temporary file | 1 |
