@@ -78,8 +78,7 @@ test('T0-CI-OBSERVATION-SCAN acceptance 2: beside job 0789, whose record was not
   const text = classifyCiFailure([{ name: 'ship-ci-gate', aggregate: true, conclusion: 'failure', logExcerpt: unreadLines.join('\n') }]);
   assert.deepEqual([classifyCiObservation(UNREAD), text].map((r) => [r.class, r.evidence]), [['security', [`security: ${SCAN}`]], ['unknown', [`scan-setup: ${JSON.stringify(SCAN)} failed at ${JSON.stringify(INSTALL)} before its scan`]]]);
 });
-/** 80 characters, the last one a surrogate pair. */
-const LONG = `${'x'.repeat(79)}\u{1f600}`;
+const LONG = `${'x'.repeat(79)}\u{1f600}`; // 80 characters, the last one a surrogate pair
 const RED_ROWS: Array<[string, CiObservation, string[]]> = [
   ['one check with its failed step', { gate: 'red', checks: [red('bench')], jobs: [job('bench', 'Run bench')] }, ['"bench" at step "Run bench" (actions/runs/123/job/456)']],
   ['a job record with no failed step', { gate: 'red', checks: [red('bench')], jobs: [job('bench', null)] }, ['"bench" at an unknown step (actions/runs/123/job/456)']],
