@@ -4,6 +4,7 @@ title: "The Hooks load-failure sentences of docs/OPERATIONS.md state what `bin/a
 status: todo
 branch: T0-CLI-HOOK-MAIN-FAIL-CLOSED-DOCS
 worktree: D:\wt\AIDLC\T0-CLI-HOOK-MAIN-FAIL-CLOSED-DOCS
+superseded_by: T0-REVIEW-FIXES-DOCS
 allow_paths:
   - docs/OPERATIONS.md
   - specs/tasks/T0-CLI-HOOK-MAIN-FAIL-CLOSED-DOCS.md

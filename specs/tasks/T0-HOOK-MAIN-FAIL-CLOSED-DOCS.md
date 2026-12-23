@@ -4,6 +4,7 @@ title: "The Hooks load-failure sentences of docs/OPERATIONS.md and the gap (b) r
 status: todo
 branch: T0-HOOK-MAIN-FAIL-CLOSED-DOCS
 worktree: D:\wt\AIDLC\T0-HOOK-MAIN-FAIL-CLOSED-DOCS
+superseded_by: T0-REVIEW-FIXES-DOCS
 allow_paths:
   - docs/OPERATIONS.md
   - docs/archive/operations-inventory.md
