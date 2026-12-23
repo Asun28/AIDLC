@@ -1,7 +1,7 @@
 ---
 id: T0-WAIT-EACH-ISSUER
 title: "A test checks that the `wait` of `aidlc card next` on several operations names each one, and gives each pid with the operation that its process issued (issue 1506)"
-status: todo
+status: merged
 branch: T0-WAIT-EACH-ISSUER
 worktree: D:\wt\AIDLC\T0-WAIT-EACH-ISSUER
 allow_paths:
@@ -43,27 +43,3 @@ One test covers a `wait` on several operations with different issuers, the case 
 
 ## Order
 This card changes one test file. No open card changes that file, so it can run beside each of them.
-
-## Attempt evidence
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-WAIT-EACH-ISSUER acceptance 1` in `tests/scenarios/journal-lock-refusal.test.ts` | passes with no mutant |
-| 2 | the DoD test arm; `git diff --numstat origin/main -- tests` gives 26 added, 0 deleted | passes, no line of another test changed |
-| 3 | nine mutants, each alone, on `e4ddcc79` with only `src/loop/wait-text.ts` or `src/loop/card-assess.ts` changed | see the table below |
-
-Each mutant left the 31 other tests of the three files of item 3 green and failed acceptance 1 on the comparison of the narration.
-
-| Mutant | Requirement | Other tests | Acceptance 1 |
-|---|---|---|---|
-| the sentence of the first operation only | R1 | 31 pass | fails |
-| the sentence of the last operation only | R1 | 31 pass | fails |
-| the `UNKNOWN` operation only, when there is one | R1 | 31 pass | fails |
-| the command of the first operation only | R1 | 31 pass | fails |
-| a pid with the first operation only | R2 | 31 pass | fails |
-| the issuer of the first operation for each one | R2 | 31 pass | fails |
-| the first event of the three for each one | R2 | 31 pass | fails |
-| the events matched by their order in the journal | R2 | 31 pass | fails |
-| a pid for each operation once one issuer has ended | R2 | 31 pass | fails |
-
-Guard sweep: the change adds no guard; it changes no file under `src/`.
