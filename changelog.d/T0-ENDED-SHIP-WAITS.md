@@ -1,0 +1,1 @@
+- T0-ENDED-SHIP-WAITS (issue 1496): the waits of `aidlc card next` on an operation with no outcome and on a held review slot name the command that ends each, and the process that has ended.

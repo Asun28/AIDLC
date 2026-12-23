@@ -66,6 +66,7 @@ import { finalStateForTarget } from '../core/release-machine.ts';
 import { FencedError, LeaseStore, resourceKeys, type ReconcileReport } from '../coordination/lease.ts';
 import { OperationLedger } from '../coordination/reconcile.ts';
 import { ReleaseRunner } from './release-runner.ts';
+import { unresolvedSentence } from './wait-text.ts';
 import { ReviewQueue } from '../coordination/review-queue.ts';
 import { Journal, currentActor } from '../state/journal.ts';
 import { GoalStore } from '../state/goal-store.ts';
@@ -124,12 +125,7 @@ function sanitizeIntentProblem(problem: string): string {
 
 /** The wait on unresolved operations: each record by id, kind, status and card, as stored; the class is the stored status alone. */
 function unresolvedNarration(unresolved: OperationRecord[]): string {
-  const sentences = unresolved.map((o) => {
-    const card = o.cardId ? `, card ${o.cardId}` : '';
-    const state = o.status === 'issued' || o.status === 'running' ? 'may still be running' : 'has no recorded outcome';
-    return `Operation ${o.id} (${o.kind}, ${o.status}${card}) ${state}; check the issuing command and provider before recording its current outcome with \`aidlc ops reconcile ${o.id} --status <succeeded|failed|running|cancelled|UNKNOWN>\`.`;
-  });
-  return `No new mutation is admitted while ${unresolved.length} operation(s) of this goal are unresolved. ${sentences.join(' ')}`;
+  return `No new mutation is admitted while ${unresolved.length} operation(s) of this goal are unresolved. ${unresolved.map(unresolvedSentence).join(' ')}`;
 }
 
 /** Whether an act that lifted a card's stop at `at` can complete the re-admission of `goal`: it is not earlier than the goal's stop. */
