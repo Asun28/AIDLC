@@ -1,7 +1,7 @@
 ---
 id: T0-IMPACT-COUNT-WIDE
 title: "`aidlc cards impact` gives the number of test files in place of their names for a path that more than 30 of them name, and `--all` gives every name (issue 1503)"
-status: todo
+status: merged
 branch: T0-IMPACT-COUNT-WIDE
 worktree: D:\wt\AIDLC\T0-IMPACT-COUNT-WIDE
 allow_paths:
@@ -54,35 +54,3 @@ On the base, acceptance 1 fails at its first comparison: the entry of `src/targe
 
 ## Order
 T0-ORCH-CLAIM-CONFLICT also changes `src/cli/main.ts`, at line 1602. This card changes line 34 and lines 1132 to 1171, and starts after the merge of that card.
-
-## Attempt evidence
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-IMPACT-COUNT-WIDE acceptance 1` in `tests/surface/cards-impact.test.ts`; RED on `308139ca` | fails on RED at the first comparison (31 names, no `omitted`), passes on `98fa9169` |
-| 2 | the DoD test arm; `git diff --numstat origin/main -- tests/surface/cards-impact.test.ts` gives 20 added, 0 deleted; `card-impact.test.ts` is unchanged | passes, no line of another test changed |
-| 3 | 16 mutants, each alone, on `98fa9169` with only `src/artifacts/card-impact.ts` or `src/cli/main.ts` changed | see the table below |
-| 4 | `changelog.d/T0-IMPACT-COUNT-WIDE.md` | one line; the reviewer reads its text |
-
-With no mutant, acceptance 1 passes. Each mutant failed it on a comparison of the report or of the text output.
-
-| Mutant | Requirement | Acceptance 1 |
-|---|---|---|
-| 30 files over the limit | R2 | fails |
-| a limit of 31 | R1 | fails |
-| only `references` counted | R1 | fails |
-| only `mentions` counted | R1 | fails |
-| `references` kept | R1 | fails |
-| `mentions` kept | R1 | fails |
-| no number | R1 | fails |
-| `cards` emptied | R1 | fails |
-| the number also on an entry within the limit | R2 | fails |
-| `--all` ignored | R3 | fails |
-| `--all` reversed | R1, R3 | fails |
-| the names always given | R1 | fails |
-| no line in the text form | R4 | fails |
-| no names in the text form of a path with 30 files | R2 | fails |
-| `testFiles` counts only the named files | R1 | fails |
-| no `drift` without `--all` | R1 | fails |
-
-Guard sweep: the change adds three conditions. The limit fails with `>=` and with 31, the choice by `--all` fails when ignored or reversed, and the text line fails when it is left out.
