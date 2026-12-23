@@ -7,8 +7,9 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import fs, { readFileSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs';
 import { hostname } from 'node:os';
+import os from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { candidateShaFor, driveCardToDone, goalForCards, makeFixture, opsConfigured, opsRunner, writeCard, T0, type Fixture } from './_harness.ts';
@@ -157,13 +158,16 @@ test('T0-ENDED-SHIP-WAITS acceptance 1: the waits a ship leaves when its process
   const ended: ActorIdentity = { session: 'win-A', pid: deadPid(), processStart: T0, host: hostname() };
   const kill = process.kill.bind(process);
   t.mock.method(process, 'kill', (pid: number, signal: 0) => { if (pid < 2 || pid >= 2 ** 31) throw Object.assign(new Error('simulated'), { code: pid === 1 ? 'EINVAL' : 'ESRCH' }); return kill(pid, signal); });
-  const unproved: ActorIdentity[] = [{ ...ended, host: 'elsewhere' }, { ...ended, pid: process.pid }, { ...ended, pid: 0 }, { ...ended, pid: 1 }, { ...ended, pid: 2 ** 31 }]; // pid 1: a probe that proves nothing
+  let hostLookupFails = false;
+  t.mock.method(os, 'hostname', () => { if (hostLookupFails) throw new Error('simulated'); return ended.host; }); syncBuiltinESMExports();
+  const unproved: ActorIdentity[] = [{ ...ended, host: 'elsewhere' }, { ...ended, host: 'unknown-host' }, { ...ended, pid: process.pid }, { ...ended, pid: 0 }, { ...ended, pid: 1 }, { ...ended, pid: 2 ** 31 }]; // unknown-host: neither host is known; pid 1: a probe that proves nothing
   const fx = fixture(t, ended);
   const ship = new DryRunShipPath(['merged']);
   const c = atBuild(fx, 'T1-ESW', ship);
   c.attempt();
   assert.equal(refusedAt('OPERATION_ISSUED', () => c.next()).refused, true);
-  const waiting = () => {
+  const waiting = (owner?: ActorIdentity) => {
+    hostLookupFails = owner?.host === 'unknown-host';
     const d = c.next().directive as unknown as Record<string, unknown>;
     return [d['kind'], d['on'], d['pollSeconds'], d['narration']];
   };
@@ -174,12 +178,11 @@ test('T0-ENDED-SHIP-WAITS acceptance 1: the waits a ship leaves when its process
   const issuedBy = (actor: ActorIdentity, operationId: string) => fx.journal(c.goalId).append({ type: 'OPERATION_ISSUED', goalId: c.goalId, cardId: 'T1-ESW', actor, data: { operationId } });
   issuedBy(ended, 'op-other');
   const { file } = fx.journal(c.goalId);
-  const events = readFileSync(file, 'utf8');
+  const events = fs.readFileSync(file, 'utf8');
   for (const actor of [...unproved, ended]) {
-    writeFileSync(file, events);
+    fs.writeFileSync(file, events);
     issuedBy(actor, op.id);
-    const issuer = actor === ended ? ` The process that issued it (pid ${ended.pid}) has ended, so waiting records no outcome.` : '';
-    assert.deepEqual(waiting(), ['wait', on, 60, told + issuer], JSON.stringify(actor));
+    assert.deepEqual(waiting(actor), ['wait', on, 60, actor === ended ? `${told} The process that issued it (pid ${ended.pid}) has ended, so waiting records no outcome.` : told], JSON.stringify(actor));
   }
   const read = t.mock.method(Journal.prototype, 'filter', () => { throw new Error('EIO: simulated'); });
   assert.deepEqual(waiting(), ['wait', on, 60, told], 'a failed read of the event');
@@ -189,7 +192,7 @@ test('T0-ENDED-SHIP-WAITS acceptance 1: the waits a ship leaves when its process
   const ofShip = fx.queue.list(POOL).find((r) => r.state === 'running')!;
   for (const slotOwner of [...unproved, ended]) {
     atomicWriteJson(fx.queue['requestFile'](ofShip.key), { ...ofShip, slotOwner });
-    assert.deepEqual(waiting(), slotOwner === ended ? release(ofShip.key) : ['wait', `review:${ofShip.key}`, 60, 'A matching review is already running in the shared pool; join it instead of launching another.'], JSON.stringify(slotOwner));
+    assert.deepEqual(waiting(slotOwner), slotOwner === ended ? release(ofShip.key) : ['wait', `review:${ofShip.key}`, 60, 'A matching review is already running in the shared pool; join it instead of launching another.'], JSON.stringify(slotOwner));
   }
   fx.queue.release(ofShip.key, 'the ship process has ended');
   const formal = fx.queue.enqueue({ ...ofShip, stage: undefined, requester: 'r3', now: fx.now() }).request; // its key has no stage
