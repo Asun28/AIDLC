@@ -147,7 +147,7 @@ const counts = (n: string) => [ATTEMPT_SUMMARY, PR_SUMMARY_ASK, '--evidence "rev
 const R3 = { formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } };
 
 test('T0-REMOTE-PR-SUMMARY-DIRECTIVE acceptance 1: a remote GitHub run asks for the summary with the attempt before and after RED and in the R3 repair; the scaffold and dry-run paths and an item that names the PR summary keep the section, and local mode asks for none [R1] [R2] [R3] [R4]', async () => {
-  for (const [config, ship, spec, want] of [[R3, 'github', {}, [1, 0, 1, 0]], [{}, 'github', {}, [1, 0, 0, 1]], [{ ...R3, gateRequired: true }, 'scaffold', {}, [0, 1, 1, 0]], [R3, 'dry-run', {}, [0, 1, 0, 1]], [{ ...R3, mode: 'local' }, 'github', {}, [0, 0, 1, 0]], [R3, 'github', { acceptance: ['1. The PR summary names the issue. [dod arm 1]'] }, [0, 1, 1, 0]], [R3, 'github', { requirements: ['R1. The card shall keep its pr summary.'] }, [0, 1, 1, 0]]] as const) {
+  for (const [config, ship, spec, want] of [[R3, 'github', {}, [1, 0, 1, 0]], [{}, 'github', { acceptance: ['1. The `--pr-summary` text names the issue. [dod arm 1]'] }, [1, 0, 0, 1]], [{ ...R3, gateRequired: true }, 'scaffold', {}, [0, 1, 1, 0]], [R3, 'dry-run', {}, [0, 1, 0, 1]], [{ ...R3, mode: 'local' }, 'github', {}, [0, 0, 1, 0]], [R3, 'github', { acceptance: ['1. The PR summary names the issue. [dod arm 1]'] }, [0, 1, 1, 0]], [R3, 'github', { requirements: ['R1. The card shall keep its pr summary.'] }, [0, 1, 1, 0]]] as const) {
     const fx = makeFixture({ config });
     try {
       const { goal, card, run } = firstBuild(fx, undefined, spec as Partial<CardSpec>), g = () => fx.goal(goal.id);
