@@ -109,7 +109,7 @@ The GitHub ship path can send the summary of an attempt as the text of a draft o
 ### Why / Intent
 Issue 1379, step 2 of 3: the section makes the reviewed diff longer than the change itself. No caller sets the new field yet, so each ship today sends the same text as before.
 ### How / Behaviour
-`finalBody` accepts `ShipRequest.prSummary` only when its commit is HEAD and `prSummaryBody` accepts the text. It writes `.review/pr-body-<stage>-<head>.md` and gives `gh` the bytes it reads back. In all other cases, and in a CI resume, it uses `prBody` of the card.
+`finalBody` accepts `ShipRequest.prSummary` only when its commit is HEAD and `prSummaryBody` accepts the text. It writes `.review/pr-body-<stage>-<head>.md` and gives `gh` the bytes it reads back. In all other cases it uses `prBody` of the card. A CI resume makes no text.
 ### System impact
 CLI/API/state compatibility: one new optional field in `ShipRequest`. The scaffold and dry-run paths ignore it, and no stored record changes.
 Performance and resource lifetime: one small file for each commit and stage. Worktree cleanup copies it to the evidence directory.
@@ -136,6 +136,6 @@ Card T0-SHIP-PR-SUMMARY-FILE, goal g-20261222234557-d23393, issue 1379.
 |---|---|---|
 | 1 | `T0-SHIP-PR-SUMMARY-FILE acceptance 1`; RED at ad12b853: `the PR summary of the attempt`, at its first `assert.deepEqual`. R3 decision 1, F1: the CI resume case, RED at 8e10813d | pass |
 | 2 | `T0-SHIP-PR-SUMMARY-FILE acceptance 2`; RED at ad12b853: `Expected values to be strictly deep-equal`, at its first `assert.deepEqual`. The test now also removes `.review/` before the accepted case. F2: the linked directory, RED at 8e10813d, and the linked file, which G7 in item 3 proves | pass |
-| 3 | each alone on addd8688: M1, M3, M4, M5, M6 fail 1 and 2; M2, M9, M10 fail 1; M7, M8 fail 2. Guard sweep: an absent summary not turned to the card fails 1 and 2; no `mkdirSync` fails 2; `mkdirSync` without `recursive` fails 1 and 2; a final text that never says pass, and a resume that keeps the summary, fail 1; no link check, a link check that needs the directory, and no `rmSync` (G7) fail 2; `rmSync` that needs the file fails 1 and 2 | all fail |
+| 3 | each alone on b3725f0c: M1, M3, M4, M5, M6 fail 1 and 2; M2, M9, M10 fail 1; M7, M8 fail 2. Guard sweep: an absent summary not turned to the card fails 1 and 2; no `mkdirSync` fails 2; `mkdirSync` without `recursive` fails 1 and 2; a final text that never says pass, and a resume that calls `finalBody`, fail 1; no link check, a link check that needs the directory, and no `rmSync` (G7) fail 2; `rmSync` that needs the file fails 1 and 2 | all fail |
 | 4 | the diff of the paragraph, the entry and the fragment; `changelog-fragments.test.ts` | pass |
-| 5 | `npm run typecheck`; the 15 and 4 other tests of the two files, unchanged | pass |
+| 5 | `npm run typecheck`; the 15 and 4 other tests of the two files, unchanged. R3 decision 2, F3: `resumeCi` is again the code of main, so its request and merge guards do not change | pass |
