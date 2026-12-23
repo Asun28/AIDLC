@@ -89,4 +89,12 @@ Repair of R3 decision 2. F2: a value import named `require` binds it, also besid
 | the declaration binds `require` | none does | `RESOLVE H12`, acceptance 1 |
 | the mark `./` | no relative path gets it; each relative path gets it | acceptance 1; acceptance 1 to 4 of T1-RUNNER-SPLIT-CHECK |
 
-The repairs take the diff to 77 changed lines, the card file not counted; the budget is 66.
+Repair of R3 decision 3, F2 again: a type hid a value import in `side.follow` too. The same fault was in `resolve`, so the repair covers each site of the class: a value reads the import and a type reads the type. `resolve` replaces the helper `imported`. The behaviour also covers names that are no loaders (issue 1533). Acceptance 1 has a case for each site, RED before its fix. Mutants, the control green, each failing acceptance 1:
+
+| Guard | Loosened forms |
+|---|---|
+| `follow`: the import before the type | the type hides the import; a type-only import hides a value |
+| `resolve`: the import before the type | the type hides the import; a type-only import hides a value; a type reads the import |
+| the reads of `resolve` | as a type: a use, the function, the module, the head of an import alias, an exported import alias, a value token; as a value: a type token |
+
+The mutants of the first table that still apply ran again on the final code and each fails a test. The repairs take the diff to 109 changed lines, the card file not counted; the budget is 66.

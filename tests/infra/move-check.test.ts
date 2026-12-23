@@ -687,10 +687,21 @@ test('T0-MOVE-CHECK-CREATE-REQUIRE acceptance 1: a top-level loader made by crea
   for (const [head, value] of others) passes(await made(`${head}\nconst load = 1, require = ${value};`, "require('./sample-b.ts').run({} as never, 1)"));
   // A value import named `require` binds it, also beside a type of that name.
   passes(await made("import { createRequire as require } from 'node:module';\ntype require = typeof require;\nconst load = 1;", 'require(import.meta.url)'));
-  // A type hides a value import neither in a family module that exports the import nor where the import is used.
-  const x = { 'src/sample-x.ts': "import { createRequire as make } from 'node:module';\ntype make = typeof make;\nexport { make };\n" };
-  failsOn(await check({ ...MOVED, ...x }, probe("import { make } from './sample-x.ts';\nconst load = make(import.meta.url);\n\nfunction probe(): unknown {\n  return load('./sample-b.ts').run({} as never, 1);\n}", x), { ...HOST, new: ['load', 'probe'] }), 'probe:', 'uses run');
-  failsOn(await made("import * as Make from './sample-b.ts';\ntype Make = typeof Make;\nconst load = 1, require = 1;", 'Make.run({} as never, 1)'), 'probe:', 'uses run');
+  // A type hides a value import neither in a family module that exports the import nor where the import is used; a type-only import hides no value.
+  const through = (x: string, value: string, use: string): Promise<Result> => {
+    const extra = { 'src/sample-x.ts': `${x}\nexport { make };\n` };
+    return check({ ...MOVED, ...extra }, probe(`import { make } from './sample-x.ts';\nconst load = ${value};\n\nfunction probe(): unknown {\n  return ${use};\n}`, extra), { ...HOST, new: ['load', 'probe'] });
+  };
+  failsOn(await through("import { createRequire as make } from 'node:module';\ntype make = typeof make;", 'make(import.meta.url)', "load('./sample-b.ts').run({} as never, 1)"), 'probe:', 'uses run');
+  failsOn(await through("import * as B from './sample-b.ts';\nimport make = B;\ntype make = typeof B;", '1', 'make.run({} as never, 1)'), 'probe:', 'uses run');
+  passes(await through("import type { run as make } from './sample-b.ts';\nconst make = 1;", '1', 'make'));
+  const B_TYPE = "import * as Make from './sample-b.ts';\ntype Make = typeof Make;\nimport Same = Make;\nconst load = 1, require = 1;";
+  for (const use of ['Make.run({} as never, 1)', 'Same.run({} as never, 1)']) failsOn(await made(B_TYPE, use), 'probe:', 'uses run');
+  passes(await made("import type { run as load } from './sample-b.ts';\nconst load = 1, require = 1;", 'load'));
+  // In the canonical form a value reads the import and a type reads the type.
+  const typed = (mod: string, member: string): Files => one(`import { k as Make } from '${mod}';\ntype Make = string;\n`, member);
+  failsOn(await check(typed('ext', '  go(): unknown {\n    return Make();\n  }\n'), typed('ext2', '  go(): unknown {\n    return Make();\n  }\n'), SAMPLE), 'Sample.go', 'body');
+  passes(await check(typed('ext', '  x?: Make;\n'), typed('ext2', '  x?: Make;\n'), SAMPLE));
 });
 
 // Card T0-MOVE-CHECK-CANON-TREE (issue 975): the canonical form is read from the syntax tree. F<n> and H<n> as above.
