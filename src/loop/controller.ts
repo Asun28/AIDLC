@@ -404,7 +404,7 @@ export class GoalController {
       const auth = requireAuthority(goal.authorizations, 'plan-checkpoint', { goalRevision: goal.revision }, now);
       if (auth.status === 'missing') {
         const packet = approvalPacket('plan-checkpoint', { goalRevision: goal.revision }, { changes: `plan ${goal.planRef ?? ''} + cards ${goal.cards.join(',')}`, evidence: ['card validation passed'] });
-        return Directive.parse({ kind: 'checkpoint', ...base, approvalKind: 'plan-checkpoint', packet, responseRoute: 'aidlc report --result approved|rejected', narration: 'T2 product checkpoint: approve the concrete plan and validated projection together before registration/execution. Carry approval forward; do not ask again for unchanged routine work.' });
+        return Directive.parse({ kind: 'checkpoint', ...base, approvalKind: 'plan-checkpoint', packet, responseRoute: [`aidlc report --goal ${goal.id} --result approved --kind plan-checkpoint`, `aidlc report --goal ${goal.id} --result rejected`], narration: 'T2 product checkpoint: approve the concrete plan and validated projection together before registration/execution. Carry approval forward; do not ask again for unchanged routine work.' });
       }
     }
     // Derived transition CARDS -> RUN.

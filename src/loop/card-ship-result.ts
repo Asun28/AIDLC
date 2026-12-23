@@ -302,7 +302,7 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
   return finish((latest) => ({ state: 'WAIT', journalOwed: deps.owedWith(goal.id, latest, owedResult) }), (next) => {
       deps.ops.markResult(operationId, 'UNKNOWN', { evidenceRef: `ship-${operationId}`, error: result.detail }, now);
       deps.deliverOwed(goal, card, next, { keys: [owedResult.key] });
-      return { run: next, directive: { kind: 'wait', cardId: card.id, on: `operation:${operationId}`, pollSeconds: 60, narration: `The ship stopped on an effect of unknown outcome: ${result.detail}. Look up whether it took effect and record it with \`aidlc ops reconcile ${operationId} --status succeeded|failed|cancelled\`, then run \`aidlc card next ${card.id}\`, which ships again under a new operation.` } };
+      return { run: next, directive: { kind: 'wait', cardId: card.id, on: `operation:${operationId}`, pollSeconds: 60, narration: `The ship stopped on an effect of unknown outcome: ${result.detail}. Look up whether it took effect and record it with \`aidlc ops reconcile ${operationId} --status <succeeded|failed|cancelled>\`, then run \`aidlc card next ${card.id}\`, which ships again under a new operation.` } };
     });
   }
 
