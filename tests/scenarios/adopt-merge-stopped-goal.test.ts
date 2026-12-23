@@ -36,7 +36,7 @@ const PR = 41;
 const NO_PR = '[SHIP-MERGE-FAIL] the base branch policy prohibits the merge';
 /** The refused-merge line of tests/scenarios/ship-failure-text.test.ts, which names PR 7. */
 const REFUSED = '[SHIP-MERGE-FAIL] PR #7 mergeable MERGEABLE (mergeStateStatus BLOCKED): X Pull request #7 is not mergeable: the base branch policy prohibits the merge';
-const replacement = (goalId: string, cause: string) => `${cause}; this stop is final for card ${A}: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${goalId} --reason "..." --replace '{"${A}":"<replacement>"}'\``;
+const replacement = (goalId: string, cause: string) => `${cause}; this stop is final for card ${A}: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${goalId} --reason "..." --replace ${A}=<replacement>\``;
 const clause = (pr: string) => `; when the card's PR was merged outside the loop, run \`aidlc card adopt-merge ${A} --pr ${pr}\` in place of the replacement card`;
 
 /** Faults: a throw from fs.renameSync onto the file `record`, from fs.appendFileSync of an event of type `event`, and a call before the exclusive create of the lock file `lock`. */

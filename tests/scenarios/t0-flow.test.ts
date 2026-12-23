@@ -4932,7 +4932,7 @@ test('T0-TOOL-STOP-TEXT (issue 85 item 2): an unclassified ship outcome stops wi
     assert.equal(r.directive.kind, 'stop', r.directive.narration);
     const stop = r.run.stop!;
     assert.equal(stop.reason, 'tool');
-    assert.equal(stop.nextAction, `read the ship failure text in this stop's detail; this stop is final for card T1-TOOLSHIP: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${goal.id} --reason "..." --replace '{"T1-TOOLSHIP":"<replacement>"}'\`; when the card's PR was merged outside the loop, run \`aidlc card adopt-merge T1-TOOLSHIP --pr 7\` in place of the replacement card`);
+    assert.equal(stop.nextAction, `read the ship failure text in this stop's detail; this stop is final for card T1-TOOLSHIP: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${goal.id} --reason "..." --replace T1-TOOLSHIP=<replacement>\`; when the card's PR was merged outside the loop, run \`aidlc card adopt-merge T1-TOOLSHIP --pr 7\` in place of the replacement card`);
     assert.ok(!stop.nextAction.includes('card next'), stop.nextAction);
     // The ship detail and the resume marker come from the ship output, so each is a JSON string (card T0-NARRATION-QUOTE).
     assert.equal(stop.detail, `unclassified ship outcome (exit 1): ${JSON.stringify('sentinel \\[SHIP-MERGE-FAIL\\]')}; failure text: ${JSON.stringify('%5BSHIP-MERGE-FAIL%5D Pull request #7 is not mergeable: the base branch policy prohibits the merge')}; the ship path's resume marker, a diagnostic that does not lift this stop: ${JSON.stringify('aidlc card next T1-TOOLSHIP')}`);
@@ -4950,7 +4950,7 @@ test('T0-TOOL-STOP-TEXT: docs/OPERATIONS.md and the CHANGELOG Unreleased section
   const read = (file: string) => readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
   const ops = read('docs/OPERATIONS.md');
   for (const sentence of [
-    "| `tool` | unclassified ship outcome, no usable pre-review verdict twice in one cycle, or a worktree probe that failed at PREPARE | final for the card: fix the cause, register a replacement card (carrying the candidate when one was built), then `aidlc goal resume <goal> --reason \"...\" --replace '{\"<card>\":\"<replacement>\"}'`; `card next` returns the same stop, and a `[SAGA-RESUME]` command in the detail is a diagnostic only (a recorded card resume is issue 109); a refused merge (`merge-failed` with no conflict diagnostic) adds: when the card's PR was merged outside the loop, run `aidlc card adopt-merge <card> --pr <n>` in place of the replacement card, with the PR number the ship output names, else the literal `<n>` |",
+    "| `tool` | unclassified ship outcome, no usable pre-review verdict twice in one cycle, or a worktree probe that failed at PREPARE | final for the card: fix the cause, register a replacement card (carrying the candidate when one was built), then `aidlc goal resume <goal> --reason \"...\" --replace <card>=<replacement>`; `card next` returns the same stop, and a `[SAGA-RESUME]` command in the detail is a diagnostic only (a recorded card resume is issue 109); a refused merge (`merge-failed` with no conflict diagnostic) adds: when the card's PR was merged outside the loop, run `aidlc card adopt-merge <card> --pr <n>` in place of the replacement card, with the PR number the ship output names, else the literal `<n>` |",
     'STOP/tool, with the `[SAGA-RESUME]` command in its detail as a diagnostic only, and nothing pushed.',
   ]) assert.ok(ops.includes(sentence), `docs/OPERATIONS.md states: ${sentence}`);
   const changelog = read('CHANGELOG.md');
@@ -4987,7 +4987,7 @@ test('T0-PROBE-STOP-TEXT (issue 111): a worktree probe that fails at PREPARE is 
       const stop = r.run.stop!;
       assert.equal(stop.reason, 'tool', id);
       assert.equal(stop.detail, detail, `${id}: the detail names the git error`);
-      assert.equal(stop.nextAction, `inspect the git error in the detail; this stop is final for card ${id}: fix the cause, register a replacement card, then run \`aidlc goal resume ${goal.id} --reason "..." --replace '{"${id}":"<replacement>"}'\``, id);
+      assert.equal(stop.nextAction, `inspect the git error in the detail; this stop is final for card ${id}: fix the cause, register a replacement card, then run \`aidlc goal resume ${goal.id} --reason "..." --replace ${id}=<replacement>\``, id);
       assert.ok(!stop.nextAction.includes('card next'), stop.nextAction);
       const again = runner.next(fx.goal(goal.id), card, r.run);
       assert.equal(again.directive.kind, 'stop', `${id}: card next returns the stop`);
@@ -5010,7 +5010,7 @@ test('T0-PROBE-STOP-TEXT (issue 111): a run that already records a candidate (a 
     const r = runner.next(fx.goal(goal.id), fx.card('T1-BUILT'), built);
     assert.equal(r.directive.kind, 'stop', r.directive.narration);
     assert.equal(r.run.stop?.reason, 'tool');
-    assert.equal(r.run.stop?.nextAction, `inspect the git error in the detail; this stop is final for card T1-BUILT: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${goal.id} --reason "..." --replace '{"T1-BUILT":"<replacement>"}'\``);
+    assert.equal(r.run.stop?.nextAction, `inspect the git error in the detail; this stop is final for card T1-BUILT: fix the cause, register a replacement card that carries the candidate, then run \`aidlc goal resume ${goal.id} --reason "..." --replace T1-BUILT=<replacement>\``);
   } finally {
     fx.cleanup();
   }
