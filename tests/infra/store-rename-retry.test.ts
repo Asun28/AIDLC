@@ -212,7 +212,7 @@ describe('other failures are not repeated [R2]', () => {
     });
   });
 
-  it('T0-LOCK-SHORT-WRITE acceptance 1: a lock whose text is cut or refused runs no section and is removed or named, and a file that replaced it stays [R1] [R2] [R3] [R4] [R5] [R6] [R8]', () => {
+  it('T0-LOCK-SHORT-WRITE acceptance 1: a lock whose text is cut or refused runs no section and is removed or named, and a file that replaced it stays [R1] [R2] [R3] [R4] [R5] [R6] [R8] [R9]', () => {
     const file = path.join(scratch(), 'rec.json');
     const lock = `${file}.lock`;
     const Rec = z.object({ n: z.number() });
@@ -270,6 +270,15 @@ describe('other failures are not repeated [R2]', () => {
     let synced = 0;
     assert.equal(withFs({ fsyncSync: () => () => { synced++; throw errno('EIO', 0); } }, () => createExclusive(lock, 'naïve 證據')), true);
     assert.deepEqual([synced, readFileSync(lock, 'utf8')], [1, 'naïve 證據']);
+  });
+
+  it('T0-LOCK-SHORT-WRITE acceptance 7: a cut write of a file that is not a lock is refused, and the file stays with its bytes and its name taken [R1] [R2] [R10]', () => {
+    const file = path.join(scratch(), 'intent.md');
+    let closed = 0;
+    const writeSync = (real: (...a: unknown[]) => unknown) => (fd: unknown, text: unknown) => real(fd, Buffer.from(String(text)).subarray(0, 5));
+    const closeSync = (real: (...a: unknown[]) => unknown) => (fd: unknown) => { closed++; return real(fd); };
+    assert.throws(() => withFs({ writeSync, closeSync }, () => createExclusive(file, 'naïve 證據')), (err) => err instanceof StoreError && err.code === 'SHORT_WRITE' && err.file === file && err.message === `SHORT_WRITE: short write, 5 of 13 bytes; check the free disk space (${file})`);
+    assert.deepEqual([closed, createExclusive(file, 'whole'), readFileSync(file, 'utf8')], [1, false, 'naïv']);
   });
 
   it('an fsync throwing EIO still writes with one rename', () => {
