@@ -112,3 +112,5 @@ RED at a0243750: acceptance 1 to 3 of the new file, the two job tests of `ci-nod
 | guard sweep: `\|\|` for `??` in `runSync` | exec-sync-tree.test.ts, acceptance 7, the rows with `timeoutMs 0` |
 | each of the four scripts without its limit; a limit that only a comment names | item 3 |
 | `check-windows-shard` with 30 minutes; `bench` and `check-node24` without a limit | item 4 |
+
+R3 decision 1: the walk of item 3 was recursive and overflowed on an expression of 9,000 terms. It now uses a work list. A temporary script with such an expression and a start without a limit after it is reported as that start; the recursive walk threw `RangeError` on it. The five mutants of item 3 fail again on the new walk.

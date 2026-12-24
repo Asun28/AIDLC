@@ -29,12 +29,12 @@ test('T0-COMMAND-TIME-LIMITS acceptance 2: each direct blocking start in src/ an
   for (const dir of ['src', 'scripts']) for (const entry of readdirSync(path.join(root, dir), { recursive: true, encoding: 'utf8' })) {
     if (!entry.endsWith('.ts')) continue;
     const file = `${dir}/${entry.replaceAll('\\', '/')}`, source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true);
-    const visit = (n: ts.Node): void => {
+    const nodes: ts.Node[] = [source]; // a work list: a long expression would overflow the stack of a recursive walk
+    for (const n of nodes) {
       const limited = (a: ts.Expression): boolean => ts.isObjectLiteralExpression(a) && a.properties.some((p) => p.name?.getText() === 'timeout');
       if (ts.isCallExpression(n) && /(?:^|\.)(?:spawnSync|execFileSync|execSync)$/.test(n.expression.getText()) && !n.arguments.some(limited)) without.push(`${file} ${n.arguments[0]?.getText()}`);
-      ts.forEachChild(n, visit);
-    };
-    visit(source);
+      ts.forEachChild(n, (child) => { nodes.push(child); });
+    }
   }
   assert.deepEqual(without, ["src/cli/main.ts 'pwsh'"]);
 });
