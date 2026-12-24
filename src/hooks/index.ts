@@ -407,55 +407,55 @@ function writesFile(segment: string): boolean {
   return name === 'git' && (args[0] ?? '').toLowerCase() === 'worktree' && GIT_WORKTREE_WRITES.has(args[1] ?? '');
 }
 
-/** Where a command starts inside a segment (issue 135): a substitution, `-exec` and its kin of `find`, `system(` of `awk`. */
-const NESTED = /\$\(|[<>]\(|`|[\s"']-(?:exec|ok)(?:dir)?["']?(?=[\s"'])|\bsystem\s*\(/g;
+/** Where a command starts inside a segment (issue 135): a substitution. */
+const NESTED = /\$\(|[<>]\(|`/g;
 
 /**
- * The commands that start inside a segment, each as its first words and the place where it starts. Quotes and escapes are
- * not read, so a form in quoted text and a closing backtick count too, which only adds commands. A backtick of PowerShell is
- * an escape. The first 200 characters hold the words that decide; a word that goes on after them is dropped. Quotes around
- * the name go, also after a prefix, and so do closing marks at the end of a word. A word of quotes alone stays a word, and so
- * does the value of an assignment. `known` is false where the name is not: after a word of quotes, or in an awk `system(`
- * whose argument is not one whole string.
+ * The commands that start inside a segment: the place of each, its text from the name on, its command and whether the first
+ * 200 characters end before the three words of a git command (`cut`). Quotes, escapes and the end of a command are not read, so
+ * a form in quoted text and a closing backtick count too, which only adds commands. Blanks count as one. Quotes around the
+ * name go, also after a prefix, and so do closing marks at the end of a word; a word of quotes alone and the value of an
+ * assignment stay.
  */
-function nestedCommands(segment: string, powershell: boolean): Array<{ at: number; command: string; known: boolean }> {
-  const find = /\bfind\b/i.test(segment);
-  const awk = /\bawk\b/i.test(segment);
-  const starts = [...segment.matchAll(NESTED)].filter(([form]) => (form === '`' ? !powershell : form.includes('-') ? find : form.startsWith('s') ? awk : true));
-  return starts.map((m) => {
-    const at = m.index + m[0].length;
-    const known = m[0].startsWith('s') ? /^\s*"\s*(?=[^\s"'])[^"\\]*"\s*\)/.test(segment.slice(at)) : !/^\s*["']+\s/.test(segment.slice(at));
-    const words = segment.slice(at, at + 200);
-    const whole = /^[)}"'`]{0,8}(?:\s|$)/.test(segment.slice(at + 200, at + 209));
-    const command = (whole ? words : words.replace(/\S+$/, '')).replace(/^[\s"']+/, '').replace(/(?<=[^\s=])[)}"'`]+(?=\s|$)/g, '');
-    const prefix = PREFIX.exec(command)?.[0] ?? '';
-    return { at, known, command: prefix + command.slice(prefix.length).replace(/^["']+(?=[^\s"'])/, '') };
+function nestedCommands(segment: string): Array<{ at: number; text: string; command: string; cut: boolean }> {
+  const flat = segment.replace(/\s+/g, ' ');
+  const places = [...segment.matchAll(NESTED)].map((m) => m.index + m[0].length); // one for each match in `flat`, in its order
+  return [...flat.matchAll(NESTED)].map((m, i) => {
+    const from = m.index + m[0].length;
+    const goesOn = flat.length > from + 200;
+    const read = flat.slice(from, from + 200);
+    const text = goesOn ? read.replace(/\S+$/, '') : read;
+    const words = text.replace(/^\s*(?:["']+(?=[^\s"']))?/, '').replace(/(?<=[^\s=])[)}"'`]+(?=\s|$)/g, '');
+    const prefix = PREFIX.exec(words)?.[0] ?? '';
+    const command = prefix + words.slice(prefix.length).replace(/^["']+(?=[^\s"'])/, '');
+    const { name, args } = commandOf(command);
+    return { at: places[i]!, text: text.replace(/^[\s"']+/, ''), command, cut: goesOn && args.filter(Boolean).length < 2 && (name === '' || name === 'git') };
   });
 }
 
-/** Whether a command nested in a segment writes a file. */
-function nestedWrites(cmd: string, powershell: boolean): boolean {
-  return commandSegments(cmd).some((s) => nestedCommands(s, powershell).some((n) => writesFile(n.command)));
+/** What `production-gate` tests of a segment's nested commands that are not read-only: the text from the first one to the end, and the first characters of each. */
+function nestedTexts(segment: string): string[] {
+  const nested = nestedCommands(segment).filter((n) => n.cut || isMutating(n.command));
+  return nested.length ? [segment.slice(nested[0]!.at).replace(/^[\s"']+/, ''), ...nested.map((n) => n.text)] : [];
 }
 
-/** Whether a shell command writes a file: a write verb (`WRITE_VERBS`), or a file-writing form of a segment or of a command nested in it. */
-function writesFiles(cmd: string, powershell: boolean): boolean {
-  return WRITE_VERBS.test(cmd) || commandSegments(cmd).some(writesFile) || nestedWrites(cmd, powershell);
+/** The segments to read for nested commands. A PowerShell backtick joins a line to the next one or escapes, so it starts no command. */
+function nestingSegments(cmd: string, tool: string | undefined): string[] {
+  return commandSegments(tool === 'PowerShell' ? cmd.replace(/`(?:\r\n|\n|\r)/g, ' ').replaceAll('`', '') : cmd);
 }
 
-/** Of a read-only segment, the text from its first nested command that is not read-only to the end of the segment. */
-function nestedText(segment: string, powershell: boolean): string[] {
-  const nested = isMutating(segment) ? undefined : nestedCommands(segment, powershell).find((n) => !n.known || isMutating(n.command));
-  return nested ? [segment.slice(nested.at).replace(/^[\s"']+/, '')] : [];
+/** Whether a Bash command writes a file: a write verb (`WRITE_VERBS`) or a file-writing form of one of its segments. */
+function writesFiles(cmd: string): boolean {
+  return WRITE_VERBS.test(cmd) || commandSegments(cmd).some(writesFile);
 }
 
 /**
  * The segments of a command `production-gate` tests: all but the read-only ones. A segment is read-only only when its first
- * word is a bare name (no path) on the read-only lists; git reads only through `gitReads`. A file-writing form never makes a
- * segment mutating here. Of a read-only segment, `nestedText` is tested.
+ * word is a bare name (no path) on the read-only lists and it carries no executing form of that command; git reads only
+ * through `gitReads`. A file-writing form never makes a segment mutating here (card T0-HOOK-CLASSIFIER-3).
  */
-export function mutatingSegments(cmd: string, powershell = false): string[] {
-  return commandSegments(cmd).flatMap((s) => (isMutating(s) ? [s] : nestedText(s, powershell)));
+export function mutatingSegments(cmd: string): string[] {
+  return commandSegments(cmd).filter(isMutating);
 }
 
 function isMutating(segment: string): boolean {
@@ -471,22 +471,17 @@ const PS_WRITE_COMMANDS = new Set(['sc', 'ac', 'ni', 'cpi', 'mi', 'rni', 'ren', 
 /** PowerShell's file-writing forms that have no write command as a first word. */
 const PS_WRITE_FORMS = /-outfile|\[io\.file\]::(?:write|append|delete|move|copy)/i;
 
-/** A PowerShell command with each backtick before a line break, and the break, joined into a space. */
-function joinedLines(cmd: string): string {
-  return cmd.replace(/`(?:\r\n|\n|\r)/g, ' ');
-}
-
 /**
  * The segments of a PowerShell command (card T1-PS-GUARD-READ): each backtick before a line break is joined into a space, and
  * `{`, `}`, `(` and `)` split as `commandSegments` splits. Quotes are not read, as there. Only the second pass reads this.
  */
 function powerShellSegments(cmd: string): string[] {
-  return commandSegments(joinedLines(cmd).replace(/[{}()]/g, '\n'));
+  return commandSegments(cmd.replace(/`(?:\r\n|\n|\r)/g, ' ').replace(/[{}()]/g, '\n'));
 }
 
 /** Whether a PowerShell command writes a file in a way `writesFiles`, which reads Bash, does not see. */
 function powerShellWrites(cmd: string): boolean {
-  return PS_WRITE_FORMS.test(cmd) || nestedWrites(joinedLines(cmd), true) || powerShellSegments(cmd).some((segment) => PS_WRITE_COMMANDS.has(commandOf(segment).name));
+  return PS_WRITE_FORMS.test(cmd) || powerShellSegments(cmd).some((segment) => PS_WRITE_COMMANDS.has(commandOf(segment).name));
 }
 
 /**
@@ -518,8 +513,7 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
   // the new split with the new classification. `classic`, the legacy decision of a config that cannot be used and the first
   // pass of `dispatchHook`, tests main's segments alone, classified as main classified them.
   const main = mainSegments(cmd).filter(mainMutating);
-  const powershell = event.tool_name === 'PowerShell';
-  const segments = classic ? main : [...new Set([...main, ...mutatingSegments(cmd, powershell), ...(powershell ? [...commandSegments(joinedLines(cmd)).flatMap((s) => nestedText(s, true)), ...powerShellSegments(cmd).filter(isMutating)] : [])])];
+  const segments = classic ? main : [...new Set([...main, ...mutatingSegments(cmd), ...nestingSegments(cmd, event.tool_name).flatMap(nestedTexts), ...(event.tool_name === 'PowerShell' ? powerShellSegments(cmd).filter(isMutating) : [])])];
   const hit = segments.some((seg) => config.productionPatterns.some((p) => new RegExp(p, 'i').test(seg)));
   if (!hit) return { exitCode: 0 };
   // 1. Explicit release approval reference in the environment (playbook RELEASE_APPROVAL).
@@ -568,7 +562,7 @@ export function protectPaths(event: HookEvent, config: Required<HookConfig>, cla
   const reason = 'FROZEN: this path is a frozen contract/schema (aidlc.config.json hooks.frozenPaths). Changes go through version review, not in-place edits. Stop and ask the user how to proceed.';
   if (editPaths(event).some(matches)) return deny('PreToolUse', reason);
   if (typeof cmd === 'string' && matches(cmd)) {
-    if (classic ? WRITE_VERBS.test(cmd) : writesFiles(cmd, event.tool_name === 'PowerShell') || (event.tool_name === 'PowerShell' && powerShellWrites(cmd))) return deny('PreToolUse', reason);
+    if (classic ? WRITE_VERBS.test(cmd) : writesFiles(cmd) || nestingSegments(cmd, event.tool_name).some((s) => nestedCommands(s).some((n) => n.cut || writesFile(n.command))) || (event.tool_name === 'PowerShell' && powerShellWrites(cmd))) return deny('PreToolUse', reason);
     return defer('PreToolUse', 'Note: this command references a frozen path. Read-only use may continue; any write must go through version review.');
   }
   return { exitCode: 0 };
