@@ -89,16 +89,18 @@ On the base, acceptance 1, 3 and 4 fail. Acceptance 2 passes and guards what sta
 | 3 | reviewer-env-names.test.ts, acceptance 3 | fails on the base, passes |
 | 4 | orch-cli.test.ts, acceptance 4 | fails on the base, passes |
 | 5 | the other tests of the DoD | pass, no line changed |
-| 6 | 91 mutants, each alone on a copy of the code, with two green control runs | each fails a test of 1 to 4 |
+| 6 | 88 mutants, each alone on a copy of the code, with two green control runs | each fails a test of 1 to 4 |
 | 7 | changelog-fragments.test.ts; the diff of `changelog.d/` | passes; one line states the deliverable |
 | 8 | reviewer-env.test.ts; the diff of `docs/OPERATIONS.md` | passes; both paragraphs state the rule |
 
 Mutants of 6:
 - `SECRET_NAME`: each word left out, each optional underscore fixed to one form, the word borders, the end anchor and the letter case. Killed by acceptance 1, 2 or 3.
-- `URL_PASSWORD`: no rule, only at the start of the value, each excluded character of the user and of the password, an empty user, an empty password, no colon, a user that holds `@`, and each character that ends a field of JSON, in the user and in the password. Killed by acceptance 1 or 2.
+- `holdsUrlPassword`: no rule, only at the start of the value, never at the start, each character that ends the login part, a second URL directly after a first, an empty password, no colon, no `@`, each pair of quotes or brackets, no reading of JSON, JSON inside a string of JSON left out, an escaped quote, and a key that JSON holds twice. Killed by acceptance 1 or 2.
 - `REVIEWER_KEEPS`: each name left out, each anchor, the underscore after a prefix, and the letter case. Killed by acceptance 1 or 2.
 - Cloud variables: always kept, never kept, kept for the other setting, no Foundry, the prefix anywhere in a name, and the letter case of the setting and of the variable. Killed by acceptance 3.
 - Numbered git settings: kept in part, never kept, each anchor, each name and the letter case. Killed by acceptance 1 or 2.
 - The whole environment for a reviewer (acceptance 1 and 3) and for `orch agree` (acceptance 4).
 
-Equivalent forms, which no input can tell apart: `v ?? ''` as `v!`, since an undefined value is tested as the text `undefined`, which holds no URL; and the colon in the excluded characters of the user, since the match then only finds another colon of the same text.
+Equivalent form, which no input can tell apart: `v ?? ''` as `v!`, since an undefined value is tested as the text `undefined`, which holds no URL.
+
+Without JSON, quotes or brackets around it, `https://host:8080,me@mail.example` reads as a URL with the password `8080,me`, as the URL syntax reads it. The variable is left out.
