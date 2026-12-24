@@ -1,7 +1,7 @@
 ---
 id: T0-HEARTBEAT-RUN-EXTENSION
 title: "The hook heartbeat reads only a file whose name ends in `.json` as a card run, and the test of an empty `--replace` map checks the revision and its event (issues 1530 and 1527)"
-status: todo
+status: merged
 branch: T0-HEARTBEAT-RUN-EXTENSION
 worktree: D:\wt\AIDLC\T0-HEARTBEAT-RUN-EXTENSION
 allow_paths:
@@ -55,26 +55,3 @@ On the base acceptance 1 fails: the finished card has 10 minutes left, not 4. Ac
 
 ## Order
 It shares no file with T0-MUTANT-MARKER-FIRST-WRITE or T0-ORCH-READY-CAUSE. It changes one line of `src/hooks/index.ts`, in `leasesInUse`.
-
-## Attempt evidence
-RED commit 47500966, code commit 782baf1a. Each mutant ran alone on 782baf1a against `heartbeat-done-goal.test.ts` and the two `T0-REPLACE-PAIR-FORM acceptance 1` tests; the control was green.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `heartbeat-done-goal.test.ts`, the test `one scan leaves out the card of a DONE goal, ...` | RED on 47500966 with minutes [10, 10, 10] for the expected [4, 10, 4]; passes on 782baf1a |
-| 2 | `report-command-form.test.ts`, the two tests `T0-REPLACE-PAIR-FORM acceptance 1` | pass on 47500966 and 782baf1a, because the code is right; with an empty map dropped by `goal resume`, the test file of base 4b86e4f4 passes and this one fails |
-| 3 | `dod_command` | exit 0, 36 tests pass; the diff changes one line in each of the two test files and no other test |
-| 4 | the mutant table below | 7 mutants, 7 killed |
-| 5 | `changelog.d/T0-HEARTBEAT-RUN-EXTENSION.md` | one line that states the change of R1; for the reviewer to read |
-
-| Mutant | Failing test |
-|---|---|
-| every file name counts | item 1 |
-| `.json` in any letter case counts | item 1 |
-| no run counts | `the lease of a closed card is renewed while its goal is open, and not after the goal is DONE` |
-| the card id is compared with letter case (R2) | the same test |
-| `goal resume` drops an empty map | item 2, `resume` |
-| `goal resume` journals no `GOAL_REVISED` for an empty map | item 2, `resume` |
-| `goal amend` journals no `GOAL_REVISED` for an empty map | item 2, `amend` |
-
-equivalent: `.json` anywhere in the name instead of at its end. The next filter compares the whole name with the card id plus `.json`, so a name with text after `.json` matches no lease.
