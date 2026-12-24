@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-NESTED-COMMANDS
 title: "`production-gate` and `protect-paths` read the commands nested in a command by a substitution (part of issue 135)"
-status: todo
+status: merged
 branch: T0-HOOK-NESTED-COMMANDS
 worktree: D:\wt\AIDLC\T0-HOOK-NESTED-COMMANDS
 allow_paths:
@@ -75,32 +75,3 @@ After the sixth review, an agent decided under the delegation of the owner: exac
 
 ## RED
 On the base, acceptance 1, 2 and 3 fail, and so does the changed row of acceptance 5. Acceptance 4 passes and guards the time.
-
-## Attempt evidence
-File: `tests/surface/hook-nested-commands.test.ts`, 37 tests, unless a row names another. On the base source 36 of them fail, and so does the changed row of tests/surface/ps-guard-read.test.ts. The test of item 4 passes there, as `## RED` says.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-HOOK-NESTED-COMMANDS acceptance 1`, 33 tests, 10 of them with a pattern of their own | pass |
-| 2 | `T0-HOOK-NESTED-COMMANDS acceptance 2`, 2 tests: the commands that pass, and the table of commands, patterns and places | pass |
-| 3 | `T0-HOOK-NESTED-COMMANDS acceptance 3` | pass |
-| 4 | `T0-HOOK-NESTED-COMMANDS acceptance 4`; the two lines hold 105,605 and 100,005 characters | pass |
-| 5 | tests/surface/ps-guard-read.test.ts, one changed row; tests/surface/hooks.test.ts is as on main | pass |
-| 6 | 64 mutants of src/hooks/index.ts, each alone on a copy, against the new test file; the unchanged copy passes | 63 fail a test, 1 is equivalent |
-| 7 | tests/surface/changelog-fragments.test.ts; `changelog.d/T0-HOOK-NESTED-COMMANDS.md` | pass |
-| 8 | docs/OPERATIONS.md, the paragraph "Nested commands" after the one on read-only segments | in the diff |
-
-Mutants of item 6:
-- Places: `$(`, `<(`, `>(` or the backtick left out; the blanks after a place kept; a PowerShell backtick read as a place, in either guard.
-- Read-only spellings: a quote or any other character read as the end; the blank, the `)`, the backtick or the end of the segment not read as the end; `git remote` or `git worktree` read as read-only; upper case read; one blank only in `git` or `gh`; the list of names or the `gh` words left out.
-- Which command: only the first or only the last nested command read; every nested command tested, also a read-only one.
-- Tested text: only one of the two forms; the text cut at 200 characters; the whole segment.
-- Second form: blanks not counted as one; `$(`, `<(`, `>(`, `<(` and `>(` together, the backtick or the `)` left out; the blank before or after one of them kept; a line feed in place of the separator; the flag `i`, `m` or `s` left out.
-- `protect-paths`: the whole segment searched; the quote, `.exe`, the word end, upper case or a longer run of blanks not read; each of `add`, `remove`, `move` and `prune` left out.
-- Guards: the read left out of either guard; the first pass changed in either; PowerShell left out of `production-gate`; a line continuation not joined, joined with no blank, or joined for some kinds of line break only; the other PowerShell backticks kept.
-- `equivalent:` the test `place >= 0` left out of `nestedWrites`. With no place, `slice(-1)` gives one character, and the pattern needs more, so no input can tell the two apart.
-
-Comparison with the source of main, outside the tests:
-- Generated commands, 240,000 decisions of the two guards: main refuses 9,248, and the candidate refuses each of them. It refuses 8,927 more, all of them with a nested command.
-- Generated commands that a guard stops alone, 6,029 cases: each is also stopped in a nested place.
-- Commands recorded in the sessions of this repository, 152,748: main refuses 530, and the candidate refuses each of them. It refuses 2 more. Both hold a nested command and the words of a release in a script or a search text.
