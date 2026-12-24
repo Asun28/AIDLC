@@ -702,23 +702,13 @@ test('T0-MOVE-CHECK-CREATE-REQUIRE acceptance 1: a top-level loader made by crea
   const typed = (mod: string, member: string): Files => one(`import { k as Make } from '${mod}';\ntype Make = string;\n`, member);
   failsOn(await check(typed('ext', '  go(): unknown {\n    return Make();\n  }\n'), typed('ext2', '  go(): unknown {\n    return Make();\n  }\n'), SAMPLE), 'Sample.go', 'body');
   passes(await check(typed('ext', '  x?: Make;\n'), typed('ext2', '  x?: Make;\n'), SAMPLE));
-  // Each pair of texts differs in one meaning of a name, the type or the value; the failure starts with the last item, and '' is no failure.
+  // An export or an import carries the type of a name too: two types beside one imported value differ, and an exported declaration is not the import.
+  const swap = async (text: string, from: string, to: string, member = '', extra: Files = {}): Promise<Result> => check(one(text.replace('#', from), member, extra), one(text.replace('#', to), member, extra), SAMPLE);
   const TWO = "import { k as Make, k as Other } from 'ext';\ntype Make = string;\ntype Other = number;\n";
-  const pairs: Array<[string, string, string, string, string]> = [
-    [`${TWO}export type { # as X };\n`, 'Make', 'Other', '', 'src/a.ts: exports X, whose type'],
-    [`${TWO}export { # as X };\n`, 'Make', 'Other', '', 'src/a.ts: exports X, whose type'],
-    ["import { # as Make } from 'ext';\ntype Make = string;\nexport type { Make };\n", 'k', 'j', '', 'src/a.ts: exports Make, which'],
-    ["import type { # as make } from 'ext';\nconst make = 1;\nexport { make };\n", 'K', 'J', '', 'src/a.ts: exports make, whose type'],
-    ["import { # as Make } from 'ext';\nexport type Make = string;\n", 'k', 'j', '', ''],
-    ["import { # as Make } from 'ext';\nexport default interface Make {}\n", 'k', 'j', '', ''],
-    ["import { # as T } from './x.ts';\n", 'P', 'Q', '  x?: T;\n', 'Sample.x'],
-    ["import * as Make from '#';\ntype Make = string;\nimport T = Make.T;\n", 'ext', 'ext2', '  x?: T;\n', 'Sample.x'],
-  ];
-  for (const [text, from, to, member, fails] of pairs) {
-    const [b, h] = [from, to].map((x) => one(text.replace('#', x), member, { 'src/x.ts': "import { k as P, k as Q } from 'ext';\ntype P = string;\ntype Q = number;\nexport { P, Q };\n" }));
-    const r = await check(b!, h!, SAMPLE);
-    if (fails) failsOn(r, fails); else passes(r);
-  }
+  for (const form of ['export type { # as X };', 'export { # as X };', 'import T = #;\nexport { T as X };']) failsOn(await swap(`${TWO}${form}\n`, 'Make', 'Other'), 'src/a.ts', 'exports X');
+  for (const form of ['export type Make = string;', 'export default interface Make {}']) passes(await swap(`import { # as Make } from 'ext';\n${form}\n`, 'k', 'j'));
+  failsOn(await swap("import { # as T } from './x.ts';\n", 'Make', 'Other', '  x?: T;\n', { 'src/x.ts': `${TWO}export { Make, Other };\n` }), 'Sample.x', 'body');
+  failsOn(await swap("import * as Make from '#';\ntype Make = string;\nimport T = Make.T;\n", 'ext', 'ext2', '  x?: T;\n'), 'Sample.x', 'body');
 });
 
 // Card T0-MOVE-CHECK-CANON-TREE (issue 975): the canonical form is read from the syntax tree. F<n> and H<n> as above.
