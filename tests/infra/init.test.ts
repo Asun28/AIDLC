@@ -66,7 +66,7 @@ _local/
     ['UTF-16 text', 'CLAUDE.md', Buffer.from('\uFEFF# Größe\n', 'utf16le'), NUL, UTF8],
     ['UTF-16 text that is valid UTF-8', 'CLAUDE.md', Buffer.from('# A\n', 'utf16le'), NUL, UTF8],
     ['Windows-1252 text', 'CLAUDE.md', Buffer.from('# Größe\n', 'latin1'), ANSI, UTF8],
-    ['Windows-1252 text', '.gitignore', Buffer.from('größe/\n', 'latin1'), ANSI, UTF8],
+    ['Windows-1252 text', '.gitignore', Buffer.from('größe/\n## AI-native SDLC (aidlc)\n', 'latin1'), ANSI, UTF8],
     ['Windows-1252 text', SHARED, Buffer.from('{"env":{"A":"ö"}}', 'latin1'), ANSI, UTF8],
     ['a comment', SHARED, '{\n  // team\n}\n', 'is not JSON (', JSON_STEP],
     ['a byte order mark', LOCAL, '\uFEFF{}', 'is not JSON (', JSON_STEP],
@@ -93,7 +93,7 @@ _local/
 
   test('T0-INIT-MERGE-INPUTS acceptance 2: init keeps the text it adds to, and reads no hook and no local file with --no-hooks', () => {
     const section = Buffer.from('# Größe\n## AI-native SDLC (aidlc)\n', 'latin1');
-    for (const [rel, content, start] of [['CLAUDE.md', section, section], ['CLAUDE.md', '\uFEFF', '\uFEFF\n\n## AI'], ['.gitignore', 'a\\ \r\n\n', 'a\\ \n# aidlc'], [LOCAL, '{"permissions":[],"hooks":{"Stop":[{"hooks":[{"type":"prompt"}]}]}}', '{']] as Array<[string, string | Buffer, string | Buffer]>) {
+    for (const [rel, content, start] of [['CLAUDE.md', section, section], ['CLAUDE.md', '\uFEFF', '\uFEFF\n\n## AI'], ['CLAUDE.md', 'a \r\n\r\n', 'a \n\n## AI'], ['.gitignore', 'a\\ \r\n\n', 'a\\ \n# aidlc'], [SHARED, '{"permissions":{"deny":null},"hooks":null}', '{'], [LOCAL, '{"permissions":[],"hooks":{"Stop":[{"hooks":[{"type":"prompt"}]}]}}', '{']] as Array<[string, string | Buffer, string | Buffer]>) {
       const { target, bytes } = targetWith(rel, content);
       initProject({ target });
       assert.deepEqual(bytes().subarray(0, Buffer.byteLength(start)), Buffer.from(start));
