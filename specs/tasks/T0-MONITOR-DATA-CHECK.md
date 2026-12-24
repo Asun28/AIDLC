@@ -79,7 +79,7 @@ RED: commit 55a76ed3 holds only the two tests; both fail on `no breach`, as sect
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `T0-MONITOR-DATA-CHECK acceptance 1` in tests/surface/incident.test.ts | pass |
+| 1 | `T0-MONITOR-DATA-CHECK acceptance 1` in tests/surface/incident.test.ts; "a plain number" is tested as the whole file and as an entry of `recent` | pass |
 | 2 | `T0-MONITOR-DATA-CHECK acceptance 2` in the same file | pass |
 | 3 | the DoD; the other tests of its five files have no changed line | pass |
 | 4 | the 23 mutants below, each alone on a copy, against the tests of 1 and 2; the unchanged copy passes both | each fails a test |

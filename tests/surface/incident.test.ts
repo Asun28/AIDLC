@@ -596,6 +596,7 @@ test('T0-MONITOR-DATA-CHECK acceptance 1: monitor check refuses data of another 
   for (const flags of [['--no-json', '--file-intent'], ['--no-json']]) {
     for (const [data, issue] of [
       [JSON.stringify({ baseline: BASELINE, recent: [14] }), 'recent.0: '],
+      ['14', 'the file: '],
       ['[]', 'the file: '],
       [JSON.stringify({ baseline: BASELINE }), 'recent: '],
       [JSON.stringify({ baseline: BASELINE, recent: [{ at: '2026-09-11', rate: 14 }] }), 'recent.0.value: '],
