@@ -32,12 +32,12 @@ const PASSED = [
   // the text before the nested command is not tested
   'echo deploy $(make production)', `echo${blanks}deploy $(make production)`,
   // blanks count as one, the name alone decides for a command other than git, and a word cut at character 200 is not tested
-  `echo $(${blanks}git${blanks}status) ${D}`, `echo $(env A=${x(182)} git log -1 x) ${D}`, `echo $(cat ${x(300)}) ${D}`, `echo $(date) $(make deploy ${x(182)} productions)`,
+  `echo $(${blanks}git${blanks}status) ${D}`, `echo $(env A=${x(182)} git log -1 x) ${D}`, `echo $(cat ${x(300)}) ${D}`, `echo $(date) $(make deploy ${x(177)} productions)`,
 ];
 // every nested command that is not read-only is tested from its name on
 const ANCHORED = ['echo $( make x)', 'echo $("make" x)', "echo $('make' x)", 'echo $(date) $(make x)', 'echo $(date) $(date) "$( "make" x)"', `echo $(date) $(${blanks}make x)`, 'kubectl get $(make x)'];
 
-for (const [command, patterns] of [...REFUSED.map((c): [string, string[]?] => [c]), ...ANCHORED.map((c): [string, string[]?] => [c, ['^make']]), [`echo $( make ${x(300)} production)`, ['^make.*production']] as [string, string[]]]) {
+for (const [command, patterns] of [...REFUSED.map((c): [string, string[]?] => [c]), ...ANCHORED.map((c): [string, string[]?] => [c, ['^make']]), [`echo $( "make" ${x(300)} production)`, ['^make.*production']] as [string, string[]]]) {
   test(`T0-HOOK-NESTED-COMMANDS acceptance 1: production-gate refuses ${command}${patterns ? ' under a pattern that starts with ^' : ''} [R1] [R2]`, () => {
     assert.equal(gate(command, 'Bash', false, patterns), 2);
     assert.equal(gate(command, 'Bash', true, patterns), 0, 'the first pass decides as before');
@@ -60,7 +60,7 @@ test('T0-HOOK-NESTED-COMMANDS acceptance 3: protect-paths reads a nested git wor
     'cat contracts/a $(git worktree prune)', 'echo `git worktree prune` contracts/wt', 'echo $(git status) $(git worktree add contracts/wt) $(git status)',
     'echo $(env "git" worktree add contracts/wt)', `echo $(sudo 'git' worktree add contracts/wt)`, 'echo $("env" "git" worktree add contracts/wt)', `echo $('env' 'git' worktree add contracts/wt)`, `echo $(env A='' git worktree add contracts/wt)`]) assert.equal(paths(c), 'deny', c);
   // an empty command name is not git
-  for (const c of ['echo $(git worktree list contracts/wt)', 'echo $("" git worktree add contracts/wt)', 'cat contracts/a $(git status)', `echo $(cat contracts/${x(300)})`]) assert.equal(paths(c), 'defer', c);
+  for (const c of ['echo $(git worktree list contracts/wt)', 'echo $("" git worktree add contracts/wt)', 'cat contracts/a $(git status)', `cat contracts/a $(env A=${x(175)} git worktree list)`, `echo $(cat contracts/${x(300)})`]) assert.equal(paths(c), 'defer', c);
   // PowerShell: a backtick starts no command, and it joins a line for a nested command only
   for (const c of ['Write-Output `git worktree add contracts/wt', "Write-Output 'git `\ncheckout contracts/wt'", 'git worktree `\nadd contracts/wt']) assert.equal(paths(c, 'PowerShell'), 'defer', c);
   for (const eol of ['\n', '\r\n', '\r']) assert.equal(paths(`echo $(git worktree \`${eol}add contracts/wt)`, 'PowerShell'), 'deny', JSON.stringify(eol));

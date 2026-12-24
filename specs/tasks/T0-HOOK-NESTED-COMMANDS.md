@@ -74,3 +74,29 @@ The owner accepted 127 changed lines in place of the budget, and two more review
 
 ## RED
 On the base, acceptance 1, 2 and 3 fail, and so does the changed row of acceptance 5. Acceptance 4 passes and guards the time.
+
+## Attempt evidence
+File: `tests/surface/hook-nested-commands.test.ts`, 34 tests, unless a row names another. On the base source 33 of them fail, and so does the changed row of tests/surface/ps-guard-read.test.ts. The test of item 4 passes there, as `## RED` says.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-HOOK-NESTED-COMMANDS acceptance 1`, 31 tests, 8 of them with an anchored pattern | pass |
+| 2 | `T0-HOOK-NESTED-COMMANDS acceptance 2` | pass |
+| 3 | `T0-HOOK-NESTED-COMMANDS acceptance 3` | pass |
+| 4 | `T0-HOOK-NESTED-COMMANDS acceptance 4`; the two lines hold 105,605 and 100,005 characters | pass |
+| 5 | tests/surface/ps-guard-read.test.ts, one changed row; tests/surface/hooks.test.ts is as on main | pass |
+| 6 | 73 mutants of src/hooks/index.ts, each alone on a copy, against the new test file; the unchanged copy passes | each fails a test |
+| 7 | tests/surface/changelog-fragments.test.ts; `changelog.d/T0-HOOK-NESTED-COMMANDS.md` | pass |
+| 8 | docs/OPERATIONS.md, the paragraph "Nested commands" after the one on read-only segments | in the diff |
+
+Mutants of item 6. The brackets hold the items whose tests fail:
+- A place left out: `$(` [1, 2, 3], `<(`, `>(` [1], a backtick [1, 3]. A PowerShell backtick read as a place, in either guard [2, 3].
+- Only the first or only the last nested command read, in either guard [1, 3]. Every nested command tested, also a read-only one [2].
+- Only the long text or only the short texts tested [1]. The long text cut at 200 characters [1]. The whole segment tested [1, 2].
+- The quotes or blanks before a name kept, also after a prefix [2, 3], or before either tested text [1]. The prefix dropped [1].
+- Each closing mark after a word kept [2, 3]. A mark inside a word read as its end [1]. A word of quotes alone dropped, as a name or an argument [1, 3]. The value of an assignment dropped [2, 3].
+- Blanks not counted as one [1, 2]. The place taken from the text with the blanks joined [2].
+- 199 characters in place of 200 [2], or 201 [1]. A cut word kept, in the words and the tested text [1, 2, 3] or in the tested text alone [2]. The last word dropped when nothing is cut, or when the text ends at character 200 [3].
+- A cut git command read as read-only [1] or not as a write [3]. The count of its words, an empty word, a missing name and any other name [1, 2, 3].
+- The read left out of `production-gate` [1] or of `protect-paths` [3]. The first pass changed in either [1, 3].
+- A PowerShell line continuation not joined, or joined for some kinds of line break only [3].
