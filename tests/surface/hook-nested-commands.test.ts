@@ -1,0 +1,59 @@
+// Card T0-HOOK-NESTED-COMMANDS (issue 135): production-gate and protect-paths read the commands nested in a segment.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { DEFAULT_HOOK_CONFIG, runHook, type HookEvent } from '../../src/hooks/index.ts';
+import { dispatchHook } from '../../src/hooks/entry.ts';
+import { tmpDir } from '../infra/helpers.ts';
+
+const cwd = tmpDir('aidlc-hook-nested-');
+const env = { AIDLC_STATE_DIR: path.join(cwd, 'state') };
+const config = { ...DEFAULT_HOOK_CONFIG, frozenPaths: ['contracts/'] };
+const shell = (command: string, tool_name = 'Bash'): HookEvent => ({ hook_event_name: 'PreToolUse', tool_name, tool_input: { command } });
+const gate = (command: string, tool?: string, classic?: boolean) => runHook('production-gate', shell(command, tool), { cwd, env, config, classic }).exitCode;
+const D = 'deploy production';
+
+const REFUSED = [
+  `echo "$(make ${D})"`, `echo \`make ${D}\``, `cat <(make ${D})`, `cat notes > >(make ${D})`,
+  ...['-exec', '-execdir', '-ok', '-okdir', '"-exec"'].map((o) => `find . ${o} make ${D} {} +`),
+  `awk 'BEGIN { system ("make ${D}") }'`,
+  // the second nested command, one inside another, one with no name of its own, a path, and a git change
+  `echo $(git status) $(make ${D})`, `echo $(grep x $(make ${D}))`, `echo $($(cat tool) ${D})`, `echo $(/usr/bin/grep ${D}.log)`, 'echo $(git remote add production-deploy url)',
+  // the end of a nested command is not read, so the text after one that is not read-only counts; a closing backtick starts one too; a quoted word is on no list; a word that goes on after character 200 is dropped
+  `echo "$(date) ${D}"`, `echo "\`git status\` ${D}"`, `echo $(git "status") ${D}`, `echo $(${' '.repeat(197)}cats ${D})`, `echo $(git status)x ${D}`, `echo $(${' '.repeat(190)}git status)x ${D}`,
+];
+const PASSED = [
+  `echo "$(git status)" ${D}`, `echo $("git" status) ${D}`, `cat <(git log ${D})`, `echo $(gh pr view) ${D}`, `find . -exec grep ${D} {} +`,
+  `echo -exec make ${D}`, `grep "system(make" ${D}.log`, 'echo $(make build)',
+  // the second word ends at character 200, before a space, a bracket, or a bracket and a quote
+  `echo $(${' '.repeat(190)}git status ${D})`, `echo $(${' '.repeat(190)}git status) ${D}`, `echo "$(${' '.repeat(190)}git status)" ${D}`,
+];
+
+for (const command of REFUSED) {
+  test(`T0-HOOK-NESTED-COMMANDS acceptance 1: production-gate refuses ${command} [R1] [R2]`, () => {
+    assert.equal(gate(command), 2);
+    assert.equal(gate(command, 'Bash', true), 0, 'the first pass decides as before');
+    assert.equal(dispatchHook(shell(command), { cwd, env, loadConfig: () => config }).exitCode, 2);
+  });
+}
+
+test('T0-HOOK-NESTED-COMMANDS acceptance 2: a nested command that only reads passes, and a PowerShell backtick starts none [R1] [R2]', () => {
+  for (const command of PASSED) assert.equal(gate(command), 0, command);
+  assert.equal(gate(`Write-Output "a \`"${D}\`""`, 'PowerShell'), 0);
+  assert.equal(gate(`find . -exec make ${D} {} +`, 'PowerShell'), 2);
+});
+
+test('T0-HOOK-NESTED-COMMANDS acceptance 3: protect-paths reads a nested git worktree change as a write [R3]', () => {
+  const paths = (command: string, tool?: string, classic?: boolean) => /"permissionDecision":"(\w+)"/.exec(runHook('protect-paths', shell(command, tool), { cwd, env, config, classic }).stdout ?? '')?.[1];
+  for (const sub of ['add', 'remove', 'move', 'prune']) assert.deepEqual([false, true].map((classic) => paths(`echo $(git worktree ${sub} contracts/wt)`, 'Bash', classic)), ['deny', 'defer'], sub);
+  // the third word ends at character 200, or at the end of the command
+  for (const c of [`echo $(${' '.repeat(184)}git worktree add contracts/wt)`, `echo $(${' '.repeat(182)}git worktree prune) contracts/wt`, 'cat contracts/a $(git worktree prune)']) assert.equal(paths(c), 'deny', c);
+  assert.equal(paths('echo $(git worktree list contracts/wt)'), 'defer');
+  assert.equal(paths('Write-Output `git worktree add contracts/wt', 'PowerShell'), 'defer');
+});
+
+test('T0-HOOK-NESTED-COMMANDS acceptance 4: two lines, each about 100 KB, with thousands of nested commands are decided in under 5 s [R4]', () => {
+  const started = performance.now();
+  for (const text of ['`word` and some '.repeat(6_600), '$(date) '.repeat(12_500)]) assert.equal(gate(`echo ${text}`), 0);
+  assert.ok(performance.now() - started < 5_000);
+});

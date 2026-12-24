@@ -1011,23 +1011,23 @@ const GATE_ROWS: Array<[string, string, string]> = [
   ['a Windows path first word', `C:\\tools\\grep.exe ${RELEASE}.log`, 'C:\\tools\\grep.exe build x.log'],
   ...['add', 'remove', 'rm', 'rename', 'set-url', 'set-head', 'set-branches', 'prune', 'update'].map((sub): [string, string, string] => [`git remote ${sub}`, `git remote ${sub} production-deploy`, `git remote ${sub} origin`]),
   ...['add', 'remove', 'move', 'prune', 'lock', 'unlock', 'repair'].map((sub): [string, string, string] => [`git worktree ${sub}`, `git worktree ${sub} ../production-deploy`, `git worktree ${sub} ../x`]),
+  // nested `find` and `awk` commands (card T0-HOOK-NESTED-COMMANDS)
+  ['system( of awk', `awk 'BEGIN{system("make ${RELEASE}")}'`, `awk 'BEGIN{system("make build")}'`],
+  ['system( after a redirect to a file named awk', `awk '{print $0}' >&awk 'system("${RELEASE}")'`, `awk '{print $0}' >&awk 'system("build")'`],
+  ...['exec', 'okdir'].map((o): [string, string, string] => [`find -${o}`, `find . -${o} make ${RELEASE} {} +`, `find . -${o} make build {} +`]),
 ];
 
 /** The forms moved to issue 135 and the inputs of the Codex pre-checks main passed: read-only here, as on main. */
 const MOVED_FORMS = [
-  `awk 'BEGIN{system("make ${RELEASE}")}'`,
   `awk '{print "${RELEASE}" | "sh"}' in.txt`,
   `awk 'BEGIN{"${RELEASE}" | getline x}'`,
   `sed 'e make ${RELEASE}' in.txt`,
   `sed 's/x/make ${RELEASE}/e' in.txt`,
-  `find . -exec make ${RELEASE} {} +`,
-  `find . -okdir make ${RELEASE} {} +`,
   'rg --pre deploy-production x',
   `git grep -O ${RELEASE}`,
   'git branch -D release/production-deploy',
   'git branch release/production-deploy',
   // the pre-check of 267486f: a redirect `>&` before a file named awk or sed
-  `awk '{print $0}' >&awk 'system("${RELEASE}")'`,
   `sed 'p' >&sed 'e ${RELEASE}'`,
   // the pre-check of a9d986d: an option word after a lone ampersand or a line break belongs to the next command
   `rg x & echo --pre ${RELEASE}`,
