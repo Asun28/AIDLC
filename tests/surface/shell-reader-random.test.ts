@@ -1,11 +1,13 @@
 // Card T0-HOOK-RANDOM-TEXT (issue 1562): the guards that read shell text end on random texts and on long runs, and harmless commands before a refused one do not change the refusal.
-// The reads run in a child process with a time limit, since a reader that loops would hold this one. The child prints each text before the read.
+// The reads run in a child process with a time limit, since a reader that loops would hold this one. The child prints each text before the read, into a file: a full pipe refuses a write on Linux (EAGAIN).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { writeSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runHook } from '../../src/hooks/index.ts';
+import { tmpDir } from '../infra/helpers.ts';
 
 const SEED = 20261224, ROUNDS = 5_000, LIMIT_MS = 120_000;
 const GUARDS = ['protect-git', 'stdin-script', 'production-gate', 'protect-paths'] as const;
@@ -45,6 +47,9 @@ const RUNS: Record<string, () => void> = {
 
 if (process.argv[2] !== undefined) RUNS[process.argv[2]]!();
 else for (const name of Object.keys(RUNS)) test(`T0-HOOK-RANDOM-TEXT: ${name} (seed ${SEED})`, () => {
-  const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), name], { encoding: 'utf8', timeout: LIMIT_MS, maxBuffer: 1 << 28, windowsHide: true });
-  assert.equal(r.status, 0, `exit ${r.status}, signal ${r.signal}, ${r.error?.message}; the last text read: ${r.stdout.trimEnd().split('\n').at(-1)}\n${r.stderr}`);
+  const file = path.join(tmpDir('aidlc-shell-reader-'), 'texts');
+  const out = openSync(file, 'w');
+  const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), name], { encoding: 'utf8', timeout: LIMIT_MS, stdio: ['ignore', out, 'pipe'], windowsHide: true });
+  closeSync(out);
+  assert.equal(r.status, 0, `exit ${r.status}, signal ${r.signal}, ${r.error?.message}; the last text read: ${readFileSync(file, 'utf8').trimEnd().split('\n').at(-1)}\n${r.stderr}`);
 });

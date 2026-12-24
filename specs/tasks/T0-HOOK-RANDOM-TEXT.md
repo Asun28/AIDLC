@@ -66,6 +66,8 @@ This card shares no file with another waiting card and waits for none. The test 
 ## Attempt evidence
 Measured on 2026-12-24 on Windows 11 with Node 22, on the source of 8f025fe2. Each mutant ran alone in a copy outside the worktree, so the candidate never held one. The unchanged copy passed.
 
+The first candidate failed on CI on Linux: the child wrote each text to a pipe, and a full pipe refused a write (EAGAIN). The child now writes to a file. With Node 22.23.1 on Ubuntu, item 2 failed in 8 of 8 runs before this repair, and all three tests passed in 8 of 8 runs after it. The mutants below ran again on the repaired test.
+
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `no guard throws on a random text` | passes |
