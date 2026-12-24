@@ -687,7 +687,7 @@ function parseCli(argv: readonly string[]): Cli {
 class GitError extends Error {}
 
 function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, timeout: 300_000, maxBuffer: 256 * 1024 * 1024 });
   if (r.status !== 0) throw new GitError(`git ${args.join(' ')} failed (exit ${r.status ?? 'none'}): ${(r.stderr ?? String(r.error ?? '')).trim()}`);
   return r.stdout;
 }

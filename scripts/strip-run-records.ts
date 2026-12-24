@@ -15,7 +15,7 @@ const lineCount = (text: string): number => text.split('\n').length - (text === 
 
 /** Runs git in `cwd` and returns its standard output; throws on a process that cannot start or exits non-zero. */
 function git(cwd: string, args: string[]): string {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, timeout: 300_000 });
   if (r.error) throw new Error(`git could not start: ${r.error.message}`);
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} exited ${r.status}: ${r.stderr}`);
   return r.stdout;

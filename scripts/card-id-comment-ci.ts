@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { findCardIdComments } from './card-id-comments.ts';
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_DIFF_OPTS$/i.test(k))); // its --unified would override -U0
-const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30, stdio: 'pipe', env: { ...env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }); // no fetch of a missing object
+const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30, stdio: 'pipe', timeout: 300_000, env: { ...env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }); // no fetch of a missing object
 try {
   const found: string[] = [];
   // Records `:<old mode> <new mode> <old blob> <new blob> <status>`, then the path, or the old and the new path of a rename; -z keeps paths as stored.

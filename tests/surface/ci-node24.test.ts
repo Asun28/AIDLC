@@ -19,6 +19,7 @@ const NODE24_JOB = {
   name: 'check (ubuntu-latest, 24)',
   if: "github.event_name == 'push'",
   'runs-on': 'ubuntu-latest',
+  'timeout-minutes': 60,
   'continue-on-error': true,
   steps: [
     { uses: 'actions/checkout@v7' },
@@ -33,6 +34,7 @@ const NODE24_JOB = {
 const WINDOWS_NODE24_JOB = {
   if: "github.event_name == 'push' && github.ref == 'refs/heads/main'",
   'runs-on': 'windows-latest',
+  'timeout-minutes': 60,
   'continue-on-error': true,
   strategy: { 'fail-fast': false, matrix: { shard: [1, 2, 3, 4] } },
   steps: [

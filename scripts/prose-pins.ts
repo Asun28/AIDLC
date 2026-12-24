@@ -287,7 +287,7 @@ export function renderSummary(all: readonly Candidate[], testFiles: readonly str
 }
 
 const git = (cwd: string, args: string[]): string => {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, timeout: 300_000, maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.error?.message ?? r.stderr.trim()}`);
   return r.stdout;
 };

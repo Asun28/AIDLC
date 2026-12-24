@@ -148,7 +148,7 @@ describe('T0-EXEC-SYNC-TREE-KILL-2 a timeoutMs the helper cannot honour starts n
   it('acceptance 7: killTree with no timeoutMs runs the direct path', () => {
     const { spawner, starts } = recordingSpawn();
     const r = createRunSync(spawner)('git', ['status'], { killTree: true });
-    assert.deepEqual(starts, [{ command: 'git', args: ['status'], timeout: undefined }]);
+    assert.deepEqual(starts, [{ command: 'git', args: ['status'], timeout: 3_600_000 }]);
     assert.deepEqual([r.exitCode, r.stdout], [0, 'started']);
   });
 

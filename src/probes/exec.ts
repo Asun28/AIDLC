@@ -12,6 +12,7 @@ import { envValue } from '../core/env-name.ts';
 export interface ExecOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
+  /** Absent, `DEFAULT_TIMEOUT_MS`. */
   timeoutMs?: number;
   input?: string;
   /** Use a shell (needed for compound commands); default false. */
@@ -82,6 +83,9 @@ export const TREE_HELPER_BACKSTOP_MS = 15_000;
  * `killTree` call with a longer, or not a whole positive, `timeoutMs` is refused before any spawn.
  */
 const MAX_TIMER_MS = 2_147_483_647;
+
+/** The time limit of a command whose caller names none. */
+export const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
 
 /** The direct runner's spawnSync `maxBuffer`: at most 64 MiB of stdout and stderr together. */
 export const SYNC_MAX_BUFFER = 64 * 1024 * 1024;
@@ -198,7 +202,7 @@ export const createRunSync = (spawner: SpawnSyncFn): SyncRunner => (command, arg
     cwd: options.cwd,
     env: options.env ?? process.env,
     encoding: options.encoding ?? 'utf8',
-    timeout: options.timeoutMs,
+    timeout: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     input: options.input,
     shell,
     windowsHide: true,
@@ -369,12 +373,13 @@ export const createRun = (treeKill: TreeKill): Runner => (command, args, options
         finish(exitCode, exitSignal);
       }, TIMEOUT_GRACE_MS);
     };
-    if (options.timeoutMs) {
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    if (timeoutMs) {
       timer = setTimeout(() => {
         if (stopping) return;
         timedOut = true;
         stop();
-      }, options.timeoutMs);
+      }, timeoutMs);
     }
     const collect = (into: Buffer[]) => (d: Buffer): void => {
       into.push(d);
