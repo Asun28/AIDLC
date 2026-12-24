@@ -65,3 +65,25 @@ On the base the 16 new tests fail: the 12 refusals on the new file, the 4 admitt
 ## Order
 - Drafted on eb8fd137, which holds T0-ORCH-READY-CAUSE and T0-HOOK-UNREADABLE-EVENT. In `src/cli/main.ts` the first changed the `claim` line, which this card changes again, and the last line of `hold`, next to a line of this card. The second changed `aidlc hook`, at other lines.
 - T0-REVIEWER-ENV-NAMES changes the start of the command of `orch agree` in `src/cli/main.ts` and adds a test to tests/surface/orch-cli.test.ts. These hunks are at other lines and only move. The two cards run one after the other, in any order.
+
+## Attempt evidence
+Source and tests at 922b08ef, Windows 11. RED: 09e86026.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/surface/orch-cli.test.ts, `with no session, <command> refuses <name> and writes nothing` | 12 rows failed at 09e86026 on the new `session-default`; 12 pass |
+| 2 | Same file, `with no session, an admitted <command> acts as the default session of the moment it is admitted` | 4 failed at 09e86026; 4 pass |
+| 3 | The DoD command; the diff only adds lines to tests/surface/orch-cli.test.ts | the other tests pass, no line of them changed |
+| 4 | Each mutant below alone, on a copy, against tests/surface/orch-cli.test.ts | 17 of 17 fail a test; the control passes |
+| 5 | `node --test tests/scenarios/fault-points.test.ts` | exit 0, 51 pass, 0 fail |
+| 6 | `changelog.d/T0-ORCH-REFUSED-NO-SESSION.md` | one line that states the deliverable, for the reviewer |
+
+Mutants, with the number of tests each fails:
+- `claim` (2), `release --force` (5), `hold` (2) or `unhold` (2) asks for the session before the section.
+- `bind` (2), or `release` without `--force` (1), makes a session.
+- The read of the existing session makes one: `create` left out of the call (16), or ignored by `resolveSessionId` (16).
+- The section (3), or `hold` (1), makes its records before the check.
+- `claim`, `release --force`, `hold` or `unhold` records the session that is only compared (1 each).
+- The existing session is not found in `session-default` (1) or in `AIDLC_SESSION` (2). A blank `session-default` counts as a session (4).
+
+equivalent: `held ||` left out of `by.session` in `orchLane`. The second read of the same sources returns the session that exists, so no output differs.
