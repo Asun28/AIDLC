@@ -12,6 +12,7 @@ test('T0-REVIEWER-ENV-NAMES acceptance 1: a variable whose name says it holds a 
     'MY_OPENAI_API_KEY', 'OPENAIX_API_KEY', 'MY_MAX_OUTPUT_TOKENS', 'MAX_OUTPUT_TOKENS_KEY', 'MY_GIT_CONFIG_KEY_0', 'GIT_CONFIG_KEY_0_OLD', 'PROXY_TOKEN'];
   for (const names of [secret, secret.map((n) => n.toUpperCase()), secret.map((n) => n.toLowerCase())]) assert.deepEqual(kept(all(names)), []);
   assert.deepEqual(kept({ REDIS_URL: 'redis://:made-up@host/0', MIRROR: 'https://me@mail.example:made-up@host/', MIRRORS: 'https://a/ https://u:made-up@host/', HOME: '/h' }), ['HOME']);
+  for (const value of ['{"url":"https://u:made-up@host/"}', 'https://u:made"up@host/', "https://u:made'up@host/", 'https://u"v:made-up@host/']) assert.deepEqual(kept({ SETTINGS: value }), [], value);
   const git = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b', GIT_CONFIG_VALUE_0: 'c', GIT_CONFIG_KEY_1: 'remote.origin.url', GIT_CONFIG_VALUE_1: 'https://u:made-up@host/', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_VALUE_9_OLD: 'd', MY_GIT_CONFIG_COUNT: '1' };
   assert.deepEqual(kept(git), ['GIT_CONFIG_NOSYSTEM', 'GIT_CONFIG_VALUE_9_OLD', 'MY_GIT_CONFIG_COUNT'], 'git reads the numbered settings as a whole');
   assert.deepEqual(kept(Object.fromEntries(Object.entries(git).map(([k, v]) => [k.toLowerCase(), v])), 'win32'), ['git_config_nosystem', 'git_config_value_9_old', 'my_git_config_count']);
@@ -26,6 +27,9 @@ test('T0-REVIEWER-ENV-NAMES acceptance 2: every other variable, the login of a r
   const urls = { HTTPS_PROXY: 'http://u:made-up@proxy:8080', npm_config_proxy: 'http://u:made-up@proxy:8080', OPENAI_BASE_URL: 'https://u:made-up@host/v1', HOME_PAGE: 'https://host:8080/a@b' };
   ['https://host/a:b@c', 'https://host?a:b@c', 'https://host#a:b@c', 'https://host a:b@c', 'https://host:80?a@b', 'https://host:80#a@b', 'https://host:80 a@b', 'https://u:@host/', 'https://u@host/'].forEach((url, n) => Object.assign(urls, { [`PAGE_${n}`]: url }));
   assert.deepEqual(kept(urls), Object.keys(urls).sort());
+  const fields = ['{"url":"https://host:8080","email":"me@mail.example"}', '{"https://host:80":"me@mail.example"}', '[{"url":"https://host:80"},"c@d"]', '[["https://host:80"],"c@d"]', "['https://host:80','c@d']",
+    '["https://host","a:b@c"]', '{"https://host":"b@c"}', '[{"url":"https://host"},"a:b@c"]', '[["https://host"],"a:b@c"]', "['https://host','a:b@c']"];
+  for (const value of fields) assert.deepEqual(kept({ SETTINGS: value }), ['SETTINGS'], value);
 });
 
 test('T0-REVIEWER-ENV-NAMES acceptance 3: the AWS, Google and Azure variables stay only when Claude Code uses Bedrock, Vertex or Foundry [R3]', () => {

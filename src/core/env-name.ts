@@ -31,9 +31,9 @@ export function envValue(env: NodeJS.ProcessEnv, name: string, platform: NodeJS.
   return undefined;
 }
 
-/** A variable name that says the value is a secret, and a value that holds a URL with a password. */
+/** A variable name that says the value is a secret, and a value that holds a URL with a password. A quote before `,`, `:`, `}` or `]` ends a field of JSON, and with it the URL. */
 const SECRET_NAME = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|DATABASE_URL|CONNECTION_?STRING|(?:^|_)(?:KEY|PAT|PASS|JWT|DSN)(?:_|$)|_(?:PWD|AUTH)$/i;
-const URL_PASSWORD = /:\/\/[^/?#\s:]*:[^/?#\s]+@/;
+const URL_PASSWORD = /:\/\/(?:(?!["'][,:}\]])[^/?#\s:])*:(?:(?!["'][,:}\]])[^/?#\s])+@/;
 /** The names a reviewer keeps whatever they say: the logins of its model provider, the token limits of Claude Code, the keys of git settings and a proxy. */
 const REVIEWER_KEEPS = /^(?:OPENAI|AZURE_OPENAI|CODEX|ANTHROPIC|CLAUDE|DEEPSEEK|GEMINI)_|^MAX_\w+_TOKENS$|^GIT_CONFIG_KEY_\d+$|PROXY$/i;
 
