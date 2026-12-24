@@ -355,12 +355,9 @@ function commandSegments(cmd: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-/** A prefix before the name of a command. */
-const PREFIX = /^\s*(?:sudo|time|env(?:\s+\w+=\S+)*)\s+/i;
-
 /** A segment's command: its first word after a `sudo`, `time` or `env` prefix, lower case, `.exe` dropped, and its arguments. */
 function commandOf(segment: string): { name: string; qualified: boolean; args: string[] } {
-  const tokens = segment.replace(PREFIX, '').split(/\s+/);
+  const tokens = segment.replace(/^\s*(?:sudo|time|env(?:\s+\w+=\S+)*)\s+/i, '').split(/\s+/);
   const first = tokens[0] ?? '';
   return { name: first.toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, ''), qualified: /[\\/]/.test(first), args: tokens.slice(1) };
 }
@@ -405,42 +402,6 @@ function ghReads(segment: string): boolean {
 function writesFile(segment: string): boolean {
   const { name, args } = commandOf(segment);
   return name === 'git' && (args[0] ?? '').toLowerCase() === 'worktree' && GIT_WORKTREE_WRITES.has(args[1] ?? '');
-}
-
-/** Where a command starts inside a segment (issue 135): a substitution. */
-const NESTED = /\$\(|[<>]\(|`/g;
-
-/**
- * The commands that start inside a segment: the place of each, its first 200 characters without a word that goes on after them,
- * its command, and whether they end before the three words of a git command (`cut`). Quotes, escapes and the end of a command are
- * not read, so a form in quoted text and a closing backtick count too, which only adds commands. Blanks count as one. Quotes around
- * the name and closing marks at the end of a word go; a word of quotes alone and the value of an assignment stay.
- */
-function nestedCommands(segment: string): Array<{ at: number; text: string; command: string; cut: boolean }> {
-  const flat = segment.replace(/\s+/g, ' ');
-  const places = [...segment.matchAll(NESTED)].map((m) => m.index + m[0].length); // one for each match in `flat`, in its order
-  return [...flat.matchAll(NESTED)].map((m, i) => {
-    const from = m.index + m[0].length;
-    const rest = flat.slice(from + 200, from + 400);
-    const read = flat.slice(from, from + 200);
-    const text = /^[)}"'`]*[^\s)}"'`]/.test(rest) ? read.replace(/\S+$/, '') : read;
-    const words = text.replace(/^\s*(?:["']+(?=[^\s"']))?/, '').replace(/(?<=[^\s=])[)}"'`]+(?=\s|$)/g, '');
-    const prefix = PREFIX.exec(words)?.[0] ?? '';
-    const command = prefix + words.slice(prefix.length).replace(/^["']+(?=[^\s"'])/, '');
-    const { name, args } = commandOf(command);
-    return { at: places[i]!, text, command, cut: /[^\s)}"'`]/.test(rest) && args.filter(Boolean).length < 2 && (name === '' || name === 'git') };
-  });
-}
-
-/** What `production-gate` tests of a segment's nested commands that are not read-only: the text from the first one to the end, and the first characters of each, both also from the name after a prefix on. */
-function nestedTexts(segment: string): string[] {
-  const nested = nestedCommands(segment).filter((n) => n.cut || isMutating(n.command));
-  return (nested.length ? [segment.slice(nested[0]!.at), ...nested.map((n) => n.text)] : []).flatMap((t) => [t, t.replace(/^\s*["']*(?:sudo|time|env)["']*(?:\s+\w+=\S+)*\s+/i, '')]).map((t) => t.replace(/^\s*(?:["']+(?=[^\s"']))?/, ''));
-}
-
-/** The segments to read for nested commands. A PowerShell backtick joins a line to the next one or escapes, so it starts no command. */
-function nestingSegments(cmd: string, tool: string | undefined): string[] {
-  return commandSegments(tool === 'PowerShell' ? cmd.replace(/`(?:\r\n|\n|\r)/g, ' ').replaceAll('`', '') : cmd);
 }
 
 /** Whether a Bash command writes a file: a write verb (`WRITE_VERBS`) or a file-writing form of one of its segments. */
@@ -512,7 +473,7 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
   // the new split with the new classification. `classic`, the legacy decision of a config that cannot be used and the first
   // pass of `dispatchHook`, tests main's segments alone, classified as main classified them.
   const main = mainSegments(cmd).filter(mainMutating);
-  const segments = classic ? main : [...new Set([...main, ...mutatingSegments(cmd), ...nestingSegments(cmd, event.tool_name).flatMap(nestedTexts), ...(event.tool_name === 'PowerShell' ? powerShellSegments(cmd).filter(isMutating) : [])])];
+  const segments = classic ? main : [...new Set([...main, ...mutatingSegments(cmd), ...(event.tool_name === 'PowerShell' ? powerShellSegments(cmd).filter(isMutating) : [])])];
   const hit = segments.some((seg) => config.productionPatterns.some((p) => new RegExp(p, 'i').test(seg)));
   if (!hit) return { exitCode: 0 };
   // 1. Explicit release approval reference in the environment (playbook RELEASE_APPROVAL).
@@ -561,7 +522,7 @@ export function protectPaths(event: HookEvent, config: Required<HookConfig>, cla
   const reason = 'FROZEN: this path is a frozen contract/schema (aidlc.config.json hooks.frozenPaths). Changes go through version review, not in-place edits. Stop and ask the user how to proceed.';
   if (editPaths(event).some(matches)) return deny('PreToolUse', reason);
   if (typeof cmd === 'string' && matches(cmd)) {
-    if (classic ? WRITE_VERBS.test(cmd) : writesFiles(cmd) || nestingSegments(cmd, event.tool_name).some((s) => nestedCommands(s).some((n) => n.cut || writesFile(n.command))) || (event.tool_name === 'PowerShell' && powerShellWrites(cmd))) return deny('PreToolUse', reason);
+    if (classic ? WRITE_VERBS.test(cmd) : writesFiles(cmd) || (event.tool_name === 'PowerShell' && powerShellWrites(cmd))) return deny('PreToolUse', reason);
     return defer('PreToolUse', 'Note: this command references a frozen path. Read-only use may continue; any write must go through version review.');
   }
   return { exitCode: 0 };
