@@ -31,9 +31,9 @@ export function envValue(env: NodeJS.ProcessEnv, name: string, platform: NodeJS.
   return undefined;
 }
 
-/** A variable name that says the value is a secret, and a text that holds a URL with a password. White space ends a URL, and no other sign does: a password can hold a quote, a comma or a bracket. */
+/** A variable name that says the value is a secret, and a text that holds a URL with a password. White space ends a URL, and no other sign does: a password can hold a quote, a comma or a bracket. The five web schemes need no `//`, as in the URL parser of Node. */
 const SECRET_NAME = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|DATABASE_URL|CONNECTION_?STRING|(?:^|_)(?:KEY|PAT|PASS|JWT|DSN)(?:_|$)|_(?:PWD|AUTH)$/i;
-const URL_PASSWORD = /:\/\/[^/?#\s:]*:[^/?#\s]+@/;
+const URL_PASSWORD = /(?::\/\/|(?:https?|wss?|ftp):(?:[\\/]*\/)?)[^/?#\s:]*:[^/?#\s]+@/i;
 /** The names a reviewer keeps whatever they say: the logins of its model provider, the token limits of Claude Code, the keys of git settings and a proxy. */
 const REVIEWER_KEEPS = /^(?:OPENAI|AZURE_OPENAI|CODEX|ANTHROPIC|CLAUDE|DEEPSEEK|GEMINI)_|^MAX_\w+_TOKENS$|^GIT_CONFIG_KEY_\d+$|PROXY$/i;
 
