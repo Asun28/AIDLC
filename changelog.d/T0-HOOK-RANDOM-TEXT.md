@@ -1,0 +1,1 @@
+- T0-HOOK-RANDOM-TEXT (issue 1562): a seeded test gives 5,000 random texts and six long runs to the four hook guards that read shell commands, in a child process with a time limit. It also checks that harmless commands before a refused one do not change the refusal.
