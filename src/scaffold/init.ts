@@ -3,10 +3,12 @@
  * compatible card registry). Existing files are never overwritten unless `--force`; the
  * CLAUDE.md section, .gitignore entries and the hooks of .claude/settings.json or .claude/settings.local.json are merged.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { isUtf8 } from 'node:buffer';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, DEFAULT_CARDS_DIR, parseProjectConfig } from '../config.ts';
+import { quotedText } from '../core/quoted-text.ts';
 
 export interface InitOptions {
   target: string;
@@ -181,6 +183,7 @@ export function initProject(options: InitOptions): InitReport {
   // `loadEvals` reads each top-level `.json` of `evals/` as a case, so a sample case can change the verdict of a suite there.
   const evalsDir = path.join(target, 'evals');
   const evalSuite = statSync(evalsDir, { throwIfNoEntry: false })?.isDirectory() === true && readdirSync(evalsDir).some((name) => name.endsWith('.json'));
+  checkMergeInputs(target, options.hooks !== false);
   const write = (rel: string, content: string | Buffer, mode: 'create' | 'force' = 'create') => {
     const dest = path.join(target, rel);
     if (existsSync(dest) && !(options.force || mode === 'force')) {
@@ -220,7 +223,7 @@ export function initProject(options: InitOptions): InitReport {
     const current = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
     const missing = need.filter((n) => !current.split(/\r?\n/).some((l) => l.trim() === n || l.trim() === n.replace(/\/$/, '')));
     if (missing.length) {
-      if (!options.dryRun) writeFileSync(gi, (current ? current.trimEnd() + '\n' : '') + '# aidlc runtime state (never committed)\n' + missing.join('\n') + '\n');
+      if (!options.dryRun) writeFileSync(gi, (current ? current.replace(/[\r\n]+$/, '') + '\n' : '') + '# aidlc runtime state (never committed)\n' + missing.join('\n') + '\n');
       report.merged.push('.gitignore');
     }
   };
@@ -260,7 +263,7 @@ export function initProject(options: InitOptions): InitReport {
     const current = readFileSync(claudeMd, 'utf8');
     if (current.includes(MARKER)) report.skipped.push('CLAUDE.md (section present)');
     else {
-      if (!options.dryRun) writeFileSync(claudeMd, current.trimEnd() + '\n\n' + section.trim() + '\n');
+      if (!options.dryRun) writeFileSync(claudeMd, current.replace(/[\r\n]+$/, '') + '\n\n' + section.trim() + '\n');
       report.merged.push('CLAUDE.md');
     }
   } else {
@@ -468,6 +471,54 @@ function readSettingsObject(file: string, rel: string): (Settings & Record<strin
   const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error(`${rel} is not a JSON object`);
   return parsed as Settings & Record<string, unknown>;
+}
+
+/** Checks each file init merges into, before the first write. */
+function checkMergeInputs(target: string, hooks: boolean): void {
+  const refuse = (rel: string, reason: string, step = 'correct it', Kind: ErrorConstructor = TypeError): never => {
+    throw new Kind(`${rel} ${reason}. init wrote nothing: ${step}, then run aidlc init again`);
+  };
+  const text = (rel: string): string | undefined => {
+    const file = path.join(target, rel);
+    // Not the target of a link: a link to a missing file fails in the read.
+    if (!lstatSync(file, { throwIfNoEntry: false })) return undefined;
+    const bytes = readFileSync(file);
+    const decoded = bytes.toString('utf8');
+    // Written back, bytes that are not UTF-8 become U+FFFD. UTF-16 without a byte order mark can be valid UTF-8. A CLAUDE.md that holds the section is not written.
+    const reason = bytes.includes(0) ? 'holds a NUL byte, as UTF-16 text does' : isUtf8(bytes) ? undefined : 'is not UTF-8 text';
+    if (reason && !(rel === 'CLAUDE.md' && decoded.includes(MARKER))) refuse(rel, reason, 'save it as UTF-8 text with no NUL byte', Error);
+    return decoded;
+  };
+  const settings = (rel: string): void => {
+    const json = text(rel);
+    if (json === undefined) return;
+    let parsed: unknown;
+    // Only the position: the message of Node can quote the file, which can hold a secret.
+    try { parsed = JSON.parse(json); } catch (err) { refuse(rel, `is not JSON${/ at position \d+ \(line \d+ column \d+\)$/.exec((err as Error).message)?.[0] ?? ''}`, 'save it as JSON with no comment and no byte order mark', SyntaxError); }
+    if (!isObject(parsed)) return refuse(rel, 'is not a JSON object');
+    // What the merge reads: the deny list of the shared file and, unless --no-hooks is given, each hook of each event.
+    const permissions = rel === LOCAL_SETTINGS ? {} : (parsed['permissions'] ?? {});
+    if (!isObject(permissions)) return refuse(rel, 'has a permissions value that is not an object');
+    if (!Array.isArray(permissions['deny'] ?? [])) refuse(rel, 'has a permissions.deny that is not a list');
+    const events = hooks ? (parsed['hooks'] ?? {}) : {};
+    if (!isObject(events)) return refuse(rel, 'has a hooks value that is not an object');
+    const isEntry = (e: unknown) => isObject(e) && Array.isArray(e['hooks']) && e['hooks'].every((h) => isObject(h) && ['string', 'undefined'].includes(typeof h['command']));
+    for (const [event, list] of Object.entries(events)) if (!Array.isArray(list) || !list.every(isEntry)) refuse(rel, `needs at hooks[${quotedText(event)}] a list of entries, each with a hooks list of objects whose command is text`);
+  };
+  for (const rel of ['CLAUDE.md', '.gitignore']) text(rel);
+  settings('.claude/settings.json');
+  if (hooks) settings(LOCAL_SETTINGS);
+  // Two names of one file: a merge would break the form of the other or lose what it added. With --no-hooks the local file is compared and not read.
+  const names = new Map<string, string>();
+  for (const rel of ['CLAUDE.md', '.gitignore', '.claude/settings.json', LOCAL_SETTINGS]) {
+    const file = path.join(target, rel);
+    if (!existsSync(file)) continue;
+    const { dev, ino } = statSync(file, { bigint: true });
+    const other = names.get(`${dev}:${ino}`);
+    // An `ino` of 0 proves nothing.
+    if (other && ino !== 0n) refuse(rel, `is one file with ${other} through a link`, 'give each its own file');
+    names.set(`${dev}:${ino}`, rel);
+  }
 }
 
 /**

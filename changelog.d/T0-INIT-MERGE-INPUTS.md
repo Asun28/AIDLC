@@ -1,0 +1,1 @@
+- T0-INIT-MERGE-INPUTS (issue 1577): `aidlc init` checks each file it merges into before its first write, and refuses one that is not UTF-8 or cannot be merged, with its name and the next step.

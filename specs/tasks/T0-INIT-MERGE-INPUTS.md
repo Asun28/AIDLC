@@ -1,7 +1,7 @@
 ---
 id: T0-INIT-MERGE-INPUTS
 title: "`aidlc init` checks each file that it merges into before its first write, and refuses one that it would damage or cannot merge (issue 1577)"
-status: todo
+status: merged
 branch: T0-INIT-MERGE-INPUTS
 worktree: D:\wt\AIDLC\T0-INIT-MERGE-INPUTS
 allow_paths:
