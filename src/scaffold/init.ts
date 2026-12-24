@@ -8,6 +8,7 @@ import { isUtf8 } from 'node:buffer';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, DEFAULT_CARDS_DIR, parseProjectConfig } from '../config.ts';
+import { quotedText } from '../core/quoted-text.ts';
 
 export interface InitOptions {
   target: string;
@@ -487,7 +488,8 @@ function readMergeInputs(target: string, hooks: boolean): MergeInputs {
     const json = text(rel);
     if (json === undefined) return undefined;
     let parsed: unknown;
-    try { parsed = JSON.parse(json); } catch (err) { refuse(rel, `is not JSON (${(err as Error).message})`, 'save it as JSON with no comment and no byte order mark', SyntaxError); }
+    // Only the position: the message of Node can quote the file, which can hold a secret.
+    try { parsed = JSON.parse(json); } catch (err) { refuse(rel, `is not JSON${/ at position \d+ \(line \d+ column \d+\)$/.exec((err as Error).message)?.[0] ?? ''}`, 'save it as JSON with no comment and no byte order mark', SyntaxError); }
     if (!isObject(parsed)) return refuse(rel, 'is not a JSON object');
     // What the merge reads: the deny list of the shared file and, unless --no-hooks is given, each hook of each event.
     const permissions = rel === LOCAL_SETTINGS ? {} : (parsed['permissions'] ?? {});
@@ -496,7 +498,7 @@ function readMergeInputs(target: string, hooks: boolean): MergeInputs {
     const events = hooks ? (parsed['hooks'] ?? {}) : {};
     if (!isObject(events)) return refuse(rel, 'has a hooks value that is not an object');
     const isEntry = (e: unknown) => isObject(e) && Array.isArray(e['hooks']) && e['hooks'].every((h) => isObject(h) && ['string', 'undefined'].includes(typeof h['command']));
-    for (const [event, list] of Object.entries(events)) if (!Array.isArray(list) || !list.every(isEntry)) refuse(rel, `needs at hooks.${event} a list of entries, each with a hooks list of objects whose command is text`);
+    for (const [event, list] of Object.entries(events)) if (!Array.isArray(list) || !list.every(isEntry)) refuse(rel, `needs at hooks[${quotedText(event)}] a list of entries, each with a hooks list of objects whose command is text`);
     return parsed as SettingsFile;
   };
   return { claudeMd: text('CLAUDE.md'), gitignore: text('.gitignore'), shared: settings('.claude/settings.json'), local: hooks ? settings(LOCAL_SETTINGS) : undefined };
