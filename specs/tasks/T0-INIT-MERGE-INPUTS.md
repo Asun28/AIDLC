@@ -33,7 +33,7 @@ acceptance:
   - "5. Attempt evidence: the CLI refuses a file of R1, R2, R3 and R4, each without an option, with `--force` and with `--dry-run`: exit 1, the message, the same bytes and no new file. [R7]"
   - "6. reviewer-verified against the diff: the texts of R9 and R10. [R9] [R10]"
 depends_on: []
-budget: 130
+budget: 150
 tdd: true
 sweep: "`git grep -n 'readFileSync' -- src/scaffold/init.ts` on a07eb669: of the files that exist in the target, `init` writes back only the four of R1. It reads `package.json` and `aidlc.config.json` and writes neither from what it read."
 forbid:
@@ -59,7 +59,8 @@ Issue: 1577
 `aidlc init` refuses a file that it would damage or cannot merge, before it writes anything.
 
 ## Decisions
-- `init` reads and parses the four files once, before its first write, and merges what it read.
+- `init` reads and parses the four files before its first write, so a refusal writes nothing. It reads a file again right before it merges into it. Two of the names can be one file through a link, and the second merge then keeps what the first one wrote (amended 2026-12-24).
+- A `.gitignore` that links to a missing file is refused before the first write (amended 2026-12-24).
 - UTF-16 text in ASCII letters is valid UTF-8 with NUL bytes. So a NUL byte is a reason of its own.
 - `--dry-run` refuses the same files, since it reports what `init` would do.
 - A comment line in `src/` names no card: CI refuses a new card id there.
