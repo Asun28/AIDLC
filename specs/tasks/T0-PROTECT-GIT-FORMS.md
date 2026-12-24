@@ -56,3 +56,36 @@ A tool call with one of these forms now exits 2, as `git reset --hard` does. The
 
 ## RED
 On the base, the refused rows of acceptance 1 fail, except the row in which a refused command follows a quoted backtick span. That row and the rows that pass guard what stays.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `protect-git.test.ts`, `T0-PROTECT-GIT-FORMS acceptance 1` | 15 of the 16 refused rows red on e44f48b7, now green; the row of the RED section and the passing rows green before and after |
+| 1 | five rows added with the implementation: `switch -fc`, and the escapes of a span | green; each fails under a mutant below |
+| 2 | the other tests of the DoD, no line changed | green |
+| 3 | the mutants below, each alone on a copy, with a green control of 59 tests | each fails a row of acceptance 1 |
+| 4 | `changelog-fragments.test.ts` and the line of `changelog.d/T0-PROTECT-GIT-FORMS.md` | green |
+| 5 | the guards table and the `protect-git` paragraph of `docs/OPERATIONS.md` | state R1, R2 and R3 |
+
+Exact limit of the Decision on a file name after `<` or `>`: it counts as an argument when it follows the subcommand. With the redirection before the subcommand, as in `git > '--force' switch main`, the command passes, as before. The guide says so.
+
+| Mutant | Failing row |
+|---|---|
+| `push --mirror` left out | `git push --mirror origin` |
+| `--force` of `checkout` left out; of `switch` | `git checkout main --force`; `git switch main --force` |
+| `--discard-changes` left out | `git switch --discard-changes main` |
+| the cluster of `checkout` left out; of `switch` | `git checkout -f main`; `git switch -qf main` |
+| `b`, `B`, `c`, `C` left out (each) | `-bfix`, `-Bfix main`, `-cfix`, `-Cfix main` |
+| only the letter cut, not the rest (`checkout`; `switch`) | `-bfix`; `-cfix` |
+| a cluster that holds the letter not read at all (`checkout`; `switch`) | `git checkout -fb topic`; `git switch -fc topic` |
+| `switch` with the path rule of `checkout` | `git switch -- main` |
+| the commands of a quoted substitution dropped | `echo "$(git reset --hard)"` |
+| the commands of a quoted span dropped; of every span | the quoted span with `git reset --hard` (each) |
+| every escape of a span kept; only the first one read | the quoted span with `\"--force\"` (each) |
+| in quotes, the escape of `"`, a backtick, `\` or `$` kept (each) | the quoted row that holds that escape |
+| outside quotes, no escape read; that of a backtick, `\` or `$` kept (each) | the unquoted span that holds all three |
+| outside quotes, the escape of `"` read too | the unquoted span with `\"--force\"`, which passes |
+| the span ended one character early; the reader left one character early after it | the quoted span with `git reset --hard`; the row that follows a quoted span |
+| the span ended at an escaped backtick | the span inside a span |
+
+`equivalent:` the `!powershell` test before a quoted span. In PowerShell the branch before it takes each backtick.

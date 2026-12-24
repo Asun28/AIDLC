@@ -192,11 +192,17 @@ const FORMS: Array<[string, string, string?]> = [
   ['Bash', 'git switch --discard-changes main', 'git switch --discard-changes main'],
   ['Bash', 'git switch main --force', 'git switch main --force'],
   ['Bash', 'git switch -qf main', 'git switch -qf main'],
+  ['Bash', 'git switch -fc topic', 'git switch -fc topic'],
   ['Bash', 'echo "$(git reset --hard)"', 'git reset --hard'],
   ['Bash', 'echo "a $(echo "$(sudo git push --force)") b"', 'git push --force'],
   ['Bash', `echo "$(bash -c 'git clean -fd')"`, 'git clean -fd'],
   ['Bash', 'echo "`git reset --hard`"', 'git reset --hard'],
   ['Bash', 'echo "`git push \\"--force\\"`"', 'git push --force'],
+  // each escape of a span is read: of a backtick, `$` and `\`, and of `"` only inside double quotes
+  ['Bash', "echo \"`echo \\`git push --force\\``\"", 'git push --force'],
+  ['Bash', "echo \"`git push \\$'--for'\\\\ce`\"", 'git push --force'],
+  ['Bash', "echo `echo \\`git push \\$'--for'\\\\ce\\``", 'git push --force'],
+  ['Bash', 'echo `git push \\"--force\\"`'],
   ['Bash', 'echo "`date`"; git reset --hard', 'git reset --hard'],
   ['PowerShell', 'Write-Output "$(git reset --hard)"', 'git reset --hard'],
   // the file name of a redirection is read as an argument
