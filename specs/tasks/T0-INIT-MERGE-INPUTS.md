@@ -20,16 +20,17 @@ requirements:
   - R3. IF the `permissions` of `.claude/settings.json` is not an object, or its `deny` is not a list, THEN `aidlc init` shall refuse the file. An absent or null `permissions` or `deny` is accepted.
   - R4. IF the top-level `hooks` of a settings file is not an object of lists of entries, each an object with a `hooks` list of objects whose `command` is absent or text, THEN `aidlc init` shall refuse the file, unless R6 applies. An absent or null top-level `hooks` is accepted.
   - R5. IF a `CLAUDE.md` holds the ASCII bytes `## AI-native SDLC (aidlc)`, THEN `aidlc init` shall leave it as it is, with any encoding of the rest.
-  - R6. WHERE `--no-hooks` is given, `aidlc init` shall check no `hooks` and shall not read `.claude/settings.local.json`.
+  - R6. WHERE `--no-hooks` is given, `aidlc init` shall check no `hooks` and shall not read `.claude/settings.local.json`. R11 still compares that file and does not read it.
   - R7. WHEN `aidlc init` refuses a file, also with `--force` or `--dry-run`, it shall exit 1 before its first write and name the file, the reason and the next step.
   - R8. WHEN `aidlc init` adds to a `CLAUDE.md` or `.gitignore`, it shall keep the existing text, a byte order mark included, up to the line ends that close it.
-  - R9. `docs/OPERATIONS.md`, Setup, shall state (a) the four files and that the check comes before the first write, (b) each reason of R1 to R4 with the accepted absent or null values, (c) R5, R6 and R7, and (d) that a write that fails later can leave a part of the files.
+  - R9. `docs/OPERATIONS.md`, Setup, shall state (a) the four files and that the check comes before the first write, (b) each reason of R1 to R4 and R11, with the accepted absent or null values, (c) R5, R6 and R7, and (d) that a write that fails later can leave a part of the files.
   - R10. `changelog.d/T0-INIT-MERGE-INPUTS.md` shall hold one line that states the deliverable.
+  - R11. IF two of the four files of R1 are one file through a link, THEN `aidlc init` shall refuse them, also with `--no-hooks`.
 acceptance:
-  - "1. tests/infra/init.test.ts :: `T0-INIT-MERGE-INPUTS acceptance 1`, 17 rows, each without an option, with `force` and with `dryRun`. `CLAUDE.md`: UTF-16, UTF-16 that is valid UTF-8, Windows-1252. `.gitignore`: Windows-1252. Shared settings: Windows-1252, a comment, a list, a permissions list, a deny text, a hooks list, a null entry, an entry without `hooks`, a null hook, a command list, a command object. Local settings: a byte order mark, an event that is no list. Each checks the message, the names in the directory and the bytes of the file. [R1] [R2] [R3] [R4] [R7] [dod arm 2]"
+  - "1. tests/infra/init.test.ts :: `T0-INIT-MERGE-INPUTS acceptance 1`, 17 rows, each without an option, with `force` and with `dryRun`. `CLAUDE.md`: UTF-16, UTF-16 that is valid UTF-8, Windows-1252. `.gitignore`: Windows-1252. Shared settings: Windows-1252, a comment, a list, a permissions list, a deny text, a hooks list, a null entry, an entry without `hooks`, a null hook, a command list, a command object. Local settings: a byte order mark, an event that is no list. Each checks the message, the names in the directory and the bytes of the file. One more test does so for each of the six pairs of the four files as one hard link, also with `--no-hooks`. [R1] [R2] [R3] [R4] [R7] [R11] [dod arm 2]"
   - "2. Same file :: `T0-INIT-MERGE-INPUTS acceptance 2`: a Windows-1252 `CLAUDE.md` with the section; a `CLAUDE.md` of a byte order mark alone; a `.gitignore` that ends with an escaped space; a local file with a permissions list and a hook without a command; `--no-hooks` with an entry without `hooks` and a local file that is no JSON. [R3] [R4] [R5] [R6] [R8] [dod arm 2]"
   - "3. tests/surface/init-no-package.test.ts :: `T1-INIT-HOOK-LOCAL acceptance 6`, with one changed line (`## Contract change`). The other tests of the DoD pass with no line changed. [R2] [R7] [dod arm 2]"
-  - "4. Attempt evidence: each mutant alone fails a test of 1 to 3: no NUL check; no UTF-8 check; a check of the `CLAUDE.md` of R5; a byte order mark that is dropped; `trimEnd` for either text; the bare parse error; another error type for a parse error and for a form error; each form check of R2 to R4 left out; a hook that must have a command; the permissions of the local file checked; the hooks checked, or the local file read, with `--no-hooks`; the check after the first write. [R1] [R2] [R3] [R4] [R5] [R6] [R7] [R8]"
+  - "4. Attempt evidence: each mutant alone fails a test of 1 to 3: no NUL check; no UTF-8 check; a check of the `CLAUDE.md` of R5; a byte order mark that is dropped; `trimEnd` for either text; the bare parse error; another error type for a parse error and for a form error; each form check of R2 to R4 left out; a hook that must have a command; the permissions of the local file checked; the hooks checked, or the local file read, with `--no-hooks`; the check after the first write; no check for one file; the local file not compared, with or without `--no-hooks`. [R1] [R2] [R3] [R4] [R5] [R6] [R7] [R8] [R11]"
   - "5. Attempt evidence: the CLI refuses a file of R1, R2, R3 and R4, each without an option, with `--force` and with `--dry-run`: exit 1, the message, the same bytes and no new file. [R7]"
   - "6. reviewer-verified against the diff: the texts of R9 and R10. [R9] [R10]"
 depends_on: []
@@ -44,6 +45,7 @@ non_goals:
   - "a file that cannot be read: the error of Node ends `init`, now before the first write"
   - "a settings file that parses and that Node cannot write as JSON, such as 20,000 nested lists: the error of Node ends `init` after its first write"
   - "a rollback of a write that fails, and a file that changes between the check and the write"
+  - "a link from one of the four files to any other file, such as `CLAUDE.md` to `AGENTS.md`: `init` merges into it as before"
 diagnosis:
   root_cause: "`init` decodes the texts that it writes back with replacement characters, and reads the settings after it has written the skills and agents."
   repro: "In a new repository with a `CLAUDE.md` in Windows-1252, `init` exits 0 and `f6 df` becomes `efbfbd efbfbd`. With a comment in `.claude/settings.json` it exits 1 after 21 new files."
@@ -59,7 +61,8 @@ Issue: 1577
 `aidlc init` refuses a file that it would damage or cannot merge, before it writes anything.
 
 ## Decisions
-- `init` reads and parses the four files before its first write, so a refusal writes nothing. It reads a file again right before it merges into it. Two of the names can be one file through a link, and the second merge then keeps what the first one wrote (amended 2026-12-24).
+- `init` reads and parses the four files before its first write, so a refusal writes nothing. It reads a file again when it merges into it.
+- Two of the four names that are one file through a link are refused, with one rule for all six pairs (amended 2026-12-24, in place of the second read that kept both additions). On the base five of the six pairs lose an addition or leave settings that do not parse. The sixth, `CLAUDE.md` with `.gitignore`, works there and is refused too, because no project needs it and an exception costs more code.
 - A `.gitignore` that links to a missing file is refused before the first write (amended 2026-12-24).
 - UTF-16 text in ASCII letters is valid UTF-8 with NUL bytes. So a NUL byte is a reason of its own.
 - `--dry-run` refuses the same files, since it reports what `init` would do.

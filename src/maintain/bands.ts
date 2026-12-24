@@ -21,7 +21,8 @@ export const BandsConfig = z.object({
   /** Minimum baseline samples before any band is evaluated. */
   min_samples: z.number().int().positive().default(8),
   direction: z.enum(['both', 'above', 'below']).default('both'),
-  tiers: z.object({ '1sigma': BandTier.optional(), '2sigma': BandTier.optional(), '3sigma': BandTier.optional() }),
+  /** A YAML tag such as `!!omap`, `!!set` or `!!timestamp` gives a Map, a Set or a Date, in which an object schema sees no key. */
+  tiers: z.custom<object>((v) => Object.prototype.toString.call(v) === '[object Object]', 'tiers: expected a plain mapping with the keys 1sigma, 2sigma or 3sigma').pipe(z.strictObject({ '1sigma': BandTier.optional(), '2sigma': BandTier.optional(), '3sigma': BandTier.optional() }, { error: (i) => (i.code === 'unrecognized_keys' ? `tiers: ${i.keys.join(', ')} is not a tier of a bands file; use 1sigma, 2sigma or 3sigma` : undefined) })),
   owner: z.string().optional(),
   dedupe_window_ms: z.number().int().positive().default(6 * 60 * 60 * 1000),
 });

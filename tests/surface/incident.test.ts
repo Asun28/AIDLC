@@ -12,6 +12,7 @@ import * as lib from '../../src/index.ts';
 import { IncidentLedgerFile, type IncidentRecord } from '../../src/core/types.ts';
 import { StoreError, setRenameRetryForTests } from '../../src/state/store.ts';
 import { Journal } from '../../src/state/journal.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import { cleanup, tmpDir } from '../infra/helpers.ts';
 import { makeFixture } from '../scenarios/_harness.ts';
 
@@ -573,6 +574,82 @@ const hostJournalText = (fx: Fx): string | null => {
   return existsSync(file) ? bytesOf(file) : null;
 };
 const filedOf = (stdout: string): string[] => (JSON.parse(stdout) as { filed: string[] }).filed;
+
+/** One in-process `aidlc monitor check` over the text of a data file: its status and output, and whether each path below the fixture directory keeps its bytes. */
+async function check(fx: Fx, data: string, flags: string[] = ['--no-json', '--file-intent'], bands = BANDS) {
+  writeFileSync(path.join(fx.tmp, 'bands.yaml'), bands, 'utf8');
+  writeFileSync(path.join(fx.tmp, 'data.json'), data, 'utf8');
+  const tree = () => JSON.stringify(readdirSync(fx.tmp, { recursive: true, encoding: 'utf8' }).sort().map((n) => [n, statSync(path.join(fx.tmp, n)).isFile() && bytesOf(path.join(fx.tmp, n))]));
+  const before = tree();
+  const { status, stdout, stderr } = await runCliInProcess(['monitor', 'check', '--bands', 'bands.yaml', '--data', 'data.json', ...flags], { cwd: fx.tmp, env: childEnv(fx.paths.root, fx.tmp) });
+  return { status, stdout, stderr, unchanged: tree() === before };
+}
+const dataOf = (value: unknown, at: unknown = '2026-09-11', baseline: unknown = BASELINE) => JSON.stringify({ baseline, recent: [{ at, value, host: 'a' }], source: 'b' });
+
+test('T0-MONITOR-DATA-CHECK acceptance 1: monitor check refuses data of another form and an unknown tier name, and writes nothing', async () => {
+  const fx = fixture();
+  // A filed breach first, so that a refusal meets a ledger, an intent and a journal.
+  const filed = await check(fx, dataOf(14));
+  assert.deepEqual([filed.status, filed.unchanged], [0, false], filed.stderr);
+  assert.match(filed.stdout, /^3sigma WE1 above -> propose: one point 4\.69σ from baseline mean 10\.000\nfiled: .*incident-/);
+  const FORM = 'aidlc: data.json is not in the form {"baseline":[<number>,...],"recent":[{"at":"<ISO 8601>","value":<number>},...]}: ';
+  const tagged = (tiers: string) => `metric: error_rate\ntiers: ${tiers}\n`;
+  for (const flags of [['--no-json', '--file-intent'], ['--no-json']]) {
+    for (const [data, issue] of [
+      [JSON.stringify({ baseline: BASELINE, recent: [14] }), 'recent.0: '],
+      ['14', 'the file: '],
+      ['[]', 'the file: '],
+      [JSON.stringify({ baseline: BASELINE }), 'recent: '],
+      [JSON.stringify({ baseline: BASELINE, recent: [{ at: '2026-09-11', rate: 14 }] }), 'recent.0.value: '],
+      [dataOf('14'), 'recent.0.value: '],
+      [dataOf(null), 'recent.0.value: '],
+      [dataOf(14).replace('14,', '1e999,'), 'recent.0.value: '],
+      [dataOf(14, '2026-09-11', BASELINE.map((value) => ({ value }))), 'baseline.0: '],
+      [dataOf(14, 1788998400000), 'recent.0.at: expected an ISO 8601 date, or date and time'],
+      [dataOf(14, '2026-09-11 12:00'), 'recent.0.at: expected an ISO 8601 date, or date and time'],
+    ] as const) {
+      const r = await check(fx, data, flags);
+      assert.deepEqual([r.status, r.stdout, r.unchanged], [1, '', true], data);
+      assert.ok(r.stderr.startsWith(FORM + issue), `${data}: ${r.stderr}`);
+      // The baseline of objects has twelve wrong fields: the message names the first three.
+      if (issue === 'baseline.0: ') assert.match(r.stderr, /; baseline\.2: [^;]*\n$/);
+    }
+    // The YAML tags give the parser's Map, Set and Date, which hold no own property for a key.
+    const plain = 'tiers: expected a plain mapping with the keys 1sigma, 2sigma or 3sigma';
+    for (const [bands, issue] of [
+      [BANDS.replace('3sigma:', '3-sigma:'), 'tiers: 3-sigma is not a tier of a bands file; use 1sigma, 2sigma or 3sigma'],
+      [tagged('!!omap [{ 3-sigma: { action: propose } }]'), plain],
+      [tagged('!!omap [{ 3sigma: { action: propose } }]'), plain],
+      [tagged('!!omap [{ [3sigma]: { action: propose } }]'), plain],
+      [tagged('!!set { 3sigma }'), plain],
+      [tagged('!!timestamp 2026-09-11'), plain],
+    ] as const) {
+      const tier = await check(fx, dataOf(14), flags, bands);
+      assert.deepEqual([tier.status, tier.stdout, tier.unchanged], [1, '', true], bands);
+      assert.match(tier.stderr, /"path": \[[\s|]*"tiers"[\s|]*\]/, bands);
+      assert.ok(tier.stderr.includes(`"message": "${issue}"`), `${bands}: ${tier.stderr}`);
+    }
+  }
+});
+
+test('T0-MONITOR-DATA-CHECK acceptance 2: monitor check says why it evaluated no band, and still reads the ledger', async () => {
+  const fx = fixture();
+  const is = async (data: string, stdout: string, json: unknown, bands?: string) => {
+    assert.deepEqual(await check(fx, data, undefined, bands), { status: 0, stdout, stderr: '', unchanged: true });
+    const r = await check(fx, data, ['--json', '--file-intent'], bands);
+    assert.deepEqual([r.status, JSON.parse(r.stdout), r.unchanged], [0, json, true]);
+  };
+  const few = 'baseline holds 7 of the 8 samples of min_samples', none = 'recent holds no sample';
+  await is(dataOf(14, '2026-09-11', BASELINE.slice(0, 7)), `not evaluated: ${few}\n`, { breaches: [], filed: [], notEvaluated: few });
+  await is(JSON.stringify({ baseline: BASELINE, recent: [] }), `not evaluated: ${none}\n`, { breaches: [], filed: [], notEvaluated: none });
+  for (const at of ['2026-09-11', '2026-09-11T12:00', '2026-09-11T12:00Z', '2026-09-11T12:00+12:00', '2026-09-11T12:00:00.5+12:00']) await is(dataOf(10, at, BASELINE.slice(0, 8)), 'no breach\n', { breaches: [], filed: [] });
+  await is(dataOf(14), 'no breach\n', { breaches: [], filed: [] }, BANDS.replace(/ {2}3sigma:.*\n/, ''));
+  mkdirSync(fx.paths.incidents, { recursive: true });
+  writeFileSync(path.join(fx.paths.incidents, 'incidents.json'), '{');
+  const r = await check(fx, JSON.stringify({ baseline: [], recent: [] }));
+  assert.deepEqual([r.status, r.stdout, r.unchanged], [1, 'not evaluated: baseline holds 0 of the 8 samples of min_samples\n', true]);
+  assert.match(r.stderr, /incidents\.json/);
+});
 
 test('aidlc monitor check refuses rules: threshold before any evaluation or write', () => {
   const MESSAGE = JSON.stringify('rules: the only supported value is western_electric');
