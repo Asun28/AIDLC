@@ -1,7 +1,7 @@
 ---
 id: T0-PLAN-CHECKPOINT-COMMANDS
 title: "The T2 plan checkpoint gives one whole command that approves and one that rejects, each with the goal id, and the command for a ship of unknown outcome is refused when it is pasted unchanged (issue 1528)"
-status: todo
+status: merged
 branch: T0-PLAN-CHECKPOINT-COMMANDS
 worktree: D:\wt\AIDLC\T0-PLAN-CHECKPOINT-COMMANDS
 allow_paths:

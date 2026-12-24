@@ -1,0 +1,1 @@
+- T0-HOOK-UNREADABLE-EVENT: `bin/aidlc-hook.js`, `aidlc hook auto` and `aidlc hook <name>` block the tool call, exit 2, when stdin holds no JSON object, and stderr names the reason. Blank stdin, and such text whose first `hook_event_name` is `Stop` or `UserPromptSubmit`, are still read as an empty event.

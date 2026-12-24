@@ -1,7 +1,7 @@
 ---
 id: T0-TEXT-CLASSIFY-ROW-FIXES
 title: "Nine rows of classify fragments 04 and 05 get the citations, the class and the split that their reviews asked for (issues 982 and 962)"
-status: todo
+status: merged
 branch: T0-TEXT-CLASSIFY-ROW-FIXES
 worktree: D:\wt\AIDLC\T0-TEXT-CLASSIFY-ROW-FIXES
 allow_paths:

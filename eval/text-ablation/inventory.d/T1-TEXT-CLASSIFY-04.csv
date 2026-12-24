@@ -8,12 +8,12 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/card-loop.md,5-6,228,264,reload them only when authority changes,restates,path:docs/plans/PLAN-aidlc-loop.md:281,delete
 .claude/skills/aidlc-loop/card-loop.md,6-6,264,318,PREPARE never reruns the planning funnel or a survey,restates,path:docs/plans/PLAN-aidlc-loop.md:281,delete
 .claude/skills/aidlc-loop/card-loop.md,7-7,318,319,blank line,markup,none,none
-.claude/skills/aidlc-loop/card-loop.md,8-8,319,373,"evidence decides the precedence, never the board or chat",restates,path:src/core/card-machine.ts:4,delete
+.claude/skills/aidlc-loop/card-loop.md,8-8,319,373,"evidence decides the precedence, never the board or chat",restates,path:src/core/card-machine.ts:4 path:src/core/card-machine.ts:5,delete
 .claude/skills/aidlc-loop/card-loop.md,9-9,373,411,an unknown operation outcome gives WAIT,restates,path:src/core/card-machine.ts:81,delete
 .claude/skills/aidlc-loop/card-loop.md,9-9,411,422,reconcile the unknown operation,restates,path:src/core/card-machine.ts:68,delete
 .claude/skills/aidlc-loop/card-loop.md,9-9,422,445,admit no new mutation while reconciling,restates,path:src/core/card-machine.ts:5 path:src/core/card-machine.ts:6,delete
 .claude/skills/aidlc-loop/card-loop.md,10-10,445,504,after the 5 min grace it gives STOP/time listing the unresolved ids,restates,path:src/core/types.ts:1478 path:src/core/card-machine.ts:74 path:src/core/card-machine.ts:75,delete
-.claude/skills/aidlc-loop/card-loop.md,11-11,504,565,"terminal, stale generation or a capability blocker gives STOP",restates,path:src/core/card-machine.ts:85 path:src/core/card-machine.ts:89 path:src/core/card-machine.ts:95,delete
+.claude/skills/aidlc-loop/card-loop.md,11-11,504,565,"terminal, stale generation or a capability blocker gives STOP",restates,path:src/core/card-machine.ts:85 path:src/core/card-machine.ts:88 path:src/core/card-machine.ts:89 path:src/core/card-machine.ts:95,delete
 .claude/skills/aidlc-loop/card-loop.md,12-12,565,611,a verified merge with complete closure gives DONE,restates,path:src/core/card-machine.ts:99,delete
 .claude/skills/aidlc-loop/card-loop.md,13-13,611,647,a known running operation gives WAIT,restates,path:src/core/card-machine.ts:101 path:src/core/card-machine.ts:102,delete
 .claude/skills/aidlc-loop/card-loop.md,13-13,647,655,attach to the running operation,restates,path:src/core/card-machine.ts:102,delete
@@ -68,7 +68,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/card-loop.md,52-52,2774,2788,a corrected test is re-validated,restates,path:docs/plans/PLAN-aidlc-loop.md:283,delete
 .claude/skills/aidlc-loop/card-loop.md,52-53,2788,2858,"the checks are the DoD, changed paths, risk criteria and integrated acceptance",restates,path:docs/plans/PLAN-aidlc-loop.md:283,delete
 .claude/skills/aidlc-loop/card-loop.md,53-54,2858,2928,"reuse evidence only for the same candidate, base, inputs and runner policy",restates,path:docs/plans/PLAN-aidlc-loop.md:283,delete
-.claude/skills/aidlc-loop/card-loop.md,54-55,2928,3009,a diff over about 150 lines outside the card file that the card does not mandate means stop and ask,restates,path:.claude/agents/implementer.md:21,delete
+.claude/skills/aidlc-loop/card-loop.md,54-55,2928,3009,a diff over about 150 lines outside the card file that the card does not mandate means stop and ask,restates,path:.claude/agents/implementer.md:20 path:.claude/agents/implementer.md:21,delete
 .claude/skills/aidlc-loop/card-loop.md,56-57,3009,3123,record an attempt with aidlc card attempt <id> --outcome success|fail|not-counted --cause and optional --progress,restates,path:src/cli/main.ts:829 path:src/cli/main.ts:832 path:src/cli/main.ts:833 path:src/cli/main.ts:835,delete
 .claude/skills/aidlc-loop/card-loop.md,57-58,3123,3188,"a success attempt needs --dod-receipt with the command, exit code and counts",restates,path:src/cli/main.ts:837,delete
 .claude/skills/aidlc-loop/card-loop.md,58-59,3188,3253,"record cause, evidence, checks gained and lost and the next hypothesis",restates,path:docs/plans/PLAN-aidlc-loop.md:224,delete
@@ -104,7 +104,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/card-loop.md,84-84,4652,4683,"the R3 allowance is 2 decisions, or 4 for repairs",restates,path:src/core/types.ts:1482 path:src/core/types.ts:1484,delete
 .claude/skills/aidlc-loop/card-loop.md,84-85,4683,4790,"from decision 2 a block that re-raises a disputed finding, or a block on decision 4, gives STOP/review",restates,path:src/core/review-policy.ts:6 path:src/core/review-policy.ts:7,delete
 .claude/skills/aidlc-loop/card-loop.md,85-86,4790,4840,"a missing, malformed or stale verdict never passes",restates,path:src/core/review-policy.ts:10,delete
-.claude/skills/aidlc-loop/card-loop.md,86-86,4840,4892,dispatch plus one retry in total across script and driver,restates,path:src/core/review-policy.ts:10,delete
+.claude/skills/aidlc-loop/card-loop.md,86-86,4840,4892,dispatch plus one retry in total across script and driver,restates,path:src/core/review-policy.ts:10 path:src/core/review-policy.ts:11,delete
 .claude/skills/aidlc-loop/card-loop.md,86-87,4892,4917,a script retry counts toward that total,restates,path:src/core/review-policy.ts:11,delete
 .claude/skills/aidlc-loop/card-loop.md,87-87,4917,4934,one retry owner,restates,path:docs/plans/PLAN-aidlc-loop.md:293,delete
 .claude/skills/aidlc-loop/card-loop.md,87-89,4934,5045,a verified quota or admission hold is WAIT within the deadline through the shared queue (aidlc review status),restates,path:docs/plans/PLAN-aidlc-loop.md:294 path:docs/OPERATIONS.md:340,delete
@@ -113,7 +113,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/card-loop.md,90-90,5121,5152,script counters stay separate,restates,path:src/core/review-policy.ts:14,delete
 .claude/skills/aidlc-loop/card-loop.md,90-91,5152,5217,"fix an introduced defect in scope or revert it, never defer it as a nit",restates,path:src/core/review-policy.ts:15,delete
 .claude/skills/aidlc-loop/card-loop.md,91-92,5217,5284,"an unrelated finding becomes a deduplicated issue keyed by a card, PR and SHA marker",restates,path:docs/plans/PLAN-aidlc-loop.md:292,delete
-.claude/skills/aidlc-loop/card-loop.md,92-93,5284,5353,"no self-approval, fan-out, account or effort or family switch on quota",restates,path:docs/plans/PLAN-aidlc-loop.md:287 path:docs/plans/PLAN-aidlc-loop.md:230 path:CLAUDE.md:160,delete
+.claude/skills/aidlc-loop/card-loop.md,92-93,5284,5353,"no self-approval, fan-out, account or effort or family switch on quota",restates,path:docs/plans/PLAN-aidlc-loop.md:206 path:docs/plans/PLAN-aidlc-loop.md:500 path:docs/plans/PLAN-aidlc-loop.md:287 path:docs/plans/PLAN-aidlc-loop.md:230 path:CLAUDE.md:160,delete
 .claude/skills/aidlc-loop/card-loop.md,93-93,5353,5385,only formalReview.fallback may switch the reviewer,restates,path:src/config.ts:92 path:src/config.ts:109,delete
 .claude/skills/aidlc-loop/card-loop.md,94-95,5385,5392,heading CI and blank line,markup,none,none
 .claude/skills/aidlc-loop/card-loop.md,96-96,5392,5430,classify a CI failure first with aidlc ci classify,restates,path:src/cli/main.ts:1549 path:src/cli/main.ts:1550 path:src/core/ci-policy.ts:4,delete
@@ -127,7 +127,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/card-loop.md,99-100,5663,5726,the same normalized cause twice without progress stops the branch,restates,path:src/core/effort.ts:7 path:src/core/effort.ts:8,delete
 .claude/skills/aidlc-loop/card-loop.md,101-102,5726,5736,heading CLOSE and blank line,markup,none,none
 .claude/skills/aidlc-loop/card-loop.md,103-103,5736,5775,verify the merge on the intended base,restates,path:docs/plans/PLAN-aidlc-loop.md:320,delete
-.claude/skills/aidlc-loop/card-loop.md,103-106,5775,5954,"do only the missing closure steps: doc_sync, finding dispositions, evidence retain and base contents",restates,path:docs/plans/PLAN-aidlc-loop.md:243 path:docs/plans/PLAN-aidlc-loop.md:300,delete
+.claude/skills/aidlc-loop/card-loop.md,103-106,5775,5954,"do only the missing closure steps: doc_sync, finding dispositions, evidence retain and base contents",restates,path:docs/plans/PLAN-aidlc-loop.md:243 path:docs/plans/PLAN-aidlc-loop.md:300 path:docs/plans/PLAN-aidlc-loop.md:320,delete
 .claude/skills/aidlc-loop/card-loop.md,106-106,5954,5979,card close --all runs last at CLOSE,restates,path:docs/OPERATIONS.md:927,delete
 .claude/skills/aidlc-loop/card-loop.md,106-106,5979,5993,card close --all writes the card status,restates,path:src/cli/main.ts:918 path:src/cli/main.ts:925,delete
 .claude/skills/aidlc-loop/card-loop.md,106-106,5993,6011,the session commits the card status on main,restates,path:docs/OPERATIONS.md:927,delete
@@ -161,7 +161,7 @@ file,lines,start,end,claim,class,evidence,action
 .claude/skills/aidlc-loop/migrate.md,18-18,826,844,a contract step is never first,restates,path:src/core/migrate.ts:114,delete
 .claude/skills/aidlc-loop/migrate.md,18-18,844,883,a contract step never runs because it is schema,restates,path:docs/plans/PLAN-aidlc-loop.md:409,delete
 .claude/skills/aidlc-loop/migrate.md,18-20,883,995,"split schema and bulk data steps only when they need separate compatibility, recovery or deployment boundaries",restates,path:docs/plans/PLAN-aidlc-loop.md:409,delete
-.claude/skills/aidlc-loop/migrate.md,20-21,995,1099,express dependencies in card depends_on and migration_phase and in the accepted deployment procedure,restates,path:docs/plans/PLAN-aidlc-loop.md:409,delete
+.claude/skills/aidlc-loop/migrate.md,20-21,995,1099,express dependencies in card depends_on and migration_phase and in the accepted deployment procedure,restates,path:docs/plans/PLAN-aidlc-loop.md:409 path:src/core/types.ts:186 path:src/core/types.ts:206,delete
 .claude/skills/aidlc-loop/migrate.md,22-23,1099,1113,heading Execution and blank line,markup,none,none
 .claude/skills/aidlc-loop/migrate.md,24-24,1113,1173,production apply never runs as a leg of ordinary card ship,restates,path:docs/plans/PLAN-aidlc-loop.md:411,delete
 .claude/skills/aidlc-loop/migrate.md,24-25,1173,1231,STAGE and APPLY invoke the approved phase at the right point,restates,path:docs/plans/PLAN-aidlc-loop.md:411,delete

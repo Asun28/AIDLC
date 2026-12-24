@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { benchEnv } from '../../bench/journeys.ts';
 import { dispatchHook } from '../../src/hooks/entry.ts';
-import type { HookEvent } from '../../src/hooks/index.ts';
+import { readStdinJson, type HookEvent } from '../../src/hooks/index.ts';
 import { tmpDir } from '../infra/helpers.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -116,4 +116,35 @@ test('acceptance 4: the same throw on a UserPromptSubmit or Stop event escapes d
     assert.equal(r.stdout, '');
     assert.match(r.stderr, /^\[aidlc hook\] (?!the hook could not decide).+\n$/);
   });
+});
+
+// Card T0-HOOK-UNREADABLE-EVENT: stdin that holds no JSON object is no event, so the tool call it may stand for is blocked.
+const UNREADABLE = 'the hook event is not a JSON object';
+const CUT = '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm te';
+
+const ENTRIES = [['aidlc-hook.js'], ['aidlc.js', 'hook', 'auto'], ['aidlc.js', 'hook', 'protect-git']];
+
+for (const args of ENTRIES) {
+  test(`T0-HOOK-UNREADABLE-EVENT acceptance 1: ${args.join(' ')} blocks an event that ends too early [R1]`, () => {
+    withDir((dir) => {
+      const r = runEntry(args, dir, path.join(dir, 'state'), CUT);
+      assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', blockLine(UNREADABLE) + '\n']);
+    });
+  });
+}
+
+for (const args of ENTRIES) test(`T0-HOOK-UNREADABLE-EVENT acceptance 2: ${args.join(' ')} exits 0 on blank stdin and on another event that ends too early [R2]`, () => {
+  withDir((dir) => {
+    for (const text of ['', '{"hook_event_name":"Stop","session_id":"s', '{"hook_event_name":"UserPromptSubmit","prompt":"x']) {
+      const r = runEntry(args, dir, path.join(dir, 'state'), text);
+      assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], text);
+    }
+  });
+});
+
+test('T0-HOOK-UNREADABLE-EVENT acceptance 3: readStdinJson throws on no JSON object, unless the text is blank or first names one of two events [R1] [R2] [R3]', () => {
+  const inner = '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"hook_event_name":"Stop"';
+  for (const text of ['not json', CUT, '{"session_id":"s","hook_eve', inner, inner.replace('Tool', '\\u0054ool'), '{"hook_event_name":"St\\u006fp",', '{"hook_event_name":"Sto', '{"hook_event_name":"UserPromptSubmi', '{"hook_event_name":"Stop', '{"my_hook_event_name":"Stop",', '{"hook_event_name":"SessionStart",', 'null', '[]', '5', '"Stop"']) assert.throws(() => readStdinJson(text), { message: UNREADABLE }, text);
+  for (const text of ['', ' \r\n', '{"hook_event_name":"Stop","session_id":"s', '{"hook_event_name" :\n"UserPromptSubmit","prompt":"x']) assert.deepEqual(readStdinJson(text), {}, text);
+  for (const event of [{}, { hook_event_name: 'Stop' }, { tool_name: 'Bash' }]) assert.deepEqual(readStdinJson(JSON.stringify(event)), event);
 });

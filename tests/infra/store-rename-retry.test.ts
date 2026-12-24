@@ -4,7 +4,7 @@ import fs, { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:f
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
-import { StoreError, atomicWriteText, createExclusive, setRenameRetryForTests, updateJson } from '../../src/state/store.ts';
+import { StoreError, atomicWriteText, createExclusive, setRenameRetryForTests, updateJson, withLock } from '../../src/state/store.ts';
 import { cleanup, tmpDir } from './helpers.ts';
 
 const root = tmpDir('aidlc-rename-retry-');
@@ -23,7 +23,7 @@ const START = Date.parse('2026-01-01T00:00:00.000Z');
 // The retry delays of R1: 5, 10, 20, 40, 80, then 100 ms each.
 const LADDER = [5, 10, 20, 40, 80, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100];
 
-type FsName = 'renameSync' | 'writeSync' | 'fsyncSync' | 'closeSync' | 'unlinkSync' | 'fstatSync' | 'lstatSync';
+type FsName = 'readFileSync' | 'renameSync' | 'writeSync' | 'fsyncSync' | 'closeSync' | 'unlinkSync' | 'fstatSync' | 'lstatSync';
 const fsRecord = fs as unknown as Record<string, unknown>;
 /** Route `node:fs` functions through replacements for the length of `body` (the ESM binding of a builtin follows the CJS export after a sync). */
 function withFs<T>(patch: Partial<Record<FsName, (real: (...a: unknown[]) => unknown) => (...a: unknown[]) => unknown>>, body: () => T): T {
@@ -336,4 +336,77 @@ describe('updateJson holds its lock through the retries [R1] [R5]', () => {
       assert.deepEqual(temps(dir), []);
     });
   }
+});
+
+describe('T0-LOCK-RELEASE-RETRY: a refused release of a lock is repeated', () => {
+  const STEPS = ['readFileSync', 'unlinkSync'] as const;
+  type Refuse = (step: (typeof STEPS)[number], n: number) => Error | undefined;
+  const CODES = ['EPERM', 'EACCES', 'EBUSY'] as const;
+  /** One section of a new lock. `refuse` can refuse the read or the removal of the n-th try; the seam's clock moves by each wait, and `onWait` runs after it. */
+  function release(refuse: Refuse, onWait: (n: number, lock: string) => void = () => {}, body: (lock: string) => number = () => 7) {
+    const file = path.join(scratch(), 'rec');
+    const lock = `${file}.lock`;
+    const calls = { readFileSync: 0, unlinkSync: 0 };
+    let outcome: { value: number } | { error: unknown };
+    let own = '';
+    const patch = (step: (typeof STEPS)[number]) => (real: (...a: unknown[]) => unknown) => (...a: unknown[]) => {
+      calls[step]++;
+      const err = calls.readFileSync > CEILING ? new Error('a try past the ceiling') : refuse(step, calls.readFileSync);
+      if (err) throw err;
+      return real(...a);
+    };
+    const waits = underSeam(file, () => undefined, (h) => withFs({ readFileSync: patch('readFileSync'), unlinkSync: patch('unlinkSync') }, () => {
+      try { outcome = { value: withLock(file, (owner) => { own = owner; return body(lock); }) }; } catch (error) { outcome = { error }; }
+      return h.waits;
+    }), { onWait: (h) => onWait(h.waits.length, lock) });
+    return { file, own, waits, tries: calls.readFileSync, removals: calls.unlinkSync, outcome: outcome!, get left() { return existsSync(lock) ? readFileSync(lock, 'utf8') : undefined; } };
+  }
+
+  it('acceptance 1: a lock file that another handle holds open is removed once the handle is closed, and the next section takes the lock [R1] [R3]', () => {
+    // On Windows a real handle with no sharing (libuv's UV_FS_O_EXLOCK) refuses the read; elsewhere no open handle does, so the read is refused by hand.
+    const windows = process.platform === 'win32';
+    let fd: number | undefined;
+    const close = () => { if (fd !== undefined) fs.closeSync(fd); fd = undefined; };
+    try {
+      const r = release((_step, n) => (!windows && n <= 2 ? errno('EBUSY', n) : undefined), (n) => { if (n === 2) close(); }, (lock) => { if (windows) fd = fs.openSync(lock, 0x10000000); return 7; });
+      close();
+      assert.deepEqual([r.outcome, r.waits, r.tries, r.removals, r.left], [{ value: 7 }, [5, 10], 3, 1, undefined]);
+      assert.equal(withLock(r.file, () => 8), 8);
+    } finally {
+      close();
+    }
+  });
+
+  for (const step of STEPS) for (const code of CODES) {
+    it(`acceptance 2: ${code} of ${step} 23 times, then the lock is removed; for good, then it stays after 24 tries and 1,955 ms of waits, and the result or the error of the section stands [R1] [R3] [R4]`, () => {
+      const until = (last: number): Refuse => (s, n) => (s === step && n <= last ? errno(code, n) : undefined);
+      const late = release(until(23));
+      assert.deepEqual([late.outcome, late.waits, late.tries, late.left], [{ value: 7 }, LADDER, 24, undefined]);
+      const failure = new Error('the section');
+      for (const [body, outcome] of [[() => 7, { value: 7 }], [() => { throw failure; }, { error: failure }]] as const) {
+        const r = release(until(24), undefined, body);
+        assert.deepEqual([r.outcome, r.waits, r.tries, r.left], [outcome, LADDER, 24, r.own]);
+      }
+    });
+  }
+
+  it('acceptance 3: each try reads the lock again, whatever the code of the last refusal: a lock replaced or gone between two tries is not removed [R1] [R2]', () => {
+    const mixed: Refuse = (step, n) => (step === 'unlinkSync' && n <= 23 ? errno(CODES[n % 3]!, n) : undefined);
+    const replaced = release(mixed, (n, lock) => { if (n === 23) writeFileSync(lock, 'pid=1 other'); });
+    assert.deepEqual([replaced.outcome, replaced.waits, replaced.removals, replaced.left], [{ value: 7 }, LADDER, 23, 'pid=1 other']);
+    const padded = release(mixed, (n, lock) => { if (n === 23) fs.appendFileSync(lock, '\n'); });
+    assert.deepEqual([padded.outcome, padded.waits, padded.removals, padded.left], [{ value: 7 }, LADDER, 23, `${padded.own}\n`]);
+    const gone = release(mixed, (_n, lock) => fs.renameSync(lock, `${lock}.gone`));
+    assert.deepEqual([gone.outcome, gone.waits, gone.removals, gone.left], [{ value: 7 }, [5], 1, undefined]);
+  });
+
+  it('acceptance 4: another error is not repeated, and each nested lock has its own bound [R1] [R3] [R4]', () => {
+    for (const step of STEPS) {
+      const other = release((s, n) => (s === step ? errno('EIO', n) : undefined));
+      assert.deepEqual([other.outcome, other.waits, other.tries, other.left], [{ value: 7 }, [], 1, other.own]);
+    }
+    // Tries 1 to 24 are those of the inner lock, 25 to 29 those of the outer one, whose waits end 2,030 ms after the first try of the inner one.
+    const nested = release((step, n) => (step === 'unlinkSync' && n <= 28 ? errno('EBUSY', n) : undefined), undefined, (lock) => withLock(`${lock}.inner`, () => 7));
+    assert.deepEqual([nested.outcome, nested.waits, nested.tries, nested.left], [{ value: 7 }, [...LADDER, 5, 10, 20, 40], 29, undefined]);
+  });
 });

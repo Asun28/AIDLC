@@ -1,7 +1,7 @@
 ---
 id: T0-LOCK-RELEASE-RETRY
 title: "A lock release that Windows refuses while another process holds the lock file open is repeated for up to 2 s, so a short hold no longer leaves a lock that refuses every later write of its record (issue 1520)"
-status: todo
+status: merged
 branch: T0-LOCK-RELEASE-RETRY
 worktree: D:\wt\AIDLC\T0-LOCK-RELEASE-RETRY
 allow_paths:

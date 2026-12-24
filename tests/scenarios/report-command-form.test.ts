@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { toolStopNextAction } from '../../src/core/stop.ts';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
-import { driveCardToDone, makeFixture, writeCard } from './_harness.ts';
+import { driveCardToDone, goalForCards, makeFixture, writeCard } from './_harness.ts';
 
 const TEXT = 'do T0-FORM';
 const WINDOW = { ambitionExperiment: { from: '2026-09-10T00:00:00.000Z', until: '2026-09-12T00:00:00.000Z' } };
@@ -113,7 +113,7 @@ for (const command of ['amend', 'resume'] as const) {
       const { fx, id, cli, argv } = replaceRig(command);
       try {
         const r = await cli(argv(...values));
-        assert.deepEqual([r.status, fx.goal(id).cards], [0, cards], `${values}: ${r.stderr}`);
+        assert.deepEqual([r.status, fx.goal(id).cards, fx.goal(id).revision, fx.events(id).filter((e) => e.type === 'GOAL_REVISED').map((e) => e.data['revision'])], [0, cards, 1, [1]], `${values}: ${r.stderr}`);
       } finally {
         fx.cleanup();
       }
@@ -143,6 +143,25 @@ test('T0-REPLACE-PAIR-FORM acceptance 3: the command that a final tool stop name
     assert.equal(command, `aidlc goal resume ${id} --reason "..." --replace T0-FORM=<replacement>`);
     const r = await cli(command.replace('<replacement>', 'T0-FORM3').split(' ').slice(1));
     assert.deepEqual([r.status, fx.goal(id).cards], [0, ['T0-FORM3', 'T0-FORM2']], r.stderr);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('T0-PLAN-CHECKPOINT-COMMANDS acceptance 1: the plan checkpoint gives one whole command that approves and one that rejects, and each acts on its own goal only [R1] [R2]', async () => {
+  const { fx, cli } = rig({});
+  try {
+    const goals = ['T2-FORM', 'T2-FORM2', 'T2-FORM3'].map((card) => (writeCard(fx, { id: card, title: card }), goalForCards(fx, [card], { size: 'T2' }).id));
+    for (const [n, id] of goals.slice(0, 2).entries()) {
+      const d = fx.controller.next(id);
+      assert.ok(d.kind === 'checkpoint', d.kind);
+      assert.deepEqual(d.responseRoute, [`aidlc report --goal ${id} --result approved --kind plan-checkpoint`, `aidlc report --goal ${id} --result rejected`]);
+      const others = goals.filter((other) => other !== id).map(fx.goal);
+      const r = await cli(d.responseRoute[n]!.split(' ').slice(1));
+      const { stop, authorizations } = fx.goal(id);
+      assert.deepEqual([r.status, authorizations.filter((a) => a.kind === 'plan-checkpoint').map((a) => a.goalRevision), stop?.reason === 'checkpoint'], [0, n === 0 ? [0] : [], n === 1], r.stderr);
+      assert.deepEqual(goals.filter((other) => other !== id).map(fx.goal), others);
+    }
   } finally {
     fx.cleanup();
   }

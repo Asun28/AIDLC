@@ -612,7 +612,7 @@ function leasesInUse<L extends { resourceKey: string }>(due: L[], paths: { cards
   };
   try {
     if (!statSync(paths.cards).isDirectory()) return due;
-    const runs = readdirSync(paths.cards).flatMap((goalId) => readdirSync(path.join(paths.cards, goalId)).map((name) => ({ goalId, name: name.toLowerCase() })));
+    const runs = readdirSync(paths.cards).flatMap((goalId) => readdirSync(path.join(paths.cards, goalId)).filter((name) => name.endsWith('.json')).map((name) => ({ goalId, name: name.toLowerCase() })));
     return due.filter(({ resourceKey }) => {
       const held = runs.filter(({ name }) => `${resourceKey}.json`.endsWith(`:${name}`));
       return !held.length || held.some(({ goalId }) => isOpen(goalId));
@@ -878,12 +878,20 @@ function routeLine(event: HookEvent): string | undefined {
   return `${lazy.router().formatRouting(routing)}\n[aidlc] ${guidance} Confirm the size only if this routing is materially wrong; otherwise proceed under it.`;
 }
 
+/**
+ * The hook event in the text of stdin. Text that holds no JSON object may stand for a tool call, so this throws and the hook
+ * entries block. Blank text, and such text whose first event name is `Stop` or `UserPromptSubmit`, give `{}`.
+ */
 export function readStdinJson(text: string): HookEvent {
   try {
-    return JSON.parse(text) as HookEvent;
+    const event: unknown = JSON.parse(text);
+    if (typeof event === 'object' && event !== null && !Array.isArray(event)) return event as HookEvent;
   } catch {
-    return {};
+    /* decided below, as JSON that is no object */
   }
+  const name = /"hook_event_name"\s*:\s*"([^"]*)"/.exec(text)?.[1];
+  if (!text.trim() || name === 'Stop' || name === 'UserPromptSubmit') return {};
+  throw new Error('the hook event is not a JSON object');
 }
 
 /** The guards `aidlc hook <name>` runs by name; `auto` is the CLI's own name for `dispatchHook`. */

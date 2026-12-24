@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEW-FIXES-DOCS
 title: "The guides record thirteen changes of merged cards: the detail of a `disjoint` refusal, `SHORT_WRITE`, the removal of a cut lock file, the repeated release of a lock, the card leases of a DONE goal, the removal of an incomplete journal event, the `dry-run` review gate, the number in place of names in `aidlc cards impact`, a hook entry or CLI module with no callable `main`, the pull request text of a ruled commit, and command forms that each shell passes whole (issues 1494, 1497, 1498, 1500, 1503, 1358, 1360, 1513, 1514, 1515, 1516, 1520 and 1525)"
-status: todo
+status: merged
 branch: T0-REVIEW-FIXES-DOCS
 worktree: D:\wt\AIDLC\T0-REVIEW-FIXES-DOCS
 allow_paths:
