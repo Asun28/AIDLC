@@ -1,0 +1,34 @@
+// Card T0-REVIEWER-ENV-NAMES: which variables of the process environment a reviewer process receives.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { reviewerEnv } from '../../src/review/pre-review.ts';
+
+const kept = (base: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'linux') => Object.keys(reviewerEnv(base, platform)).filter((k) => Object.hasOwn(base, k)).sort();
+const all = (names: string[], value = 'v') => Object.fromEntries(names.map((n) => [n, value]));
+
+test('T0-REVIEWER-ENV-NAMES acceptance 1: a variable whose name says it holds a secret, or whose value is a URL with a password, does not reach a reviewer [R1]', () => {
+  const secret = ['GITHUB_TOKEN', 'gh_token', 'GITHUB_PAT', 'NPM_CONFIG__AUTH', 'npm_config_//registry.example/:_authToken', 'DEPLOY_SECRET', 'PGPASSWORD', 'MYSQL_PWD', 'DB_PASS', 'SSH_PASSPHRASE',
+    'STRIPE_KEY', 'SERVICE_APIKEY', 'SERVICE_API_KEYS', 'DB_CONNECTIONSTRING', 'SSH_PRIVATE_KEY', 'DATABASE_URL', 'AZURE_STORAGE_CONNECTION_STRING', 'SENTRY_DSN', 'CI_JOB_JWT', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'GOOGLE_APPLICATION_CREDENTIALS'];
+  for (const names of [secret, secret.map((n) => n.toUpperCase()), secret.map((n) => n.toLowerCase())]) assert.deepEqual(kept(all(names)), []);
+  assert.deepEqual(kept({ REDIS_URL: 'redis://:made-up@host/0', MIRROR: 'https://me@mail.example:made-up@host/', MIRRORS: 'https://a/ https://u:made-up@host/', HOME: '/h' }), ['HOME']);
+  const git = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b', GIT_CONFIG_VALUE_0: 'c', GIT_CONFIG_KEY_1: 'remote.origin.url', GIT_CONFIG_VALUE_1: 'https://u:made-up@host/', GIT_CONFIG_NOSYSTEM: '1' };
+  assert.deepEqual(kept(git), ['GIT_CONFIG_NOSYSTEM'], 'git reads the numbered settings as a whole');
+});
+
+test('T0-REVIEWER-ENV-NAMES acceptance 2: every other variable, the login of a reviewer and a proxy reach it [R2]', () => {
+  const plain = ['PATH', 'PWD', 'OLDPWD', 'HOME', 'APPDATA', 'SystemRoot', 'MONKEY', 'PATTERN', 'AUTHOR', 'COMPASS', 'SSH_AUTH_SOCK', 'AWS_PROFILE', 'MAX_THINKING_TOKENS', 'MAX_MCP_OUTPUT_TOKENS', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'];
+  const login = ['OPENAI_API_KEY', 'AZURE_OPENAI_API_KEY', 'CODEX_API_KEY', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'DEEPSEEK_API_KEY', 'GEMINI_API_KEY'];
+  assert.deepEqual(kept(all([...plain, ...login])), [...plain, ...login].sort());
+  const urls = { HTTPS_PROXY: 'http://u:made-up@proxy:8080', npm_config_proxy: 'http://u:made-up@proxy:8080', OPENAI_BASE_URL: 'https://u:made-up@host/v1', HOME_PAGE: 'https://host:8080/a@b' };
+  assert.deepEqual(kept(urls), Object.keys(urls).sort());
+});
+
+test('T0-REVIEWER-ENV-NAMES acceptance 3: the AWS, Google and Azure variables stay only when Claude Code uses Bedrock, Vertex or Foundry [R3]', () => {
+  const [aws, google, azure] = [['AWS_ACCESS_KEY_ID', 'AWS_BEARER_TOKEN_BEDROCK', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'], ['GOOGLE_APPLICATION_CREDENTIALS'], ['AZURE_CLIENT_SECRET']];
+  const base = all([...aws, ...google, ...azure]);
+  assert.deepEqual(kept({ ...base, CLAUDE_CODE_USE_BEDROCK: '1' }), [...aws, 'CLAUDE_CODE_USE_BEDROCK']);
+  assert.deepEqual(kept({ ...base, CLAUDE_CODE_USE_VERTEX: '1' }), ['CLAUDE_CODE_USE_VERTEX', ...google]);
+  assert.deepEqual(kept({ ...base, CLAUDE_CODE_USE_FOUNDRY: '1' }), [...azure, 'CLAUDE_CODE_USE_FOUNDRY']);
+  assert.deepEqual(kept({ ...base, CLAUDE_CODE_USE_BEDROCK: '' }), ['CLAUDE_CODE_USE_BEDROCK']);
+  assert.deepEqual(kept({ ...base, claude_code_use_bedrock: '1' }, 'win32'), [...aws, 'claude_code_use_bedrock']);
+});
