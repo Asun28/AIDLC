@@ -252,14 +252,16 @@ test('T0-EVIDENCE-RETAIN-SOURCE acceptance 1: a retain with neither --file nor -
   writeFileSync(empty, '');
   assert.equal((await retain('--goal', goals[0]!, '--id', 'dod', '--content', 'first')).status, 0);
   const before = written();
-  for (const [source, got] of [[[], 'neither'], [['--file', empty, '--content', ''], 'both']] as Array<[string[], string]>) {
+  for (const [source, got] of [[[], 'neither'], [['--file', empty, '--content', ''], 'both'], [['--file', 'C:drive-relative', '--content', 'x'], 'both']] as Array<[string[], string]>) {
     const r = await retain('--goal', goals[0]!, '--id', 'dod', ...source);
     assert.deepEqual([r.status, r.stderr], [1, `aidlc: evidence retain needs exactly one of --file <path> and --content <text>, and got ${got}; nothing was retained\n`]);
     assert.deepEqual(written(), before);
   }
-  const blank = await retain('--goal', goals[0]!, '--id', 'dod', '--file', '', '--content', '');
-  assert.ok(blank.status === 1 && /^aidlc: --file "": the value is empty;/.test(blank.stderr), blank.stderr);
-  assert.deepEqual(written(), before);
+  for (const value of ['', ' ']) {
+    const blank = await retain('--goal', goals[0]!, '--id', 'dod', '--file', value, '--content', '');
+    assert.ok(blank.status === 1 && blank.stderr.startsWith(`aidlc: --file "${value}": the value is empty;`), blank.stderr);
+    assert.deepEqual(written(), before);
+  }
   assert.equal((await retain('--goal', goals[0]!, '--id', 'file', '--file', empty)).status, 0);
   assert.equal((await retain('--goal', goals[0]!, '--id', 'text', '--content', '')).status, 0);
   assert.deepEqual(held()[0], [['dod', 'first'], ['file', ''], ['text', '']]);

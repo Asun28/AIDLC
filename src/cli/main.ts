@@ -1956,8 +1956,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--note <text>')
     .option('--card <id>', 'the card this file is retained for; card close --evidence looks for it; without --goal it also names the goal')
     .action((o: { goal?: string; id: string; kind: string; file?: string; content?: string; candidate?: string; env?: string; invocation?: string; note?: string; card?: string }) => {
+      // A blank --file goes on to fileArg, which refuses it by name.
+      if (o.file?.trim() !== '' && (o.file === undefined) === (o.content === undefined)) fail(`evidence retain needs exactly one of --file <path> and --content <text>, and got ${o.file === undefined ? 'neither' : 'both'}; nothing was retained`);
       const sourcePath = o.file === undefined ? undefined : fileArg(o.file, '--file');
-      if ((o.file === undefined) === (o.content === undefined)) fail(`evidence retain needs exactly one of --file <path> and --content <text>, and got ${o.file === undefined ? 'neither' : 'both'}; nothing was retained`);
       const c = ctx(g());
       const id = o.card && !o.goal ? cardGoalId(c, o.card) : latestActiveGoalId(c, o.goal);
       const goalRec = c.controller.mustGoal(id);
