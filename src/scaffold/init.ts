@@ -476,7 +476,7 @@ function readMergeInputs(target: string, hooks: boolean): MergeInputs {
   };
   const text = (rel: string): string | undefined => {
     const file = path.join(target, rel);
-    if (!existsSync(file)) return undefined;
+    if (!statSync(file, { throwIfNoEntry: false })) return undefined;
     const bytes = readFileSync(file);
     const decoded = bytes.toString('utf8');
     // Written back, bytes that are not UTF-8 become U+FFFD. UTF-16 without a byte order mark can be valid UTF-8. A CLAUDE.md that holds the section is not written.
