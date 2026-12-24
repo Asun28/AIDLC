@@ -13,9 +13,9 @@ test('T0-REVIEWER-ENV-NAMES acceptance 1: a variable whose name says it holds a 
   for (const names of [secret, secret.map((n) => n.toUpperCase()), secret.map((n) => n.toLowerCase())]) assert.deepEqual(kept(all(names)), []);
   assert.deepEqual(kept({ REDIS_URL: 'redis://:made-up@host/0', MIRROR: 'https://me@mail.example:made-up@host/', MIRRORS: 'https://a/ https://u:made-up@host/', HOME: '/h' }), ['HOME']);
   const holds = ['{"url":"https://u:made-up@host/"}', '{"a":"https://u:made-up@host/","a":""}', String.raw`{"url":"https://u:made\"up@host/"}`, JSON.stringify({ a: JSON.stringify(['https://u:made"up@host/']) }), 'https://a:80,https://u:made-up@host/',
-    'https://u:made"up@host/', "https://u:made',up@host/", "https://u':made-up@host/", '[mirror](https://u:made(-)up@host/)',
+    'https://u:made"up@host/', "https://u:made',up@host/", "https://u':made-up@host/", '[mirror](https://u:made(-)up@host/)', 'https://:made-up@host/', 'https://me@x:made-up@host/',
     // The URL parser of Node reads these as a URL with a password too: http, https, ws, wss and ftp need no `//`, and take a backslash for a slash.
-    'https:/u:made-up@host/', 'http:u:made-up@host/', 'HTTPS:///u:made-up@host/', String.raw`ws:\\u:made-up@host/`, String.raw`wss:\/u:made-up@host/`, 'ftp:/u:made-up@host/', String.raw`postgres://DOMAIN\u:made-up@host/`, String.raw`git+https://u:made\up@host/`,
+    'https:/u:made-up@host/', 'http:u:made-up@host/', 'HTTPS:///u:made-up@host/', String.raw`ws:\\u:made-up@host/`, String.raw`wss:\/u:made-up@host/`, 'ftp:/u:made-up@host/', String.raw`postgres://DOMAIN\u:made-up@host/`, ...['git+', 'a-', 'a.', 'a1', 'x'].map((p) => `${p}https://u:made\\up@host/`),
     // In a plain text only white space ends a URL, so these two read as a URL with a password.
     '<https://host:80><mailto:me@mail.example>', '"see https://host:80","c@d"'];
   for (const value of holds.flatMap((v) => [v, v.replaceAll('https://', 'redis://')])) assert.deepEqual(kept({ SETTINGS: value }), [], value);
@@ -35,7 +35,7 @@ test('T0-REVIEWER-ENV-NAMES acceptance 2: every other variable, the login of a r
   assert.deepEqual(kept({ HOME: undefined }), ['HOME']);
   assert.deepEqual(kept(urls), Object.keys(urls).sort());
   const fields = ['{"url":"https://host:8080","email":"me@mail.example"}', '{"text":"see https://host:80","email":"me@mail.example"}', '{"https://host:80":"me@mail.example"}', JSON.stringify({ a: '["see https://host:80","c@d"]' }), '80', '80 https://host:80 c@d',
-    'https:/host:80/a@b', String.raw`https:\\host:80/a@b`, String.raw`https://host:80\@a\b`, String.raw`HTTPS://host\a:b@c`, String.raw`file://C:\a\@b`, 'git+https:/a:b@c', 'https:me@host', 'mailto:a:b@host', 'git@host:me/a.git', String.raw`C:\Program Files\a@b;D:\https\bin;C:\c@d`, '/bin:/opt/https:/home/a@b'];
+    'https:/host:80/a@b', 'redis://host:80/a@b', String.raw`https:\\host:80/a@b`, ...['http', 'https', 'ws', 'wss', 'ftp', 'file'].map((p) => `${p}://host:80\\@a\\b`), String.raw`HTTPS://host\a:b@c`, String.raw`file://C:\a\@b`, ...['git+', 'a-', 'a.', 'a1', 'x'].map((p) => `${p}https:/a:b@c`), 'https:me@host', 'mailto:a:b@host', 'git@host:me/a.git', String.raw`C:\Program Files\a@b;D:\https\bin;C:\c@d`, '/bin:/opt/https:/home/a@b'];
   for (const value of fields) assert.deepEqual(kept({ SETTINGS: value }), ['SETTINGS'], value);
 });
 

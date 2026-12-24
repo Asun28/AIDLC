@@ -31,9 +31,10 @@ export function envValue(env: NodeJS.ProcessEnv, name: string, platform: NodeJS.
   return undefined;
 }
 
-/** A variable name that says the value is a secret, and a text that holds a URL with a password. White space ends a URL, and no other sign does: a password can hold a quote, a comma or a bracket. The five web schemes need no `//`, as in the URL parser of Node. */
+/** A variable name that says the value is a secret, and a text that holds a URL with a password. White space ends a URL, and no other sign does: a password can hold a quote, a comma or a bracket. As in the URL parser of Node, a web URL needs no `//` and a backslash is a slash in it, and a `file` URL has no password. */
 const SECRET_NAME = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|DATABASE_URL|CONNECTION_?STRING|(?:^|_)(?:KEY|PAT|PASS|JWT|DSN)(?:_|$)|_(?:PWD|AUTH)$/i;
-const URL_PASSWORD = /(?::\/\/|(?:https?|wss?|ftp):(?:[\\/]*\/)?)[^/?#\s:]*:[^/?#\s]+@/i;
+const WEB_URL_PASSWORD = /(?<![a-z\d+.-])(?:https?|wss?|ftp):[\\/]*[^\\/?#\s:]*:[^\\/?#\s]+@/i;
+const URL_PASSWORD = /(?<!(?<![a-z\d+.-])(?:https?|wss?|ftp|file)):\/\/[^/?#\s:]*:[^/?#\s]+@/i;
 /** The names a reviewer keeps whatever they say: the logins of its model provider, the token limits of Claude Code, the keys of git settings and a proxy. */
 const REVIEWER_KEEPS = /^(?:OPENAI|AZURE_OPENAI|CODEX|ANTHROPIC|CLAUDE|DEEPSEEK|GEMINI)_|^MAX_\w+_TOKENS$|^GIT_CONFIG_KEY_\d+$|PROXY$/i;
 
@@ -42,7 +43,7 @@ function holdsUrlPassword(value: string): boolean {
   try {
     JSON.parse(value);
   } catch {
-    return URL_PASSWORD.test(value);
+    return WEB_URL_PASSWORD.test(value) || URL_PASSWORD.test(value);
   }
   return (value.match(/"(?:\\.|[^"\\])*"/g) ?? []).some((s) => holdsUrlPassword(JSON.parse(s) as string));
 }
