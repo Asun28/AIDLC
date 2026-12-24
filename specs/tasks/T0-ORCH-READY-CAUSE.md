@@ -79,4 +79,4 @@ RED commit 11cdd2e1 holds the tests only: 3 of the 9 tests of `orch-groups.test.
 | 3 | rows A2 and A3 in `rows A1 to A4`, and `row S` | RED at 11cdd2e1 (A2 fails first, so A3 did not run), green at e3b21ac4 |
 | 4 | the 22 mutants of the item, each applied alone | 18 fail `acceptance 1`; no claim rule, no generation and only the first card judged fail `rows A1 to A4`; the bare word in the CLI fails `claim T1-D refuses ready` |
 | 4, guard sweep | 5 more mutants: no unknown-id rule, any hold, any claim, a group id read as one card id, the prefix `group:` kept | `acceptance 1` fails the first, `row R` the second, `rows A1 to A4` the other three |
-| 5 | `readyItems` and `readyCause` both call `notReady`; docs/OPERATIONS.md, Claims; `changelog.d/T0-ORCH-READY-CAUSE.md` | for the reviewer |
+| 5 | `readyItems` and `readyCause` both call `notReady`; docs/OPERATIONS.md, Claims (the sentence that a refused change writes nothing stays as on the base); `changelog.d/T0-ORCH-READY-CAUSE.md` | for the reviewer |

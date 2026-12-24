@@ -1170,7 +1170,7 @@ aidlc orch holds
 aidlc orch agree <item> [--verdict agree|disagree --reason <text>] [--metrics]
 ```
 
-Each subcommand prints JSON. A refused change exits 1, names the failed check on standard error (for example `aidlc: generation`) and leaves the ledger as it is. Each change acts for the session of the `-C` directory (`AIDLC_SESSION`, else `CLAUDE_CODE_SESSION_ID`).
+Each subcommand prints JSON. A refused change exits 1, names the failed check on standard error (for example `aidlc: generation`) and writes nothing. Each change acts for the session of the `-C` directory (`AIDLC_SESSION`, else `CLAUDE_CODE_SESSION_ID`).
 
 The directive. `aidlc orch` prints one JSON object and writes no file: `kind`, `cpuBusy`, `lanes` (`target`, `running`, `free`), `items`, `holds` and `reasons`. Each item has `id`, `kind` (`card` or `group`), `cards`, the implementer `model` and the highest baseline `effort` of its cards. `kind` is `wait` when no lane is free, `idle` when lanes are free and no item is ready, and `dispatch` with 1 to `free` items otherwise. `reasons` names each ready item left out because it is not `resourcesDisjoint` with a running card. A member of a live claim that is bound to a terminal goal is not a running card (card T0-ORCH-TERMINAL-MEMBER). `aidlc orch --brief` validates the same directive, then prints `kind`, `cpuBusy`, `lanes`, `items`, `reasons` and `holdCount`, the number of holds, in place of `holds` (card T0-ORCH-BRIEF, issue 1136). `aidlc orch holds` prints each hold.
 
