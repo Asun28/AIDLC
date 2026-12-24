@@ -612,7 +612,7 @@ function leasesInUse<L extends { resourceKey: string }>(due: L[], paths: { cards
   };
   try {
     if (!statSync(paths.cards).isDirectory()) return due;
-    const runs = readdirSync(paths.cards).flatMap((goalId) => readdirSync(path.join(paths.cards, goalId)).map((name) => ({ goalId, name: name.toLowerCase() })));
+    const runs = readdirSync(paths.cards).flatMap((goalId) => readdirSync(path.join(paths.cards, goalId)).filter((name) => name.endsWith('.json')).map((name) => ({ goalId, name: name.toLowerCase() })));
     return due.filter(({ resourceKey }) => {
       const held = runs.filter(({ name }) => `${resourceKey}.json`.endsWith(`:${name}`));
       return !held.length || held.some(({ goalId }) => isOpen(goalId));

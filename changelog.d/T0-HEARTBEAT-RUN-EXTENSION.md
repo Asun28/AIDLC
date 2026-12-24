@@ -1,0 +1,1 @@
+- T0-HEARTBEAT-RUN-EXTENSION (issues 1530, 1527): the hook heartbeat reads only a file whose name ends in `.json` as a card run, as the store does.
