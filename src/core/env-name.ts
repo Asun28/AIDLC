@@ -31,21 +31,20 @@ export function envValue(env: NodeJS.ProcessEnv, name: string, platform: NodeJS.
   return undefined;
 }
 
-/** A variable name that says the value is a secret. */
+/** A variable name that says the value is a secret, and a text that holds a URL with a password. White space ends a URL, and no other sign does: a password can hold a quote, a comma or a bracket. */
 const SECRET_NAME = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|DATABASE_URL|CONNECTION_?STRING|(?:^|_)(?:KEY|PAT|PASS|JWT|DSN)(?:_|$)|_(?:PWD|AUTH)$/i;
-const CLOSING: Record<string, string> = { '"': '"', "'": "'", '`': '`', '<': '>', '(': ')', '[': ']', '{': '}' };
+const URL_PASSWORD = /:\/\/[^/?#\s:]*:[^/?#\s]+@/;
 /** The names a reviewer keeps whatever they say: the logins of its model provider, the token limits of Claude Code, the keys of git settings and a proxy. */
 const REVIEWER_KEEPS = /^(?:OPENAI|AZURE_OPENAI|CODEX|ANTHROPIC|CLAUDE|DEEPSEEK|GEMINI)_|^MAX_\w+_TOKENS$|^GIT_CONFIG_KEY_\d+$|PROXY$/i;
 
-/** Whether the text holds a URL with a password. Each string of JSON is a text of its own. A URL right after a quote or a bracket ends at the closing one. */
-function holdsUrlPassword(text: string): boolean {
-  let strings: string[] | undefined;
+/** Whether the value holds a URL with a password. Each string of JSON is a value of its own, so a field does not run into the next one. */
+function holdsUrlPassword(value: string): boolean {
   try {
-    JSON.parse(text);
-    strings = (text.match(/"(?:\\.|[^"\\])*"/g) ?? []).map((s) => JSON.parse(s) as string);
-  } catch { /* not JSON: one text */ }
-  if (strings) return strings.some(holdsUrlPassword);
-  return [...text.matchAll(/(^|[^\w+.-])[\w+.-]*:\/\/(?=([^/?#\s]*))/g)].some(([, before, authority]) => /:.+@/.test(authority!.split(CLOSING[before!] ?? ' ')[0]!));
+    JSON.parse(value);
+  } catch {
+    return URL_PASSWORD.test(value);
+  }
+  return (value.match(/"(?:\\.|[^"\\])*"/g) ?? []).some((s) => holdsUrlPassword(JSON.parse(s) as string));
 }
 
 /**
