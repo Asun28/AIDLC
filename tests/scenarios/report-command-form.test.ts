@@ -113,7 +113,7 @@ for (const command of ['amend', 'resume'] as const) {
       const { fx, id, cli, argv } = replaceRig(command);
       try {
         const r = await cli(argv(...values));
-        assert.deepEqual([r.status, fx.goal(id).cards], [0, cards], `${values}: ${r.stderr}`);
+        assert.deepEqual([r.status, fx.goal(id).cards, fx.goal(id).revision, fx.events(id).filter((e) => e.type === 'GOAL_REVISED').map((e) => e.data['revision'])], [0, cards, 1, [1]], `${values}: ${r.stderr}`);
       } finally {
         fx.cleanup();
       }

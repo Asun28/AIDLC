@@ -76,7 +76,7 @@ test('one scan leaves out the card of a DONE goal, in another repository too, an
   for (const other of others) fx.leases.claim(other, { actor: ME, now: fx.now(), operation: 'card' });
   mkdirSync(path.join(fx.paths.cards, 'g-lost'));
   writeFileSync(fx.store.goalFile('g-lost'), '{');
-  for (const name of ['T1-LOST.json', CARD, 'HELLO.json']) writeFileSync(path.join(fx.paths.cards, 'g-lost', name), '{}'); // only the first is a run of a due card
+  for (const name of ['T1-LOST.json', CARD, `${CARD}.JSON`, 'HELLO.json']) writeFileSync(path.join(fx.paths.cards, 'g-lost', name), '{}'); // only the first is a run of a due card
   assert.deepEqual(after(6, [key, ...others]), [4, 10, 4]);
 }));
 
