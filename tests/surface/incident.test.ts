@@ -609,6 +609,8 @@ test('T0-MONITOR-DATA-CHECK acceptance 1: monitor check refuses data of another 
       const r = await check(fx, data, flags);
       assert.deepEqual([r.status, r.stdout, r.unchanged], [1, '', true], data);
       assert.ok(r.stderr.startsWith(FORM + issue), `${data}: ${r.stderr}`);
+      // The baseline of objects has twelve wrong fields: the message names the first three.
+      if (issue === 'baseline.0: ') assert.match(r.stderr, /; baseline\.2: [^;]*\n$/);
     }
     const tier = await check(fx, dataOf(14), flags, BANDS.replace('3sigma:', '3-sigma:'));
     assert.deepEqual([tier.status, tier.stdout, tier.unchanged], [1, '', true]);
