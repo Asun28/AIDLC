@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-RANDOM-TEXT
 title: "A seeded test gives random shell text to the four hook guards that read shell commands (issue 1562)"
-status: todo
+status: merged
 branch: T0-HOOK-RANDOM-TEXT
 worktree: D:\wt\AIDLC\T0-HOOK-RANDOM-TEXT
 allow_paths:
@@ -62,30 +62,3 @@ No defect is known, so the tests pass on the base, and `tdd` is false. The mutan
 
 ## Order
 This card shares no file with another waiting card and waits for none. The test passes on 339c3c3e, and also with the src/hooks/index.ts of the branch T0-HOOK-NESTED-COMMANDS at 1449bfd8.
-
-## Attempt evidence
-Measured on 2026-12-24 on Windows 11 with Node 22, on the source of 8f025fe2. Each mutant ran alone in a copy outside the worktree, so the candidate never held one. The unchanged copy passed.
-
-The first candidate failed on CI on Linux: the child wrote each text to a pipe, and a full pipe refused a write (EAGAIN). The child now writes to a file. With Node 22.23.1 on Ubuntu, item 2 failed in 8 of 8 runs before this repair, and all three tests passed in 8 of 8 runs after it. The mutants below ran again on the repaired test.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `no guard throws on a random text` | passes |
-| 2 | `a refused command after harmless ones stays refused` | passes |
-| 3 | `each guard ends on a long run of one piece` | passes |
-| 4 | the mutants below | each fails a test |
-| 5 | `git diff --stat origin/main -- src` is empty; `tests/surface/changelog-fragments.test.ts` | passes |
-
-| Mutant | Failed test |
-|---|---|
-| protect-git: an escape without `u{` read as one | 1 |
-| protect-git: a here-string with no end goes back to the start, limit 6 s | 1, child ended by the limit |
-| protect-git: a comment runs to the end of the text | 2 |
-| stdin-script: a delimiter read as a match | 1 |
-| stdin-script: a heredoc body that does not move on, limit 6 s | 1, child ended by the limit |
-| stdin-script: a comment runs to the end of the text | 2 |
-| production-gate: a git command with no subcommand throws | 1 |
-| protect-paths: a git command with no subcommand throws | 1 |
-| `runHook` does not turn a throw into a refusal | 3 |
-| not in item 4: the refusal of a throw has exit code 1 | 3 |
-| not in item 4: stdin-script throws in place of its refusal | 1 and 2 |
