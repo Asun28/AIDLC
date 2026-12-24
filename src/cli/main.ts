@@ -1954,11 +1954,12 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--env <environment>')
     .option('--invocation <id>')
     .option('--note <text>')
-    .option('--card <id>', 'the card this file is retained for; card close --evidence looks for it')
+    .option('--card <id>', 'the card this file is retained for; card close --evidence looks for it; without --goal it also names the goal')
     .action((o: { goal?: string; id: string; kind: string; file?: string; content?: string; candidate?: string; env?: string; invocation?: string; note?: string; card?: string }) => {
       const sourcePath = o.file === undefined ? undefined : fileArg(o.file, '--file');
+      if ((o.file === undefined) === (o.content === undefined)) fail(`evidence retain needs exactly one of --file <path> and --content <text>, and got ${o.file === undefined ? 'neither' : 'both'}; nothing was retained`);
       const c = ctx(g());
-      const id = latestActiveGoalId(c, o.goal);
+      const id = o.card && !o.goal ? cardGoalId(c, o.card) : latestActiveGoalId(c, o.goal);
       const goalRec = c.controller.mustGoal(id);
       const ev = new EvidenceStore(c.paths.evidence, id);
       const journal = Journal.forGoal(c.paths.journal, id);
