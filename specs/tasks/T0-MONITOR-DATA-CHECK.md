@@ -75,15 +75,15 @@ On the base both tests fail. Acceptance 1: exit 0 and `no breach` for the first 
 - T0-REVIEWER-ENV-NAMES changes other lines of the same two files, and T0-HOOK-NESTED-COMMANDS other lines of docs/OPERATIONS.md. Both are stopped. T0-MOVE-CHECK-CREATE-REQUIRE shares no file. This card waits for none of them.
 
 ## Attempt evidence
-RED: commit 55a76ed3 holds only the two tests; both fail on `no breach`, as section RED states. Commit 13fbb4de: acceptance 1 fails on a YAML `!!omap` with the tier `3-sigma`, exit 0 and `no breach`.
+RED: commit 55a76ed3 holds only the two tests; both fail on `no breach`, as section RED states. Commit 13fbb4de: acceptance 1 fails on a YAML `!!omap` with the tier `3-sigma`, exit 0 and `no breach`. Commit 5f7a2ca5, after the amendment of R3: acceptance 1 fails on an `!!omap`, which gets the message for an unknown tier in place of the message for a plain mapping.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `T0-MONITOR-DATA-CHECK acceptance 1` in tests/surface/incident.test.ts; "a plain number" is tested as the whole file and as an entry of `recent`, and the tier `3-sigma` also in a YAML `!!omap` and `!!set` | pass |
+| 1 | `T0-MONITOR-DATA-CHECK acceptance 1` in tests/surface/incident.test.ts; "a plain number" is tested as the whole file and as an entry of `recent` | pass |
 | 2 | `T0-MONITOR-DATA-CHECK acceptance 2` in the same file | pass |
 | 3 | the DoD; the other tests of its five files have no changed line | pass |
-| 4 | the 26 mutants below, each alone on a copy, against the tests of 1 and 2; the unchanged copy passes both | each fails a test |
+| 4 | the 24 mutants below, each alone on a copy, against the tests of 1 and 2; the unchanged copy passes both | each fails a test |
 | 5 | the texts of docs/OPERATIONS.md, Incident -> intent, and changelog.d/T0-MONITOR-DATA-CHECK.md | for the reviewer |
 
-Mutants that fail acceptance 1: the data not checked; `value` of any type; `value` coerced; `baseline` of any type; `at` of any type; `at` of any text; a date alone refused; an unknown tier accepted; the tier message lost; an `!!omap` not read; a `!!set` not read; an `!!omap` read without its values; a write before the check; one wrong field named; every wrong field named; a wrong top level not named.
+Mutants that fail acceptance 1: the data not checked; `value` of any type; `value` coerced; `baseline` of any type; `at` of any type; `at` of any text; a date alone refused; an unknown tier accepted; the tier message lost; the plain-mapping check removed; a write before the check; one wrong field named; every wrong field named; a wrong top level not named.
 Mutants that fail acceptance 2: a date alone refused; a time without an offset refused; an offset refused; an offset without seconds refused; no reason for a short baseline; no reason for an empty `recent`; `min_samples` compared with `<=`; the reason missing from JSON; the reason missing from text; exit 1 without an evaluation; the ledger not read without an evaluation; a write before the check.
