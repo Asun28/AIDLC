@@ -369,7 +369,7 @@ describe('T1-INIT-HOOK-LOCAL: the absolute dispatcher lives in settings.local.js
     for (const text of ['{ not json', '[]', 'null', '5', '"x"']) {
       const target = targetWithSettings(text, targetWithSettings({ hooks: { Stop: [{ hooks: [FOREIGN_A] }] } }), LOCAL_FILE);
       const shared = readText(settingsFile(target));
-      const expected = text === '{ not json' ? SyntaxError : { message: '.claude/settings.local.json is not a JSON object' };
+      const expected = text === '{ not json' ? SyntaxError : { name: 'TypeError', message: '.claude/settings.local.json is not a JSON object. init wrote nothing: correct it, then run aidlc init again' };
       assert.throws(() => init.initProject({ target, hookEntry: HOOK_ENTRY }), expected, text);
       assert.equal(readText(settingsFile(target)), shared, text);
       assert.equal(readText(settingsFile(target, LOCAL_FILE)), text, text);

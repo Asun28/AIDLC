@@ -50,6 +50,60 @@ _local/
     assert.ok(second.skipped.includes('CLAUDE.md (section present)'));
   });
 
+  const SHARED = '.claude/settings.json';
+  const LOCAL = '.claude/settings.local.json';
+  /** A target that holds one file, and the names and bytes of everything in it. */
+  const targetWith = (rel: string, content: string | Buffer) => {
+    const target = tmpDir('aidlc-init-');
+    dirs.push(target);
+    mkdirSync(path.join(target, '.claude'));
+    writeFileSync(path.join(target, rel), content);
+    return { target, bytes: () => readFileSync(path.join(target, rel)), names: () => readdirSync(target, { recursive: true }).sort() };
+  };
+  const [JSON_STEP, NUL, ANSI, UTF8] = ['save it as JSON with no comment and no byte order mark', 'holds a NUL byte, as UTF-16 text does', 'is not UTF-8 text', 'save it as UTF-8 text with no NUL byte'];
+  const HOOKS = (event: string) => `needs at hooks.${event} a list of entries, each with a hooks list of objects whose command is text`;
+  for (const [name, rel, content, reason, step = 'correct it'] of [
+    ['UTF-16 text', 'CLAUDE.md', Buffer.from('\uFEFF# Größe\n', 'utf16le'), NUL, UTF8],
+    ['UTF-16 text that is valid UTF-8', 'CLAUDE.md', Buffer.from('# A\n', 'utf16le'), NUL, UTF8],
+    ['Windows-1252 text', 'CLAUDE.md', Buffer.from('# Größe\n', 'latin1'), ANSI, UTF8],
+    ['Windows-1252 text', '.gitignore', Buffer.from('größe/\n', 'latin1'), ANSI, UTF8],
+    ['Windows-1252 text', SHARED, Buffer.from('{"env":{"A":"ö"}}', 'latin1'), ANSI, UTF8],
+    ['a comment', SHARED, '{\n  // team\n}\n', 'is not JSON (', JSON_STEP],
+    ['a byte order mark', LOCAL, '\uFEFF{}', 'is not JSON (', JSON_STEP],
+    ['a list', SHARED, '[]', 'is not a JSON object'],
+    ['a permissions list', SHARED, '{"permissions":[]}', 'has a permissions value that is not an object'],
+    ['a deny text', SHARED, '{"permissions":{"deny":"Read(./x)"}}', 'has a permissions.deny that is not a list'],
+    ['a hooks list', SHARED, '{"hooks":[]}', 'has a hooks value that is not an object'],
+    ['an event that is no list', LOCAL, '{"hooks":{"Stop":{}}}', HOOKS('Stop')],
+    ['a null entry', SHARED, '{"hooks":{"Stop":[null]}}', HOOKS('Stop')],
+    ['an entry without hooks', SHARED, '{"hooks":{"PreToolUse":[{"matcher":"Bash"}]}}', HOOKS('PreToolUse')],
+    ['a null hook', SHARED, '{"hooks":{"PreToolUse":[{"hooks":[null]}]}}', HOOKS('PreToolUse')],
+    ['a command list', SHARED, '{"hooks":{"PreToolUse":[{"hooks":[{"command":["aidlc hook production-gate"]}]}]}}', HOOKS('PreToolUse')],
+    ['a command object', SHARED, '{"hooks":{"Stop":[{"hooks":[{"command":{"toString":0}}]}]}}', HOOKS('Stop')],
+  ] as Array<[string, string, string | Buffer, string, string?]>) {
+    test(`T0-INIT-MERGE-INPUTS acceptance 1: init refuses ${rel} with ${name} and writes nothing`, () => {
+      const { target, bytes, names } = targetWith(rel, content);
+      const before = names();
+      for (const options of [{}, { force: true }, { dryRun: true }]) {
+        assert.throws(() => initProject({ target, ...options }), (err: Error) => err.message.startsWith(`${rel} ${reason}`) && err.message.endsWith(`. init wrote nothing: ${step}, then run aidlc init again`));
+        assert.deepEqual([names(), bytes()], [before, Buffer.from(content)]);
+      }
+    });
+  }
+
+  test('T0-INIT-MERGE-INPUTS acceptance 2: init keeps the text it adds to, and reads no hook and no local file with --no-hooks', () => {
+    const section = Buffer.from('# Größe\n## AI-native SDLC (aidlc)\n', 'latin1');
+    for (const [rel, content, start] of [['CLAUDE.md', section, section], ['CLAUDE.md', '\uFEFF', '\uFEFF\n\n## AI'], ['.gitignore', 'a\\ \r\n\n', 'a\\ \n# aidlc'], [LOCAL, '{"permissions":[],"hooks":{"Stop":[{"hooks":[{"type":"prompt"}]}]}}', '{']] as Array<[string, string | Buffer, string | Buffer]>) {
+      const { target, bytes } = targetWith(rel, content);
+      initProject({ target });
+      assert.deepEqual(bytes().subarray(0, Buffer.byteLength(start)), Buffer.from(start));
+    }
+    const { target, bytes } = targetWith(SHARED, '{"permissions":null,"hooks":{"Stop":[{}]}}');
+    writeFileSync(path.join(target, LOCAL), '{ not json');
+    initProject({ target, hooks: false });
+    assert.deepEqual(JSON.parse(bytes().toString()).hooks, { Stop: [{}] });
+  });
+
   test('merges an existing settings.json (hooks + deny) and appends to an existing CLAUDE.md', () => {
     const target = tmpDir('aidlc-init-');
     dirs.push(target);
