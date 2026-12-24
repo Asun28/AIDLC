@@ -28,6 +28,7 @@ test('T0-REVIEWER-ENV-NAMES acceptance 2: every other variable, the login of a r
   assert.deepEqual(kept(all([...plain, ...login])), [...plain, ...login].sort());
   const urls = { HTTPS_PROXY: 'http://u:made-up@proxy:8080', npm_config_proxy: 'http://u:made-up@proxy:8080', OPENAI_BASE_URL: 'https://u:made-up@host/v1', HOME_PAGE: 'https://host:8080/a@b' };
   ['https://host/a:b@c', 'https://host?a:b@c', 'https://host#a:b@c', 'https://host a:b@c', 'https://host:80?a@b', 'https://host:80#a@b', 'https://host:80 a@b', 'https://u:@host/', 'https://u@host/'].forEach((url, n) => Object.assign(urls, { [`PAGE_${n}`]: url }));
+  assert.deepEqual(kept({ HOME: undefined }), ['HOME']);
   assert.deepEqual(kept(urls), Object.keys(urls).sort());
   const fields = ['{"url":"https://host:8080","email":"me@mail.example"}', '{"text":"see https://host:80","email":"me@mail.example"}', '{"https://host:80":"me@mail.example"}', JSON.stringify({ a: '["see https://host:80","c@d"]' }), '80',
     '"https://host:80","c@d"', "['https://host:80','c@d']", '`https://host:80`,`c@d`', '<https://host:8080><mailto:me@mail.example>', '(https://host:80)(mailto:c@d)', '[https://host:80][c@d]', '{https://host:80}{c@d}', '(https://host:80 c@d)'];
