@@ -2,11 +2,13 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EvidenceStore, type Manifest } from '../../src/audit/manifest.ts';
+import { resolveCardGoal } from '../../src/core/card-goal.ts';
 import { makeFixture, writeCard, goalForCards, type Fixture } from './_harness.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import { tmpDir } from '../infra/helpers.ts';
 
 /** The CLI from the sources, never a compiled build that may be stale. */
@@ -228,6 +230,65 @@ function cliGoal() {
   const journal = () => bytes(fx.journal(goal.id).file);
   return { ev, cli, journal };
 }
+
+/** Three goals of a fixture, oldest first: of T0-A, of T0-B and T0-C, and of T0-C and T0-D; and a retain in them by the CLI. */
+function threeGoals() {
+  const fx = makeFixture();
+  fixtures.push(fx);
+  for (const id of ['T0-A', 'T0-B', 'T0-C', 'T0-D']) writeCard(fx, { id, title: id });
+  const goals = [['T0-A'], ['T0-B', 'T0-C'], ['T0-D']].map((cards) => (fx.advance(60_000), goalForCards(fx, cards).id));
+  // Intake refuses a card that an active goal holds, so the store gives the third goal its second card.
+  fx.store.saveGoal({ ...fx.goal(goals[2]!), cards: ['T0-C', 'T0-D'] });
+  const retain = (...args: string[]) => runCliInProcess(['evidence', 'retain', '--kind', 'log', ...args], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root } });
+  /** The ids and contents each goal holds; and each path below the evidence and journal directories with its bytes. */
+  const held = () => goals.map((id) => (new EvidenceStore(fx.paths.evidence, id).read()?.entries ?? []).map((e) => [e.id, bytes(path.join(fx.paths.evidence, id, e.path))]));
+  const written = () => [fx.paths.evidence, fx.paths.journal].map((dir) => readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort().map((f) => [f, statSync(path.join(dir, f)).isFile() && bytes(path.join(dir, f))]));
+  return { fx, goals, retain, held, written };
+}
+
+test('T0-EVIDENCE-RETAIN-SOURCE acceptance 1: a retain with neither --file nor --content, or with both, is refused and writes nothing, and an empty artifact that is named is kept', async () => {
+  const { fx, goals, retain, held, written } = threeGoals();
+  const empty = path.join(fx.tmp, 'empty.txt');
+  writeFileSync(empty, '');
+  assert.equal((await retain('--goal', goals[0]!, '--id', 'dod', '--content', 'first')).status, 0);
+  const before = written();
+  for (const [source, got] of [[[], 'neither'], [['--file', empty, '--content', ''], 'both']] as Array<[string[], string]>) {
+    const r = await retain('--goal', goals[0]!, '--id', 'dod', ...source);
+    assert.deepEqual([r.status, r.stderr], [1, `aidlc: evidence retain needs exactly one of --file <path> and --content <text>, and got ${got}; nothing was retained\n`]);
+    assert.deepEqual(written(), before);
+  }
+  const blank = await retain('--goal', goals[0]!, '--id', 'dod', '--file', '', '--content', '');
+  assert.ok(blank.status === 1 && /^aidlc: --file "": the value is empty;/.test(blank.stderr), blank.stderr);
+  assert.deepEqual(written(), before);
+  assert.equal((await retain('--goal', goals[0]!, '--id', 'file', '--file', empty)).status, 0);
+  assert.equal((await retain('--goal', goals[0]!, '--id', 'text', '--content', '')).status, 0);
+  assert.deepEqual(held()[0], [['dod', 'first'], ['file', ''], ['text', '']]);
+});
+
+test('T0-EVIDENCE-RETAIN-SOURCE acceptance 2: --card without --goal names the goal of the card, and refuses a card that no goal or several goals project', async () => {
+  const { fx, goals, retain, held, written } = threeGoals();
+  assert.equal((await retain('--id', 'card', '--card', 'T0-A', '--content', 'x')).status, 0);
+  assert.equal((await retain('--id', 'empty-goal', '--card', 'T0-B', '--goal', '', '--content', 'x')).status, 0);
+  assert.equal((await retain('--id', 'named', '--card', 'T0-A', '--goal', goals[2]!, '--content', 'x')).status, 0);
+  assert.equal((await retain('--id', 'no-card', '--content', 'x')).status, 0);
+  assert.equal((await retain('--id', 'empty-card', '--card', '', '--content', 'x')).status, 0);
+  assert.deepEqual(held().map((g) => g.map(([id]) => id)), [['card'], ['empty-goal'], ['named', 'no-card', 'empty-card']]);
+  const before = written();
+  for (const card of ['T0-C', 'T0-NONE']) {
+    const refusal = resolveCardGoal(fx.store.listGoals(), card);
+    assert.ok(!refusal.ok);
+    const r = await retain('--id', 'refused', '--card', card, '--content', 'x');
+    assert.deepEqual([r.status, r.stderr], [1, `aidlc: ${refusal.error}\n`]);
+    assert.deepEqual(written(), before);
+  }
+});
+
+test('T0-EVIDENCE-RETAIN-SOURCE acceptance 3: --card without --goal names the ended goal of the card, not the newest goal', async () => {
+  const { fx, goals, retain, held } = threeGoals();
+  fx.store.saveGoal({ ...fx.goal(goals[0]!), state: 'DONE', terminal: true });
+  assert.equal((await retain('--id', 'late', '--card', 'T0-A', '--content', 'x')).status, 0);
+  assert.deepEqual(held(), [[['late', 'x']], [], []]);
+});
 
 test('the CLI refuses a colliding id and journals nothing', () => {
   const { ev, cli, journal } = cliGoal();
