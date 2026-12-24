@@ -72,3 +72,13 @@ On the base each test of acceptance 1 and 2 fails. In acceptance 1, ten rows fai
 
 ## Order
 T0-HOOK-NESTED-COMMANDS and T0-REVIEWER-ENV-NAMES change other lines of docs/OPERATIONS.md, and both are stopped. T0-MOVE-CHECK-CREATE-REQUIRE shares no file. This card waits for none of them.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/infra/init.test.ts`: 17 rows of acceptance 1 | Pass. On 53c5a78a, with the tests alone, ten fail with `Missing expected exception` and seven on another error. The `.gitignore` row also holds the section text, so the exception of R5 stays with `CLAUDE.md`. |
+| 2 | Same command: acceptance 2 | Pass; it fails on 53c5a78a on the byte order mark that is lost. It also gives a null `deny` with a null `hooks`, and a `CLAUDE.md` that ends with a space before CRLF. |
+| 3 | `node --test tests/surface/init-no-package.test.ts`: T1-INIT-HOOK-LOCAL acceptance 6 | Pass with the one changed line; it fails on 53c5a78a on the old message. |
+| 4 | 31 mutants of `src/scaffold/init.ts`, each alone in a clone, with the tests of items 1 to 3 | All 31 fail a test: each mutant that item 4 names, null values refused, the exception of R5 for each file, and four other forms of the two line-end expressions. Two survived on 78cfbafc and fail with the rows of 316cc611. The unchanged source passes. |
+| 5 | `aidlc init` as a process on eight files of R1 to R4, with no option, `--force` and `--dry-run` | 24 of 24: exit 1, the message, the same names and the same bytes. |
+| 6 | `docs/OPERATIONS.md`, Setup, and `changelog.d/T0-INIT-MERGE-INPUTS.md` | For the reviewer. |
