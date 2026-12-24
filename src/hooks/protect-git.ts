@@ -5,6 +5,7 @@
  * wrapper word, inside `bash -c '...'`, `pwsh -Command "..."` or `cmd /c ...`, and as a `+<ref>` push. The forms read are the
  * closed list of `docs/OPERATIONS.md`, Hooks. The guard is a reminder of a written rule, not a security boundary, so a form it
  * does not read is let through. Quotes are read, so a commit message or a heredoc body that mentions a refused command is data.
+ * It also refuses `push --mirror`, `checkout --force`, `switch --force` and `switch --discard-changes`, which no deny rule names.
  */
 import type { HookEvent, HookResult } from './index.ts';
 
@@ -47,15 +48,13 @@ function ansiC(raw: string): string {
 
 /**
  * The words of each command of `text`, in order: one reader from left to right that keeps quotes, comments, heredocs and
- * brackets in step, so a substitution ends at its own closing parenthesis. The commands of an unquoted Bash substitution or
- * backtick span, and of a bracketed group, are listed as commands of their own; a substitution inside double quotes is data.
+ * brackets in step, so a substitution ends at its own closing parenthesis. The commands of a substitution, of a Bash backtick
+ * span, both also inside double quotes, and of a bracketed group are listed as commands of their own.
  */
 function scan(text: string, powershell: boolean): string[][] {
   const commands: string[][] = [];
   const escape = powershell ? '`' : '\\';
   let i = 0;
-  /** Above zero inside double quotes: the commands read there are dropped. */
-  let muted = 0;
   const at = (s: string): boolean => text.startsWith(s, i);
   /** Reads the PowerShell escape at the backtick `text[i]` and moves past it; `u{<hex>}` up to 10FFFF is a code point. */
   const psEscape = (): string => {
@@ -85,10 +84,18 @@ function scan(text: string, powershell: boolean): string[][] {
     }
   };
 
-  /** A double-quoted text from after its opening quote; its substitutions are passed over as data. */
+  /** Lists the commands of the Bash backtick span at `text[i]` and moves past it; `escaped` matches what a backslash escapes in it. */
+  const backticks = (escaped: RegExp): string => {
+    let j = i + 1;
+    while (j < text.length && text[j] !== '`') j += text[j] === '\\' ? 2 : 1;
+    commands.push(...scan(text.slice(i + 1, j).replace(escaped, '$1'), false));
+    i = j + 1;
+    return '``';
+  };
+
+  /** A double-quoted text from after its opening quote; the commands of its substitutions are listed. */
   const doubleQuoted = (): string => {
     let raw = '';
-    muted += 1;
     while (i < text.length) {
       if (powershell && at('""')) {
         raw += '"';
@@ -103,15 +110,10 @@ function scan(text: string, powershell: boolean): string[][] {
         i += 2;
         list(')');
         raw += '$()';
-      } else if (!powershell && text[i] === '`') {
-        i += 1;
-        while (i < text.length && text[i] !== '`') i += text[i] === '\\' ? 2 : 1;
-        i += 1;
-        raw += '``';
-      } else raw += text[i++];
+      } else if (!powershell && text[i] === '`') raw += backticks(/\\([`\\$"])/g);
+      else raw += text[i++];
     }
     i += 1;
-    muted -= 1;
     return raw;
   };
 
@@ -130,7 +132,7 @@ function scan(text: string, powershell: boolean): string[][] {
     };
     const endCommand = (): void => {
       endWord();
-      if (words.length && !muted) commands.push(words);
+      if (words.length) commands.push(words);
       words = [];
     };
     while (i < text.length) {
@@ -194,13 +196,8 @@ function scan(text: string, powershell: boolean): string[][] {
         i += 2;
         list(')');
         add('$()');
-      } else if (!powershell && c === '`') {
-        let j = i + 1;
-        while (j < text.length && text[j] !== '`') j += text[j] === '\\' ? 2 : 1;
-        if (!muted) commands.push(...scan(text.slice(i + 1, j).replace(/\\([`\\$])/g, '$1'), false));
-        add('``');
-        i = j + 1;
-      } else if (!powershell && (at('<<-') || (at('<<') && !at('<<<')))) {
+      } else if (!powershell && c === '`') add(backticks(/\\([`\\$])/g));
+      else if (!powershell && (at('<<-') || (at('<<') && !at('<<<')))) {
         endWord();
         const tabs = at('<<-');
         i += tabs ? 3 : 2;
@@ -298,11 +295,14 @@ function irreversible(words: string[]): boolean {
     case 'reset':
       return args.includes('--hard');
     case 'push':
-      return args.some((a) => a === '--force' || a.startsWith('--force-with-lease') || cluster(a, 'f') || /^\+./.test(a));
+      return args.some((a) => a === '--force' || a === '--mirror' || a.startsWith('--force-with-lease') || cluster(a, 'f') || /^\+./.test(a));
     case 'clean':
       return args.some((a) => a === '--force' || cluster(a, 'f'));
+    // The branch name may be attached to `-b` or `-B` of checkout and to `-c` or `-C` of switch, so a cluster is read up to that letter.
     case 'checkout':
-      return (args[0] === '--' && args.length > 1) || (args.length === 1 && args[0] === '.');
+      return args.some((a) => a === '--force' || cluster(a.replace(/[bB].*$/, ''), 'f')) || (args[0] === '--' && args.length > 1) || (args.length === 1 && args[0] === '.');
+    case 'switch':
+      return args.some((a) => a === '--force' || a === '--discard-changes' || cluster(a.replace(/[cC].*$/, ''), 'f'));
     case 'commit':
       return commitSkipsHooks(args);
     default:
