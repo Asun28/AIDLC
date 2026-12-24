@@ -105,7 +105,7 @@ _local/
       const { target, bytes } = targetWith('.gitignore', 'a/\n');
       linkSync(path.join(target, '.gitignore'), path.join(target, 'CLAUDE.md'));
       initProject({ target, hookEntry });
-      assert.match(bytes().toString(), /^a\/\n(?=[^]*\.aidlc\/)(?=[^]*## AI-native SDLC)/);
+      assert.match(bytes().toString(), /^a\/\n(?=[^]*\n\.aidlc\/\n)(?=[^]*## AI-native SDLC)/);
     }
   });
 
