@@ -30,3 +30,22 @@ export function envValue(env: NodeJS.ProcessEnv, name: string, platform: NodeJS.
   }
   return undefined;
 }
+
+/** A variable name that says the value is a secret, and a value that holds a URL with a password. */
+const SECRET_NAME = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|DATABASE_URL|CONNECTION_?STRING|(?:^|_)(?:KEY|PAT|PASS|JWT|DSN)(?:_|$)|_(?:PWD|AUTH)$/i;
+const URL_PASSWORD = /:\/\/[^/?#\s:]*:[^/?#\s]+@/;
+/** The names a reviewer keeps whatever they say: the logins of its model provider, the token limits of Claude Code, the keys of git settings and a proxy. */
+const REVIEWER_KEEPS = /^(?:OPENAI|AZURE_OPENAI|CODEX|ANTHROPIC|CLAUDE|DEEPSEEK|GEMINI)_|^MAX_\w+_TOKENS$|^GIT_CONFIG_KEY_\d+$|PROXY$/i;
+
+/**
+ * A copy of `base` without the variables SECRET_NAME or URL_PASSWORD finds and REVIEWER_KEEPS does not. The AWS, Google
+ * and Azure variables stay while the `CLAUDE_CODE_USE_` setting of that cloud has a value: they are then the login of Claude Code.
+ * Git refuses a numbered setting with no value, so when one such value is left out, every numbered setting and their count go too.
+ */
+export function withoutSecrets(base: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+  const cloud = [['AWS_', 'CLAUDE_CODE_USE_BEDROCK'], ['GOOGLE_', 'CLAUDE_CODE_USE_VERTEX'], ['AZURE_', 'CLAUDE_CODE_USE_FOUNDRY']].flatMap(([prefix, use]) => (envValue(base, use!, platform) ? [prefix!] : []));
+  const keeps = (k: string): boolean => REVIEWER_KEEPS.test(k) || cloud.some((prefix) => k.toUpperCase().startsWith(prefix));
+  const kept = Object.entries(base).filter(([k, v]) => keeps(k) || !(SECRET_NAME.test(k) || URL_PASSWORD.test(v ?? '')));
+  const gitWhole = Object.keys(base).every((k) => !/^GIT_CONFIG_VALUE_\d+$/i.test(k) || kept.some(([name]) => name === k));
+  return Object.fromEntries(kept.filter(([k]) => gitWhole || !/^GIT_CONFIG_(?:COUNT|(?:KEY|VALUE)_\d+)$/i.test(k)));
+}

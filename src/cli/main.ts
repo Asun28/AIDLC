@@ -22,7 +22,7 @@ import { strayProcessesReport } from '../probes/processes.ts';
 import { toolchainReport } from '../probes/toolchain.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner } from '../probes/exec.ts';
-import { ENV_NAMES, envValue } from '../core/env-name.ts';
+import { ENV_NAMES, envValue, withoutSecrets } from '../core/env-name.ts';
 import { Journal, currentActor, resolveSessionId } from '../state/journal.ts';
 import { StoreError, createExclusive, interruptedWritesReport, readErrorCode } from '../state/store.ts';
 import { GoalController } from '../loop/controller.ts';
@@ -1676,7 +1676,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const text = prompt.join('\n');
       // Counts only (issue 1145): the other lanes as selectOrch counts them, without this claim, and the UTF-8 bytes of the text the runner gets.
       if (o.metrics && command !== undefined) process.stderr.write(`${JSON.stringify({ otherLanes: input.claims.filter((x) => x.item !== item).length + unbound.length, memberCards: claim.cards.length, promptBytes: Buffer.byteLength(text) })}\n`);
-      const r = command === undefined ? undefined : await run(command, args, { cwd: c.root, input: text, timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section (spec R29, R33)
+      const r = command === undefined ? undefined : await run(command, args, { cwd: c.root, env: withoutSecrets(), input: text, timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section
       if (r?.timedOut) fail('agreement timed out'); // spec R34
       if (r && r.exitCode !== 0) fail(`agreement command exited ${r.exitCode}`);
       const reply = ((line) => { try { return OrchVerdict.pick({ verdict: true, reason: true }).safeParse(JSON.parse(line ?? '')); } catch { return undefined; } })(r ? r.stdout.split('\n').findLast((l) => /\S/.test(l)) : JSON.stringify({ verdict: o.verdict, reason: o.reason }));
