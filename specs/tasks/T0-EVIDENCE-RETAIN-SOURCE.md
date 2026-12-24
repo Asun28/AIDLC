@@ -1,7 +1,7 @@
 ---
 id: T0-EVIDENCE-RETAIN-SOURCE
 title: "`aidlc evidence retain` requires exactly one of `--file` and `--content`, and `--card` without `--goal` writes to the goal of the card (issue 1578)"
-status: todo
+status: merged
 branch: T0-EVIDENCE-RETAIN-SOURCE
 worktree: D:\wt\AIDLC\T0-EVIDENCE-RETAIN-SOURCE
 allow_paths:
@@ -74,31 +74,3 @@ On the base all three tests fail. Acceptance 1: exit 0 and no message. Acceptanc
 ## Order
 - This card is independent of T0-INIT-MERGE-INPUTS. Both change other paragraphs of docs/OPERATIONS.md.
 - T0-REVIEWER-ENV-NAMES changes other lines of src/cli/main.ts and docs/OPERATIONS.md, and T0-HOOK-NESTED-COMMANDS other lines of docs/OPERATIONS.md. Both are stopped. T0-MOVE-CHECK-CREATE-REQUIRE shares no file. This card waits for none of them.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | tests/scenarios/evidence-id.test.ts, `T0-EVIDENCE-RETAIN-SOURCE acceptance 1` | RED at 843ea224 (exit 0, no message), then passes. The case of `--file C:drive-relative` with `--content` failed on f92c8061 on Windows, and passes since the repair of R3 decision 1 |
-| 2 | Same file, `T0-EVIDENCE-RETAIN-SOURCE acceptance 2` | RED at 843ea224 (each entry in the newest goal), then passes |
-| 3 | Same file, `T0-EVIDENCE-RETAIN-SOURCE acceptance 3` | RED at 843ea224 (the entry in the newest goal), then passes |
-| 4 | `dod_command`; `git diff --stat origin/main...HEAD -- tests` names one file | The other five test files pass and have no changed line |
-| 5 | The mutants below, each alone, with a control run | 13 of 13 fail a test; the control passes 3 of 3 |
-| 6 | The diff of docs/OPERATIONS.md, docs/ARCHITECTURE.md and changelog.d/T0-EVIDENCE-RETAIN-SOURCE.md | For the reviewer |
-
-Mutants of the changed statements in src/cli/main.ts:
-
-| Mutant | Failing acceptance |
-|---|---|
-| no source accepted | 1 |
-| two sources accepted | 1 |
-| an empty `--content` read as absent | 1 |
-| an empty file refused | 1 |
-| a blank `--file` not refused first | 1 |
-| only an empty `--file` read as blank, not white space | 1 |
-| `--card` ignored (`latestActiveGoalId(c, o.goal)`) | 2, 3 |
-| `--card` used with an explicit goal | 2 |
-| an explicit goal must project the card | 2 |
-| an empty `--goal` read as given | 2 |
-| an empty card resolved | 2 |
-| a journal write before the source check | 1, 2 |
-| a journal write before the goal check | 2 |
