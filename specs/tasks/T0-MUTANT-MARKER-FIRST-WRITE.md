@@ -1,7 +1,7 @@
 ---
 id: T0-MUTANT-MARKER-FIRST-WRITE
 title: "A mutant sweep whose first marker write fails removes its marker, so that it refuses no later command, or names it in the error, and `--restore` says when a marker that it cannot read may be deleted (issue 1522)"
-status: todo
+status: merged
 branch: T0-MUTANT-MARKER-FIRST-WRITE
 worktree: D:\wt\AIDLC\T0-MUTANT-MARKER-FIRST-WRITE
 allow_paths:
@@ -77,4 +77,4 @@ docs/OPERATIONS.md:426 says `Not covered: an append that writes part of a line`.
 On the base the tests of acceptance 1 fail with `no marker: true !== false`, acceptance 2 on `ENOSPC: injected` in place of `CREATE_CLEANUP_FAILED`, and acceptance 3 on the bare `MALFORMED_JSON`.
 
 ## Order
-T0-REVIEWER-ENV-NAMES, which is in progress, and T0-ORCH-READY-CAUSE change other lines of docs/OPERATIONS.md. The three run one after the other, T0-REVIEWER-ENV-NAMES first.
+T0-ORCH-READY-CAUSE is merged. T0-REVIEWER-ENV-NAMES and T0-HOOK-NESTED-COMMANDS change other lines of docs/OPERATIONS.md, and both are stopped. This card does not wait for them: the card that merges later takes in the lines of the earlier one.

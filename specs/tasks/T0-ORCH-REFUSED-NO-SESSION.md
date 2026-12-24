@@ -1,7 +1,7 @@
 ---
 id: T0-ORCH-REFUSED-NO-SESSION
 title: "A refused `aidlc orch claim`, `bind`, `release`, `hold` or `unhold` creates no `session-default` when no session is set (issue 1538)"
-status: todo
+status: merged
 branch: T0-ORCH-REFUSED-NO-SESSION
 worktree: D:\wt\AIDLC\T0-ORCH-REFUSED-NO-SESSION
 allow_paths:

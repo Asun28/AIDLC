@@ -1,0 +1,1 @@
+- T0-MONITOR-DATA-CHECK (issue 1579): `aidlc monitor check` refuses a data file of another form and an unknown tier name, and prints `not evaluated: <reason>` in place of `no breach` when it evaluated no band.

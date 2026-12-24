@@ -1,0 +1,1 @@
+- T0-MUTANT-MARKER-FIRST-WRITE (issue 1522): a mutant sweep whose first marker write fails removes the marker or names it, and `--restore` says when a marker that it cannot read may be deleted.

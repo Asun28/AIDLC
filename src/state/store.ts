@@ -194,13 +194,12 @@ export function recoverInterruptedWrites(dir: string): string[] {
   return found;
 }
 
-/** Create a file exclusively; returns false if it exists, or is being deleted (Windows refuses that create with EPERM while the path exists). After a failed write the file stays and its name is taken. */
-export function createExclusive(file: string, text: string): boolean {
-  return createWhole(file, text, false);
-}
-
-/** The create of `createExclusive`. A write that throws, or stores a count other than the UTF-8 length of `text` (SHORT_WRITE), is refused; a lock is then removed or named (CREATE_CLEANUP_FAILED), since a cut lock refuses every later writer. */
-function createWhole(file: string, text: string, isLock: boolean): boolean {
+/**
+ * Create a file exclusively; returns false if it exists, or is being deleted (Windows refuses that create with EPERM while the path exists).
+ * A write that throws, or stores a count other than the UTF-8 length of `text` (SHORT_WRITE), is refused, and the file stays with its name taken.
+ * A caller whose cut file would refuse later commands gives `deletable`, the condition for a deletion by hand: the file is then removed, or named with that condition (CREATE_CLEANUP_FAILED).
+ */
+export function createExclusive(file: string, text: string, deletable?: string): boolean {
   mkdirSync(path.dirname(file), { recursive: true });
   let fd: number;
   try {
@@ -217,7 +216,7 @@ function createWhole(file: string, text: string, isLock: boolean): boolean {
   } catch (err) {
     let own: { dev: bigint; ino: bigint } | undefined;
     try {
-      if (isLock) {
+      if (deletable !== undefined) {
         // While `fd` is open, no other file has its `dev` and `ino`: a file that replaced this one stays, unless it does so after this check. An `ino` of 0 proves nothing.
         own = fstatSync(fd, { bigint: true });
         const named = lstatSync(file, { bigint: true });
@@ -225,7 +224,7 @@ function createWhole(file: string, text: string, isLock: boolean): boolean {
         unlinkSync(file);
       }
     } catch (left) {
-      if (own === undefined || (left as NodeJS.ErrnoException).code !== 'ENOENT') throw new StoreError('CREATE_CLEANUP_FAILED', file, `${(err as Error).message}; the cut file may stay (${(left as Error).message}); delete it only once no aidlc command is running on this state directory`);
+      if (own === undefined || (left as NodeJS.ErrnoException).code !== 'ENOENT') throw new StoreError('CREATE_CLEANUP_FAILED', file, `${(err as Error).message}; the cut file may stay (${(left as Error).message}); delete it only once ${deletable}`);
     } finally {
       try { closeSync(fd); } catch { /* the error of the write stands */ }
     }
@@ -263,7 +262,7 @@ export function withLock<R>(file: string, body: (owner: string, lock: string) =>
   for (;;) {
     let refusal: { error: unknown } | undefined;
     try {
-      if (createWhole(lock, owner, true)) break;
+      if (createExclusive(lock, owner, 'no aidlc command is running on this state directory')) break;
     } catch (err) {
       const { code, syscall } = err as NodeJS.ErrnoException;
       if (code !== 'EPERM' || syscall !== 'open' || ++refusals > 2) throw err;

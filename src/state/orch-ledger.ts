@@ -25,11 +25,12 @@ export function readOrchLedger(file: string): OrchLedger {
 }
 
 /**
- * One section: `step` runs on the ledger read and returns the name of its failed condition, or the next ledger and the value;
- * `check` runs only after `step` passes. A failure, or a step that returns the ledger it read, writes nothing. The next ledger
+ * One section: `step` runs on the ledger read and returns the name of its failed condition, or the function that makes the next ledger
+ * and the value; `check` runs only after `step` passes, and that function only after `check` passes, so a `session` given as a getter
+ * and only recorded is read for an admitted change alone. A failure, or a next ledger that is the one read, writes nothing. The next ledger
  * is parsed with `OrchLedger` before the write, so a record the schema refuses throws and is never written (spec R16).
  */
-function section<T>(file: string, check: LedgerCheck, step: (ledger: OrchLedger) => string | { ledger: OrchLedger; value: T }): LedgerResult<T> {
+function section<T>(file: string, check: LedgerCheck, step: (ledger: OrchLedger) => string | (() => { ledger: OrchLedger; value: T })): LedgerResult<T> {
   let result!: LedgerResult<T>;
   updateJson(file, OrchLedger, (current) => {
     const ledger = current ?? emptyLedger();
@@ -43,8 +44,9 @@ function section<T>(file: string, check: LedgerCheck, step: (ledger: OrchLedger)
       result = { ok: false, failed };
       return current;
     }
-    result = { ok: true, value: next.value };
-    return next.ledger === ledger ? current : OrchLedger.parse(next.ledger);
+    const { ledger: changed, value } = next();
+    result = { ok: true, value };
+    return changed === ledger ? current : OrchLedger.parse(changed);
   });
   return result;
 }
@@ -63,7 +65,7 @@ const withClaim = (ledger: OrchLedger, index: number, value: OrchClaim) => ({ le
 
 /** Records a claim of `item` at 1 plus the claims of the item already recorded, when `check` passes on the stored ledger (spec R18). */
 export function recordClaim(file: string, claim: Pick<OrchClaim, 'item' | 'cards' | 'session' | 'at'>, check: LedgerCheck): LedgerResult<OrchClaim> {
-  return section(file, check, (ledger) => {
+  return section(file, check, (ledger) => () => {
     const generation = 1 + ledger.claims.filter((c) => c.item === claim.item).length;
     const value: OrchClaim = { item: claim.item, cards: claim.cards, session: claim.session, at: claim.at, generation, goals: {} };
     return { ledger: { ...ledger, claims: [...ledger.claims, value] }, value };
@@ -78,8 +80,8 @@ export function bindClaim(file: string, bind: { item: string; card: string; goal
     const claim = ledger.claims[index]!;
     if (!claim.cards.includes(bind.card)) return 'member';
     const bound = claim.goals[bind.card];
-    if (bound !== undefined) return bound === bind.goal ? { ledger, value: claim } : 'bound';
-    return withClaim(ledger, index, { ...claim, goals: { ...claim.goals, [bind.card]: bind.goal } });
+    if (bound !== undefined) return bound === bind.goal ? () => ({ ledger, value: claim }) : 'bound';
+    return () => withClaim(ledger, index, { ...claim, goals: { ...claim.goals, [bind.card]: bind.goal } });
   });
 }
 
@@ -89,8 +91,7 @@ export function releaseClaim(file: string, release: { item: string; generation: 
     const index = latestClaim(ledger, release.item, release.generation, release.force === undefined ? release.session : undefined);
     if (typeof index === 'string') return index;
     if (release.force !== undefined && !/\S/.test(release.force)) return 'reason';
-    const ended = { at: release.at, by: release.session, cause: 'release' as const, ...(release.force === undefined ? {} : { reason: release.force }) };
-    return withClaim(ledger, index, { ...ledger.claims[index]!, ended });
+    return () => withClaim(ledger, index, { ...ledger.claims[index]!, ended: { at: release.at, by: release.session, cause: 'release', ...(release.force === undefined ? {} : { reason: release.force }) } });
   });
 }
 
@@ -106,15 +107,17 @@ function withHolds(ledger: OrchLedger, hold: { item: string; cards: string[]; re
 
 /** Holds each card of `cards` that has no hold and ends the latest claim of `item`, when `check` passes; returns the holds added (spec R26). */
 export function holdItem(file: string, hold: { item: string; cards: string[]; reason: string; session: string; at: string }, check: LedgerCheck): LedgerResult<OrchHold[]> {
-  return section(file, check, (ledger) => withHolds(ledger, hold, 'hold'));
+  return section(file, check, (ledger) => () => withHolds(ledger, { ...hold }, 'hold'));
 }
 
 /** Removes the hold of `card` and records the unhold; a card with no hold fails `not-held` before `check` (spec R27). */
 export function unholdCard(file: string, unhold: { card: string; reason: string; session: string; at: string }, check: LedgerCheck): LedgerResult<OrchUnhold> {
   return section(file, check, (ledger) => {
     if (!ledger.holds.some((h) => h.card === unhold.card)) return 'not-held';
-    const value = { card: unhold.card, reason: unhold.reason, by: unhold.session, at: unhold.at };
-    return { ledger: { ...ledger, holds: ledger.holds.filter((h) => h.card !== unhold.card), unholds: [...ledger.unholds, value] }, value };
+    return () => {
+      const value = { card: unhold.card, reason: unhold.reason, by: unhold.session, at: unhold.at };
+      return { ledger: { ...ledger, holds: ledger.holds.filter((h) => h.card !== unhold.card), unholds: [...ledger.unholds, value] }, value };
+    };
   });
 }
 
@@ -133,11 +136,11 @@ export function recordVerdict(file: string, verdict: { item: string; generation:
   let replay = false;
   return section(file, (ledger) => (replay ? undefined : check(ledger)), (ledger) => {
     const stored = latestVerdict(ledger, verdict.item);
-    if (stored?.generation === verdict.generation) { replay = true; return { ledger, value: stored }; }
+    if (stored?.generation === verdict.generation) { replay = true; return () => ({ ledger, value: stored }); }
     const index = latestClaim(ledger, verdict.item, verdict.generation, verdict.session);
     if (typeof index === 'string') return index;
     const value = { item: verdict.item, generation: verdict.generation, verdict: verdict.verdict, reason: verdict.reason, by: verdict.session, at: verdict.at };
     const next = { ...ledger, verdicts: [...ledger.verdicts, value] };
-    return { ledger: verdict.verdict === 'disagree' ? withHolds(next, { ...verdict, cards: ledger.claims[index]!.cards }, 'disagree').ledger : next, value };
+    return () => ({ ledger: verdict.verdict === 'disagree' ? withHolds(next, { ...verdict, cards: ledger.claims[index]!.cards }, 'disagree').ledger : next, value });
   });
 }

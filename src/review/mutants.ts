@@ -25,6 +25,8 @@ export const MUTANT_TIMEOUT_DEFAULT_MS = 120_000;
 /** The largest delay a Node timer keeps; a longer one fires after 1 ms. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const REFUSAL_ENTRIES = 5;
+/** The condition for a deletion by hand of a marker that no command can use. */
+const MARKER_DELETABLE = 'no mutant sweep is running in this worktree and each source file holds its bytes from before the sweep';
 
 /**
  * The plain `--unified=0` text `changedSourceLines` reads, under any user git configuration: the
@@ -208,7 +210,7 @@ export async function runMutants(input: RunMutantsInput, deps: MutantsDeps): Pro
   if (baseline.exitCode !== card.dod_exit) throw new Error(`the DoD ended with exit code ${baseline.exitCode} on the unmutated candidate, not ${card.dod_exit}; no mutant can be judged`);
 
   const idle: MutantPending = { schemaVersion: 1, cardId: card.id, candidateSha: candidate };
-  if (!createExclusive(contained(worktree, marker), JSON.stringify(idle))) throw new Error(interrupted(marker, card.id));
+  if (!createExclusive(contained(worktree, marker), JSON.stringify(idle), MARKER_DELETABLE)) throw new Error(interrupted(marker, card.id));
   const mutants: MutantResult[] = [];
   // True from the marker write that names a file until its original bytes are back: the marker then outlives any stop.
   let applied = false;
@@ -282,7 +284,12 @@ export async function runMutants(input: RunMutantsInput, deps: MutantsDeps): Pro
 /** Repair an interrupted run from its marker: write the original bytes back over the mutant, or refuse a file that holds anything else. */
 export function restoreMutants(worktree: string, card: string): MutantRestore {
   const marker = markerOf(worktree, card);
-  const pending = readJson(marker, MutantPending);
+  let pending: MutantPending | undefined;
+  try {
+    pending = readJson(marker, MutantPending);
+  } catch (error) {
+    throw new Error(`${(error as Error).message}; the marker stays: compare the source files with the commit that was swept, and delete the marker only once ${MARKER_DELETABLE}`);
+  }
   if (!pending) return { outcome: 'nothing', message: `${card}: nothing needs restoring` };
   const { applied } = pending;
   if (!applied) {
