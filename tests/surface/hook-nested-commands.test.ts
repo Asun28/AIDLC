@@ -15,8 +15,10 @@ const D = 'deploy production';
 
 const REFUSED = [
   `echo "$(make ${D})"`, `echo \`make ${D}\``, `cat <(make ${D})`, `cat notes > >(make ${D})`,
-  ...['-exec', '-execdir', '-ok', '-okdir', '"-exec"', "'-exec'"].map((o) => `find . ${o} make ${D} {} +`),
+  ...['-exec', '-execdir', '-ok', '-okdir', '"-exec"', "'-exec'", '-exec""'].map((o) => `find . ${o} make ${D} {} +`),
   `sudo FIND . -exec make ${D} {} +`, `awk 'BEGIN { system ("make ${D}") }'`, `AWK 'BEGIN { system("make ${D}") }'`,
+  // awk joins strings and variables, so only one whole string names its command
+  ...['"" git status "', 'git status "', '"git status" x "', '"cat " x "', '"cat \\") " x "', '"\'\' git status '].map((s) => `awk 'BEGIN { system(${s} ${D}") }'`),
   // the second nested command, one inside another, one with no name of its own, a path, and a git change
   `echo $(git status) $(make ${D})`, `echo $(grep x $(make ${D}))`, `echo $($(cat tool) ${D})`, `echo $(/usr/bin/grep ${D}.log)`, 'echo $(git remote add production-deploy url)',
   // the end of a nested command is not read, so the text after one that is not read-only counts; a closing backtick starts one too; a quoted word is on no list; a word that goes on after character 200, or that nine closing marks follow, is dropped
@@ -26,7 +28,7 @@ const REFUSED = [
 ];
 const PASSED = [
   `echo "$(git status)" ${D}`, `echo $("git" status) ${D}`, `cat <(git log ${D})`, `echo $(gh pr view) ${D}`, `find . -exec grep ${D} {} +`,
-  `echo -exec make ${D}`, `grep "system(make" ${D}.log`, 'echo $(make build)', `echo $('git' status) ${D}`, `echo $(env A=1 "git" status) ${D}`, `echo $(env A='' git status) ${D}`, `find . '-exec' git status ${D}`, `awk 'BEGIN { system(" git status") }' ${D}`, `echo \${x:-$(git status)} '$(git status)' ${D}`,
+  `echo -exec make ${D}`, `grep "system(make" ${D}.log`, 'echo $(make build)', `echo $('git' status) ${D}`, `echo $(env A=1 "git" status) ${D}`, `echo $(env A='' git status) ${D}`, `find . '-exec' git status ${D}`, `find . "-exec" git status ${D}`, `awk 'BEGIN { system( "git status" ) }' ${D}`, `awk 'BEGIN { system(" git status") }' ${D}`, `echo \${x:-$(git status)} '$(git status)' ${D}`,
   // the text before the nested command is not tested, and a longer word is not a place, `find` or `awk`
   'echo deploy $(make production)', `find x-exec make ${D}`, `find . -executable ${D}`, `echo findings -exec make ${D}`, `awk '{ subsystem("make ${D}") }'`, `echo hawk 'system("make ${D}")'`,
   // the second word ends at character 200, before a space, a bracket, a bracket and a quote, or eight closing marks
@@ -45,6 +47,8 @@ test('T0-HOOK-NESTED-COMMANDS acceptance 2: a nested command that only reads pas
   for (const command of PASSED) assert.equal(gate(command), 0, command);
   assert.equal(gate(`Write-Output "a \`"${D}\`""`, 'PowerShell'), 0);
   assert.equal(gate(`find . -exec make ${D} {} +`, 'PowerShell'), 2);
+  // a line continuation is joined for a nested command only, and only a segment that reads has one
+  for (const command of ['make deploy `\n (production)', 'sh find -exec make (production)']) assert.equal(runHook('production-gate', shell(command, 'PowerShell'), { cwd, env, config: { ...config, productionPatterns: ['^make .*[(]production[)]'] } }).exitCode, 0, command);
   for (const eol of ['\n', '\r\n', '\r']) assert.equal(gate(`find . -exec make deploy \`${eol}production {} +`, 'PowerShell'), 2, JSON.stringify(eol));
 });
 
@@ -62,6 +66,7 @@ test('T0-HOOK-NESTED-COMMANDS acceptance 3: protect-paths reads a nested git wor
   for (const c of [`echo $(${' '.repeat(184)}git worktree add contracts/wt)`, `echo $(${' '.repeat(182)}git worktree prune) contracts/wt`, 'cat contracts/a $(git worktree prune)', 'echo `git worktree prune` contracts/wt', `echo \`${' '.repeat(182)}git worktree prune\` contracts/wt`, 'echo $(git status) $(git worktree add contracts/wt) $(git status)', 'find . -name -exec -exec git worktree add contracts/wt {} +', 'echo $(env "git" worktree add contracts/wt)', `echo $(sudo 'git' worktree add contracts/wt)`, 'echo $("env" "git" worktree add contracts/wt)', `echo $('env' 'git' worktree add contracts/wt)`, `echo $(env A='' git worktree add contracts/wt)`, 'find . "-exec" git worktree add contracts/wt', `awk 'BEGIN { system(" git worktree add contracts/wt") }'`]) assert.equal(paths(c), 'deny', c);
   assert.equal(paths('echo $(git worktree list contracts/wt)'), 'defer');
   assert.equal(paths('Write-Output `git worktree add contracts/wt', 'PowerShell'), 'defer');
+  for (const c of ["Write-Output 'git `\ncheckout contracts/wt'", 'git worktree `\nadd contracts/wt']) assert.equal(paths(c, 'PowerShell'), 'defer', c);
   for (const eol of ['\n', '\r\n', '\r']) assert.equal(paths(`echo $(git worktree \`${eol}add contracts/wt)`, 'PowerShell'), 'deny', JSON.stringify(eol));
 });
 
