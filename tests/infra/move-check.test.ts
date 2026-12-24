@@ -709,6 +709,7 @@ test('T0-MOVE-CHECK-CREATE-REQUIRE acceptance 1: a top-level loader made by crea
   for (const form of ['export type Make = string;', 'export default interface Make {}']) passes(await swap(`import { # as Make } from 'ext';\n${form}\n`, 'k', 'j'));
   failsOn(await swap("import { # as T } from './x.ts';\n", 'Make', 'Other', '  x?: T;\n', { 'src/x.ts': `${TWO}export { Make, Other };\n` }), 'Sample.x', 'body');
   failsOn(await swap("import * as Make from '#';\ntype Make = string;\nimport T = Make.T;\n", 'ext', 'ext2', '  x?: T;\n'), 'Sample.x', 'body');
+  assert.equal((await swap("import { # as Make } from 'ext';\nexport { Make };\n", 'k', 'j')).failures.length, 1);
 });
 
 // Card T0-MOVE-CHECK-CANON-TREE (issue 975): the canonical form is read from the syntax tree. F<n> and H<n> as above.

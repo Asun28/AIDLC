@@ -97,4 +97,29 @@ Repair of R3 decision 3, F2 again: a type hid a value import in `side.follow` to
 | `resolve`: the import before the type | the type hides the import; a type-only import hides a value; a type reads the import |
 | the reads of `resolve` | as a type: a use, the function, the module, the head of an import alias, an exported import alias, a value token; as a value: a type token |
 
-The mutants of the first table that still apply ran again on the final code and each fails a test. The repairs take the diff to 109 changed lines, the card file not counted; the budget is 66.
+The mutants of the first table that still apply ran again on the final code and each fails a test. After decision 3 the diff had 109 changed lines, the card file not counted.
+
+Repair of R3 decision 4, F4: the repair of decision 3 let the value import hide the type at other sites. An export or an import carries the type of a name too, so the type is read by itself. Each site was compared with `origin/main`. Acceptance 1 has a case for each site, and each case fails on 21bfebd3:
+
+| Site | Result on 21bfebd3 |
+|---|---|
+| another type in `export type { }`, in `export { }` and through an import alias that is exported | the change passed |
+| another type imported from a family module that also exports the value | the change passed |
+| `export type Make` and `export default interface Make` beside a value import `Make` | a valid change was refused |
+| the head of `import T = Make.T` beside a type `Make` | the change passed; on `origin/main` too |
+
+Mutants, the control green, each failing acceptance 1:
+
+| Guard | Loosened forms |
+|---|---|
+| `follow`: the declaration before the import | not on a type-only path; not for an exported declaration; not for a default declaration; always |
+| `follow`: an exported import alias | always a value; always a type |
+| `resolve`: the head of an import alias | `A.B` reads a type; `A` alone reads a value |
+| `resolve`: the import | a type follows the value; a value follows the type |
+| the exports | the type is not compared; the type is reported also when the value differs |
+
+The mutants of the first table ran again on this repair and each fails a test.
+
+Two forms stay undetected, as on `origin/main`: another value behind `export type { Make }` while the type `Make` stays, and another type import beside a constant of its name.
+
+Size: 124 changed lines, the card file not counted; the budget is 66. On 2026-12-24 the owner agreed in the session to about 118 changed lines in place of 66, and to two more review decisions.

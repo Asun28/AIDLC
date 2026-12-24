@@ -235,7 +235,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
           // `export default <name>` and `export = <name>`, in parentheses or assertions, export what the name resolves to; another expression is its own declaration.
           const value = ts.isExportAssignment(st) ? bare(st.expression) : undefined;
           if (ts.isExportAssignment(st)) exported.set(n, value && ts.isIdentifier(value) ? { kind: 'local', local: value.text, module: '', typeOnly: false } : { kind: 'decl', local: n, module: '', typeOnly: false });
-          else if (hasModifier(st, ts.SyntaxKind.ExportKeyword) && hasModifier(st, ts.SyntaxKind.DefaultKeyword)) exported.set('default', { kind: 'local', local: n, module: '', typeOnly: false });
+          else if (hasModifier(st, ts.SyntaxKind.ExportKeyword) && hasModifier(st, ts.SyntaxKind.DefaultKeyword)) exported.set('default', { kind: 'decl', local: n, module: '', typeOnly: false });
           else if (hasModifier(st, ts.SyntaxKind.ExportKeyword)) exported.set(n, { kind: 'decl', local: n, module: '', typeOnly: ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) });
         }
         if (ts.isFunctionDeclaration(st) && st.name) topFns.add(st.name.text);
@@ -259,9 +259,9 @@ function parseSide(files: Files, options: MoveOptions): Side {
     // A declaration or import of the file counts only through an export entry; else the name comes from an `export *`.
     if (e) {
       const decl = side.declared.get(mod)!.get(e.local), imp = side.imports.get(mod)!.get(e.local);
-      // A type beside a value import of its name does not hide the value.
-      if (decl && (!imp || imp.typeOnly)) return { target: `fam:${e.local}`, typeOnly: only || ts.isInterfaceDeclaration(decl) || ts.isTypeAliasDeclaration(decl) };
-      if (imp) return imp.module === '' ? { target: resolve(mod, e.local, true), typeOnly: only || imp.typeOnly } : side.follow(imp.module, imp.name, only || imp.typeOnly, seen);
+      // A type beside a value import of its name does not hide the value; a type-only path and an exported declaration keep the type.
+      if (decl && (only || e.kind === 'decl' || !imp || imp.typeOnly)) return { target: `fam:${e.local}`, typeOnly: only || ts.isInterfaceDeclaration(decl) || ts.isTypeAliasDeclaration(decl) };
+      if (imp) return imp.module === '' ? { target: resolve(mod, e.local, !only), typeOnly: only || imp.typeOnly } : side.follow(imp.module, imp.name, only || imp.typeOnly, seen);
     }
     // `export *` never carries `default`; a family file is searched before a module outside the family.
     const stars = e || name === 'default' ? [] : [...side.exports.get(mod)!.values()].filter((s) => s.kind === 'star');
@@ -277,9 +277,9 @@ function parseSide(files: Files, options: MoveOptions): Side {
     if (imp?.module === '') {
       // `import X = A.B` reads as what `A` resolves to, then `.B`.
       const [head, ...rest] = imp.name.split('.');
-      return [resolve(file, head!, value), ...rest].join('.');
+      return [resolve(file, head!, value || rest.length > 0), ...rest].join('.');
     }
-    return imp ? side.follow(imp.module, imp.name, imp.typeOnly).target : name;
+    return imp ? side.follow(imp.module, imp.name, !value).target : name;
   };
 
   /**
@@ -639,6 +639,9 @@ export function checkMove(base: Files, head: Files, options: MoveOptions): MoveR
       const word = (only: boolean): string => (only ? 'a type only' : 'a value');
       const bt = be.kind === 'star' ? { target: n, typeOnly: be.typeOnly } : b.follow(file, n, false);
       const ht = he.kind === 'star' ? { target: n, typeOnly: he.typeOnly } : h.follow(file, n, false);
+      // A name can be a type and a value; the type is compared by itself.
+      const bType = b.follow(file, n, true).target, hType = h.follow(file, n, true).target;
+      if (bt.target === ht.target && bType !== hType) failures.push(`${file}: exports ${n}, whose type resolved to ${bType} at the base and resolves to ${hType} at the head`);
       if (bt.target !== ht.target) failures.push(`${file}: exports ${n}, which resolved to ${bt.target} at the base and resolves to ${ht.target} at the head`);
       else if (bt.typeOnly !== ht.typeOnly) failures.push(`${file}: exports ${n} as ${word(ht.typeOnly)} at the head and as ${word(bt.typeOnly)} at the base`);
     }
