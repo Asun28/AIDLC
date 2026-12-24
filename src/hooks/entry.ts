@@ -140,7 +140,8 @@ export async function main(text?: string): Promise<void> {
     result = dispatchHook(event);
   } catch (err) {
     // `hookNamesFor` above runs outside `dispatchHook`; a PreToolUse event it throws on is blocked too (card T0-HOOK-ENTRY-FAIL-CLOSED).
-    if (event?.hook_event_name === 'PreToolUse') result = entryBlock(err);
+    // With no event, `readStdinJson` threw: the text may stand for a tool call.
+    if (!event || event.hook_event_name === 'PreToolUse') result = entryBlock(err);
     else {
       process.stderr.write(`[aidlc hook] ${(err as Error).message}\n`);
       result = { exitCode: 0 };

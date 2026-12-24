@@ -57,3 +57,35 @@ Claude Code writes each event as one JSON object, so a session sees no change. A
 
 ## RED
 On the base, acceptance 1, 3 and 4 fail. Acceptance 2 passes and guards what stays.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `hook-entry-fail-closed.test.ts`, acceptance 1, three entries | red on 637febbd, now green |
+| 2 | same file, acceptance 2, three entries | green before and after |
+| 3 | same file, acceptance 3 | red on 637febbd, now green |
+| 4 | `hook-cwd-fail-closed.test.ts`, `aidlc hook production-gate` on stdin that is no JSON | red on 637febbd, now green |
+| 5 | the 22 mutants below, each alone on a copy, with a green control of 39 tests | each fails a test |
+| 6 | `changelog-fragments.test.ts` and the line of `changelog.d/T0-HOOK-UNREADABLE-EVENT.md` | green |
+| 7 | the paragraph "A guard that throws" of `docs/OPERATIONS.md` | states R1 and R2 |
+
+| Mutant | Failing acceptance |
+|---|---|
+| nothing refused | 1, 3, 4 |
+| `null` taken as an event; a list; a number or a string | 3 (each) |
+| blank text refused | 2, 3 |
+| white space not blank | 3 |
+| `Stop` refused; `UserPromptSubmit` refused | 2, 3 (each) |
+| any name passed | 1, 3 |
+| every name but `PreToolUse` passed | 3 |
+| text with no name passed | 3, 4 |
+| a cut name passed | 3 |
+| the last name read | 3 |
+| no space before the colon; none after it; no line break there | 3 (each) |
+| a name without its closing quote; a key without its opening quote | 3 (each) |
+| `aidlc-hook.js` without the block | 1 |
+| `aidlc-hook.js` blocks every event | 2, `aidlc-hook.js` |
+| `aidlc hook` without the block | 1, 4 |
+| `aidlc hook` blocks every event | 2, `aidlc.js hook auto` and `aidlc.js hook protect-git` |
+
+Two narrower mutants widen only the condition of the `catch`, so that each throw blocks. Older tests catch them: in `aidlc-hook.js` the acceptance 4 test of `hook-entry-fail-closed.test.ts`, in `aidlc hook` the `Stop` and `UserPromptSubmit` tests of `hook-cwd-fail-closed.test.ts`.
