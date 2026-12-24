@@ -1,7 +1,7 @@
 ---
 id: T0-INIT-MERGE-INPUTS
 title: "`aidlc init` checks each file that it merges into before its first write, and refuses one that it would damage or cannot merge (issue 1577)"
-status: todo
+status: merged
 branch: T0-INIT-MERGE-INPUTS
 worktree: D:\wt\AIDLC\T0-INIT-MERGE-INPUTS
 allow_paths:
@@ -76,22 +76,3 @@ On the base each test of acceptance 1 and 2 fails. In acceptance 1, ten rows fai
 
 ## Order
 T0-HOOK-NESTED-COMMANDS and T0-REVIEWER-ENV-NAMES change other lines of docs/OPERATIONS.md, and both are stopped. T0-MOVE-CHECK-CREATE-REQUIRE shares no file. This card waits for none of them.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `node --test tests/infra/init.test.ts`: 17 rows of acceptance 1 | Pass. On 53c5a78a, with the tests alone, ten fail with `Missing expected exception` and seven on another error. The `.gitignore` row also holds the section text, so the exception of R5 stays with `CLAUDE.md`. Each row now compares the whole message: it quotes no text of a settings file, and it escapes the control characters of an event name (RED: 23157468). One more test gives `init` a `.gitignore` that is a link to itself (RED: 0ee70df4) or to a missing file (R3 decision 4; RED: c4258ca3): the error of Node ends it before the first write. One more gives each of the six pairs of the four files as one hard link, without an option, with `force`, with `dryRun` and with `--no-hooks` (RED: 9ee901e3, `Missing expected exception`). |
-| 2 | Same command: acceptance 2 | Pass; it fails on 53c5a78a on the byte order mark that is lost. It also gives a null `deny` with a null `hooks`, and a `CLAUDE.md` that ends with a space before CRLF. With `--no-hooks`, a local file that is a link to itself changes nothing (R3 decision 5; it fails on 087ec8f5). |
-| 3 | `node --test tests/surface/init-no-package.test.ts`: T1-INIT-HOOK-LOCAL acceptance 6 | Pass with the one changed line; it fails on 53c5a78a on the old message. |
-| 4 | 44 mutants of `src/scaffold/init.ts`, each alone in a clone, with the tests of items 1 to 3 | 42 fail a test: each mutant that item 4 names, null values refused, the exception of R5 for each file, and four other forms of the two line-end expressions. Two survived on 78cfbafc and fail with the rows of 316cc611. Four more came with the repair of R3 decision 1: the message of Node shown, the position left out, and the event name raw or only as JSON. Nine more came with the repairs of R3 decisions 4 and 5: `statSync` or `existsSync` in place of `lstatSync`; no check for one file; the local file not compared, always or with `--no-hooks`; an absent name not skipped; only the device or only the inode compared; an inode of 0 that counts. Two survive: only the inode compared, and an inode of 0 that counts. They need two volumes that repeat an inode number, or a file system that gives 0, and no test here has either. The unchanged source passes. The sweep ran on 7db1eeb3. |
-| 5 | `aidlc init` as a process on eight files of R1 to R4, with no option, `--force` and `--dry-run` | 24 of 24 on 7db1eeb3: exit 1, the message, the same names and the same bytes. |
-| 6 | `docs/OPERATIONS.md`, Setup, and `changelog.d/T0-INIT-MERGE-INPUTS.md` | For the reviewer. |
-
-Links, by a script on 7db1eeb3:
-- Each of the six pairs as one hard link, with six option sets: refused, with the same bytes.
-- Each of the four files as a junction to itself, to a missing path and to a folder: the error of Node, and no new file.
-- `.claude` as a junction to a folder: merged into. `CLAUDE.md` as a hard link to `AGENTS.md`: merged into.
-
-Not tested:
-- Windows file systems other than NTFS, and network drives. The check for one file needs a device and an inode number from the file system.
-- Symbolic links to files. Windows refused them to this user, so the tests use hard links and junctions.
