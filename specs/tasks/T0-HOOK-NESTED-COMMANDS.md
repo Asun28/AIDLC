@@ -1,0 +1,76 @@
+---
+id: T0-HOOK-NESTED-COMMANDS
+title: "`production-gate` and `protect-paths` read the commands nested in a command by a substitution (part of issue 135)"
+status: todo
+branch: T0-HOOK-NESTED-COMMANDS
+worktree: D:\wt\AIDLC\T0-HOOK-NESTED-COMMANDS
+allow_paths:
+  - src/hooks/index.ts
+  - tests/surface/hook-nested-commands.test.ts
+  - tests/surface/hooks.test.ts
+  - tests/surface/ps-guard-read.test.ts
+  - docs/OPERATIONS.md
+  - changelog.d/T0-HOOK-NESTED-COMMANDS.md
+  - specs/tasks/T0-HOOK-NESTED-COMMANDS.md
+dod_command: npm run typecheck && node --test --test-concurrency=2 tests/surface/hook-nested-commands.test.ts tests/surface/hooks.test.ts tests/surface/ps-guard-read.test.ts tests/surface/hook-gh-read.test.ts tests/surface/guard-sweep.test.ts tests/surface/changelog-fragments.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R1. WHEN a command starts at a place that `## Places` lists, inside a segment, `production-gate` shall classify that command by its own first words, with the lists it uses for a segment.
+  - R2. `production-gate` shall test the text from the first such command that is not read-only to the end of the segment, and the first 200 characters of each such command. WHEN those lists name every nested command as read-only, it shall decide on the segment as before this card.
+  - R3. WHEN a nested command is `git worktree` with `add`, `remove`, `move` or `prune`, `protect-paths` shall read the command as a write. It shall do the same WHEN the three words of a nested git command do not fit in its first 200 characters.
+  - R4. WHEN `production-gate` reads the two lines of acceptance 4 under the default patterns, it shall pass both in under 5 seconds.
+  - R5. `changelog.d/T0-HOOK-NESTED-COMMANDS.md` shall hold one line that states the deliverable.
+  - R6. `docs/OPERATIONS.md` shall state R1, R2 and R3 in a paragraph of its own after the one on read-only segments.
+acceptance:
+  - 1. tests/surface/hook-nested-commands.test.ts :: `T0-HOOK-NESTED-COMMANDS acceptance 1`, one test for each refused command; each also shows that the first pass decides as before. [R1] [R2] [dod arm 2]
+  - 2. Same file :: `T0-HOOK-NESTED-COMMANDS acceptance 2`, nested commands that only read, and three PowerShell commands. [R1] [R2] [dod arm 2]
+  - 3. Same file :: `T0-HOOK-NESTED-COMMANDS acceptance 3`, each nested `git worktree` change with and without the first pass, nested commands that write nothing, a PowerShell backtick and a PowerShell line continuation. [R3] [dod arm 2]
+  - 4. Same file :: `T0-HOOK-NESTED-COMMANDS acceptance 4`, a line of 6,600 backtick pairs and a line of 12,500 `$(date)`, each about 100 KB. [R4] [dod arm 2]
+  - "5. tests/surface/ps-guard-read.test.ts: one row expects a refusal in place of a pass, by the ruling of the owner of 2026-12-24. It is `Write-Output $( ... )` on Bash. No other existing test changes. [R1] [dod arm 2]"
+  - "6. Attempt evidence: each mutant alone fails a test of 1 to 5: each place left out; a PowerShell backtick read as a place; a PowerShell line continuation not joined; only the first or the last nested command read; only one of the two texts tested; the quotes before a name, the brackets after a word or a cut word kept; a word of quotes alone or the value of an assignment dropped; blanks not counted as one; a git command that the cut leaves with fewer than three words read as read-only, in either guard; a bracket inside a word read as its end; the first text cut short; the read left out of either guard; the first pass changed. [R1] [R2] [R3]"
+  - 7. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the text of R5. [R5] [dod arm 2]
+  - 8. Reviewer-verified against the diff: the text of R6. [R6]
+depends_on: []
+budget: 120
+tdd: true
+sweep: "`git grep -n commandSegments -- src` on 56539ec7: `writesFiles`, `mutatingSegments` and `powerShellSegments`, all in src/hooks/index.ts. The last one already splits at every bracket and stays."
+forbid:
+  - network
+  - "a shell parser (the design rule of issue 135)"
+non_goals:
+  - "the other forms of issue 135, which stays open: `find -exec`, awk programs, `sed` scripts, and options that write a file"
+  - "a command that the guards already decide in the same way when it is not nested, with its quotes, escapes, prefixes and options"
+  - "the first pass of `dispatchHook` and the decision under a config that cannot be used"
+  - "the paragraph of card T0-HOOK-CLASSIFIER-3 in docs/OPERATIONS.md, which tests/surface/hooks.test.ts quotes"
+doc_sync: "docs/OPERATIONS.md (R6)"
+---
+
+# T0-HOOK-NESTED-COMMANDS
+
+Issue: 135 (a part; the issue stays open)
+
+## Deliverable
+The two guards read a command inside a substitution as they read any other command.
+
+## Places
+- After `$(`, `<(` and `>(`.
+- After a backtick, on Bash only, and a closing backtick counts too. In PowerShell a backtick is an escape.
+
+## Decision
+- Issue 135 forbids a shell parser. Quotes, escapes and the end of a nested command are not read, so a doubt adds a refusal and never removes one.
+- The words in the first 200 characters of a nested command classify it, with each run of white space counted as one character. A word that goes on after character 200 is dropped, also from the text that is tested. A git command whose first three words do not fit is not read-only, and `protect-paths` reads it as a write. White space ends a word, and closing brackets and quotes before the white space are not part of it. A word of quotes alone stays a word.
+- A word with a quote before it is on no list, except the name of the command.
+- R4 covers its two lines only. The time that a release pattern takes on other text is not part of this card.
+- Two kinds of text are tested for a segment. One is the text from the first nested command that is not read-only to the end of the segment. The other is the first 200 characters of each nested command that is not read-only, from its name on. So a pattern that starts with `^` also reads the later ones, in their first 200 characters.
+
+## Effect on a user
+Under the default patterns, and with no release authorization, a read-only command that holds both a nested command outside the read-only lists and the words of a release can be refused, such as `echo "$(date) deploy to production is next"`. Reading the date in a separate command avoids it.
+
+## Amendment of 2026-12-24
+The owner chose the smaller form after the fourth review: substitutions only. `find -exec` and awk programs go to a later card.
+The owner accepted 127 changed lines in place of the budget, and two more reviews.
+`tests/surface/hooks.test.ts` stays in `allow_paths`, because the branch changed it before and takes that change back.
+
+## RED
+On the base, acceptance 1, 2 and 3 fail, and so does the changed row of acceptance 5. Acceptance 4 passes and guards the time.

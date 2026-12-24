@@ -62,8 +62,8 @@ test('rows A1 to A4: admitClaim returns the ready item, or fails ready or disjoi
   // card() gives tdd true: uncertainty medium 1 + narrow 0 + risk medium 1 + moderate 1 = 3 -> band medium (2 to 5).
   const item = { id: 'group:T0-A+T0-B', kind: 'group', cards: ['T0-A', 'T0-B'], model: 'claude-opus-5-5', effort: 'medium' };
   assert.deepEqual([orch.admitClaim('group:T0-A+T0-B', a1), orch.selectOrch(a1).items[0]], [{ ok: true, item }, item], 'A1');
-  assert.deepEqual(orch.admitClaim('group:T0-A+T0-B', input(cards.slice(0, 2), { claims: [claim(['T0-B'])] })), { ok: false, failed: 'ready' }, 'A2');
-  assert.deepEqual(orch.admitClaim('T0-A', input(cards.slice(0, 2), { claims: [claim(['T0-A'])] })), { ok: false, failed: 'ready' }, 'A3');
+  assert.deepEqual(orch.admitClaim('group:T0-A+T0-B', input(cards.slice(0, 2), { claims: [claim(['T0-B'])] })), { ok: false, failed: 'ready', detail: 'T0-B is in the running claim of T0-B at generation 1' }, 'A2');
+  assert.deepEqual(orch.admitClaim('T0-A', input(cards.slice(0, 2), { claims: [claim(['T0-A'])] })), { ok: false, failed: 'ready', detail: 'T0-A is in the running claim of T0-A at generation 1' }, 'A3');
   assert.deepEqual(orch.admitClaim('T0-C', input(cards, { goals: [{ id: 'g-1', cards: ['T0-G'] }] })), { ok: false, failed: 'disjoint', detail: 'T0-C and T0-G: allow_paths "src/loop/c.ts" and "src/loop/" overlap' }, 'A4');
 });
 
@@ -93,6 +93,28 @@ test('T0-ORCH-CLAIM-CONFLICT acceptance 1: a refused claim names the first membe
   assert.deepEqual(second, { ok: false, failed: 'disjoint', detail: 'T0-M2 and T0-B2: allow_paths "src/state/2.ts" and "src/state/2.ts" overlap' }, 'the second member of a group');
 });
 
+test('T0-ORCH-READY-CAUSE acceptance 1: a claim of an item that is not ready names the first member that is not ready and its first cause, or the ready item that holds the first member [R1] [R2] [R3] [R4] [R5]', () => {
+  const held = { holds: [{ card: 'T0-A', item: 'T0-A', reason: 'wait\nfor the owner', by: 's-1', at: T0 }] };
+  const running = { claims: [claim(['T0-X', 'T0-A'], { item: 'group:T0-A+T0-X', generation: 3 })] };
+  const goal = { goals: [{ id: 'g-0', cards: [] }, { id: 'g-1', cards: ['T0-C', 'T0-A'] }] };
+  const rows: [string, Partial<Card>, Partial<OrchInput>, string][] = [
+    ['T0-\x9b', {}, {}, '"T0-\\u009b" is not in the card registry'],
+    ['T0-A', { status: 'merged', superseded_by: 'T0-NEW' }, {}, 'T0-A has the status merged'],
+    ['T0-A', { superseded_by: 'T0-NEW', depends_on: ['T0-Y'] }, {}, 'T0-A is superseded by "T0-NEW"'],
+    ['T0-A', { depends_on: ['T0-X', 'T0-Y', 'T0-Z'] }, { merged: ['T0-X'], ...held }, 'T0-A depends on T0-Y, which is not merged'],
+    ['T0-A', {}, { ...held, ...running, ...goal }, 'T0-A is held: "wait\\nfor the owner"'],
+    ['T0-A', {}, { ...running, ...goal }, 'T0-A is in the running claim of group:T0-A+T0-X at generation 3'],
+    ['T0-A', {}, goal, 'T0-A is in the open goal g-1'],
+    ['group:T0-B+T0-C+T0-NONE', {}, goal, 'T0-C is in the open goal g-1'],
+    ['T0-B', {}, {}, 'T0-B is ready in the item group:T0-A+T0-B'],
+    ['group:T0-C+T0-A', {}, {}, 'T0-C is ready in the item T0-C'],
+  ];
+  for (const [item, change, extra, detail] of rows) {
+    const cards = [bug('T0-A', ['src/state/a.ts'], change), bug('T0-B', ['src/state/b.ts']), card('T0-C', { allow_paths: ['src/loop/c.ts'] })];
+    assert.deepEqual(orch.admitClaim(item, input(cards, extra)), { ok: false, failed: 'ready', detail });
+  }
+});
+
 test('row S: a card with superseded_by is in no item, and admitClaim of an item that holds one fails ready [R1] [R2]', () => {
   const cards = [
     card('T0-PSUP', { allow_paths: ['src/loop/p.ts'], superseded_by: 'T0-PNEW' }),
@@ -104,8 +126,8 @@ test('row S: a card with superseded_by is in no item, and admitClaim of an item 
   ];
   const ids = ['group:T0-S1+T0-S2+T0-S3', 'T0-S4'];
   assert.deepEqual([orch.readyItems(input(cards)).map((i) => i.id), orch.selectOrch(input(cards)).items.map((i) => i.id)], [ids, ids]);
-  const refused = { ok: false, failed: 'ready' };
-  assert.deepEqual([orch.admitClaim('T0-PSUP', input(cards)), orch.admitClaim('group:T0-S1+T0-S2+T0-SUP', input(cards))], [refused, refused]);
+  const refused = (detail: string) => ({ ok: false, failed: 'ready', detail });
+  assert.deepEqual([orch.admitClaim('T0-PSUP', input(cards)), orch.admitClaim('group:T0-S1+T0-S2+T0-SUP', input(cards))], [refused('T0-PSUP is superseded by "T0-PNEW"'), refused('T0-SUP is superseded by "T0-NEW"')]);
 });
 
 test('row T: a claim member bound to a terminal goal adds no busy card; an unbound, open-bound or missing-bound member does [R1] [R2]', () => {

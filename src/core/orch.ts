@@ -1,5 +1,6 @@
 import { resourcesDisjoint } from './arc.ts';
 import { resourceConflict } from './path-match.ts';
+import { quotedText } from './quoted-text.ts';
 import { baselineEffort } from './roles.ts';
 import type { Card, CardId, EffortLevel, OrchClaim, OrchHold, OrchItem, OrchLedger } from './types.ts';
 
@@ -51,10 +52,40 @@ export function itemId(ids: CardId[]): string {
   return ids.length === 1 ? ids[0]! : `group:${[...ids].sort().join('+')}`;
 }
 
-/** One item per ready card in registry order (spec R7; a card with `superseded_by` set is not ready), each small bug with the next ready small bugs of its group key, up to 3 (spec R10). */
+/** The card ids that an item id names, whatever they are: those after `group:`, else the id itself. */
+export function itemCards(item: string): CardId[] {
+  return item.startsWith('group:') ? item.slice(6).split('+') : [item];
+}
+
+/** Why `card` is not ready, or undefined when it is: the first that applies of its status, a card that supersedes it, a dependency that is not merged, a hold, a live claim and a goal. */
+function notReady(card: Card, input: OrchInput): string | undefined {
+  if (card.status !== 'todo') return `has the status ${card.status}`;
+  if (card.superseded_by !== undefined) return `is superseded by ${quotedText(card.superseded_by)}`;
+  const dependency = card.depends_on.find((d) => !input.merged.includes(d));
+  if (dependency !== undefined) return `depends on ${dependency}, which is not merged`;
+  const hold = input.holds.find((h) => h.card === card.id);
+  if (hold) return `is held: ${quotedText(hold.reason)}`;
+  const claim = input.claims.find((c) => c.cards.includes(card.id));
+  if (claim) return `is in the running claim of ${claim.item} at generation ${claim.generation}`;
+  const goal = input.goals.find((g) => g.cards.includes(card.id));
+  return goal && `is in the open goal ${goal.id}`;
+}
+
+/** Why no ready item has the id `id`: the first of its cards that is not ready with the cause, else the ready item of its first card. */
+function readyCause(id: string, input: OrchInput, ready: OrchItem[]): string {
+  const ids = itemCards(id);
+  for (const member of ids) {
+    const card = input.cards.find((c) => c.id === member);
+    if (!card) return `${quotedText(member)} is not in the card registry`;
+    const cause = notReady(card, input);
+    if (cause !== undefined) return `${member} ${cause}`;
+  }
+  return `${ids[0]} is ready in the item ${ready.find((i) => i.cards.includes(ids[0]!))!.id}`;
+}
+
+/** One item per ready card in registry order (`notReady`), each small bug with the next ready small bugs of its group key, up to 3. */
 export function readyItems(input: OrchInput): OrchItem[] {
-  const taken = new Set([...input.goals.flatMap((g) => g.cards), ...input.holds.map((h) => h.card), ...input.claims.flatMap((c) => c.cards)]);
-  const ready = input.cards.filter((c) => c.status === 'todo' && c.superseded_by === undefined && c.depends_on.every((d) => input.merged.includes(d)) && !taken.has(c.id));
+  const ready = input.cards.filter((c) => notReady(c, input) === undefined);
   const small = (c: Card) => c.diagnosis !== undefined && c.budget !== undefined && c.budget <= input.smallBugBudget && groupKey(c) !== undefined;
   const placed = new Set<CardId>();
   const items: OrchItem[] = [];
@@ -90,10 +121,11 @@ export function liveClaims(ledger: Pick<OrchLedger, 'claims'>, now: string, ttlM
   });
 }
 
-/** The ready item with id `id` when each of its cards is disjoint with every running claim member (`runningMembers`) and every goal card, else the failed check. `disjoint` has the first member and busy card that conflict and their rule as `detail`. */
-export function admitClaim(id: string, input: OrchInput): { ok: true; item: OrchItem } | { ok: false; failed: 'ready' } | { ok: false; failed: 'disjoint'; detail: string } {
-  const item = readyItems(input).find((i) => i.id === id);
-  if (!item) return { ok: false, failed: 'ready' };
+/** The ready item with id `id` when each of its cards is disjoint with every running claim member (`runningMembers`) and every goal card, else the failed check. Its `detail` is `readyCause` for `ready`, and for `disjoint` the first member and busy card that conflict and their rule. */
+export function admitClaim(id: string, input: OrchInput): { ok: true; item: OrchItem } | { ok: false; failed: 'ready' | 'disjoint'; detail: string } {
+  const ready = readyItems(input);
+  const item = ready.find((i) => i.id === id);
+  if (!item) return { ok: false, failed: 'ready', detail: readyCause(id, input, ready) };
   const busy = busyCards(input);
   const members = input.cards.filter((c) => item.cards.includes(c.id));
   for (const m of members) for (const b of busy) {

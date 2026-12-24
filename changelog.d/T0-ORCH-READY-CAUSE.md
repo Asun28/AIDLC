@@ -1,0 +1,1 @@
+- T0-ORCH-READY-CAUSE: a `ready` refusal of `aidlc orch claim` names the first member that is not ready and its cause: an unknown id, the status, a card that supersedes it, a dependency that is not merged, a hold, a running claim or an open goal. When each member is ready, it names the ready item that holds the first one.

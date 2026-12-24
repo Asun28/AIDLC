@@ -1,0 +1,1 @@
+- T0-MOVE-CHECK-CREATE-REQUIRE: `scripts/move-check.ts` reads a top-level name made by `createRequire` of `node:module` as a module loader, so it refuses a unit that uses a moved method through that loader and passes by its delegate (issue 1090).

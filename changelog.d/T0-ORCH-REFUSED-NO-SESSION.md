@@ -1,0 +1,1 @@
+- T0-ORCH-REFUSED-NO-SESSION: a refused `aidlc orch claim`, `bind`, `release`, `hold` or `unhold` no longer creates `session-default` in the state directory when the environment names no session. An admitted change still makes that session and acts as it.

@@ -28,9 +28,9 @@ let cachedActor: ActorIdentity | undefined;
  * Bash and PowerShell subprocess) > the repository's default session token. The default token is created once under the state directory and shared by
  * every process that does not set a session, which is the plan's interim single-controller mode;
  * `aidlc doctor` warns about it. A hook process acts as the `session_id` of the hook event instead
- * (`hooks/index.ts`, `hookSession`): that is the same Claude Code session.
+ * (`hooks/index.ts`, `hookSession`): that is the same Claude Code session. With `create` false the session is '' in place of a new default token.
  */
-export function resolveSessionId(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): { session: string; source: 'env' | 'claude' | 'default' } {
+export function resolveSessionId(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd(), create = true): { session: string; source: 'env' | 'claude' | 'default' } {
   const own = env[ENV_NAMES.session];
   if (own) return { session: own, source: 'env' };
   const claude = env[ENV_NAMES.claudeSession];
@@ -42,6 +42,7 @@ export function resolveSessionId(env: NodeJS.ProcessEnv = process.env, cwd: stri
       const id = readFileSync(file, 'utf8').trim();
       if (id) return { session: id, source: 'default' };
     }
+    if (!create) return { session: '', source: 'default' };
     mkdirSync(root, { recursive: true });
     const id = `default-${randomBytes(4).toString('hex')}`;
     writeFileSync(file, id + '\n', 'utf8');

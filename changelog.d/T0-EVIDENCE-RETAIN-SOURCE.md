@@ -1,0 +1,1 @@
+- T0-EVIDENCE-RETAIN-SOURCE (issue 1578): `aidlc evidence retain` refuses a call with neither or both of `--file` and `--content`, and `--card` without `--goal` writes to the goal of the card.

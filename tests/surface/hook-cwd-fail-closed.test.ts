@@ -128,8 +128,8 @@ test('acceptance 4: aidlc hook auto still exits 1 on a Stop event [R2]', async (
   assert.deepEqual(await withoutDirectory(['auto'], STOP), { status: 1, stdout: '', stderr: `aidlc: ${GONE}\n` });
 });
 
-test('acceptance 4: aidlc hook production-gate still exits 1 on stdin that is no JSON [R2]', async () => {
-  assert.deepEqual(await withoutDirectory(['production-gate'], 'not json'), { status: 1, stdout: '', stderr: `aidlc: ${GONE}\n` });
+test('acceptance 4: aidlc hook production-gate exits 2 on stdin that is no JSON (card T0-HOOK-UNREADABLE-EVENT)', async () => {
+  assert.deepEqual(await withoutDirectory(['production-gate'], 'not json'), { status: 2, stdout: '', stderr: blockLine('the hook event is not a JSON object') + '\n' });
 });
 
 test('acceptance 4: an event whose cwd names a directory is decided without the read of the process directory [R3]', async () => {

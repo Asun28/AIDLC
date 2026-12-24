@@ -16,6 +16,7 @@
 // and with a host the constructor may only append the host assignment.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -94,9 +95,22 @@ interface Side {
 }
 
 const trimLines = (s: string): string => s.split('\n').map((l) => l.trim()).join('\n');
-const resolveModule = (file: string, spec: string): string => (spec.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)) : spec);
+/** The module a specifier names: a relative one by its path from the root, with `./` before a path that reads as a Node built-in module. */
+function resolveModule(file: string, spec: string): string {
+  if (!spec.startsWith('.')) return spec;
+  const p = path.posix.join(path.posix.dirname(file), spec);
+  return isBuiltin(p) ? `./${p}` : p;
+}
 const hasModifier = (n: ts.Node, kind: ts.SyntaxKind): boolean => ts.canHaveModifiers(n) && (ts.getModifiers(n) ?? []).some((m) => m.kind === kind);
 const ACCESS = new Set(['private', 'public', 'protected']);
+
+/** The member name of an access, when it is constant. */
+const memberKey = (n: ts.Node): string | undefined => (ts.isPropertyAccessExpression(n) ? n.name.text : ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) ? n.argumentExpression.text : undefined);
+/** The expression inside parentheses and type assertions. */
+function bare(e: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isAssertionExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+  return e;
+}
 
 /** True when the identifier is read as a name in scope: not a property name, a member name or a declaration name. */
 function isReference(n: ts.Identifier): boolean {
@@ -219,10 +233,9 @@ function parseSide(files: Files, options: MoveOptions): Side {
           topFile.set(n, file);
           declared.set(n, st);
           // `export default <name>` and `export = <name>`, in parentheses or assertions, export what the name resolves to; another expression is its own declaration.
-          let value = ts.isExportAssignment(st) ? st.expression : undefined;
-          while (value && (ts.isParenthesizedExpression(value) || ts.isNonNullExpression(value) || ts.isAssertionExpression(value) || ts.isSatisfiesExpression(value))) value = value.expression;
+          const value = ts.isExportAssignment(st) ? bare(st.expression) : undefined;
           if (ts.isExportAssignment(st)) exported.set(n, value && ts.isIdentifier(value) ? { kind: 'local', local: value.text, module: '', typeOnly: false } : { kind: 'decl', local: n, module: '', typeOnly: false });
-          else if (hasModifier(st, ts.SyntaxKind.ExportKeyword) && hasModifier(st, ts.SyntaxKind.DefaultKeyword)) exported.set('default', { kind: 'local', local: n, module: '', typeOnly: false });
+          else if (hasModifier(st, ts.SyntaxKind.ExportKeyword) && hasModifier(st, ts.SyntaxKind.DefaultKeyword)) exported.set('default', { kind: 'decl', local: n, module: '', typeOnly: false });
           else if (hasModifier(st, ts.SyntaxKind.ExportKeyword)) exported.set(n, { kind: 'decl', local: n, module: '', typeOnly: ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) });
         }
         if (ts.isFunctionDeclaration(st) && st.name) topFns.add(st.name.text);
@@ -245,10 +258,10 @@ function parseSide(files: Files, options: MoveOptions): Side {
     const only = typeOnly || (e?.typeOnly ?? false);
     // A declaration or import of the file counts only through an export entry; else the name comes from an `export *`.
     if (e) {
-      const decl = side.declared.get(mod)!.get(e.local);
-      if (decl) return { target: `fam:${e.local}`, typeOnly: only || ts.isInterfaceDeclaration(decl) || ts.isTypeAliasDeclaration(decl) };
-      const imp = side.imports.get(mod)!.get(e.local);
-      if (imp) return imp.module === '' ? { target: resolve(mod, e.local), typeOnly: only || imp.typeOnly } : side.follow(imp.module, imp.name, only || imp.typeOnly, seen);
+      const decl = side.declared.get(mod)!.get(e.local), imp = side.imports.get(mod)!.get(e.local);
+      // A type beside a value import of its name does not hide the value; a type-only path and an exported declaration keep the type.
+      if (decl && (only || e.kind === 'decl' || !imp || imp.typeOnly)) return { target: `fam:${e.local}`, typeOnly: only || ts.isInterfaceDeclaration(decl) || ts.isTypeAliasDeclaration(decl) };
+      if (imp) return imp.module === '' ? { target: resolve(mod, e.local, !only), typeOnly: only || imp.typeOnly } : side.follow(imp.module, imp.name, only || imp.typeOnly, seen);
     }
     // `export *` never carries `default`; a family file is searched before a module outside the family.
     const stars = e || name === 'default' ? [] : [...side.exports.get(mod)!.values()].filter((s) => s.kind === 'star');
@@ -257,15 +270,16 @@ function parseSide(files: Files, options: MoveOptions): Side {
     // Another `export *` with a value path to the same target makes it a value.
     return pick ? { target: pick.target, typeOnly: !found.concat(outside).some((r) => r.target === pick.target && !r.typeOnly) } : { target: `unresolved:${key}`, typeOnly: only };
   };
-  const resolve = (file: string, name: string): string => {
-    if (side.declared.get(file)!.has(name)) return `fam:${name}`;
+  /** What a name of the file stands for; read as a `value`, a value import comes before a type of the file with its name. */
+  const resolve = (file: string, name: string, value = false): string => {
     const imp = side.imports.get(file)!.get(name);
+    if (side.declared.get(file)!.has(name) && !(value && imp && !imp.typeOnly)) return `fam:${name}`;
     if (imp?.module === '') {
       // `import X = A.B` reads as what `A` resolves to, then `.B`.
       const [head, ...rest] = imp.name.split('.');
-      return [resolve(file, head!), ...rest].join('.');
+      return [resolve(file, head!, value || rest.length > 0), ...rest].join('.');
     }
-    return imp ? side.follow(imp.module, imp.name, imp.typeOnly).target : name;
+    return imp ? side.follow(imp.module, imp.name, !value).target : name;
   };
 
   /**
@@ -277,7 +291,7 @@ function parseSide(files: Files, options: MoveOptions): Side {
     const out: string[] = [];
     const comment = (pos: number, end: number): void => { if (pos >= from) out.push(trimLines(sf.text.slice(pos, end))); };
     const called = (n: ts.Node): boolean => ts.isCallExpression(n.parent) && n.parent.expression === n;
-    const name = (n: ts.Identifier): string => (isReference(n) && !boundInside(n, root) ? resolve(file, n.text) : n.getText(sf));
+    const name = (n: ts.Identifier): string => (isReference(n) && !boundInside(n, root) ? resolve(file, n.text, !ts.isPartOfTypeNode(n)) : n.getText(sf));
     /** The family function that a free name calls. */
     const fam = (n: ts.Node): string | undefined => (canon && ts.isIdentifier(n) && called(n) && /^fam:/.test(name(n)) && topFns.has(name(n).slice(4)) ? name(n).slice(4) : undefined);
     const isDeps = (n: ts.Node): boolean => canon && canon.deps && ts.isIdentifier(n) && n.text === 'deps' && binder(n, root) === root;
@@ -329,13 +343,22 @@ function parseSide(files: Files, options: MoveOptions): Side {
   const usesOf = (nodes: readonly ts.Node[], root: ts.Node, file: string): Set<string> => {
     const out = new Set<string>();
     // `require` is the loader unless the file binds it as a value: a type alias, an interface, an ambient `declare` or a type-only import binds none.
-    const decl = side.declared.get(file)!.get('require'), imp = side.imports.get(file)!.get('require'), freeRequire = decl ? ts.isTypeAliasDeclaration(decl) || ts.isInterfaceDeclaration(decl) || hasModifier(decl, ts.SyntaxKind.DeclareKeyword) : !imp || imp.typeOnly;
+    const decl = side.declared.get(file)!.get('require'), imp = side.imports.get(file)!.get('require'), free = (!imp || imp.typeOnly) && (!decl || ts.isTypeAliasDeclaration(decl) || ts.isInterfaceDeclaration(decl) || hasModifier(decl, ts.SyntaxKind.DeclareKeyword));
+    /** Whether the free name `name` loads modules: `require`, or a top-level name whose value is a call of `createRequire` of `node:module`. */
+    const loads = (name: string): boolean => {
+      const st = side.declared.get(file)!.get(name);
+      const init = st && ts.isVariableStatement(st) ? st.declarationList.declarations.find((d) => ts.isIdentifier(d.name) && d.name.text === name)?.initializer : undefined;
+      const made = init && bare(init);
+      if (!made || !ts.isCallExpression(made)) return name === 'require' && free;
+      const f = bare(made.expression), of = memberKey(f) === 'createRequire' ? bare((f as ts.AccessExpression).expression) : undefined;
+      return ts.isIdentifier(f) ? /^import:(?:node:)?module#createRequire$/.test(resolve(file, f.text, true)) : of !== undefined && ts.isIdentifier(of) && /^import:(?:node:)?module#(?:\*|default)$/.test(resolve(file, of.text, true));
+    };
     const chain = (start: ts.Node, first: string): string[] => {
       let n = start, mod = first;
       for (;;) {
         let p = n.parent;
         while (ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAwaitExpression(p)) [n, p] = [p, p.parent];
-        const key = ts.isPropertyAccessExpression(p) ? p.name.text : ts.isElementAccessExpression(p) && ts.isStringLiteralLike(p.argumentExpression) ? p.argumentExpression.text : undefined;
+        const key = memberKey(p);
         if (key === undefined) return reach(mod);
         const t = side.follow(mod, key, false).target, inner = moduleOf(t);
         if (inner === undefined) return t.startsWith('fam:') ? [t.slice(4)] : [];
@@ -347,13 +370,13 @@ function parseSide(files: Files, options: MoveOptions): Side {
       if (ts.isExpressionWithTypeArguments(n) && !ts.isPartOfTypeNode(n)) return visit(n.expression);
       if (ts.isTypeNode(n)) return;
       if (ts.isIdentifier(n) && isReference(n) && !boundInside(n, root)) {
-        const t = resolve(file, n.text), mod = moduleOf(t);
+        const t = resolve(file, n.text, true), mod = moduleOf(t);
         if (t.startsWith('fam:')) out.add(t.slice(4));
         else if (mod !== undefined) for (const u of chain(n, mod)) out.add(u);
-        // `require` read as a value, not called, can load any family file.
-        if (n.text === 'require' && freeRequire && !(ts.isCallExpression(n.parent) && n.parent.expression === n)) for (const u of topFns) out.add(u);
+        // A loader read as a value, not called, can load any family file.
+        if (loads(n.text) && !(ts.isCallExpression(n.parent) && n.parent.expression === n)) for (const u of topFns) out.add(u);
       }
-      const loader = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require' && !boundInside(n.expression, root) && freeRequire));
+      const loader = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && loads(n.expression.text) && !boundInside(n.expression, root)));
       if (loader) {
         let arg: ts.Expression | undefined = n.arguments[0];
         while (arg && ts.isParenthesizedExpression(arg)) arg = arg.expression;
@@ -616,6 +639,9 @@ export function checkMove(base: Files, head: Files, options: MoveOptions): MoveR
       const word = (only: boolean): string => (only ? 'a type only' : 'a value');
       const bt = be.kind === 'star' ? { target: n, typeOnly: be.typeOnly } : b.follow(file, n, false);
       const ht = he.kind === 'star' ? { target: n, typeOnly: he.typeOnly } : h.follow(file, n, false);
+      // A name can be a type and a value; the type is compared by itself.
+      const bType = b.follow(file, n, true).target, hType = h.follow(file, n, true).target;
+      if (bt.target === ht.target && bType !== hType) failures.push(`${file}: exports ${n}, whose type resolved to ${bType} at the base and resolves to ${hType} at the head`);
       if (bt.target !== ht.target) failures.push(`${file}: exports ${n}, which resolved to ${bt.target} at the base and resolves to ${ht.target} at the head`);
       else if (bt.typeOnly !== ht.typeOnly) failures.push(`${file}: exports ${n} as ${word(ht.typeOnly)} at the head and as ${word(bt.typeOnly)} at the base`);
     }
