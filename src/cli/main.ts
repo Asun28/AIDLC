@@ -60,12 +60,13 @@ import type { OrchInput } from '../core/orch.ts';
 import type { LedgerResult } from '../state/orch-ledger.ts';
 import { CANDIDATE_BOUND_KINDS, EvidenceStore } from '../audit/manifest.ts';
 import { staleCandidateRefusal, verifyAudit } from '../audit/verifier.ts';
-import { evaluateBands, parseBandsYaml, type Sample } from '../maintain/bands.ts';
+import { evaluateBands, parseBandsYaml } from '../maintain/bands.ts';
 import { IncidentLedger, intentFromBreach, writeIncidentIntent } from '../maintain/incident.ts';
 import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCardLeases, runHook, type HookEvent, type HookName } from '../hooks/index.ts';
 import { dispatchHook, readStdin } from '../hooks/entry.ts';
 import { aidlcOnPath, initCli, initNextLine, initProject } from '../scaffold/init.ts';
 import { resolveRoleProfile } from '../core/roles.ts';
+import { z } from 'zod';
 import { CARD_ID_REGEX, Goal, OperationKind, OrchDirective, OrchVerdict, goalEnded, nowIso, sameLeaseOwner, type CardRun, type OrchLedger, type DeliveryTarget, type DisputeKind, type EffortLevel, type RequestSize, type RoundCoverage } from '../core/types.ts';
 import { areaReport, disputeKindOf, parseDisputeKind, parseRuling, parseVerdictDocument, UNCLASSIFIED_AREA } from '../core/review-policy.ts';
 
@@ -232,6 +233,12 @@ function doctorWorkingTree(c: Ctx): ReturnType<typeof workingTreeReport> {
     now: nowIso(),
   });
 }
+
+/** The data file of `aidlc monitor check`. A value of another form can reach a band or miss it by coercion, so it is refused before the evaluation. */
+const MonitorData = z.object({
+  baseline: z.array(z.number()),
+  recent: z.array(z.object({ at: z.union([z.iso.date(), z.iso.datetime({ offset: true, local: true }), z.iso.datetime({ offset: true, precision: -1 })], { error: 'expected an ISO 8601 date, or date and time, such as 2026-09-11 or 2026-09-11T12:00Z' }), value: z.number() })),
+});
 
 function latestActiveGoalId(c: Ctx, explicit?: string): string {
   if (explicit) return explicit;
@@ -1996,8 +2003,12 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const dataFile = fileArg(o.data, '--data');
       const c = ctx(g());
       const cfg = parseBandsYaml(readFileSync(bands, 'utf8'));
-      const data = JSON.parse(readFileSync(dataFile, 'utf8')) as { baseline: number[]; recent: Sample[] };
-      const breaches = evaluateBands(cfg, data.baseline, data.recent);
+      const parsed = MonitorData.safeParse(JSON.parse(readFileSync(dataFile, 'utf8')));
+      if (!parsed.success) return fail(`${o.data} is not in the form {"baseline":[<number>,...],"recent":[{"at":"<ISO 8601>","value":<number>},...]}: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'the file'}: ${i.message}`).join('; ')}`);
+      const { baseline, recent } = parsed.data;
+      const breaches = evaluateBands(cfg, baseline, recent);
+      // The two cases in which evaluateBands applies no rule.
+      const notEvaluated = baseline.length < cfg.min_samples ? `baseline holds ${baseline.length} of the ${cfg.min_samples} samples of min_samples` : recent.length === 0 ? 'recent holds no sample' : undefined;
       const filed: string[] = [];
       let refused: string | undefined;
       if (o.fileIntent) {
@@ -2019,7 +2030,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
           filed.push(file);
         }
       }
-      out(c, { breaches, filed }, () => (breaches.length ? breaches.map((b) => `${b.tier} ${b.rule} ${b.side} -> ${b.action}: ${b.detail}`).join('\n') + (filed.length ? `\nfiled: ${filed.join(', ')}` : '') : 'no breach'));
+      out(c, { breaches, filed, notEvaluated }, () => (notEvaluated !== undefined ? `not evaluated: ${notEvaluated}` : breaches.length ? breaches.map((b) => `${b.tier} ${b.rule} ${b.side} -> ${b.action}: ${b.detail}`).join('\n') + (filed.length ? `\nfiled: ${filed.join(', ')}` : '') : 'no breach'));
       if (refused !== undefined) {
         process.stderr.write(`aidlc: ${refused}\n`);
         process.exitCode = 1;
