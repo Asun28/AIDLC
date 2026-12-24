@@ -473,7 +473,7 @@ function readSettingsObject(file: string, rel: string): (Settings & Record<strin
   return parsed as Settings & Record<string, unknown>;
 }
 
-/** Checks each file init merges into, before the first write. Each merge reads its file again, since two of the names can be one file through a link. */
+/** Checks each file init merges into, before the first write. */
 function checkMergeInputs(target: string, hooks: boolean): void {
   const refuse = (rel: string, reason: string, step = 'correct it', Kind: ErrorConstructor = TypeError): never => {
     throw new Kind(`${rel} ${reason}. init wrote nothing: ${step}, then run aidlc init again`);
@@ -508,13 +508,24 @@ function checkMergeInputs(target: string, hooks: boolean): void {
   for (const rel of ['CLAUDE.md', '.gitignore']) text(rel);
   settings('.claude/settings.json');
   if (hooks) settings(LOCAL_SETTINGS);
+  // Two names of one file: a merge would break the form of the other or lose what it added. With --no-hooks the local file is compared and not read.
+  const names = new Map<string, string>();
+  for (const rel of ['CLAUDE.md', '.gitignore', '.claude/settings.json', LOCAL_SETTINGS]) {
+    const file = path.join(target, rel);
+    if (!existsSync(file)) continue;
+    const { dev, ino } = statSync(file, { bigint: true });
+    const other = names.get(`${dev}:${ino}`);
+    // An `ino` of 0 proves nothing.
+    if (other && ino !== 0n) refuse(rel, `is one file with ${other} through a link`, 'give each its own file');
+    names.set(`${dev}:${ino}`, rel);
+  }
 }
 
 /**
  * Merge the template's permissions and hooks into `.claude/settings.json`. An absolute dispatcher command names a path on
  * this machine only (card T1-INIT-HOOK-LOCAL), so its hook entries go to `.claude/settings.local.json` and the shared file
  * keeps no dispatcher. Any other command goes to the shared file as before, and a dispatcher left in the local file is
- * removed, unless both names are one file. `beforeLocal` runs just before the local file is written with the
+ * removed. Both files are read and parsed before either is written. `beforeLocal` runs just before the local file is written with the
  * dispatcher, after the shared file.
  */
 function mergeSettings(target: string, src: string, report: InitReport, options: InitOptions, beforeLocal: () => void): void {
@@ -528,6 +539,7 @@ function mergeSettings(target: string, src: string, report: InitReport, options:
   const localHooks = local ? incoming.hooks : undefined;
   if (local) delete incoming.hooks;
   const existing = existsSync(dest) ? (JSON.parse(readFileSync(dest, 'utf8')) as Settings & Record<string, unknown>) : undefined;
+  const localExisting = options.hooks === false ? undefined : readSettingsObject(localDest, LOCAL_SETTINGS);
   // Each settings file is written in place with one write of its whole text, as main writes `.claude/settings.json` (R11).
   const writeJson = (file: string, rel: string, value: unknown, list: string[]) => {
     if (!options.dryRun) {
@@ -551,18 +563,13 @@ function mergeSettings(target: string, src: string, report: InitReport, options:
     writeJson(dest, '.claude/settings.json', existing, report.merged);
   }
 
-  const localExisting = options.hooks === false ? undefined : readSettingsObject(localDest, LOCAL_SETTINGS);
-  const isOneFile = (): boolean => {
-    const [one, two] = [dest, localDest].map((file) => statSync(file, { bigint: true, throwIfNoEntry: false }));
-    return one?.ino === two?.ino && one?.dev === two?.dev;
-  };
   if (local) {
     const settings = localExisting ?? {};
     settings.hooks = settings.hooks ?? {};
     settleAll(settings.hooks, localHooks ?? {});
     beforeLocal();
     writeJson(localDest, LOCAL_SETTINGS, settings, localExisting ? report.merged : report.created);
-  } else if (localExisting?.hooks && holdsDispatcher(localExisting.hooks) && !isOneFile()) {
+  } else if (localExisting?.hooks && holdsDispatcher(localExisting.hooks)) {
     removeDispatchers(localExisting.hooks);
     writeJson(localDest, LOCAL_SETTINGS, localExisting, report.merged);
   }
