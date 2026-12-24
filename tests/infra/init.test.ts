@@ -131,6 +131,9 @@ _local/
     writeFileSync(path.join(target, LOCAL), '{ not json');
     initProject({ target, hooks: false });
     assert.deepEqual(JSON.parse(bytes().toString()).hooks, { Stop: [{}] });
+    rmSync(path.join(target, LOCAL));
+    symlinkSync(path.join(target, LOCAL), path.join(target, LOCAL), 'junction');
+    assert.doesNotThrow(() => initProject({ target, hooks: false }));
   });
 
   test('merges an existing settings.json (hooks + deny) and appends to an existing CLAUDE.md', () => {
