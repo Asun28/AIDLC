@@ -25,7 +25,7 @@ const REFUSED: Array<[string, string?]> = [
   // a nested command reads only as written: a quote, a prefix, another case or a longer word is another spelling, at any length
   ...['git "status"', 'git "" status', '"" git status', '"git" status', 'env A=1 git status', 'GIT status', 'git status-x', 'cat"x"', 'gh "pr" view', 'sudo gh pr view', `env A=${long} git log -1`].map((c): [string] => [`echo $(${c}) ${D}`]),
   // `^` and `$` also match at each place and each closing bracket, at any length
-  ['echo $( make x)', '^make x$'], [`echo $(date) "$(${blanks}make x )"`, '^make x$'], ['echo $(date) `make x `', '^make x$'], [`echo $(date) $(make $(cat v) ${long} production) x`, '^make[^\\n]*production$'], [`echo $(date) $(make ${long} production)`, '^make.*production'], ['cat <(date) <(make x)', '^make'], ['echo $(date) $(make $(cat v) x)', '^make.*x$'], ['echo $(MAKE x)', 'make'], ['echo $(make (x) y)', 'make \\(x\\) y'],
+  ['echo $( make x)', '^make x$'], [`echo $(date) "$(${blanks}make x )"`, '^make x$'], ['echo $(date) `make x `', '^make x$'], [`echo $(date) $(make $(cat v) ${long} production) x`, '^make[^\\n]*production$'], [`echo $(date) $(make ${long} production)`, '^make.*production'], ['cat <(date) <(make x)', '^make'], ['echo $(date) >(make x)', '^make x$'], ['echo $(date) $(make $(cat v) x)', '^make.*x$'], ['echo $(MAKE x)', 'make'], ['echo $(make (x) y)', 'make \\(x\\) y'],
 ];
 for (const [command, pattern] of REFUSED) {
   test(`T0-HOOK-NESTED-COMMANDS acceptance 1: production-gate refuses ${command}${pattern ? ` under ${pattern}` : ''} [R1] [R2]`, () => {
@@ -49,7 +49,8 @@ test('T0-HOOK-NESTED-COMMANDS acceptance 2: a nested command that only reads pas
 test('T0-HOOK-NESTED-COMMANDS acceptance 2: a command that a guard stops alone is stopped in each place [R1] [R2] [R3]', () => {
   for (const c of [`make ${D}`, `sudo make ${D}`, `env A='' make ${D}`, `"make" ${D}`, `"" make ${D}`, 'git worktree add contracts/wt', "env A='' /usr/bin/git.exe  WORKTREE prune contracts/wt"]) {
     for (const p of [config.productionPatterns, ['^make'], ['^sudo'], ['^"'], ['production$'], ['^git worktree']]) {
-      for (const [tool, nested] of [['Bash', `echo $(${c})`], ['Bash', `echo $(date) "$( ${c} )" x`], ['Bash', `echo \`${c}\``], ['PowerShell', `Write-Output "$(${c})"`]] as const) {
+      for (const [tool, nested] of [['Bash', `echo $(${c})`], ['Bash', `echo $(date) "$( ${c} )" x`], ['Bash', `echo \`${c}\``], ['Bash', `cat <(${c})`], ['Bash', `echo x > >(${c})`],
+        ['PowerShell', `Write-Output "$(${c})"`], ['PowerShell', `Write-Output x >(${c})`], ['PowerShell', `Write-Output x <(${c})`]] as const) {
         if (gate(c, tool, false, p) === 2) assert.equal(gate(nested, tool, false, p), 2, `${nested} ${p}`);
         if (paths(c, tool) === 'deny') assert.equal(paths(nested, tool), 'deny', nested);
       }
