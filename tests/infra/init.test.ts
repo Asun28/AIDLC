@@ -1,6 +1,6 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -90,6 +90,13 @@ _local/
       }
     });
   }
+
+  test('T0-INIT-MERGE-INPUTS acceptance 1: init writes nothing when .gitignore is a link to itself, which cannot be read', () => {
+    const { target, names } = targetWith('keep.txt', '');
+    symlinkSync(path.join(target, '.gitignore'), path.join(target, '.gitignore'), 'junction');
+    assert.throws(() => initProject({ target }), { code: 'ELOOP' });
+    assert.deepEqual(names(), ['.claude', '.gitignore', 'keep.txt']);
+  });
 
   test('T0-INIT-MERGE-INPUTS acceptance 2: init keeps the text it adds to, and reads no hook and no local file with --no-hooks', () => {
     const section = Buffer.from('# Größe\n## AI-native SDLC (aidlc)\n', 'latin1');
