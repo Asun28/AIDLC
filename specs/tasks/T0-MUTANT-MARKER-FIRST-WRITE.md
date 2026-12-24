@@ -1,7 +1,7 @@
 ---
 id: T0-MUTANT-MARKER-FIRST-WRITE
 title: "A mutant sweep whose first marker write fails removes its marker, so that it refuses no later command, or names it in the error, and `--restore` says when a marker that it cannot read may be deleted (issue 1522)"
-status: todo
+status: merged
 branch: T0-MUTANT-MARKER-FIRST-WRITE
 worktree: D:\wt\AIDLC\T0-MUTANT-MARKER-FIRST-WRITE
 allow_paths:
@@ -78,18 +78,3 @@ On the base the tests of acceptance 1 fail with `no marker: true !== false`, acc
 
 ## Order
 T0-ORCH-READY-CAUSE is merged. T0-REVIEWER-ENV-NAMES and T0-HOOK-NESTED-COMMANDS change other lines of docs/OPERATIONS.md, and both are stopped. This card does not wait for them: the card that merges later takes in the lines of the earlier one.
-
-## Attempt evidence
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `tests/surface/mutants.test.ts`, the two tests `T0-MUTANT-MARKER-FIRST-WRITE acceptance 1` | RED at 29192c68 with `no marker: true !== false`; both pass on the candidate, also each alone |
-| 2 | `tests/surface/mutants.test.ts`, `T0-MUTANT-MARKER-FIRST-WRITE acceptance 2` | RED at 29192c68 with `ENOSPC: injected`; passes on the candidate, also alone |
-| 3 | `tests/surface/mutants.test.ts`, `T0-MUTANT-MARKER-FIRST-WRITE acceptance 3` | RED at 29192c68 with the bare `MALFORMED_JSON`; passes on the candidate, also alone |
-| 4 | The DoD. `git diff main -- tests` changes two import lines and adds lines only | No test or assertion that was there changes. A trace of `withLock` (15 cases) and `writeIncidentIntent` (14 cases) under `node:fs` faults is byte-identical on main and on the candidate: calls, results, messages and files left. 24 `aidlc orch` commands with a session, in three session forms on a temporary state directory, give the same output, exit codes and ledger |
-| 5 | The 12 mutants of the item, each alone on a copy of the candidate, control green | 12 of 12 killed. `the sweep asks for no removal` and `the create removes no cut file`: acceptance 1. The lock condition in the marker error and one condition for every file: acceptance 2. The five of `--restore`: acceptance 3. The marker condition in the lock error and no removal for a lock: T0-LOCK-SHORT-WRITE acceptance 1. The removal of every cut file: T0-LOCK-SHORT-WRITE acceptance 7 |
-| 6 | The four commands through the CLI on a temporary state directory, with the first marker write failing by `ENOSPC` and by a cut | On main the next sweep, the attempt and `--restore` exit 1. On the candidate the three exit 0 and no marker stays |
-| 7 | `node --test tests/scenarios/fault-points.test.ts` | exit 0, 51 tests pass, 0 fail |
-| 8 | `docs/OPERATIONS.md` (cards T1-GOAL-OWED and T0-LOCK-SHORT-WRITE), `changelog.d/T0-MUTANT-MARKER-FIRST-WRITE.md` | for the reviewer |
-
-Guard sweep: the change adds one guard, `deletable !== undefined` in `createExclusive`. Loosened to always true, it fails T0-LOCK-SHORT-WRITE acceptance 7. Set to always false, it fails acceptance 1.
