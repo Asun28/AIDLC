@@ -318,6 +318,33 @@ test('holds', async () => {
   assert.deepEqual([JSON.parse(r.stdout), empty.status, JSON.parse(empty.stdout || '{}'), snapshot(none)], [{ holds: two }, 0, { holds: [] }, before]);
 });
 
+// T0-ORCH-REFUSED-NO-SESSION: with no session, a refused change makes none, and an admitted one makes the default session and acts as it.
+const defaultFile = (root: string) => path.join(root, '.aidlc', 'session-default');
+const FORCE = (generation: string, reason = 'r') => ['release', 'T1-A', '--generation', generation, '--force', '--reason', reason];
+const noSessionRows: [argv: string[], name: string, stored?: object][] = [[['claim', 'T1-TYPO'], 'ready: "T1-TYPO" is not in the card registry'], [BIND('g-a'), 'session'], [BIND('g-a', 'T1-A', '2'), 'generation'], [REL, 'session'],
+  [FORCE('2'), 'generation'], [FORCE('1', ' '), 'reason'], [[...REL, '--force'], 'reason'], [FORCE('1'), 'live', { at: AT }], [['hold', 'T9-NONE', '--reason', 'r'], 'card'], [['hold', 'group:T1-A+T1-H', '--reason', 'r'], 'held'], [['unhold', 'T1-H', '--reason', ' '], 'reason'], [['unhold', 'T1-C', '--reason', 'r'], 'not-held']];
+for (const [argv, name, stored] of noSessionRows) {
+  test(`with no session, ${argv.join(' ')} refuses ${name} and writes nothing`, async () => {
+    const root = seeded([mine(stored)]);
+    addGoal(root, 'g-a');
+    const state = snapshot(path.join(root, '.aidlc'));
+    await refused(root, '', argv, name);
+    assert.deepEqual(snapshot(path.join(root, '.aidlc')), state);
+  });
+}
+for (const argv of [['claim', 'T1-A'], ['release', 'T1-B', '--generation', '1', '--force', '--reason', 'r'], ['hold', 'T1-C', '--reason', 'r'], ['unhold', 'T1-H', '--reason', 'r']]) {
+  test(`with no session, an admitted ${argv[0]} acts as the default session of the moment it is admitted`, async () => {
+    for (const [start, late] of [[], [' \n'], [undefined, 'default-late']]) { // `late`: another process makes the default session while this one waits for the lock
+      const root = base();
+      if (start) writeFileSync(defaultFile(root), start);
+      const { r } = await observed(root, '', argv, () => late && writeFileSync(defaultFile(root), `${late}\n`));
+      const id = readFileSync(defaultFile(root), 'utf8').trim();
+      assert.match(id, /^default-/);
+      assert.deepEqual([r.status, late ?? id, [r.stdout, readFileSync(ledgerFile(root), 'utf8')].map((text) => text.split(`"${id}"`).length - 1)], [0, id, [1, 1]]);
+    }
+  });
+}
+
 // T1-ORCH-AGREE: `orch agree` runs orch.agree.command on the item prompt, records its verdict, and exits 0 for agree and 2 for disagree.
 const QUESTION = 'Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.';
 const AGREE_LINE = '{"verdict":"agree","reason":"disjoint"}';
