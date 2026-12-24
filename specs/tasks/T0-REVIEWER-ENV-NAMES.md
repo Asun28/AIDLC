@@ -1,7 +1,7 @@
 ---
 id: T0-REVIEWER-ENV-NAMES
 title: "A reviewer process and the command of `aidlc orch agree` start without the variables whose name says they hold a secret; the listed variables of the model providers stay"
-status: todo
+status: merged
 branch: T0-REVIEWER-ENV-NAMES
 worktree: D:\wt\AIDLC\T0-REVIEWER-ENV-NAMES
 allow_paths:
@@ -80,29 +80,3 @@ This card starts after T0-REVIEW-FIXES-DOCS, whose change of `docs/OPERATIONS.md
 
 ## RED
 On the base, acceptance 1, 3 and 4 fail. Acceptance 2 passes and guards what stays.
-
-## Attempt evidence
-| Item | Test or command | Result |
-|---|---|---|
-| 1 | reviewer-env-names.test.ts, acceptance 1 | fails on the base, passes |
-| 2 | reviewer-env-names.test.ts, acceptance 2 | passes on the base, passes |
-| 3 | reviewer-env-names.test.ts, acceptance 3 | fails on the base, passes |
-| 4 | orch-cli.test.ts, acceptance 4 | fails on the base, passes |
-| 5 | the other tests of the DoD | pass, no line changed |
-| 6 | 141 mutants, each alone on a copy of the code, with two green control runs | each fails a test of 1 to 4 |
-| 7 | changelog-fragments.test.ts; the diff of `changelog.d/` | passes; one line states the deliverable |
-| 8 | reviewer-env.test.ts; the diff of `docs/OPERATIONS.md` | passes; both paragraphs state the rule |
-
-Mutants of 6:
-- `SECRET_NAME`: each word left out, each optional underscore fixed to one form, the word borders, the end anchor and the letter case. Killed by acceptance 1, 2 or 3.
-- `holdsUrlPassword`: no rule, only one of its two patterns, and in each pattern: only at the start of the value, each character that ends the login part, an empty user, an empty password, no colon, a user that holds `@`, each web scheme left out, the letter case, each part of the border before a scheme. Also each form of the slashes, `file` left out, any scheme with no `//`, no reading of JSON, JSON inside a string of JSON left out, an escaped quote, and a key that JSON holds twice. Killed by acceptance 1 or 2.
-- `REVIEWER_KEEPS`: each name left out, each anchor, the underscore after a prefix, and the letter case. Killed by acceptance 1 or 2.
-- Cloud variables: always kept, never kept, kept for the other setting, no Foundry, the prefix anywhere in a name, and the letter case of the setting and of the variable. Killed by acceptance 3.
-- Numbered git settings: kept in part, never kept, each anchor, each name and the letter case. Killed by acceptance 1 or 2.
-- The whole environment for a reviewer (acceptance 1 and 3) and for `orch agree` (acceptance 4).
-
-Equivalent form, which no input can tell apart: `v ?? ''` as `v!`. An undefined value is no JSON, and the rule then tests the text `undefined`, which holds no URL.
-
-In a plain text only white space ends a URL, as `## Names` says. A password can hold a quote, a comma or a bracket, so `"https://host:8080","me@mail.example"` reads as a URL with a password and its variable is left out. In a JSON value each string is read by itself, and its end is certain.
-
-`## Names` does not say which text is a URL when `//` is missing. It also does not say what a backslash means. The rule follows the URL parser of Node in both cases: `http`, `https`, `ws`, `wss` and `ftp` need no `//` and take a backslash for a slash, any other scheme needs `://`, and a `file` URL has no password. On 1,482,443 different made-up addresses the rule missed none of the 239,562 in which the parser found a password. It found 6 more, each with a second `://` in its path. Limit: in `https://DOMAIN\user:p@host` the parser reads `DOMAIN` as the host and finds no password, and it rejects `https://u:a\b@host`, so the variable stays in both cases, although another program can read a password there. A program that follows the URL standard needs `%5C`. No login of a listed provider depends on this rule, since those names stay whatever their value is.
