@@ -181,3 +181,40 @@ test('T0-PROTECT-GIT-SPELLINGS acceptance 1-5: each row is refused or passed as 
     });
   }
 });
+
+// Card T0-PROTECT-GIT-FORMS: more options of push, checkout and switch, and the commands of a substitution inside double quotes.
+/** [tool, command, the git command the refusal names or undefined when it passes]. */
+const FORMS: Array<[string, string, string?]> = [
+  ['Bash', 'git push --mirror origin', 'git push --mirror origin'],
+  ['Bash', 'git checkout -f main', 'git checkout -f main'],
+  ['Bash', 'git checkout main --force', 'git checkout main --force'],
+  ['Bash', 'git checkout -fb topic', 'git checkout -fb topic'],
+  ['Bash', 'git switch --discard-changes main', 'git switch --discard-changes main'],
+  ['Bash', 'git switch main --force', 'git switch main --force'],
+  ['Bash', 'git switch -qf main', 'git switch -qf main'],
+  ['Bash', 'echo "$(git reset --hard)"', 'git reset --hard'],
+  ['Bash', 'echo "a $(echo "$(sudo git push --force)") b"', 'git push --force'],
+  ['Bash', `echo "$(bash -c 'git clean -fd')"`, 'git clean -fd'],
+  ['Bash', 'echo "`git reset --hard`"', 'git reset --hard'],
+  ['Bash', 'echo "`git push \\"--force\\"`"', 'git push --force'],
+  ['Bash', 'echo "`date`"; git reset --hard', 'git reset --hard'],
+  ['PowerShell', 'Write-Output "$(git reset --hard)"', 'git reset --hard'],
+  // the file name of a redirection is read as an argument
+  ['Bash', "git checkout main < '-f'", 'git checkout main -f'],
+  ['Bash', "git switch main < '--force'", 'git switch main --force'],
+  ['Bash', "echo '$(git reset --hard) `git reset --hard`'"],
+  ['Bash', 'git checkout -bfix'],
+  ['Bash', 'git checkout -Bfix main'],
+  ['Bash', 'git switch -cfix'],
+  ['Bash', 'git switch -Cfix main'],
+  ['Bash', 'git switch -- main'],
+  ['Bash', 'git clone --mirror url'],
+  ['Bash', 'echo "$(git status)" "git reset --hard"'],
+  ['Bash', 'echo "\\$(git reset --hard) \\`git reset --hard\\`"'],
+  ['PowerShell', 'Write-Output "`$(git reset --hard)"'],
+  ['PowerShell', 'Write-Output "`git reset --hard`""'],
+];
+
+test('T0-PROTECT-GIT-FORMS acceptance 1: each further form is refused and named, and its safe neighbours pass [R1] [R2] [R3]', async (t) => {
+  for (const [tool, c, git] of FORMS) await t.test(`${tool} ${c}`, () => assert.deepEqual(runHook(GUARD, shell(tool, c), { cwd: '.', env: {} }), git ? refused(git) : PASSED));
+});
