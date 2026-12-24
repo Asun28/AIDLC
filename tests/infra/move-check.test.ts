@@ -653,6 +653,65 @@ test('RESOLVE H12: a call of a top-level function named require is no loader', a
   for (const t of ['type require = string;', 'interface require {}', 'declare function require(s: string): unknown;', "import type { require } from './sample-c.ts';"]) for (const use of ["require('./sample-b.ts')", "(require)('./sample-b.ts')"]) failsOn(await check(MOVED, probe(`${t}\n\nfunction probe(): unknown {\n  return ${use};\n}`), { ...HOST, new: ['require', 'probe'] }), 'probe:', 'uses run');
 });
 
+test('T0-MOVE-CHECK-CREATE-REQUIRE acceptance 1: a top-level loader made by createRequire of node:module uses the family members read through it [R1] [R2] [R3]', async () => {
+  const made = (head: string, use: string): Promise<Result> => check(MOVED, probe(`${head}\n\nfunction probe(): unknown {\n  return ${use};\n}`), { ...HOST, new: ['require', 'load', 'probe', ...(head.includes('type Make') ? ['Make'] : [])] });
+  const NAMED = "import { createRequire } from 'node:module';\n";
+  const REQUIRE = `${NAMED}const load = 1, require = createRequire(import.meta.url);`;
+  const loaders: Array<[string, string]> = [
+    [REQUIRE, 'require'],
+    ["import { createRequire as make } from 'module';\nconst load = make(import.meta.url), require = 1;", 'load'],
+    ["import * as M from 'node:module';\nconst load = 1, require = M.createRequire(import.meta.url);", 'require'],
+    ["import M from 'module';\nconst load = 1, require = M.createRequire(import.meta.url);", 'require'],
+    // Parentheses, a type assertion, a constant member name and a type with the name of the import do not hide the call.
+    ["import { createRequire as Make } from 'node:module';\ntype Make = typeof Make;\nconst load = Make(import.meta.url), require = 1;", 'load'],
+    [`${NAMED}const load = ((createRequire)(import.meta.url)), require = 1;`, 'load'],
+    [`${NAMED}const load = createRequire(import.meta.url) as Loader, require = 1;`, 'load'],
+    [`${NAMED}const load = createRequire(import.meta.url)! satisfies Loader, require = 1;`, 'load'],
+    ["import * as Make from 'node:module';\ntype Make = typeof Make;\nconst load = (Make)['createRequire'](import.meta.url), require = 1;", 'load'],
+  ];
+  for (const [head, name] of loaders) {
+    for (const use of [`${name}('./sample-b.ts').run({} as never, 1)`, `(${name})('node:path')`, name]) failsOn(await made(head, use), 'probe:', 'uses run');
+    passes(await made(head, `[${name}('./sample-c.ts'), ${name}('node:path').run, 1 as unknown as typeof ${name}]`));
+    // A parameter with the name of the loader is no loader.
+    passes(await made(head, `((${name}: (s: string) => unknown) => ${name}('./sample-b.ts'))(String)`));
+  }
+  // Another module's `createRequire`, another function of `node:module` and an uncalled `createRequire` make no loader.
+  const others: Array<[string, string]> = [
+    ["import { createRequire } from './ext.ts';", 'createRequire(import.meta.url)'],
+    ["import * as M from './ext.ts';", 'M.createRequire(import.meta.url)'],
+    ["import { createRequire } from '../module';", 'createRequire(import.meta.url)'],
+    ["import { findPackageJSON } from 'node:module';", 'findPackageJSON(import.meta.url)'],
+    ["import * as M from 'node:module';", 'M.findPackageJSON(import.meta.url)'],
+    ["import { createRequire } from 'node:module';", 'createRequire'],
+  ];
+  for (const [head, value] of others) passes(await made(`${head}\nconst load = 1, require = ${value};`, "require('./sample-b.ts').run({} as never, 1)"));
+  // A value import named `require` binds it, also beside a type of that name.
+  passes(await made("import { createRequire as require } from 'node:module';\ntype require = typeof require;\nconst load = 1;", 'require(import.meta.url)'));
+  // A type hides a value import neither in a family module that exports the import nor where the import is used; a type-only import hides no value.
+  const through = (x: string, value: string, use: string): Promise<Result> => {
+    const extra = { 'src/sample-x.ts': `${x}\nexport { make };\n` };
+    return check({ ...MOVED, ...extra }, probe(`import { make } from './sample-x.ts';\nconst load = ${value};\n\nfunction probe(): unknown {\n  return ${use};\n}`, extra), { ...HOST, new: ['load', 'probe'] });
+  };
+  failsOn(await through("import { createRequire as make } from 'node:module';\ntype make = typeof make;", 'make(import.meta.url)', "load('./sample-b.ts').run({} as never, 1)"), 'probe:', 'uses run');
+  failsOn(await through("import * as B from './sample-b.ts';\nimport make = B;\ntype make = typeof B;", '1', 'make.run({} as never, 1)'), 'probe:', 'uses run');
+  passes(await through("import type { run as make } from './sample-b.ts';\nconst make = 1;", '1', 'make'));
+  const B_TYPE = "import * as Make from './sample-b.ts';\ntype Make = typeof Make;\nimport Same = Make;\nconst load = 1, require = 1;";
+  for (const use of ['Make.run({} as never, 1)', 'Same.run({} as never, 1)']) failsOn(await made(B_TYPE, use), 'probe:', 'uses run');
+  passes(await made("import type { run as load } from './sample-b.ts';\nconst load = 1, require = 1;", 'load'));
+  // In the canonical form a value reads the import and a type reads the type.
+  const typed = (mod: string, member: string): Files => one(`import { k as Make } from '${mod}';\ntype Make = string;\n`, member);
+  failsOn(await check(typed('ext', '  go(): unknown {\n    return Make();\n  }\n'), typed('ext2', '  go(): unknown {\n    return Make();\n  }\n'), SAMPLE), 'Sample.go', 'body');
+  passes(await check(typed('ext', '  x?: Make;\n'), typed('ext2', '  x?: Make;\n'), SAMPLE));
+  // An export or an import carries the type of a name too: two types beside one imported value differ, and an exported declaration is not the import.
+  const swap = async (text: string, from: string, to: string, member = '', extra: Files = {}): Promise<Result> => check(one(text.replace('#', from), member, extra), one(text.replace('#', to), member, extra), SAMPLE);
+  const TWO = "import { k as Make, k as Other } from 'ext';\ntype Make = string;\ntype Other = number;\n";
+  for (const form of ['export type { # as X };', 'export { # as X };', 'import T = #;\nexport { T as X };']) failsOn(await swap(`${TWO}${form}\n`, 'Make', 'Other'), 'src/a.ts', 'exports X');
+  for (const form of ['export type Make = string;', 'export default interface Make {}']) passes(await swap(`import { # as Make } from 'ext';\n${form}\n`, 'k', 'j'));
+  failsOn(await swap("import { # as T } from './x.ts';\n", 'Make', 'Other', '  x?: T;\n', { 'src/x.ts': `${TWO}export { Make, Other };\n` }), 'Sample.x', 'body');
+  failsOn(await swap("import * as Make from '#';\ntype Make = string;\nimport T = Make.T;\n", 'ext', 'ext2', '  x?: T;\n'), 'Sample.x', 'body');
+  assert.equal((await swap("import { # as Make } from 'ext';\nexport { Make };\n", 'k', 'j')).failures.length, 1);
+});
+
 // Card T0-MOVE-CHECK-CANON-TREE (issue 975): the canonical form is read from the syntax tree. F<n> and H<n> as above.
 /** The class `Sample` with a field `rate` and the private method `go`, which runs `body`. */
 const goBase = (body: string): Files => one('', `  rate = (x: number): number => x;\n\n  private go(x: number): number {\n    ${body}\n  }\n`);
