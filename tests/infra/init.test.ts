@@ -1,6 +1,6 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -91,11 +91,33 @@ _local/
     });
   }
 
-  test('T0-INIT-MERGE-INPUTS acceptance 1: init writes nothing when .gitignore is a link to itself, which cannot be read', () => {
-    const { target, names } = targetWith('keep.txt', '');
-    symlinkSync(path.join(target, '.gitignore'), path.join(target, '.gitignore'), 'junction');
-    assert.throws(() => initProject({ target }), { code: 'ELOOP' });
-    assert.deepEqual(names(), ['.claude', '.gitignore', 'keep.txt']);
+  test('T0-INIT-MERGE-INPUTS acceptance 1: init writes nothing when .gitignore is a link to itself or to a missing file', () => {
+    for (const [to, code] of [['.gitignore', 'ELOOP'], ['missing/ignore', 'ENOENT']] as const) {
+      const { target, names } = targetWith('keep.txt', '');
+      symlinkSync(path.join(target, to), path.join(target, '.gitignore'), 'junction');
+      assert.throws(() => initProject({ target }), { code });
+      assert.deepEqual(names(), ['.claude', '.gitignore', 'keep.txt']);
+    }
+  });
+
+  test('T0-INIT-MERGE-INPUTS acceptance 2: a CLAUDE.md and a .gitignore that are one file keep what each merge adds', () => {
+    for (const hookEntry of [undefined, '/opt/aidlc/bin/aidlc-hook.js']) {
+      const { target, bytes } = targetWith('.gitignore', 'a/\n');
+      linkSync(path.join(target, '.gitignore'), path.join(target, 'CLAUDE.md'));
+      initProject({ target, hookEntry });
+      assert.match(bytes().toString(), /^a\/\n(?=[^]*\.aidlc\/)(?=[^]*## AI-native SDLC)/);
+    }
+  });
+
+  test('T0-INIT-MERGE-INPUTS acceptance 2: two settings files that are one file keep the deny list and the dispatcher', () => {
+    for (const hookEntry of [undefined, '/opt/aidlc/bin/aidlc-hook.js']) {
+      const { target, bytes } = targetWith(SHARED, '{"permissions":{"deny":["Read(./own)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"npx --no-install aidlc hook auto"}]}]}}');
+      linkSync(path.join(target, SHARED), path.join(target, LOCAL));
+      initProject({ target, hookEntry });
+      const { permissions, hooks } = JSON.parse(bytes().toString());
+      assert.deepEqual([permissions.deny.includes('Read(./own)'), permissions.deny.includes('Read(./.env)')], [true, true]);
+      assert.deepEqual(hooks.Stop.map((e: { hooks: Array<{ command: string }> }) => e.hooks.map((h) => h.command)), [[hookEntry ? `node "${hookEntry}"` : 'npx --no-install aidlc hook auto']]);
+    }
   });
 
   test('T0-INIT-MERGE-INPUTS acceptance 2: init keeps the text it adds to, and reads no hook and no local file with --no-hooks', () => {
