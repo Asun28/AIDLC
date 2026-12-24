@@ -355,9 +355,12 @@ function commandSegments(cmd: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+/** A prefix before the name of a command. */
+const PREFIX = /^\s*(?:sudo|time|env(?:\s+\w+=\S+)*)\s+/i;
+
 /** A segment's command: its first word after a `sudo`, `time` or `env` prefix, lower case, `.exe` dropped, and its arguments. */
 function commandOf(segment: string): { name: string; qualified: boolean; args: string[] } {
-  const tokens = segment.replace(/^\s*(?:sudo|time|env(?:\s+\w+=\S+)*)\s+/i, '').split(/\s+/);
+  const tokens = segment.replace(PREFIX, '').split(/\s+/);
   const first = tokens[0] ?? '';
   return { name: first.toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, ''), qualified: /[\\/]/.test(first), args: tokens.slice(1) };
 }
@@ -405,12 +408,13 @@ function writesFile(segment: string): boolean {
 }
 
 /** Where a command starts inside a segment (issue 135): a substitution, `-exec` and its kin of `find`, `system(` of `awk`. */
-const NESTED = /\$\(|[<>]\(|`|[\s"']-(?:exec|ok)(?:dir)?[\s"']|\bsystem\s*\(/g;
+const NESTED = /\$\(|[<>]\(|`|[\s"']-(?:exec|ok)(?:dir)?(?=[\s"'])|\bsystem\s*\(/g;
 
 /**
  * The commands that start inside a segment, each as its first words and the place where it starts. Quotes and escapes are
  * not read, so a form in quoted text and a closing backtick count too, which only adds commands. A backtick of PowerShell is
- * an escape. The first 200 characters hold the words that decide; a word that goes on after them is dropped.
+ * an escape. The first 200 characters hold the words that decide; a word that goes on after them is dropped. Quotes around
+ * the name go, also after a prefix, and so do closing marks at the end of a word. A word of quotes alone stays a word.
  */
 function nestedCommands(segment: string, powershell: boolean): Array<{ at: number; command: string }> {
   const find = /\bfind\b/i.test(segment);
@@ -420,7 +424,9 @@ function nestedCommands(segment: string, powershell: boolean): Array<{ at: numbe
     const at = m.index + m[0].length;
     const words = segment.slice(at, at + 200);
     const whole = /^[)}"'`]{0,8}(?:\s|$)/.test(segment.slice(at + 200, at + 209));
-    return { at, command: (whole ? words : words.replace(/\S+$/, '')).replace(/^[\s"']+/, '').replace(/[)}"'`]+(?=\s|$)/g, '') };
+    const command = (whole ? words : words.replace(/\S+$/, '')).replace(/^[\s"']+/, '').replace(/(?<=\S)[)}"'`]+(?=\s|$)/g, '');
+    const prefix = PREFIX.exec(command)?.[0] ?? '';
+    return { at, command: prefix + command.slice(prefix.length).replace(/^["']+/, '') };
   });
 }
 
@@ -438,7 +444,7 @@ export function mutatingSegments(cmd: string, powershell = false): string[] {
   return commandSegments(cmd).flatMap((s) => {
     if (isMutating(s)) return [s];
     const nested = nestedCommands(s, powershell).find((n) => isMutating(n.command));
-    return nested ? [s.slice(nested.at)] : [];
+    return nested ? [s.slice(nested.at).replace(/^[\s"']+/, '')] : [];
   });
 }
 
