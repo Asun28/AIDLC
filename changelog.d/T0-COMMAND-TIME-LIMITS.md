@@ -1,0 +1,1 @@
+- T0-COMMAND-TIME-LIMITS (issue 1547): `run` and `runSync` give a command a time limit of 60 minutes when the caller names no `timeoutMs`, the git calls of four scripts have 5 minutes, and each job of the `ci` workflow has a time limit.
