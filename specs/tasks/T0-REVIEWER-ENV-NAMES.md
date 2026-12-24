@@ -80,3 +80,25 @@ This card starts after T0-REVIEW-FIXES-DOCS, whose change of `docs/OPERATIONS.md
 
 ## RED
 On the base, acceptance 1, 3 and 4 fail. Acceptance 2 passes and guards what stays.
+
+## Attempt evidence
+| Item | Test or command | Result |
+|---|---|---|
+| 1 | reviewer-env-names.test.ts, acceptance 1 | fails on the base, passes |
+| 2 | reviewer-env-names.test.ts, acceptance 2 | passes on the base, passes |
+| 3 | reviewer-env-names.test.ts, acceptance 3 | fails on the base, passes |
+| 4 | orch-cli.test.ts, acceptance 4 | fails on the base, passes |
+| 5 | the other tests of the DoD | pass, no line changed |
+| 6 | 75 mutants, each alone on a copy of the code, with two green control runs | each fails a test of 1 to 4 |
+| 7 | changelog-fragments.test.ts; the diff of `changelog.d/` | passes; one line states the deliverable |
+| 8 | reviewer-env.test.ts; the diff of `docs/OPERATIONS.md` | passes; both paragraphs state the rule |
+
+Mutants of 6:
+- `SECRET_NAME`: each word left out, each optional underscore fixed to one form, the word borders, the end anchor and the letter case. Killed by acceptance 1, 2 or 3.
+- `URL_PASSWORD`: no rule, only at the start of the value, each excluded character of the user and of the password, an empty user, an empty password, no colon, and a user that holds `@`. Killed by acceptance 1 or 2.
+- `REVIEWER_KEEPS`: each name left out, each anchor, the underscore after a prefix, and the letter case. Killed by acceptance 1 or 2.
+- Cloud variables: always kept, never kept, kept for the other setting, no Foundry, the prefix anywhere in a name, and the letter case of the setting and of the variable. Killed by acceptance 3.
+- Numbered git settings: kept in part, never kept, each anchor, each name and the letter case. Killed by acceptance 1 or 2.
+- The whole environment for a reviewer (acceptance 1 and 3) and for `orch agree` (acceptance 4).
+
+Equivalent forms, which no input can tell apart: `v ?? ''` as `v!`, since an undefined value is tested as the text `undefined`, which holds no URL; and the colon in the excluded characters of the user, since the match then only finds another colon of the same text.
