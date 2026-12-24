@@ -22,11 +22,11 @@ const REFUSED = [
   // the end of a nested command is not read, so the text after one that is not read-only counts; a closing backtick starts one too; a quoted word is on no list; a word that goes on after character 200, or that nine closing marks follow, is dropped
   `echo "$(date) ${D}"`, `echo "\`git status\` ${D}"`, `echo $(git "status") ${D}`, `echo $(${' '.repeat(197)}cats ${D})`, `echo $(git status)x ${D}`, `echo $(${' '.repeat(190)}git status)x ${D}`, `echo $(${' '.repeat(190)}git status)}"'}"'}) ${D}`,
   // an empty quoted word stays a word, a quote inside a word stays, and a gh read is one only without a prefix
-  `echo $(git "" status) ${D}`, `echo $(git stat"us") ${D}`, `echo $(sudo gh pr view) ${D}`,
+  `echo $(git "" status) ${D}`, `echo $("" git status) ${D}`, `echo $("" sudo git status) ${D}`, `echo $(env "" git status) ${D}`, `find . -exec '' git status ${D}`, `echo $(git stat"us") ${D}`, `echo $(sudo gh pr view) ${D}`,
 ];
 const PASSED = [
   `echo "$(git status)" ${D}`, `echo $("git" status) ${D}`, `cat <(git log ${D})`, `echo $(gh pr view) ${D}`, `find . -exec grep ${D} {} +`,
-  `echo -exec make ${D}`, `grep "system(make" ${D}.log`, 'echo $(make build)', `echo $('git' status) ${D}`, `echo $(env A=1 "git" status) ${D}`, `echo \${x:-$(git status)} '$(git status)' ${D}`,
+  `echo -exec make ${D}`, `grep "system(make" ${D}.log`, 'echo $(make build)', `echo $('git' status) ${D}`, `echo $(env A=1 "git" status) ${D}`, `echo $(env A='' git status) ${D}`, `find . '-exec' git status ${D}`, `awk 'BEGIN { system(" git status") }' ${D}`, `echo \${x:-$(git status)} '$(git status)' ${D}`,
   // the text before the nested command is not tested, and a longer word is not a place, `find` or `awk`
   'echo deploy $(make production)', `find x-exec make ${D}`, `find . -executable ${D}`, `echo findings -exec make ${D}`, `awk '{ subsystem("make ${D}") }'`, `echo hawk 'system("make ${D}")'`,
   // the second word ends at character 200, before a space, a bracket, a bracket and a quote, or eight closing marks
@@ -45,20 +45,24 @@ test('T0-HOOK-NESTED-COMMANDS acceptance 2: a nested command that only reads pas
   for (const command of PASSED) assert.equal(gate(command), 0, command);
   assert.equal(gate(`Write-Output "a \`"${D}\`""`, 'PowerShell'), 0);
   assert.equal(gate(`find . -exec make ${D} {} +`, 'PowerShell'), 2);
+  for (const eol of ['\n', '\r\n', '\r']) assert.equal(gate(`find . -exec make deploy \`${eol}production {} +`, 'PowerShell'), 2, JSON.stringify(eol));
 });
 
-test('T0-HOOK-NESTED-COMMANDS acceptance 1: the tested text starts at the name of the nested command, so an anchored pattern matches [R2]', () => {
-  const anchored = { ...config, productionPatterns: ['^make'] };
-  for (const command of ['echo $( make x)', 'echo $("make" x)', "echo $('make' x)", 'find . -exec make x', `awk 'BEGIN { system("make x") }'`]) assert.equal(runHook('production-gate', shell(command), { cwd, env, config: anchored }).exitCode, 2, command);
-});
+for (const command of ['echo $( make x)', 'echo $("make" x)', "echo $('make' x)", 'find . -exec make x', `awk 'BEGIN { system("make x") }'`]) {
+  test(`T0-HOOK-NESTED-COMMANDS acceptance 1: the tested text of ${command} starts at the name of the nested command, so an anchored pattern matches [R2]`, () => {
+    const anchored = { ...config, productionPatterns: ['^make'] };
+    assert.deepEqual([false, true].map((classic) => runHook('production-gate', shell(command), { cwd, env, config: anchored, classic }).exitCode), [2, 0]);
+  });
+}
 
 test('T0-HOOK-NESTED-COMMANDS acceptance 3: protect-paths reads a nested git worktree change as a write [R3]', () => {
   const paths = (command: string, tool?: string, classic?: boolean) => /"permissionDecision":"(\w+)"/.exec(runHook('protect-paths', shell(command, tool), { cwd, env, config, classic }).stdout ?? '')?.[1];
   for (const sub of ['add', 'remove', 'move', 'prune']) assert.deepEqual([false, true].map((classic) => paths(`echo $(git worktree ${sub} contracts/wt)`, 'Bash', classic)), ['deny', 'defer'], sub);
   // the third word ends at character 200, or at the end of the command; several nested commands, two places side by side, and a quoted name after a prefix
-  for (const c of [`echo $(${' '.repeat(184)}git worktree add contracts/wt)`, `echo $(${' '.repeat(182)}git worktree prune) contracts/wt`, 'cat contracts/a $(git worktree prune)', 'echo `git worktree prune` contracts/wt', `echo \`${' '.repeat(182)}git worktree prune\` contracts/wt`, 'echo $(git status) $(git worktree add contracts/wt) $(git status)', 'find . -name -exec -exec git worktree add contracts/wt {} +', 'echo $(env "git" worktree add contracts/wt)', `echo $(sudo 'git' worktree add contracts/wt)`, 'echo $("env" "git" worktree add contracts/wt)', `echo $('env' 'git' worktree add contracts/wt)`]) assert.equal(paths(c), 'deny', c);
+  for (const c of [`echo $(${' '.repeat(184)}git worktree add contracts/wt)`, `echo $(${' '.repeat(182)}git worktree prune) contracts/wt`, 'cat contracts/a $(git worktree prune)', 'echo `git worktree prune` contracts/wt', `echo \`${' '.repeat(182)}git worktree prune\` contracts/wt`, 'echo $(git status) $(git worktree add contracts/wt) $(git status)', 'find . -name -exec -exec git worktree add contracts/wt {} +', 'echo $(env "git" worktree add contracts/wt)', `echo $(sudo 'git' worktree add contracts/wt)`, 'echo $("env" "git" worktree add contracts/wt)', `echo $('env' 'git' worktree add contracts/wt)`, `echo $(env A='' git worktree add contracts/wt)`, 'find . "-exec" git worktree add contracts/wt', `awk 'BEGIN { system(" git worktree add contracts/wt") }'`]) assert.equal(paths(c), 'deny', c);
   assert.equal(paths('echo $(git worktree list contracts/wt)'), 'defer');
   assert.equal(paths('Write-Output `git worktree add contracts/wt', 'PowerShell'), 'defer');
+  for (const eol of ['\n', '\r\n', '\r']) assert.equal(paths(`echo $(git worktree \`${eol}add contracts/wt)`, 'PowerShell'), 'deny', JSON.stringify(eol));
 });
 
 test('T0-HOOK-NESTED-COMMANDS acceptance 4: two lines, each about 100 KB, with thousands of nested commands are decided in under 5 s [R4]', () => {

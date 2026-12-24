@@ -408,13 +408,14 @@ function writesFile(segment: string): boolean {
 }
 
 /** Where a command starts inside a segment (issue 135): a substitution, `-exec` and its kin of `find`, `system(` of `awk`. */
-const NESTED = /\$\(|[<>]\(|`|[\s"']-(?:exec|ok)(?:dir)?(?=[\s"'])|\bsystem\s*\(/g;
+const NESTED = /\$\(|[<>]\(|`|[\s"']-(?:exec|ok)(?:dir)?["']?(?=[\s"'])|\bsystem\s*\(/g;
 
 /**
  * The commands that start inside a segment, each as its first words and the place where it starts. Quotes and escapes are
  * not read, so a form in quoted text and a closing backtick count too, which only adds commands. A backtick of PowerShell is
  * an escape. The first 200 characters hold the words that decide; a word that goes on after them is dropped. Quotes around
- * the name go, also after a prefix, and so do closing marks at the end of a word. A word of quotes alone stays a word.
+ * the name go, also after a prefix, and so do closing marks at the end of a word. A word of quotes alone stays a word, and so
+ * does the value of an assignment. In `awk` the quote opens a string, so blanks after it go too.
  */
 function nestedCommands(segment: string, powershell: boolean): Array<{ at: number; command: string }> {
   const find = /\bfind\b/i.test(segment);
@@ -424,9 +425,9 @@ function nestedCommands(segment: string, powershell: boolean): Array<{ at: numbe
     const at = m.index + m[0].length;
     const words = segment.slice(at, at + 200);
     const whole = /^[)}"'`]{0,8}(?:\s|$)/.test(segment.slice(at + 200, at + 209));
-    const command = (whole ? words : words.replace(/\S+$/, '')).replace(/^[\s"']+/, '').replace(/(?<=\S)[)}"'`]+(?=\s|$)/g, '');
+    const command = (whole ? words : words.replace(/\S+$/, '')).replace(m[0].startsWith('s') ? /^[\s"']+/ : /^\s*(?:["']+(?=[^\s"']))?/, '').replace(/(?<=[^\s=])[)}"'`]+(?=\s|$)/g, '');
     const prefix = PREFIX.exec(command)?.[0] ?? '';
-    return { at, command: prefix + command.slice(prefix.length).replace(/^["']+/, '') };
+    return { at, command: prefix + command.slice(prefix.length).replace(/^["']+(?=[^\s"'])/, '') };
   });
 }
 
@@ -461,17 +462,22 @@ const PS_WRITE_COMMANDS = new Set(['sc', 'ac', 'ni', 'cpi', 'mi', 'rni', 'ren', 
 /** PowerShell's file-writing forms that have no write command as a first word. */
 const PS_WRITE_FORMS = /-outfile|\[io\.file\]::(?:write|append|delete|move|copy)/i;
 
+/** A PowerShell command with each backtick before a line break, and the break, joined into a space. */
+function joinedLines(cmd: string): string {
+  return cmd.replace(/`(?:\r\n|\n|\r)/g, ' ');
+}
+
 /**
  * The segments of a PowerShell command (card T1-PS-GUARD-READ): each backtick before a line break is joined into a space, and
  * `{`, `}`, `(` and `)` split as `commandSegments` splits. Quotes are not read, as there. Only the second pass reads this.
  */
 function powerShellSegments(cmd: string): string[] {
-  return commandSegments(cmd.replace(/`(?:\r\n|\n|\r)/g, ' ').replace(/[{}()]/g, '\n'));
+  return commandSegments(joinedLines(cmd).replace(/[{}()]/g, '\n'));
 }
 
 /** Whether a PowerShell command writes a file in a way `writesFiles`, which reads Bash, does not see. */
 function powerShellWrites(cmd: string): boolean {
-  return PS_WRITE_FORMS.test(cmd) || powerShellSegments(cmd).some((segment) => PS_WRITE_COMMANDS.has(commandOf(segment).name));
+  return PS_WRITE_FORMS.test(cmd) || writesFiles(joinedLines(cmd), true) || powerShellSegments(cmd).some((segment) => PS_WRITE_COMMANDS.has(commandOf(segment).name));
 }
 
 /**
@@ -503,7 +509,8 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
   // the new split with the new classification. `classic`, the legacy decision of a config that cannot be used and the first
   // pass of `dispatchHook`, tests main's segments alone, classified as main classified them.
   const main = mainSegments(cmd).filter(mainMutating);
-  const segments = classic ? main : [...new Set([...main, ...mutatingSegments(cmd, event.tool_name === 'PowerShell'), ...(event.tool_name === 'PowerShell' ? powerShellSegments(cmd).filter(isMutating) : [])])];
+  const powershell = event.tool_name === 'PowerShell';
+  const segments = classic ? main : [...new Set([...main, ...mutatingSegments(cmd, powershell), ...(powershell ? [...mutatingSegments(joinedLines(cmd), true), ...powerShellSegments(cmd).filter(isMutating)] : [])])];
   const hit = segments.some((seg) => config.productionPatterns.some((p) => new RegExp(p, 'i').test(seg)));
   if (!hit) return { exitCode: 0 };
   // 1. Explicit release approval reference in the environment (playbook RELEASE_APPROVAL).

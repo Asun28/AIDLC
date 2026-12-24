@@ -72,11 +72,11 @@ Under the default patterns, and with no release authorization, a read-only comma
 On the base, acceptance 1, 2 and 3 fail, and so do the changed rows of acceptance 5. Acceptance 4 passes and guards the time.
 
 ## Attempt evidence
-File: `tests/surface/hook-nested-commands.test.ts` unless a row names another. On the base source, 31 of its 32 tests fail; the test of item 4 passes there, as `## RED` says.
+File: `tests/surface/hook-nested-commands.test.ts` unless a row names another. On the base source, 39 of its 40 tests fail; the test of item 4 passes there, as `## RED` says.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `T0-HOOK-NESTED-COMMANDS acceptance 1`, 28 tests, and one test of an anchored pattern | pass |
+| 1 | `T0-HOOK-NESTED-COMMANDS acceptance 1`, 32 tests of a refused command and 5 of an anchored pattern | pass |
 | 2 | `T0-HOOK-NESTED-COMMANDS acceptance 2` | pass |
 | 3 | `T0-HOOK-NESTED-COMMANDS acceptance 3` | pass |
 | 4 | `T0-HOOK-NESTED-COMMANDS acceptance 4`; the two lines hold 105,605 and 100,005 characters | pass |
@@ -89,11 +89,11 @@ Mutants of item 6. Each named one fails a test of the item in brackets:
 - A place left out: `$(` [1, 3], `<(`, `>(`, a backtick, `-exec`, `-ok`, the `dir` forms, `system(` [1]. A quote beside `-exec`, or the space of `system (`, not read [1].
 - A place read too widely: `-exec` without `find`, `system(` without `awk`, a PowerShell backtick, a longer word in place of `-exec`, `system`, `find` or `awk` [2]. `find` or `awk` read in lower case only [1].
 - Only the first or only the last nested command read [1, 3]. The last one that is not read-only in place of the first [1].
-- Blanks before a name kept [2, 3]. Quotes before a name kept, also before or after a prefix [2, 3]. The prefix dropped [1]. An empty quoted word dropped [1]. A place that takes the mark after it, so that the next place is not read [3]. Each closing mark after a word kept [2, 3]. A bracket or quote inside a word read as its end [1].
+- Blanks before a name kept [2, 3]. Quotes before a name kept, also before or after a prefix [2, 3]. The prefix dropped [1]. An empty quoted word dropped, as a name or an argument [1]. The value of an assignment such as `A=''` dropped [2, 3]. The closing quote of `"-exec"` left before the name [2, 3]. Blanks after the opening quote of awk kept [2, 3]. A place that takes the mark after it, so that the next place is not read [3]. A PowerShell line continuation not joined, in either guard, or joined for one kind of line break only [2, 3]. Each closing mark after a word kept [2, 3]. A bracket or quote inside a word read as its end [1].
 - A cut word kept [1]. A word that ends at character 200 dropped: before a space, a bracket or a quote [2, 3]. Seven or nine closing marks in place of eight [2, 1]. 199 characters in place of 200 [2, 3]. No limit [4].
 - The tested text cut short [1]. Blanks or quotes before the tested text kept [1]. The whole segment tested [2].
 - The read left out of `production-gate` [1] or of `protect-paths` [3]. The shell not passed to either [2, 3]. The first pass changed in either [1, 3].
 
 Two changed bounds are equivalent: no input can tell them apart.
-- 201 characters in place of 200. The extra character is white space, or a closing mark that is removed, or a part of a word that is dropped.
+- 201 characters in place of 200 for the words, with the look past them still at character 200. The extra character is white space, or a closing mark that is removed, or a part of a word that is dropped. With both moved, the row with nine closing marks fails [1].
 - The look past character 200 without its own end. The pattern reads at most nine characters there.
