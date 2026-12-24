@@ -411,32 +411,31 @@ function writesFile(segment: string): boolean {
 const NESTED = /\$\(|[<>]\(|`/g;
 
 /**
- * The commands that start inside a segment: the place of each, its text from the name on, its command and whether the first
- * 200 characters end before the three words of a git command (`cut`). Quotes, escapes and the end of a command are not read, so
- * a form in quoted text and a closing backtick count too, which only adds commands. Blanks count as one. Quotes around the
- * name go, also after a prefix, and so do closing marks at the end of a word; a word of quotes alone and the value of an
- * assignment stay.
+ * The commands that start inside a segment: the place of each, its first 200 characters without a word that goes on after them,
+ * its command, and whether they end before the three words of a git command (`cut`). Quotes, escapes and the end of a command are
+ * not read, so a form in quoted text and a closing backtick count too, which only adds commands. Blanks count as one. Quotes around
+ * the name and closing marks at the end of a word go; a word of quotes alone and the value of an assignment stay.
  */
 function nestedCommands(segment: string): Array<{ at: number; text: string; command: string; cut: boolean }> {
   const flat = segment.replace(/\s+/g, ' ');
   const places = [...segment.matchAll(NESTED)].map((m) => m.index + m[0].length); // one for each match in `flat`, in its order
   return [...flat.matchAll(NESTED)].map((m, i) => {
     const from = m.index + m[0].length;
-    const goesOn = flat.length > from + 200;
+    const rest = flat.slice(from + 200, from + 400);
     const read = flat.slice(from, from + 200);
-    const text = goesOn ? read.replace(/\S+$/, '') : read;
+    const text = /^[)}"'`]*[^\s)}"'`]/.test(rest) ? read.replace(/\S+$/, '') : read;
     const words = text.replace(/^\s*(?:["']+(?=[^\s"']))?/, '').replace(/(?<=[^\s=])[)}"'`]+(?=\s|$)/g, '');
     const prefix = PREFIX.exec(words)?.[0] ?? '';
     const command = prefix + words.slice(prefix.length).replace(/^["']+(?=[^\s"'])/, '');
     const { name, args } = commandOf(command);
-    return { at: places[i]!, text: text.replace(/^[\s"']+/, ''), command, cut: goesOn && args.filter(Boolean).length < 2 && (name === '' || name === 'git') };
+    return { at: places[i]!, text, command, cut: /[^\s)}"'`]/.test(rest) && args.filter(Boolean).length < 2 && (name === '' || name === 'git') };
   });
 }
 
-/** What `production-gate` tests of a segment's nested commands that are not read-only: the text from the first one to the end, and the first characters of each. */
+/** What `production-gate` tests of a segment's nested commands that are not read-only: the text from the first one to the end, and the first characters of each, both also from the name after a prefix on. */
 function nestedTexts(segment: string): string[] {
   const nested = nestedCommands(segment).filter((n) => n.cut || isMutating(n.command));
-  return nested.length ? [segment.slice(nested[0]!.at).replace(/^[\s"']+/, ''), ...nested.map((n) => n.text)] : [];
+  return (nested.length ? [segment.slice(nested[0]!.at), ...nested.map((n) => n.text)] : []).flatMap((t) => [t, t.replace(/^\s*["']*(?:sudo|time|env)["']*(?:\s+\w+=\S+)*\s+/i, '')]).map((t) => t.replace(/^\s*(?:["']+(?=[^\s"']))?/, ''));
 }
 
 /** The segments to read for nested commands. A PowerShell backtick joins a line to the next one or escapes, so it starts no command. */
