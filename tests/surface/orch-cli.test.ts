@@ -612,3 +612,9 @@ test('claim admits a card on the paths of a claim bound to a DONE goal with term
   assert.deepEqual([r.status, r.stderr, claims(root).at(-1)?.item], [0, '', 'T1-E']);
 });
 test('bind to a DONE goal with terminal false refuses terminal', () => refused(doneLane(), 'S2', ['bind', 'T1-A', '--card', 'T1-A', '--goal', 'g-d', '--generation', '1'], 'terminal'));
+
+test('T0-REVIEWER-ENV-NAMES acceptance 4: orch.agree.command starts without the variables a reviewer does not get, and with its login [R4]', async () => {
+  const root = agreeRoot('agree', { claims: [mine()] }, [process.execPath, '-e', `process.stdout.write(JSON.stringify({ verdict: 'agree', reason: ['GITHUB_TOKEN', 'MIRROR', 'OPENAI_API_KEY', 'AZURE_CLIENT_SECRET', 'PLAIN'].filter((k) => process.env[k]?.includes('made-up')).join() }))`]);
+  const r = await runCliInProcess(['orch', 'agree', 'T1-A'], { cwd: root, env: { ...laneEnv('S1'), GITHUB_TOKEN: 'made-up', MIRROR: 'https://u:made-up@host/', OPENAI_API_KEY: 'made-up', CLAUDE_CODE_USE_FOUNDRY: '1', AZURE_CLIENT_SECRET: 'made-up', PLAIN: 'made-up' } });
+  assert.deepEqual([r.status, JSON.parse(r.stdout || '{}').reason], [0, 'OPENAI_API_KEY,AZURE_CLIENT_SECRET,PLAIN'], r.stderr);
+});

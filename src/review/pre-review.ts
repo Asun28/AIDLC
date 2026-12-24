@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { detectQuotaHold, nulList, quotaOutput } from '../core/parse-guard.ts';
+import { withoutSecrets } from '../core/env-name.ts';
 import { limitResetMs } from '../core/limit-reset.ts';
 import { ADVISORY_TAG, findingCitation, findingLocation, parseVerdictDocument, specAxisReason } from '../core/review-policy.ts';
 import { CoverageEntry } from '../core/types.ts';
@@ -1116,13 +1117,13 @@ const REVIEWER_UTF8: ReadonlyArray<readonly [string, string]> = [
 ];
 
 /**
- * The environment of a reviewer process: the process environment, never mutated, plus each variable of REVIEWER_UTF8
+ * The environment of a reviewer process: what `withoutSecrets` keeps of the process environment, never mutated, plus each variable of REVIEWER_UTF8
  * the environment gives no non-empty value, so a value the user set wins and an empty one, which Python ignores, is
  * replaced. Windows reads a variable in any letter case, so there a spelling in another case counts and an empty one is
  * dropped before ours is set; elsewhere only the exact name is the variable. A reviewer that is not Python ignores both.
  */
 export function reviewerEnv(base: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...base };
+  const env = withoutSecrets(base, platform);
   for (const [name, value] of REVIEWER_UTF8) {
     const spellings = Object.keys(env).filter((k) => (platform === 'win32' ? k.toUpperCase() === name : k === name));
     if (spellings.some((k) => env[k])) continue;

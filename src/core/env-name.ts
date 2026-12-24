@@ -30,3 +30,33 @@ export function envValue(env: NodeJS.ProcessEnv, name: string, platform: NodeJS.
   }
   return undefined;
 }
+
+/** A variable name that says the value is a secret, and a text that holds a URL with a password. White space ends a URL, and no other sign does: a password can hold a quote, a comma or a bracket. As in the URL parser of Node, a web URL needs no `//` and a backslash is a slash in it, and a `file` URL has no password. */
+const SECRET_NAME = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|DATABASE_URL|CONNECTION_?STRING|(?:^|_)(?:KEY|PAT|PASS|JWT|DSN)(?:_|$)|_(?:PWD|AUTH)$/i;
+const WEB_URL_PASSWORD = /(?<![a-z\d+.-])(?:https?|wss?|ftp):[\\/]*[^\\/?#\s:]*:[^\\/?#\s]+@/i;
+const URL_PASSWORD = /(?<!(?<![a-z\d+.-])(?:https?|wss?|ftp|file)):\/\/[^/?#\s:]*:[^/?#\s]+@/i;
+/** The names a reviewer keeps whatever they say: the logins of its model provider, the token limits of Claude Code, the keys of git settings and a proxy. */
+const REVIEWER_KEEPS = /^(?:OPENAI|AZURE_OPENAI|CODEX|ANTHROPIC|CLAUDE|DEEPSEEK|GEMINI)_|^MAX_\w+_TOKENS$|^GIT_CONFIG_KEY_\d+$|PROXY$/i;
+
+/** Whether the value holds a URL with a password. Each string of JSON is a value of its own, so a field does not run into the next one. */
+function holdsUrlPassword(value: string): boolean {
+  try {
+    JSON.parse(value);
+  } catch {
+    return WEB_URL_PASSWORD.test(value) || URL_PASSWORD.test(value);
+  }
+  return (value.match(/"(?:\\.|[^"\\])*"/g) ?? []).some((s) => holdsUrlPassword(JSON.parse(s) as string));
+}
+
+/**
+ * A copy of `base` without the variables SECRET_NAME or holdsUrlPassword finds and REVIEWER_KEEPS does not. The AWS, Google
+ * and Azure variables stay while the `CLAUDE_CODE_USE_` setting of that cloud has a value: they are then the login of Claude Code.
+ * Git refuses a numbered setting with no value, so when one such value is left out, every numbered setting and their count go too.
+ */
+export function withoutSecrets(base: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+  const cloud = [['AWS_', 'CLAUDE_CODE_USE_BEDROCK'], ['GOOGLE_', 'CLAUDE_CODE_USE_VERTEX'], ['AZURE_', 'CLAUDE_CODE_USE_FOUNDRY']].flatMap(([prefix, use]) => (envValue(base, use!, platform) ? [prefix!] : []));
+  const keeps = (k: string): boolean => REVIEWER_KEEPS.test(k) || cloud.some((prefix) => k.toUpperCase().startsWith(prefix));
+  const kept = Object.entries(base).filter(([k, v]) => keeps(k) || !(SECRET_NAME.test(k) || holdsUrlPassword(v ?? '')));
+  const gitWhole = Object.keys(base).every((k) => !/^GIT_CONFIG_VALUE_\d+$/i.test(k) || kept.some(([name]) => name === k));
+  return Object.fromEntries(kept.filter(([k]) => gitWhole || !/^GIT_CONFIG_(?:COUNT|(?:KEY|VALUE)_\d+)$/i.test(k)));
+}
