@@ -21,7 +21,7 @@ export const BandsConfig = z.object({
   /** Minimum baseline samples before any band is evaluated. */
   min_samples: z.number().int().positive().default(8),
   direction: z.enum(['both', 'above', 'below']).default('both'),
-  tiers: z.object({ '1sigma': BandTier.optional(), '2sigma': BandTier.optional(), '3sigma': BandTier.optional() }),
+  tiers: z.strictObject({ '1sigma': BandTier.optional(), '2sigma': BandTier.optional(), '3sigma': BandTier.optional() }, { error: (i) => (i.code === 'unrecognized_keys' ? `tiers: ${i.keys.join(', ')} is not a tier of a bands file; use 1sigma, 2sigma or 3sigma` : undefined) }),
   owner: z.string().optional(),
   dedupe_window_ms: z.number().int().positive().default(6 * 60 * 60 * 1000),
 });
