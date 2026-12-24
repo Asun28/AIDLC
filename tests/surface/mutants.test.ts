@@ -1,9 +1,10 @@
 // Card T1-VERIFY-MUTANTS: `aidlc card mutants` runs the mutants of a committed candidate under the card's DoD.
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { cpSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MUTATION_OPERATORS, MutantPending, MutantReport, type MutantResult } from '../../src/core/types.ts';
@@ -164,6 +165,24 @@ function interrupted(r: Repo): string {
   const pending: MutantPending = { schemaVersion: 1, cardId: CARD, candidateSha: r.candidate, applied: { file: 'src/m.ts', originalBase64: Buffer.from(SOURCE).toString('base64'), originalSha256: sha256(SOURCE), mutantSha256: sha256(mutated) } };
   writeFileSync(r.marker, JSON.stringify(pending));
   return mutated;
+}
+
+/** A sweep whose first marker write stores 10 bytes and then throws ENOSPC or returns that count, with `unlink` in place of the removal. Returns its error. */
+async function cutMarker(r: Repo, end: 'ENOSPC' | 'short', unlink = fs.unlinkSync): Promise<Error> {
+  const write = fs.writeSync;
+  mock.method(fs, 'writeSync', (fd: number, text: string) => {
+    write(fd, Buffer.from(text).subarray(0, 10));
+    if (end === 'ENOSPC') throw Object.assign(new Error('ENOSPC: injected'), { code: 'ENOSPC' });
+    return 10;
+  }, { times: 1 });
+  mock.method(fs, 'unlinkSync', unlink);
+  syncBuiltinESMExports();
+  try {
+    return await runMutants(input(r), deps(killOne(r))).then(() => assert.fail('the sweep ran'), (error: Error) => error);
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 }
 
 const SYMLINK_OK = (() => {
@@ -447,6 +466,36 @@ describe('runMutants (card T1-VERIFY-MUTANTS)', () => {
     });
     await runMutants(input(r), deps(dod));
     assert.deepEqual([reportOf(r).candidateSha, reportOf(r).totals], [r.candidate, { killed: 1, survived: 3, timeout: 0 }]);
+  }));
+
+  for (const [end, message] of [['ENOSPC', 'ENOSPC: injected'], ['short', 'SHORT_WRITE: short write, 10 of 93 bytes; check the free disk space (MARKER)']] as const) {
+    test(`T0-MUTANT-MARKER-FIRST-WRITE acceptance 1: a first marker write that ends ${end} leaves no marker, and the next sweep runs [R1]`, withRepo(async (r) => {
+      assert.equal((await cutMarker(r, end)).message.replace(r.marker, 'MARKER'), message);
+      assertNoArtifacts(r);
+      assertCommitted(r);
+      assert.equal((await runMutants(input(r), deps(killOne(r)))).report.totals.killed, 1);
+    }));
+  }
+
+  test('T0-MUTANT-MARKER-FIRST-WRITE acceptance 2: a cut marker that cannot be removed is named with the condition for its deletion [R2]', withRepo(async (r) => {
+    const error = await cutMarker(r, 'ENOSPC', () => { throw new Error('EACCES: injected'); });
+    assert.equal(error.message, `CREATE_CLEANUP_FAILED: ENOSPC: injected; the cut file may stay (EACCES: injected); delete it only once no mutant sweep is running in this worktree and each source file holds its bytes from before the sweep (${r.marker})`);
+    assert.equal(readFileSync(r.marker, 'utf8'), '{"schemaVe');
+    assertCommitted(r);
+  }));
+
+  test('T0-MUTANT-MARKER-FIRST-WRITE acceptance 3: --restore keeps a marker that it cannot read as one and says how to check the source files [R3]', withRepo((r) => {
+    const held = interrupted(r);
+    const whole = readFileSync(r.marker, 'utf8');
+    for (const [text, code] of [['', 'MALFORMED_JSON'], ['{"schemaVe', 'MALFORMED_JSON'], [whole.slice(0, -10), 'MALFORMED_JSON'], ['{}', 'SCHEMA_VIOLATION'], [whole, 'READ_FAILED']] as const) {
+      writeFileSync(r.marker, text);
+      if (code === 'READ_FAILED') mock.method(fs, 'readFileSync', () => { throw new Error('EACCES: injected'); }, { times: 1 });
+      syncBuiltinESMExports();
+      assert.throws(() => restoreMutants(r.worktree, CARD), (err: Error) => err.message.startsWith(`${code}: `) && err.message.endsWith(` (${r.marker}); the marker stays: compare the source files with the commit that was swept, and delete the marker only once no mutant sweep is running in this worktree and each source file holds its bytes from before the sweep`), text);
+      mock.restoreAll();
+      syncBuiltinESMExports();
+      assert.deepEqual([readFileSync(r.marker, 'utf8'), r.read()], [text, held], text);
+    }
   }));
 
   test('acceptance 8: a marker left by an interrupted run refuses a run naming --restore before either runner [R8]', withRepo(async (r) => {
