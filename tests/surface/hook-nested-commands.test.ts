@@ -37,9 +37,10 @@ for (const [command, pattern] of REFUSED) {
 }
 
 test('T0-HOOK-NESTED-COMMANDS acceptance 2: a nested command that only reads passes, and a PowerShell backtick starts none [R1] [R2]', () => {
-  for (const command of [`echo "$(git status)" ${D}`, `echo $(git status)x ${D}`, `cat <(git log ${D})`, `echo $(gh pr view) ${D}`, 'echo $(make build)', `echo \${x:-$(pwd)} '$(git status)' ${D}`, `echo $(${blanks}git${blanks}status) ${D}`, `echo $(cat ${long}) ${D}`,
+  for (const command of [`echo "$(git status)" ${D}`, `echo $(git status)x ${D}`, `cat <(git log ${D})`, `echo $(gh  pr  view) ${D}`, 'echo $(make build)', `echo \${x:-$(pwd)} '$(git status)' ${D}`, `echo $(${blanks}git${blanks}status) ${D}`, `echo $(cat ${long}) ${D}`,
     // the text before the nested command is not tested
     'echo deploy $(make production)']) assert.equal(gate(command), 0, command);
+  for (const command of ['echo `pwd`', 'echo $(pwd']) assert.equal(gate(command, 'Bash', false, ['pwd']), 0, command);
   assert.equal(gate(`Write-Output "a \`"${D}\`""`, 'PowerShell'), 0);
   assert.equal(gate('Write-Output `"make x', 'PowerShell', false, ['^make']), 0);
   assert.equal(gate(`Write-Output $(make $(cat v) ${D})`, 'PowerShell', false, [`^make.*${D}`]), 2);
@@ -62,7 +63,7 @@ test('T0-HOOK-NESTED-COMMANDS acceptance 3: protect-paths reads a nested git wor
   for (const c of ['echo $(git worktree list contracts/wt)', 'echo $(git worktree address contracts/wt)', 'echo git worktree add contracts/wt $(date)', 'cat contracts/a $(git status)', `echo $(cat contracts/${long})`]) assert.equal(paths(c), 'defer', c);
   // PowerShell: a backtick starts no command, and it joins a line for a nested command only
   for (const c of ['Write-Output `git worktree add contracts/wt', "Write-Output 'git `\ncheckout contracts/wt'", 'git worktree `\nadd contracts/wt']) assert.equal(paths(c, 'PowerShell'), 'defer', c);
-  for (const eol of ['\n', '\r\n', '\r']) assert.equal(paths(`echo $(git worktree \`${eol}add contracts/wt)`, 'PowerShell'), 'deny', JSON.stringify(eol));
+  for (const eol of ['\n', '\r\n', '\r']) assert.equal(paths(`echo $(git worktree\`${eol}add contracts/wt)`, 'PowerShell'), 'deny', JSON.stringify(eol));
 });
 
 test('T0-HOOK-NESTED-COMMANDS acceptance 4: two lines, each about 100 KB, with thousands of nested commands are decided in under 5 s [R4]', () => {
