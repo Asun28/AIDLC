@@ -614,14 +614,22 @@ test('T0-MONITOR-DATA-CHECK acceptance 1: monitor check refuses data of another 
       // The baseline of objects has twelve wrong fields: the message names the first three.
       if (issue === 'baseline.0: ') assert.match(r.stderr, /; baseline\.2: [^;]*\n$/);
     }
-    // The YAML tags give the parser's Map and Set, which hold no own property for a key.
-    for (const bands of [BANDS.replace('3sigma:', '3-sigma:'), tagged('!!omap [{ 3-sigma: { action: propose } }]'), tagged('!!set { 3-sigma }')]) {
+    // The YAML tags give the parser's Map, Set and Date, which hold no own property for a key.
+    const plain = 'tiers: expected a plain mapping with the keys 1sigma, 2sigma or 3sigma';
+    for (const [bands, issue] of [
+      [BANDS.replace('3sigma:', '3-sigma:'), 'tiers: 3-sigma is not a tier of a bands file; use 1sigma, 2sigma or 3sigma'],
+      [tagged('!!omap [{ 3-sigma: { action: propose } }]'), plain],
+      [tagged('!!omap [{ 3sigma: { action: propose } }]'), plain],
+      [tagged('!!omap [{ [3sigma]: { action: propose } }]'), plain],
+      [tagged('!!set { 3sigma }'), plain],
+      [tagged('!!timestamp 2026-09-11'), plain],
+    ] as const) {
       const tier = await check(fx, dataOf(14), flags, bands);
       assert.deepEqual([tier.status, tier.stdout, tier.unchanged], [1, '', true], bands);
-      assert.match(tier.stderr, /"tiers"[^]*tiers: 3-sigma is not a tier of a bands file; use 1sigma, 2sigma or 3sigma/);
+      assert.match(tier.stderr, /"path": \[[\s|]*"tiers"[\s|]*\]/, bands);
+      assert.ok(tier.stderr.includes(`"message": "${issue}"`), `${bands}: ${tier.stderr}`);
     }
   }
-  assert.match((await check(fx, dataOf(14), ['--no-json'], tagged('!!omap [{ 3sigma: { action: propose } }]'))).stdout, /^3sigma WE1 above -> propose: /);
 });
 
 test('T0-MONITOR-DATA-CHECK acceptance 2: monitor check says why it evaluated no band, and still reads the ledger', async () => {
