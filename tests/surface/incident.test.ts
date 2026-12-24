@@ -593,6 +593,7 @@ test('T0-MONITOR-DATA-CHECK acceptance 1: monitor check refuses data of another 
   assert.deepEqual([filed.status, filed.unchanged], [0, false], filed.stderr);
   assert.match(filed.stdout, /^3sigma WE1 above -> propose: one point 4\.69σ from baseline mean 10\.000\nfiled: .*incident-/);
   const FORM = 'aidlc: data.json is not in the form {"baseline":[<number>,...],"recent":[{"at":"<ISO 8601>","value":<number>},...]}: ';
+  const tagged = (tiers: string) => `metric: error_rate\ntiers: ${tiers}\n`;
   for (const flags of [['--no-json', '--file-intent'], ['--no-json']]) {
     for (const [data, issue] of [
       [JSON.stringify({ baseline: BASELINE, recent: [14] }), 'recent.0: '],
@@ -613,10 +614,14 @@ test('T0-MONITOR-DATA-CHECK acceptance 1: monitor check refuses data of another 
       // The baseline of objects has twelve wrong fields: the message names the first three.
       if (issue === 'baseline.0: ') assert.match(r.stderr, /; baseline\.2: [^;]*\n$/);
     }
-    const tier = await check(fx, dataOf(14), flags, BANDS.replace('3sigma:', '3-sigma:'));
-    assert.deepEqual([tier.status, tier.stdout, tier.unchanged], [1, '', true]);
-    assert.match(tier.stderr, /"tiers"[^]*tiers: 3-sigma is not a tier of a bands file; use 1sigma, 2sigma or 3sigma/);
+    // The YAML tags give the parser's Map and Set, which hold no own property for a key.
+    for (const bands of [BANDS.replace('3sigma:', '3-sigma:'), tagged('!!omap [{ 3-sigma: { action: propose } }]'), tagged('!!set { 3-sigma }')]) {
+      const tier = await check(fx, dataOf(14), flags, bands);
+      assert.deepEqual([tier.status, tier.stdout, tier.unchanged], [1, '', true], bands);
+      assert.match(tier.stderr, /"tiers"[^]*tiers: 3-sigma is not a tier of a bands file; use 1sigma, 2sigma or 3sigma/);
+    }
   }
+  assert.match((await check(fx, dataOf(14), ['--no-json'], tagged('!!omap [{ 3sigma: { action: propose } }]'))).stdout, /^3sigma WE1 above -> propose: /);
 });
 
 test('T0-MONITOR-DATA-CHECK acceptance 2: monitor check says why it evaluated no band, and still reads the ledger', async () => {
