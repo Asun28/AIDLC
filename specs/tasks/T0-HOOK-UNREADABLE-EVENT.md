@@ -84,6 +84,8 @@ On the base, acceptance 1, 3 and 4 fail. Acceptance 2 passes and guards what sta
 | no space before the colon; none after it; no line break there | 3 (each) |
 | a name without its closing quote; a key without its opening quote | 3 (each) |
 | `aidlc-hook.js` without the block | 1 |
-| `aidlc-hook.js` blocks every event | the older acceptance 4 test of the same file |
+| `aidlc-hook.js` blocks every event | 2, `aidlc-hook.js` |
 | `aidlc hook` without the block | 1, 4 |
-| `aidlc hook` blocks every event | the older `Stop` and `UserPromptSubmit` tests of `hook-cwd-fail-closed.test.ts` |
+| `aidlc hook` blocks every event | 2, `aidlc.js hook auto` and `aidlc.js hook protect-git` |
+
+Two narrower mutants widen only the condition of the `catch`, so that each throw blocks. Older tests catch them: in `aidlc-hook.js` the acceptance 4 test of `hook-entry-fail-closed.test.ts`, in `aidlc hook` the `Stop` and `UserPromptSubmit` tests of `hook-cwd-fail-closed.test.ts`.
