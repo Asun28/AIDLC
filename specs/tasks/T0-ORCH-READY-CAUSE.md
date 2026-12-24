@@ -1,7 +1,7 @@
 ---
 id: T0-ORCH-READY-CAUSE
 title: "A `ready` refusal of `aidlc orch claim` names the first card of the item that is not ready and its cause, or the ready item that holds the first card when all are ready (issue 1536)"
-status: todo
+status: merged
 branch: T0-ORCH-READY-CAUSE
 worktree: D:\wt\AIDLC\T0-ORCH-READY-CAUSE
 allow_paths:
@@ -68,15 +68,3 @@ On the base the new test, the rows A2 and S, the three claim rows, `claim reads 
 
 ## Order
 T0-REVIEWER-ENV-NAMES changes the same files, at other lines: `src/cli/main.ts`, tests/surface/orch-cli.test.ts and docs/OPERATIONS.md. The one that merges second takes in the other. T0-MUTANT-MARKER-FIRST-WRITE changes other lines of docs/OPERATIONS.md, so the two run one after the other, in any order.
-
-## Attempt evidence
-RED commit 11cdd2e1 holds the tests only: 3 of the 9 tests of `orch-groups.test.ts` and 5 of the 85 tests of `orch-cli.test.ts` failed on the expected text. The mutants ran on commit e3b21ac4: 27 mutants, each killed, and the run without a mutant was green.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-ORCH-READY-CAUSE acceptance 1` | RED at 11cdd2e1, green at e3b21ac4 |
-| 2 | `claim T1-D refuses ready: ...`, `claim T1-H refuses ready: ...`, `claim T1-TYPO refuses ready: ...`, `claim reads goals in the section`, `two claim processes` | RED at 11cdd2e1, green at e3b21ac4 |
-| 3 | rows A2 and A3 in `rows A1 to A4`, and `row S` | RED at 11cdd2e1 (A2 fails first, so A3 did not run), green at e3b21ac4 |
-| 4 | the 22 mutants of the item, each applied alone | 18 fail `acceptance 1`; no claim rule, no generation and only the first card judged fail `rows A1 to A4`; the bare word in the CLI fails `claim T1-D refuses ready` |
-| 4, guard sweep | 5 more mutants: no unknown-id rule, any hold, any claim, a group id read as one card id, the prefix `group:` kept | `acceptance 1` fails the first, `row R` the second, `rows A1 to A4` the other three |
-| 5 | `readyItems` and `readyCause` both call `notReady`; docs/OPERATIONS.md, Claims (the sentence that a refused change writes nothing stays as on the base); `changelog.d/T0-ORCH-READY-CAUSE.md` | for the reviewer |
