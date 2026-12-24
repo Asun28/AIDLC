@@ -552,14 +552,17 @@ function mergeSettings(target: string, src: string, report: InitReport, options:
   }
 
   const localExisting = options.hooks === false ? undefined : readSettingsObject(localDest, LOCAL_SETTINGS);
-  const [one, two] = [dest, localDest].map((file) => statSync(file, { bigint: true, throwIfNoEntry: false }));
+  const isOneFile = (): boolean => {
+    const [one, two] = [dest, localDest].map((file) => statSync(file, { bigint: true, throwIfNoEntry: false }));
+    return one?.ino === two?.ino && one?.dev === two?.dev;
+  };
   if (local) {
     const settings = localExisting ?? {};
     settings.hooks = settings.hooks ?? {};
     settleAll(settings.hooks, localHooks ?? {});
     beforeLocal();
     writeJson(localDest, LOCAL_SETTINGS, settings, localExisting ? report.merged : report.created);
-  } else if (localExisting?.hooks && holdsDispatcher(localExisting.hooks) && (one?.ino !== two?.ino || one?.dev !== two?.dev)) {
+  } else if (localExisting?.hooks && holdsDispatcher(localExisting.hooks) && !isOneFile()) {
     removeDispatchers(localExisting.hooks);
     writeJson(localDest, LOCAL_SETTINGS, localExisting, report.merged);
   }
