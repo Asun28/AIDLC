@@ -144,7 +144,7 @@ for (const args of ENTRIES) test(`T0-HOOK-UNREADABLE-EVENT acceptance 2: ${args.
 
 test('T0-HOOK-UNREADABLE-EVENT acceptance 3: readStdinJson throws on no JSON object, unless the text is blank or first names one of two events [R1] [R2] [R3]', () => {
   const inner = '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"hook_event_name":"Stop"';
-  for (const text of ['not json', CUT, '{"session_id":"s","hook_eve', inner, inner.replace('Tool', '\\u0054ool'), '{"hook_event_name":"St\\u006fp",', '{"hook_event_name":"Sto', '{"hook_event_name":"UserPromptSubmi', '{"hook_event_name":"SessionStart",', 'null', '[]', '5', '"Stop"']) assert.throws(() => readStdinJson(text), { message: UNREADABLE }, text);
-  for (const text of ['', ' \r\n', '{"hook_event_name":"Stop","session_id":"s', '{"hook_event_name" : "UserPromptSubmit","prompt":"x']) assert.deepEqual(readStdinJson(text), {}, text);
+  for (const text of ['not json', CUT, '{"session_id":"s","hook_eve', inner, inner.replace('Tool', '\\u0054ool'), '{"hook_event_name":"St\\u006fp",', '{"hook_event_name":"Sto', '{"hook_event_name":"UserPromptSubmi', '{"hook_event_name":"Stop', '{"my_hook_event_name":"Stop",', '{"hook_event_name":"SessionStart",', 'null', '[]', '5', '"Stop"']) assert.throws(() => readStdinJson(text), { message: UNREADABLE }, text);
+  for (const text of ['', ' \r\n', '{"hook_event_name":"Stop","session_id":"s', '{"hook_event_name" :\n"UserPromptSubmit","prompt":"x']) assert.deepEqual(readStdinJson(text), {}, text);
   for (const event of [{}, { hook_event_name: 'Stop' }, { tool_name: 'Bash' }]) assert.deepEqual(readStdinJson(JSON.stringify(event)), event);
 });
