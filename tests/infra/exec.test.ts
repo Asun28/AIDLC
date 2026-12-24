@@ -1022,13 +1022,14 @@ describe('T0-EXEC-SYNC-TREE-KILL the helper start and its receipt [R1] [R2] [R3]
   });
 
   for (const [name, options] of [
+    ['no option', {}],
     ['killTree without timeoutMs', { killTree: true }],
     ['timeoutMs without killTree', { timeoutMs: 1500 }],
   ] as [string, ExecOptions][]) {
     it(`acceptance 2 [R3]: ${name} spawns the command itself, never the helper`, () => {
       const { spawner, calls } = recordingSpawner({ stdout: 'direct' });
       const r = createRunSync(spawner)('git', ['status'], options);
-      assert.deepEqual(calls.map((c) => [c.command, c.args, c.options.timeout]), [['git', ['status'], options.timeoutMs]]);
+      assert.deepEqual(calls.map((c) => [c.command, c.args, c.options.timeout]), [['git', ['status'], options.timeoutMs ?? 3_600_000]]);
       assert.equal(r.stdout, 'direct');
     });
   }
