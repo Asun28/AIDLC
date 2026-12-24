@@ -9,12 +9,12 @@ const all = (names: string[], value = 'v') => Object.fromEntries(names.map((n) =
 test('T0-REVIEWER-ENV-NAMES acceptance 1: a variable whose name says it holds a secret, or whose value is a URL with a password, does not reach a reviewer [R1]', () => {
   const secret = ['GITHUB_TOKEN', 'gh_token', 'GITHUB_PAT', 'NPM_CONFIG__AUTH', 'npm_config_//registry.example/:_authToken', 'DEPLOY_SECRET', 'PGPASSWORD', 'MYSQL_PWD', 'DB_PASS', 'SSH_PASSPHRASE',
     'STRIPE_KEY', 'SERVICE_APIKEY', 'SERVICE_API_KEYS', 'DB_CONNECTIONSTRING', 'SSH_PRIVATE_KEY', 'DATABASE_URL', 'AZURE_STORAGE_CONNECTION_STRING', 'SENTRY_DSN', 'CI_JOB_JWT', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'GOOGLE_APPLICATION_CREDENTIALS',
-    'MY_OPENAI_API_KEY', 'MY_MAX_OUTPUT_TOKENS', 'MAX_OUTPUT_TOKENS_KEY', 'MY_GIT_CONFIG_KEY_0', 'GIT_CONFIG_KEY_0_OLD', 'PROXY_TOKEN'];
+    'MY_OPENAI_API_KEY', 'OPENAIX_API_KEY', 'MY_MAX_OUTPUT_TOKENS', 'MAX_OUTPUT_TOKENS_KEY', 'MY_GIT_CONFIG_KEY_0', 'GIT_CONFIG_KEY_0_OLD', 'PROXY_TOKEN'];
   for (const names of [secret, secret.map((n) => n.toUpperCase()), secret.map((n) => n.toLowerCase())]) assert.deepEqual(kept(all(names)), []);
   assert.deepEqual(kept({ REDIS_URL: 'redis://:made-up@host/0', MIRROR: 'https://me@mail.example:made-up@host/', MIRRORS: 'https://a/ https://u:made-up@host/', HOME: '/h' }), ['HOME']);
-  const git = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b', GIT_CONFIG_VALUE_0: 'c', GIT_CONFIG_KEY_1: 'remote.origin.url', GIT_CONFIG_VALUE_1: 'https://u:made-up@host/', GIT_CONFIG_NOSYSTEM: '1' };
-  assert.deepEqual(kept(git), ['GIT_CONFIG_NOSYSTEM'], 'git reads the numbered settings as a whole');
-  assert.deepEqual(kept(Object.fromEntries(Object.entries(git).map(([k, v]) => [k.toLowerCase(), v])), 'win32'), ['git_config_nosystem']);
+  const git = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b', GIT_CONFIG_VALUE_0: 'c', GIT_CONFIG_KEY_1: 'remote.origin.url', GIT_CONFIG_VALUE_1: 'https://u:made-up@host/', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_VALUE_9_OLD: 'd', MY_GIT_CONFIG_COUNT: '1' };
+  assert.deepEqual(kept(git), ['GIT_CONFIG_NOSYSTEM', 'GIT_CONFIG_VALUE_9_OLD', 'MY_GIT_CONFIG_COUNT'], 'git reads the numbered settings as a whole');
+  assert.deepEqual(kept(Object.fromEntries(Object.entries(git).map(([k, v]) => [k.toLowerCase(), v])), 'win32'), ['git_config_nosystem', 'git_config_value_9_old', 'my_git_config_count']);
   const near = { ...git, GIT_CONFIG_VALUE_1: 'd', MY_GIT_CONFIG_VALUE_0: git.GIT_CONFIG_VALUE_1, GIT_CONFIG_VALUE_0_OLD: git.GIT_CONFIG_VALUE_1 };
   assert.deepEqual(kept(near), Object.keys(git).sort(), 'only a numbered setting takes the others with it');
 });
