@@ -212,7 +212,7 @@ test('claim', async () => {
   const want = { item: 'T1-A', cards: ['T1-A'], session: 'S1', at: within(t0, JSON.parse(r.stdout).at), generation: 1, goals: {} };
   assert.deepEqual([JSON.parse(r.stdout), claims(root).at(-1), seen, existsSync(`${ledgerFile(root)}.lock`)], [want, want, [[true, 0]], false]);
 });
-for (const [item, name] of [['T1-D', 'ready'], ['T1-H', 'ready'], ['T1-E', 'disjoint: T1-E and T1-B: allow_paths "src/t1-b.ts" and "src/t1-b.ts" overlap'], ['T1-F', 'disjoint: T1-F and T1-C: allow_paths "src/t1-c.ts" and "src/t1-c.ts" overlap']] as const) {
+for (const [item, name] of [['T1-D', 'ready: T1-D depends on T1-A, which is not merged'], ['T1-H', 'ready: T1-H is held: "owner hold"'], ['T1-TYPO', 'ready: "T1-TYPO" is not in the card registry'], ['T1-E', 'disjoint: T1-E and T1-B: allow_paths "src/t1-b.ts" and "src/t1-b.ts" overlap'], ['T1-F', 'disjoint: T1-F and T1-C: allow_paths "src/t1-c.ts" and "src/t1-c.ts" overlap']] as const) {
   test(`claim ${item} refuses ${name}`, () => refused(base(), 'S1', ['claim', item], name));
 }
 test('claim of a group item records its members', async () => {
@@ -220,14 +220,14 @@ test('claim of a group item records its members', async () => {
   for (const id of ['T1-G1', 'T1-G2']) writeFileSync(path.join(root, 'specs', 'tasks', `${id}.md`), renderCard({ id, title: id, allowPaths: [`src/grp/${id}.ts`], dodCommand: 'npm test', acceptance: ['1. holds. [dod arm 1]'], diagnosis: { root_cause: 'bug' }, deliverable: id }));
   assert.deepEqual(await lane(root, 'S1', 'claim', 'group:T1-G1+T1-G2').then((r) => [r.status, JSON.parse(r.stdout || '{}').cards]), [0, ['T1-G1', 'T1-G2']]);
 });
-test('claim reads goals in the section', () => ((root) => refused(root, 'S1', ['claim', 'T1-A'], 'ready', () => addGoal(root, 'g-late')))(base()));
+test('claim reads goals in the section', () => ((root) => refused(root, 'S1', ['claim', 'T1-A'], 'ready: T1-A is in the open goal g-late', () => addGoal(root, 'g-late')))(base()));
 test('two claim processes', async () => {
   const root = base();
   const kids = ['S1', 'S3'].map((s) => ({ s, child: spawn(process.execPath, [path.join(import.meta.dirname, '..', '..', 'bin', 'aidlc.js'), 'orch', 'claim', 'T1-A'], { cwd: root, env: laneEnv(s), windowsHide: true }), err: '', code: null as number | null }));
   try {
     const ends = await Promise.all(kids.map((k) => new Promise<typeof k>((resolve) => (k.child.stderr.on('data', (d) => (k.err += d)), k.child.on('close', (code) => resolve(Object.assign(k, { code })))))));
     const [won, lost] = [ends.find((e) => e.code === 0), ends.find((e) => e.code === 1)];
-    assert.ok(won && lost && /^aidlc: ready$/m.test(lost.err), JSON.stringify(ends.map(({ s, code, err }) => ({ s, code, err }))));
+    assert.ok(won && lost && /^aidlc: ready: T1-A is in the running claim of T1-A at generation 1$/m.test(lost.err), JSON.stringify(ends.map(({ s, code, err }) => ({ s, code, err }))));
     assert.deepEqual(claims(root).filter((c) => c.item === 'T1-A').map((c) => [c.generation, c.session]), [[1, won.s]]);
   } finally { // a child still running is ended by its own pid
     for (const { child } of kids) if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) process.kill(child.pid); }
