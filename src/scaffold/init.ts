@@ -4,6 +4,7 @@
  * CLAUDE.md section, .gitignore entries and the hooks of .claude/settings.json or .claude/settings.local.json are merged.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { isUtf8 } from 'node:buffer';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, DEFAULT_CARDS_DIR, parseProjectConfig } from '../config.ts';
@@ -181,6 +182,7 @@ export function initProject(options: InitOptions): InitReport {
   // `loadEvals` reads each top-level `.json` of `evals/` as a case, so a sample case can change the verdict of a suite there.
   const evalsDir = path.join(target, 'evals');
   const evalSuite = statSync(evalsDir, { throwIfNoEntry: false })?.isDirectory() === true && readdirSync(evalsDir).some((name) => name.endsWith('.json'));
+  const inputs = readMergeInputs(target, options.hooks !== false);
   const write = (rel: string, content: string | Buffer, mode: 'create' | 'force' = 'create') => {
     const dest = path.join(target, rel);
     if (existsSync(dest) && !(options.force || mode === 'force')) {
@@ -217,15 +219,15 @@ export function initProject(options: InitOptions): InitReport {
     // Paths the loop writes into a checkout: state, the board mirror, and the R2/R3 verdicts and logs under the review checkout;
     // and the local settings file when it carries this machine's dispatcher command (card T1-INIT-HOOK-LOCAL).
     const need = ['.aidlc/', '_local/', '.review/', ...(localWired ? [LOCAL_SETTINGS] : [])];
-    const current = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
+    const current = inputs.gitignore ?? '';
     const missing = need.filter((n) => !current.split(/\r?\n/).some((l) => l.trim() === n || l.trim() === n.replace(/\/$/, '')));
     if (missing.length) {
-      if (!options.dryRun) writeFileSync(gi, (current ? current.trimEnd() + '\n' : '') + '# aidlc runtime state (never committed)\n' + missing.join('\n') + '\n');
+      if (!options.dryRun) writeFileSync(gi, (current ? current.replace(/[\r\n]+$/, '') + '\n' : '') + '# aidlc runtime state (never committed)\n' + missing.join('\n') + '\n');
       report.merged.push('.gitignore');
     }
   };
   // The ignore entry of the local file is written before the local file (R10), so a failed or stopped write leaves it ignored.
-  mergeSettings(target, path.join(tpl, 'claude', 'settings.json'), report, options, () => ignore(true));
+  mergeSettings(target, path.join(tpl, 'claude', 'settings.json'), report, options, inputs, () => ignore(true));
   write('REVIEW.md', readFileSync(path.join(tpl, 'REVIEW.md')));
   write('PR-TEMPLATE.md', readFileSync(path.join(tpl, 'PR-TEMPLATE.md')));
   write('bands.yaml', readFileSync(path.join(tpl, 'bands.yaml')));
@@ -256,11 +258,11 @@ export function initProject(options: InitOptions): InitReport {
   // CLAUDE.md section
   const section = registry(readFileSync(path.join(tpl, 'CLAUDE.aidlc.md'), 'utf8'));
   const claudeMd = path.join(target, 'CLAUDE.md');
-  if (existsSync(claudeMd)) {
-    const current = readFileSync(claudeMd, 'utf8');
+  const current = inputs.claudeMd;
+  if (current !== undefined) {
     if (current.includes(MARKER)) report.skipped.push('CLAUDE.md (section present)');
     else {
-      if (!options.dryRun) writeFileSync(claudeMd, current.trimEnd() + '\n\n' + section.trim() + '\n');
+      if (!options.dryRun) writeFileSync(claudeMd, current.replace(/[\r\n]+$/, '') + '\n\n' + section.trim() + '\n');
       report.merged.push('CLAUDE.md');
     }
   } else {
@@ -462,12 +464,42 @@ function settleAll(hooks: Record<string, HookEntry[]>, incoming: Record<string, 
 
 const LOCAL_SETTINGS = '.claude/settings.local.json';
 
-/** A settings file parsed as an object; `undefined` when the file is absent. */
-function readSettingsObject(file: string, rel: string): (Settings & Record<string, unknown>) | undefined {
-  if (!existsSync(file)) return undefined;
-  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error(`${rel} is not a JSON object`);
-  return parsed as Settings & Record<string, unknown>;
+type SettingsFile = Settings & Record<string, unknown>;
+/** The files init merges into; an absent file is `undefined`. */
+interface MergeInputs { claudeMd?: string; gitignore?: string; shared?: SettingsFile; local?: SettingsFile }
+
+/** Reads and checks each file init merges into. Runs before the first write, so a refusal leaves the target as it was. */
+function readMergeInputs(target: string, hooks: boolean): MergeInputs {
+  const refuse = (rel: string, reason: string, step = 'correct it', Kind: ErrorConstructor = TypeError): never => {
+    throw new Kind(`${rel} ${reason}. init wrote nothing: ${step}, then run aidlc init again`);
+  };
+  const text = (rel: string): string | undefined => {
+    const file = path.join(target, rel);
+    if (!existsSync(file)) return undefined;
+    const bytes = readFileSync(file);
+    const decoded = bytes.toString('utf8');
+    // Written back, bytes that are not UTF-8 become U+FFFD. UTF-16 without a byte order mark can be valid UTF-8. A CLAUDE.md that holds the section is not written.
+    const reason = bytes.includes(0) ? 'holds a NUL byte, as UTF-16 text does' : isUtf8(bytes) ? undefined : 'is not UTF-8 text';
+    if (reason && !(rel === 'CLAUDE.md' && decoded.includes(MARKER))) refuse(rel, reason, 'save it as UTF-8 text with no NUL byte', Error);
+    return decoded;
+  };
+  const settings = (rel: string): SettingsFile | undefined => {
+    const json = text(rel);
+    if (json === undefined) return undefined;
+    let parsed: unknown;
+    try { parsed = JSON.parse(json); } catch (err) { refuse(rel, `is not JSON (${(err as Error).message})`, 'save it as JSON with no comment and no byte order mark', SyntaxError); }
+    if (!isObject(parsed)) return refuse(rel, 'is not a JSON object');
+    // What the merge reads: the deny list of the shared file and, unless --no-hooks is given, each hook of each event.
+    const permissions = rel === LOCAL_SETTINGS ? {} : (parsed['permissions'] ?? {});
+    if (!isObject(permissions)) return refuse(rel, 'has a permissions value that is not an object');
+    if (!Array.isArray(permissions['deny'] ?? [])) refuse(rel, 'has a permissions.deny that is not a list');
+    const events = hooks ? (parsed['hooks'] ?? {}) : {};
+    if (!isObject(events)) return refuse(rel, 'has a hooks value that is not an object');
+    const isEntry = (e: unknown) => isObject(e) && Array.isArray(e['hooks']) && e['hooks'].every((h) => isObject(h) && ['string', 'undefined'].includes(typeof h['command']));
+    for (const [event, list] of Object.entries(events)) if (!Array.isArray(list) || !list.every(isEntry)) refuse(rel, `needs at hooks.${event} a list of entries, each with a hooks list of objects whose command is text`);
+    return parsed as SettingsFile;
+  };
+  return { claudeMd: text('CLAUDE.md'), gitignore: text('.gitignore'), shared: settings('.claude/settings.json'), local: hooks ? settings(LOCAL_SETTINGS) : undefined };
 }
 
 /**
@@ -477,7 +509,7 @@ function readSettingsObject(file: string, rel: string): (Settings & Record<strin
  * removed. Both files are read and parsed before either is written. `beforeLocal` runs just before the local file is written with the
  * dispatcher, after the shared file.
  */
-function mergeSettings(target: string, src: string, report: InitReport, options: InitOptions, beforeLocal: () => void): void {
+function mergeSettings(target: string, src: string, report: InitReport, options: InitOptions, { shared: existing, local: localExisting }: MergeInputs, beforeLocal: () => void): void {
   const dest = path.join(target, '.claude', 'settings.json');
   const localDest = path.join(target, LOCAL_SETTINGS);
   const incoming = JSON.parse(readFileSync(src, 'utf8')) as Settings;
@@ -487,8 +519,6 @@ function mergeSettings(target: string, src: string, report: InitReport, options:
   const local = options.hooks !== false && ABSOLUTE_DISPATCHER.test(hookCommand);
   const localHooks = local ? incoming.hooks : undefined;
   if (local) delete incoming.hooks;
-  const existing = existsSync(dest) ? (JSON.parse(readFileSync(dest, 'utf8')) as Settings & Record<string, unknown>) : undefined;
-  const localExisting = options.hooks === false ? undefined : readSettingsObject(localDest, LOCAL_SETTINGS);
   // Each settings file is written in place with one write of its whole text, as main writes `.claude/settings.json` (R11).
   const writeJson = (file: string, rel: string, value: unknown, list: string[]) => {
     if (!options.dryRun) {
