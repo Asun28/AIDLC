@@ -89,3 +89,26 @@ On the base the three new tests fail, and so do the two rows of acceptance 2 and
 
 ## Order
 Run it before T0-CI-ACTION-COMMITS and not beside it: both change ci.yml and tests/surface/ci-node24.test.ts. It shares no file with T0-INIT-MERGE-INPUTS, T0-HOOK-NESTED-COMMANDS, T0-REVIEWER-ENV-NAMES or T0-AUDIT-LOST-RECORDS.
+
+## Attempt evidence
+RED at a0243750: acceptance 1 to 3 of the new file, the two job tests of `ci-node24.test.ts`, the two `killTree` rows and the new row failed, each on its assertion.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/surface/time-limits.test.ts, acceptance 1 | pass |
+| 2 | tests/infra/exec.test.ts, acceptance 2 rows; tests/infra/exec-sync-tree.test.ts, acceptance 7 | pass |
+| 3 | tests/surface/time-limits.test.ts, acceptance 2 | pass |
+| 4 | tests/surface/time-limits.test.ts, acceptance 3; tests/surface/ci-node24.test.ts | pass |
+| 5 | the 15 mutants below, each alone on a copy; the control run is green | each fails a test |
+| 6 | for the reviewer: the diff of ci.yml, the four scripts, the changelog line and public-surface.txt | in the diff |
+
+| Mutant | Failing test |
+|---|---|
+| no default in `runSync` | item 2, both files |
+| a default in `runSync` only with `killTree` | item 2, the row `no option` |
+| no default in `run`; a default of 59 minutes | item 1 |
+| `timeoutMs: 0` ends the command at once | item 1 |
+| guard sweep: `\|\|` for `??` in `run` | item 1 |
+| guard sweep: `\|\|` for `??` in `runSync` | exec-sync-tree.test.ts, acceptance 7, the rows with `timeoutMs 0` |
+| each of the four scripts without its limit; a limit that only a comment names | item 3 |
+| `check-windows-shard` with 30 minutes; `bench` and `check-node24` without a limit | item 4 |
