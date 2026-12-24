@@ -404,18 +404,42 @@ function writesFile(segment: string): boolean {
   return name === 'git' && (args[0] ?? '').toLowerCase() === 'worktree' && GIT_WORKTREE_WRITES.has(args[1] ?? '');
 }
 
-/** Whether a Bash command writes a file: a write verb (`WRITE_VERBS`) or a file-writing form of one of its segments. */
-function writesFiles(cmd: string): boolean {
-  return WRITE_VERBS.test(cmd) || commandSegments(cmd).some(writesFile);
+/** Where a command starts inside a segment (issue 135): a substitution, `-exec` and its kin of `find`, `system(` of `awk`. */
+const NESTED = /\$\(|[<>]\(|`|[\s"']-(?:exec|ok)(?:dir)?[\s"']|\bsystem\s*\(/g;
+
+/**
+ * The commands that start inside a segment, each as its first words and the place where it starts. Quotes and escapes are
+ * not read, so a form in quoted text and a closing backtick count too, which only adds commands. A backtick of PowerShell is
+ * an escape. The first 200 characters hold the words that decide; a word that goes on after them is dropped.
+ */
+function nestedCommands(segment: string, powershell: boolean): Array<{ at: number; command: string }> {
+  const find = /\bfind\b/i.test(segment);
+  const awk = /\bawk\b/i.test(segment);
+  const starts = [...segment.matchAll(NESTED)].filter(([form]) => (form === '`' ? !powershell : form.includes('-') ? find : form.startsWith('s') ? awk : true));
+  return starts.map((m) => {
+    const at = m.index + m[0].length;
+    const words = segment.slice(at, at + 200);
+    const whole = /^[)}"'`]{0,8}(?:\s|$)/.test(segment.slice(at + 200, at + 209));
+    return { at, command: (whole ? words : words.replace(/\S+$/, '')).replace(/^[\s"']+/, '').replace(/[)}"'`]+(?=\s|$)/g, '') };
+  });
+}
+
+/** Whether a shell command writes a file: a write verb (`WRITE_VERBS`), or a file-writing form of a segment or of a command nested in it. */
+function writesFiles(cmd: string, powershell: boolean): boolean {
+  return WRITE_VERBS.test(cmd) || commandSegments(cmd).some((s) => writesFile(s) || nestedCommands(s, powershell).some((n) => writesFile(n.command)));
 }
 
 /**
  * The segments of a command `production-gate` tests: all but the read-only ones. A segment is read-only only when its first
- * word is a bare name (no path) on the read-only lists and it carries no executing form of that command; git reads only
- * through `gitReads`. A file-writing form never makes a segment mutating here (card T0-HOOK-CLASSIFIER-3).
+ * word is a bare name (no path) on the read-only lists; git reads only through `gitReads`. A file-writing form never makes a
+ * segment mutating here. Of a read-only segment, the text from its first nested command that is not read-only is tested.
  */
-export function mutatingSegments(cmd: string): string[] {
-  return commandSegments(cmd).filter(isMutating);
+export function mutatingSegments(cmd: string, powershell = false): string[] {
+  return commandSegments(cmd).flatMap((s) => {
+    if (isMutating(s)) return [s];
+    const nested = nestedCommands(s, powershell).find((n) => isMutating(n.command));
+    return nested ? [s.slice(nested.at)] : [];
+  });
 }
 
 function isMutating(segment: string): boolean {
@@ -473,7 +497,7 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
   // the new split with the new classification. `classic`, the legacy decision of a config that cannot be used and the first
   // pass of `dispatchHook`, tests main's segments alone, classified as main classified them.
   const main = mainSegments(cmd).filter(mainMutating);
-  const segments = classic ? main : [...new Set([...main, ...mutatingSegments(cmd), ...(event.tool_name === 'PowerShell' ? powerShellSegments(cmd).filter(isMutating) : [])])];
+  const segments = classic ? main : [...new Set([...main, ...mutatingSegments(cmd, event.tool_name === 'PowerShell'), ...(event.tool_name === 'PowerShell' ? powerShellSegments(cmd).filter(isMutating) : [])])];
   const hit = segments.some((seg) => config.productionPatterns.some((p) => new RegExp(p, 'i').test(seg)));
   if (!hit) return { exitCode: 0 };
   // 1. Explicit release approval reference in the environment (playbook RELEASE_APPROVAL).
@@ -522,7 +546,7 @@ export function protectPaths(event: HookEvent, config: Required<HookConfig>, cla
   const reason = 'FROZEN: this path is a frozen contract/schema (aidlc.config.json hooks.frozenPaths). Changes go through version review, not in-place edits. Stop and ask the user how to proceed.';
   if (editPaths(event).some(matches)) return deny('PreToolUse', reason);
   if (typeof cmd === 'string' && matches(cmd)) {
-    if (classic ? WRITE_VERBS.test(cmd) : writesFiles(cmd) || (event.tool_name === 'PowerShell' && powerShellWrites(cmd))) return deny('PreToolUse', reason);
+    if (classic ? WRITE_VERBS.test(cmd) : writesFiles(cmd, event.tool_name === 'PowerShell') || (event.tool_name === 'PowerShell' && powerShellWrites(cmd))) return deny('PreToolUse', reason);
     return defer('PreToolUse', 'Note: this command references a frozen path. Read-only use may continue; any write must go through version review.');
   }
   return { exitCode: 0 };

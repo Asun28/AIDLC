@@ -15,18 +15,20 @@ const D = 'deploy production';
 
 const REFUSED = [
   `echo "$(make ${D})"`, `echo \`make ${D}\``, `cat <(make ${D})`, `cat notes > >(make ${D})`,
-  ...['-exec', '-execdir', '-ok', '-okdir', '"-exec"'].map((o) => `find . ${o} make ${D} {} +`),
-  `awk 'BEGIN { system ("make ${D}") }'`,
+  ...['-exec', '-execdir', '-ok', '-okdir', '"-exec"', "'-exec'"].map((o) => `find . ${o} make ${D} {} +`),
+  `sudo FIND . -exec make ${D} {} +`, `awk 'BEGIN { system ("make ${D}") }'`, `AWK 'BEGIN { system("make ${D}") }'`,
   // the second nested command, one inside another, one with no name of its own, a path, and a git change
   `echo $(git status) $(make ${D})`, `echo $(grep x $(make ${D}))`, `echo $($(cat tool) ${D})`, `echo $(/usr/bin/grep ${D}.log)`, 'echo $(git remote add production-deploy url)',
-  // the end of a nested command is not read, so the text after one that is not read-only counts; a closing backtick starts one too; a quoted word is on no list; a word that goes on after character 200 is dropped
-  `echo "$(date) ${D}"`, `echo "\`git status\` ${D}"`, `echo $(git "status") ${D}`, `echo $(${' '.repeat(197)}cats ${D})`, `echo $(git status)x ${D}`, `echo $(${' '.repeat(190)}git status)x ${D}`,
+  // the end of a nested command is not read, so the text after one that is not read-only counts; a closing backtick starts one too; a quoted word is on no list; a word that goes on after character 200, or that nine closing marks follow, is dropped
+  `echo "$(date) ${D}"`, `echo "\`git status\` ${D}"`, `echo $(git "status") ${D}`, `echo $(${' '.repeat(197)}cats ${D})`, `echo $(git status)x ${D}`, `echo $(${' '.repeat(190)}git status)x ${D}`, `echo $(${' '.repeat(190)}git status)}"'}"'}) ${D}`,
 ];
 const PASSED = [
   `echo "$(git status)" ${D}`, `echo $("git" status) ${D}`, `cat <(git log ${D})`, `echo $(gh pr view) ${D}`, `find . -exec grep ${D} {} +`,
-  `echo -exec make ${D}`, `grep "system(make" ${D}.log`, 'echo $(make build)',
-  // the second word ends at character 200, before a space, a bracket, or a bracket and a quote
-  `echo $(${' '.repeat(190)}git status ${D})`, `echo $(${' '.repeat(190)}git status) ${D}`, `echo "$(${' '.repeat(190)}git status)" ${D}`,
+  `echo -exec make ${D}`, `grep "system(make" ${D}.log`, 'echo $(make build)', `echo $('git' status) ${D}`, `echo \${x:-$(git status)} '$(git status)' ${D}`,
+  // the text before the nested command is not tested, and a longer word is not a place, `find` or `awk`
+  'echo deploy $(make production)', `find x-exec make ${D}`, `find . -executable ${D}`, `echo findings -exec make ${D}`, `awk '{ subsystem("make ${D}") }'`, `echo hawk 'system("make ${D}")'`,
+  // the second word ends at character 200, before a space, a bracket, a bracket and a quote, or eight closing marks
+  `echo $(${' '.repeat(190)}git status ${D})`, `echo $(${' '.repeat(190)}git status) ${D}`, `echo "$(${' '.repeat(190)}git status)" ${D}`, `echo $(${' '.repeat(190)}git status)}"'}"'} ${D}`,
 ];
 
 for (const command of REFUSED) {
@@ -47,7 +49,7 @@ test('T0-HOOK-NESTED-COMMANDS acceptance 3: protect-paths reads a nested git wor
   const paths = (command: string, tool?: string, classic?: boolean) => /"permissionDecision":"(\w+)"/.exec(runHook('protect-paths', shell(command, tool), { cwd, env, config, classic }).stdout ?? '')?.[1];
   for (const sub of ['add', 'remove', 'move', 'prune']) assert.deepEqual([false, true].map((classic) => paths(`echo $(git worktree ${sub} contracts/wt)`, 'Bash', classic)), ['deny', 'defer'], sub);
   // the third word ends at character 200, or at the end of the command
-  for (const c of [`echo $(${' '.repeat(184)}git worktree add contracts/wt)`, `echo $(${' '.repeat(182)}git worktree prune) contracts/wt`, 'cat contracts/a $(git worktree prune)']) assert.equal(paths(c), 'deny', c);
+  for (const c of [`echo $(${' '.repeat(184)}git worktree add contracts/wt)`, `echo $(${' '.repeat(182)}git worktree prune) contracts/wt`, 'cat contracts/a $(git worktree prune)', 'echo `git worktree prune` contracts/wt', `echo \`${' '.repeat(182)}git worktree prune\` contracts/wt`, 'echo $(git status) $(git worktree add contracts/wt) $(git status)']) assert.equal(paths(c), 'deny', c);
   assert.equal(paths('echo $(git worktree list contracts/wt)'), 'defer');
   assert.equal(paths('Write-Output `git worktree add contracts/wt', 'PowerShell'), 'defer');
 });
