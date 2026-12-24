@@ -404,6 +404,39 @@ function writesFile(segment: string): boolean {
   return name === 'git' && (args[0] ?? '').toLowerCase() === 'worktree' && GIT_WORKTREE_WRITES.has(args[1] ?? '');
 }
 
+/** Where a command starts inside a segment (issue 135): after a substitution opens. A closing backtick counts too. */
+const NESTED = /(?:\$\(|[<>]\(|`)\s*/g;
+
+/**
+ * A nested command that only reads, as written: a listed name, or `git` or `gh` with a listed subcommand, up to a blank, a
+ * `)`, a backtick or the end. `git remote` and `git worktree` are not in it. Any other spelling is not read-only, so a miss adds a refusal.
+ */
+const NESTED_READ = new RegExp(`(?:${[...READ_ONLY_TOOLS].join('|')}|git\\s+(?:${[...READ_ONLY_GIT].filter((sub) => sub !== 'remote' && sub !== 'worktree').join('|')})|gh\\s+(?:${[...READ_ONLY_GH].join('|').replaceAll(' ', '\\s+')}))(?=[\\s)\`]|$)`, 'y');
+
+/**
+ * What `production-gate` tests of the nested commands of a segment: the text from the first one that is not read-only to the
+ * end, as written and with a line separator (which `[^\n]` matches) for each place and each `)`, so `^` and `$` also match there.
+ */
+function nestedTexts(segment: string): string[] {
+  for (const place of segment.matchAll(NESTED)) {
+    NESTED_READ.lastIndex = place.index + place[0].length;
+    const text = segment.slice(NESTED_READ.lastIndex);
+    if (!NESTED_READ.test(segment)) return [text, text.replace(/\s+/g, ' ').replace(/ ?(?:\$\(|[<>]\(|[`)]) ?/g, '\u2028')];
+  }
+  return [];
+}
+
+/** Whether the text after the first place in a segment names a `git worktree` change that writes files (protect-paths). */
+function nestedWrites(segment: string): boolean {
+  const place = segment.search(NESTED);
+  return place >= 0 && /git(?:\.exe)?["']?\s+worktree\s+(?:add|remove|move|prune)\b/i.test(segment.slice(place));
+}
+
+/** The segments to read for nested commands. A PowerShell backtick joins a line to the next one or escapes, so it is no place. */
+function nestingSegments(cmd: string, tool: string | undefined): string[] {
+  return commandSegments(tool === 'PowerShell' ? cmd.replace(/`(?:\r\n|\n|\r)/g, ' ').replaceAll('`', '') : cmd);
+}
+
 /** Whether a Bash command writes a file: a write verb (`WRITE_VERBS`) or a file-writing form of one of its segments. */
 function writesFiles(cmd: string): boolean {
   return WRITE_VERBS.test(cmd) || commandSegments(cmd).some(writesFile);
@@ -474,7 +507,8 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
   // pass of `dispatchHook`, tests main's segments alone, classified as main classified them.
   const main = mainSegments(cmd).filter(mainMutating);
   const segments = classic ? main : [...new Set([...main, ...mutatingSegments(cmd), ...(event.tool_name === 'PowerShell' ? powerShellSegments(cmd).filter(isMutating) : [])])];
-  const hit = segments.some((seg) => config.productionPatterns.some((p) => new RegExp(p, 'i').test(seg)));
+  const nested = classic ? [] : nestingSegments(cmd, event.tool_name).flatMap(nestedTexts);
+  const hit = segments.some((seg) => config.productionPatterns.some((p) => new RegExp(p, 'i').test(seg))) || nested.some((text) => config.productionPatterns.some((p) => new RegExp(p, 'ims').test(text)));
   if (!hit) return { exitCode: 0 };
   // 1. Explicit release approval reference in the environment (playbook RELEASE_APPROVAL).
   const approvalRef = env[ENV_NAMES.releaseApproval] ?? env[ENV_NAMES.releaseApprovalAlias];
@@ -522,7 +556,7 @@ export function protectPaths(event: HookEvent, config: Required<HookConfig>, cla
   const reason = 'FROZEN: this path is a frozen contract/schema (aidlc.config.json hooks.frozenPaths). Changes go through version review, not in-place edits. Stop and ask the user how to proceed.';
   if (editPaths(event).some(matches)) return deny('PreToolUse', reason);
   if (typeof cmd === 'string' && matches(cmd)) {
-    if (classic ? WRITE_VERBS.test(cmd) : writesFiles(cmd) || (event.tool_name === 'PowerShell' && powerShellWrites(cmd))) return deny('PreToolUse', reason);
+    if (classic ? WRITE_VERBS.test(cmd) : writesFiles(cmd) || nestingSegments(cmd, event.tool_name).some(nestedWrites) || (event.tool_name === 'PowerShell' && powerShellWrites(cmd))) return deny('PreToolUse', reason);
     return defer('PreToolUse', 'Note: this command references a frozen path. Read-only use may continue; any write must go through version review.');
   }
   return { exitCode: 0 };

@@ -130,7 +130,8 @@ describe('T1-PS-GUARD-READ: protect-paths on a PowerShell event', () => {
 });
 
 describe('T1-PS-GUARD-READ: a Bash event decides as at the merge of T1-PS-GUARD-WIRE', () => {
-  each(NEW_READINGS, (name) => `acceptance 4: ${name} is not blocked on Bash [R3]`, 'Bash', 'none');
+  each(NEW_READINGS.slice(0, 4), (name) => `acceptance 4: ${name} is not blocked on Bash [R3]`, 'Bash', 'none');
+  each(NEW_READINGS.slice(4), (name) => `acceptance 4: ${name} is blocked on Bash too (card T0-HOOK-NESTED-COMMANDS)`, 'Bash', 'exit 2');
   each(PINS, (name) => `acceptance 4: ${name} stays blocked on Bash [R3]`, 'Bash', 'exit 2');
   for (const word of WRITE_COMMANDS) {
     each(writeForms(word), (form) => `acceptance 4: ${word} on a frozen path ${form} is deferred on Bash [R3]`, 'Bash', 'defer', ['contracts/']);

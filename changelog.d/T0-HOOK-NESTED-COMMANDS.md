@@ -1,0 +1,1 @@
+- T0-HOOK-NESTED-COMMANDS (part of issue 135): `production-gate` and `protect-paths` also read the commands nested in a command, after `$(`, `<(`, `>(` or a Bash backtick. Under the default patterns, and with no release authorization, this refuses a harmless command such as `echo "$(date) deploy to production is next"`. Read the date in a separate command.
