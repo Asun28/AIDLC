@@ -100,23 +100,14 @@ _local/
     }
   });
 
-  test('T0-INIT-MERGE-INPUTS acceptance 2: a CLAUDE.md and a .gitignore that are one file keep what each merge adds', () => {
-    for (const hookEntry of [undefined, '/opt/aidlc/bin/aidlc-hook.js']) {
-      const { target, bytes } = targetWith('.gitignore', 'a/\n');
-      linkSync(path.join(target, '.gitignore'), path.join(target, 'CLAUDE.md'));
-      initProject({ target, hookEntry });
-      assert.match(bytes().toString(), /^a\/\n(?=[^]*\n\.aidlc\/\n)(?=[^]*## AI-native SDLC)/);
-    }
-  });
-
-  test('T0-INIT-MERGE-INPUTS acceptance 2: two settings files that are one file keep the deny list and the dispatcher', () => {
-    for (const hookEntry of [undefined, '/opt/aidlc/bin/aidlc-hook.js']) {
-      const { target, bytes } = targetWith(SHARED, '{"permissions":{"deny":["Read(./own)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"npx --no-install aidlc hook auto"}]}]}}');
-      linkSync(path.join(target, SHARED), path.join(target, LOCAL));
-      initProject({ target, hookEntry });
-      const { permissions, hooks } = JSON.parse(bytes().toString());
-      assert.deepEqual([permissions.deny.includes('Read(./own)'), permissions.deny.includes('Read(./.env)')], [true, true]);
-      assert.deepEqual(hooks.Stop.map((e: { hooks: Array<{ command: string }> }) => e.hooks.map((h) => h.command)), [[hookEntry ? `node "${hookEntry}"` : 'npx --no-install aidlc hook auto']]);
+  test('T0-INIT-MERGE-INPUTS acceptance 1: init refuses two of the four files that are one file and writes nothing', () => {
+    const four = ['CLAUDE.md', '.gitignore', SHARED, LOCAL];
+    for (const [i, rel] of four.entries()) for (const other of four.slice(0, i)) for (const options of [{}, { force: true }, { dryRun: true }, { hooks: false }]) {
+      const { target, bytes, names } = targetWith(other, '{}');
+      linkSync(path.join(target, other), path.join(target, rel));
+      const before = names();
+      assert.throws(() => initProject({ target, ...options }), { message: `${rel} is one file with ${other} through a link. init wrote nothing: give each its own file, then run aidlc init again` });
+      assert.deepEqual([names(), bytes().toString()], [before, '{}']);
     }
   });
 
