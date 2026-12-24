@@ -61,20 +61,20 @@ _local/
     return { target, bytes: () => readFileSync(path.join(target, rel)), names: () => readdirSync(target, { recursive: true }).sort() };
   };
   const [JSON_STEP, NUL, ANSI, UTF8] = ['save it as JSON with no comment and no byte order mark', 'holds a NUL byte, as UTF-16 text does', 'is not UTF-8 text', 'save it as UTF-8 text with no NUL byte'];
-  const HOOKS = (event: string) => `needs at hooks.${event} a list of entries, each with a hooks list of objects whose command is text`;
+  const HOOKS = (event: string) => `needs at hooks["${event}"] a list of entries, each with a hooks list of objects whose command is text`;
   for (const [name, rel, content, reason, step = 'correct it'] of [
     ['UTF-16 text', 'CLAUDE.md', Buffer.from('\uFEFF# Größe\n', 'utf16le'), NUL, UTF8],
     ['UTF-16 text that is valid UTF-8', 'CLAUDE.md', Buffer.from('# A\n', 'utf16le'), NUL, UTF8],
     ['Windows-1252 text', 'CLAUDE.md', Buffer.from('# Größe\n', 'latin1'), ANSI, UTF8],
     ['Windows-1252 text', '.gitignore', Buffer.from('größe/\n## AI-native SDLC (aidlc)\n', 'latin1'), ANSI, UTF8],
     ['Windows-1252 text', SHARED, Buffer.from('{"env":{"A":"ö"}}', 'latin1'), ANSI, UTF8],
-    ['a comment', SHARED, '{\n  // team\n}\n', 'is not JSON (', JSON_STEP],
-    ['a byte order mark', LOCAL, '\uFEFF{}', 'is not JSON (', JSON_STEP],
+    ['a comment', SHARED, '{\n  // team\n}\n', 'is not JSON at position 4 (line 2 column 3)', JSON_STEP],
+    ['a byte order mark', LOCAL, '\uFEFF{"SECRET":1}', 'is not JSON', JSON_STEP],
     ['a list', SHARED, '[]', 'is not a JSON object'],
     ['a permissions list', SHARED, '{"permissions":[]}', 'has a permissions value that is not an object'],
     ['a deny text', SHARED, '{"permissions":{"deny":"Read(./x)"}}', 'has a permissions.deny that is not a list'],
     ['a hooks list', SHARED, '{"hooks":[]}', 'has a hooks value that is not an object'],
-    ['an event that is no list', LOCAL, '{"hooks":{"Stop":{}}}', HOOKS('Stop')],
+    ['an event that is no list', LOCAL, '{"hooks":{"\\u001b\\u009b2J":{}}}', HOOKS('\\u001b\\u009b2J')],
     ['a null entry', SHARED, '{"hooks":{"Stop":[null]}}', HOOKS('Stop')],
     ['an entry without hooks', SHARED, '{"hooks":{"PreToolUse":[{"matcher":"Bash"}]}}', HOOKS('PreToolUse')],
     ['a null hook', SHARED, '{"hooks":{"PreToolUse":[{"hooks":[null]}]}}', HOOKS('PreToolUse')],
@@ -85,7 +85,7 @@ _local/
       const { target, bytes, names } = targetWith(rel, content);
       const before = names();
       for (const options of [{}, { force: true }, { dryRun: true }]) {
-        assert.throws(() => initProject({ target, ...options }), (err: Error) => err.message.startsWith(`${rel} ${reason}`) && err.message.endsWith(`. init wrote nothing: ${step}, then run aidlc init again`));
+        assert.throws(() => initProject({ target, ...options }), { message: `${rel} ${reason}. init wrote nothing: ${step}, then run aidlc init again` });
         assert.deepEqual([names(), bytes()], [before, Buffer.from(content)]);
       }
     });
