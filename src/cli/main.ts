@@ -1617,32 +1617,34 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const d = OrchDirective.parse({ kind, cpuBusy, lanes, items, holds: ledger.holds, reasons });
       out({ json: true }, o.brief ? (({ holds, ...rest }) => ({ ...rest, holdCount: holds.length }))(d) : d);
     });
+  // `by.held` is the session to compare with, '' when none exists: it holds no claim. `by.session` is the session to record. Reading it makes the default session when none exists, so a record reads it in a getter, which only an admitted change reaches.
   /** One ledger section of `change` by the session of the -C directory, its check given the input of the ledger it reads; prints the value, or the failed name after the section (spec R17, R21). */
-  const orchLane = async (change: (m: OrchModules, file: string, input: (ledger: OrchLedger) => OrchInput, session: string, c: Ctx) => LedgerResult<unknown>) => {
+  const orchLane = async (change: (m: OrchModules, file: string, input: (ledger: OrchLedger) => OrchInput, by: { held: string; readonly session: string }, c: Ctx) => LedgerResult<unknown>) => {
     const c = ctx(g());
     const m: OrchModules = Object.assign({}, ...(await Promise.all([import('../core/orch.ts'), import('../state/orch-ledger.ts')])));
-    const r = change(m, m.orchLedgerFile(c.paths.root), (ledger) => orchInput(c, m.liveClaims, ledger, 0), resolveSessionId(undefined, g().cwd).session, c);
+    const held = resolveSessionId(undefined, g().cwd, false).session;
+    const r = change(m, m.orchLedgerFile(c.paths.root), (ledger) => orchInput(c, m.liveClaims, ledger, 0), { held, get session() { return held || resolveSessionId(undefined, g().cwd).session; } }, c);
     out({ json: true }, r.ok ? r.value : fail(r.failed));
   };
   const live = (input: OrchInput, item: string, generation: number) => (input.claims.some((x) => x.item === item && x.generation === generation) ? undefined : 'live');
   orch.command('claim <item>').description('record a claim of a ready item disjoint from the running lanes; prints the claim')
-    .action((item: string) => orchLane((m, file, input, session) => m.recordClaim(file, { item, cards: m.itemCards(item), session, at: nowIso() }, (ledger) => ((r) => (r.ok ? undefined : `${r.failed}: ${r.detail}`))(m.admitClaim(item, input(ledger))))));
+    .action((item: string) => orchLane((m, file, input, by) => m.recordClaim(file, { item, cards: m.itemCards(item), get session() { return by.session; }, at: nowIso() }, (ledger) => ((r) => (r.ok ? undefined : `${r.failed}: ${r.detail}`))(m.admitClaim(item, input(ledger))))));
   orch.command('bind <item>').description('record the goal of a member card in the live claim of an item held by this session; prints the claim')
     .requiredOption('--card <id>').requiredOption('--goal <id>').requiredOption('--generation <n>')
-    .action((item: string, o: { card: string; goal: string; generation: string }) => orchLane((m, file, input, session, c) => m.bindClaim(file, { item, card: o.card, goal: o.goal, generation: Number(o.generation), session }, (ledger) =>
+    .action((item: string, o: { card: string; goal: string; generation: string }) => orchLane((m, file, input, by, c) => m.bindClaim(file, { item, card: o.card, goal: o.goal, generation: Number(o.generation), session: by.held }, (ledger) =>
       ((goal) => (goal === undefined ? 'goal' : goalEnded(goal) ? 'terminal' : !goal.cards.includes(o.card) ? 'lists' : live(input(ledger), item, Number(o.generation))))(c.store.getGoal(o.goal)))));
   orch.command('release <item>').description('end the live claim of an item held by this session, or by any session with --force and --reason; prints the claim')
     .requiredOption('--generation <n>').option('--force', 'end a claim another session holds').option('--reason <text>', 'why, required with --force')
-    .action((item: string, o: { generation: string; force?: true; reason?: string }) => orchLane((m, file, input, session) => m.releaseClaim(file, { item, generation: Number(o.generation), session, at: nowIso(), ...(o.force ? { force: o.reason ?? fail('reason') } : {}) }, (ledger) => live(input(ledger), item, Number(o.generation)))));
+    .action((item: string, o: { generation: string; force?: true; reason?: string }) => orchLane((m, file, input, by) => m.releaseClaim(file, { item, generation: Number(o.generation), get session() { return o.force ? by.session : by.held; }, at: nowIso(), ...(o.force ? { force: o.reason ?? fail('reason') } : {}) }, (ledger) => live(input(ledger), item, Number(o.generation)))));
   orch.command('hold <item>').description('hold the member cards of an item and end its live claim; prints the holds')
     .requiredOption('--reason <text>', 'why the cards are held')
-    .action((item: string, o: { reason: string }) => orchLane((m, file, _input, session, c) => ((cards, known) => {
+    .action((item: string, o: { reason: string }) => orchLane((m, file, _input, by, c) => ((cards, known) => {
       const failed = !/\S/.test(o.reason) ? 'reason' : m.itemId(cards) !== item ? 'item' : cards.some((id) => !known.has(id)) ? 'card' : undefined;
-      return failed ? { ok: false, failed } : m.holdItem(file, { item, cards, reason: o.reason, session, at: nowIso() }, (ledger) => (ledger.holds.some((h) => cards.includes(h.card)) ? 'held' : undefined));
+      return failed ? { ok: false, failed } : m.holdItem(file, { item, cards, reason: o.reason, get session() { return by.session; }, at: nowIso() }, (ledger) => (ledger.holds.some((h) => cards.includes(h.card)) ? 'held' : undefined));
     })(m.itemCards(item), new Set(loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards.map((p) => p.card.id)))));
   orch.command('unhold <card>').description('remove the hold of a card and record the reason; prints the unhold')
     .requiredOption('--reason <text>', 'why the hold ends')
-    .action((card: string, o: { reason: string }) => orchLane((m, file, _input, session) => (/\S/.test(o.reason) ? m.unholdCard(file, { card, reason: o.reason, session, at: nowIso() }, () => undefined) : { ok: false, failed: 'reason' })));
+    .action((card: string, o: { reason: string }) => orchLane((m, file, _input, by) => (/\S/.test(o.reason) ? m.unholdCard(file, { card, reason: o.reason, get session() { return by.session; }, at: nowIso() }, () => undefined) : { ok: false, failed: 'reason' })));
   orch.command('agree <item>').description('run orch.agree.command on the prompt of an item this session claims, or take --verdict when it is empty, and record the verdict; a stored verdict replays; exits 0 for agree, 2 for disagree')
     .option('--verdict <v>', 'agree|disagree, when orch.agree.command is empty').option('--reason <text>', 'why, with --verdict')
     .option('--metrics', 'before orch.agree.command runs, write otherLanes, memberCards and promptBytes as one JSON line to stderr')
