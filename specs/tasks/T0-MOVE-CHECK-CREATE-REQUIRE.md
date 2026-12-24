@@ -1,7 +1,7 @@
 ---
 id: T0-MOVE-CHECK-CREATE-REQUIRE
 title: "The move check reads a top-level name made by `createRequire` of `node:module` as a module loader, so a use of a moved method through it counts (issue 1090)"
-status: todo
+status: merged
 branch: T0-MOVE-CHECK-CREATE-REQUIRE
 worktree: D:\wt\AIDLC\T0-MOVE-CHECK-CREATE-REQUIRE
 allow_paths:
