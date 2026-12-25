@@ -10,7 +10,7 @@ import { scriptedRunner, type ExecReceipt, type SyncRunner } from '../../src/pro
 import { tmpDir } from './helpers.ts';
 
 const HEAD = 'a'.repeat(40);
-const FIELDS = 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft';
+const FIELDS = 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft,isCrossRepository';
 const READY = 'gh pr ready 7 --repo o/r';
 const T0 = Date.parse('2026-12-06T00:00:00.000Z');
 const entry = (extra: Record<string, unknown> = {}) => ({ number: 7, state: 'OPEN', headRefOid: HEAD, baseRefName: 'main', mergedAt: null, url: 'u7', ...extra });
