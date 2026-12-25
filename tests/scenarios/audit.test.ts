@@ -341,7 +341,7 @@ test('T0-AUDIT-LOST-OPERATIONS acceptance 1: a journaled intent with neither a r
     ['own', 'op-2', [], ['recorded', lost('op-1'), lost('op-2')]],
     ['other', own, [], ['recorded', lost(own)]],
     ['running', 'op-1', ['succeeded', 'running'], ['recorded', lost('op-1', 'running')]],
-    ['late', 'op-1', ['running', 'UNKNOWN', 'succeeded'], ['traceable']],
+    ['running', 'op-2', ['running', 'UNKNOWN', 'succeeded'], ['recorded', lost('op-1', 'running')]],
     ...['succeeded', 'failed', 'cancelled'].map((status) => [status, 'op-1', ['UNKNOWN', status], ['traceable']] as const),
     ['unknown', 'op-1', ['UNKNOWN'], ['traceable', 'warn OP_UNKNOWN operation op-1 outcome remains UNKNOWN (explicit), and its record is missing']],
   ] as const) {
@@ -351,6 +351,8 @@ test('T0-AUDIT-LOST-OPERATIONS acceptance 1: a journaled intent with neither a r
     const r = verifyAudit({ goalId, journal: fx.journal(goalId), operations: fx.ops, now: fx.now() });
     assert.deepEqual([r.level, ...r.findings.map((f) => `${f.severity} ${f.code} ${f.detail}`)], expected, goalId);
   }
+  for (const data of [{ operationId: own }, {}, { operationId: 1 }]) fx.journal('other').append({ type: 'OPERATION_INTENT', goalId: 'other', data });
+  assert.deepEqual(verifyAudit({ goalId: 'other', journal: fx.journal('other'), operations: fx.ops, now: fx.now() }).findings.map((f) => f.detail), [lost(own).slice('block OP_RECORD_MISSING '.length)], 'a second intent of one operation, and intents without a text id');
   assert.equal(verifyAudit({ goalId: 'running', journal: fx.journal('running'), now: fx.now() }).level, 'traceable', 'a call without a ledger');
   const { file } = fx.journal('running');
   writeFileSync(file, readFileSync(file, 'utf8').replace('"deploy"', '"merge"'));
