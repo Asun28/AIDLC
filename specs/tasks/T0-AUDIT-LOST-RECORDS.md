@@ -1,7 +1,7 @@
 ---
 id: T0-AUDIT-LOST-RECORDS
 title: "`aidlc audit verify` blocks for a goal without a journal event, and for a manifest or a retained entry that the journal records and the store does not hold (issue 1582)"
-status: todo
+status: merged
 branch: T0-AUDIT-LOST-RECORDS
 worktree: D:\wt\AIDLC\T0-AUDIT-LOST-RECORDS
 allow_paths:
@@ -73,18 +73,3 @@ Both tests fail on the base. Acceptance 1: `traceable` without `MANIFEST_MISSING
 - Not beside a card that shares a file, in other paragraphs: T0-SHIP-VERDICT-SHA and T0-PROD-GATE-LONG-LINE (`docs/OPERATIONS.md`), T0-WEB-LISTED-RELEASES (both).
 - T0-AUDIT-LOST-OPERATIONS follows on the same files.
 - docs/OPERATIONS.md, Audit: the codes go into the paragraph that starts "`verify` reports the level". A new paragraph "Lost records" follows it. docs/ARCHITECTURE.md: only item 3 changes. Find these places by their text.
-
-## Attempt evidence
-RED: 05ba921d, both tests of audit.test.ts named `T0-AUDIT-LOST-RECORDS` fail on their assertions. The code is that of 51b82a70.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `node --test tests/scenarios/audit.test.ts`, `T0-AUDIT-LOST-RECORDS acceptance 1` | pass |
-| 2 | Same file, `T0-AUDIT-LOST-RECORDS acceptance 2` | pass |
-| 3 | `dod_command`: check:tree 484 of 484, card test files 66 of 66, no other test changed | pass |
-| 4 | 28 mutants of the item, each alone in a detached copy: 28 fail a test. Guard sweep, 6 more: 5 fail a test | pass |
-| 5 | `aidlc audit verify --all` on a copy of the stored state, `PATH` an empty folder, `git` and `gh` not found: 950 goals in 1,100 s, no finding of R1 to R3 | pass |
-| 6 | The diff of docs/OPERATIONS.md, docs/ARCHITECTURE.md and changelog.d; the repair of a creation that was cut off was run on a fixture | for the reviewer |
-
-Guard sweep, the one that no test catches: a second audit also for `MANIFEST_ENTRY_MISSING`. `equivalent:` a retain writes the manifest first, so the second audit finds the same loss; exit code, level and findings stay the same.
-The copy of item 5 holds the goals, the journals, the operations and each manifest.json, and no artifact bodies. One goal has a chain that does not verify, so R5 applies to it.
