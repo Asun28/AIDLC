@@ -75,3 +75,31 @@ Acceptance 1 and 2 fail on the base, because the fields are gone after the rewri
 
 ## Order
 - No file is shared with T0-HOOK-NESTED-COMMANDS, T0-REVIEWER-ENV-NAMES, T0-AUDIT-LOST-RECORDS, T0-UNUSED-WAIT-EDGES or T0-DEFAULT-SESSION-RACE.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test --test-name-pattern "acceptance 1" tests/infra/unknown-keys.test.ts` | Failed on 335d8308 with this test (71af4b20), because both fields were gone. Passes on the candidate. |
+| 2 | `node --test --test-name-pattern "acceptance 2" tests/infra/unknown-keys.test.ts` | Failed on 335d8308 with this test, because `added` was gone after the retain. Passes on the candidate. |
+| 3 | `node --test --test-name-pattern "acceptance 3" tests/infra/unknown-keys.test.ts` | Passes on the base and on the candidate, as the section RED says. |
+| 4 | The other six test files of `dod_command` | Pass. `git diff --stat origin/main -- tests` lists only `tests/infra/unknown-keys.test.ts`. |
+| 5 | Each mutant alone, on its own copy of `src/` and `tests/`, with `tests/infra/unknown-keys.test.ts` | The unchanged copy passes. Each of the 15 mutants fails a test; the list follows. |
+| 6 | `node --test tests/scenarios/fault-points.test.ts` at fccd6497 | Exit 0: 51 tests, 51 pass. The later commits change no file under `src/`. |
+| 7 | The comments of `updateJson` and `EvidenceStore.seal`, and `changelog.d/T0-KEEP-UNKNOWN-FIELDS.md` | For the reviewer. |
+
+Mutants, with the acceptance tests that fail:
+- unknown fields not kept: 1, 2
+- a removed known field kept: 1
+- an unknown null dropped: 1
+- an unknown field that wins over the change: 1
+- the whole stored record that wins over the change: 1, 2, 3
+- the indexes of a list kept (`!Array.isArray` removed): 1
+- the characters of a string kept: 1
+- the check that the parsed record is an object removed: 1
+- `v !== null` removed: 1
+- fields written into a list: 1
+- unknown fields passed to the change: 1
+- unknown fields in the result of `readJson`: 1
+- `dropUnknown` not read: 2, 3
+- the seal without it: 2
+- the web lock without it: 3
