@@ -420,6 +420,25 @@ test('T0-SMALL-ISSUES-1608-1614 acceptance 1: a missing canonical document is re
   }
 });
 
+for (const [outcome, mergeBlocking, repaired] of [['block', true, false], ['block', undefined, false], ['block', false, true], ['pass', undefined, true]] as Array<[ReviewInvocation['outcome'], boolean | undefined, boolean]>) {
+  test(`T0-REPAIR-BLOCKING-BLOCK acceptance 1: an R3 ${outcome} with mergeBlocking ${mergeBlocking}, ${outcome === 'block' ? 'before an advisory ship block' : 'itself the last decision'}, is ${repaired ? '' : 'not '}published [R1] [R2]`, async () => {
+    const { fx, runner, card, g, run } = await atReview(false);
+    try {
+      const f = await runner.formalReview(g(), card, run);
+      const canonical = path.join(path.dirname(f.verdictRef!), `${card.id}.json`);
+      rmSync(canonical);
+      const decided: ReviewInvocation = { ...f.run.review.invocations.at(-1)!, invocationId: 'r3:later', outcome, mergeBlocking };
+      writeFileSync(path.join(path.dirname(canonical), 'later.json'), outcome === 'block' ? BLOCK : PASS);
+      const ship = outcome === 'block' ? [{ ...decided, invocationId: 'ship:op-1', mergeBlocking: false }] : [];
+      runner.next(g(), card, fx.store.updateCardRun(g().id, card.id, (current) => ({ ...current!, review: { ...current!.review, invocations: [...current!.review.invocations, decided, ...ship] } })));
+      const published = existsSync(canonical) ? (JSON.parse(readFileSync(canonical, 'utf8')) as { invocationId: string }).invocationId : undefined;
+      assert.equal(published, repaired ? 'r3:later' : undefined);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
 test('a missing canonical document of a fallback pass is repaired under the fallback name before the ship [R5]', async () => {
   const { fx, runner, card, g, primary, run } = await atReview();
   try {
