@@ -36,6 +36,7 @@ function writePackage(cwd: string, pkg: string, version: string, binName: string
   const binPath = opts.binPath ?? 'bin/cli.js';
   writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: pkg, version: opts.version ?? version, bin: { [opts.binName ?? binName]: binPath } }));
   if (opts.writeBin !== false) writeFileSync(path.join(dir, 'bin', 'cli.js'), '');
+  writeFileSync(path.join(cwd, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { [`node_modules/${pkg}`]: { integrity: 'sha512-x' } } }));
 }
 
 /** A complete version directory as an earlier install published it. */
@@ -83,6 +84,7 @@ function fixture(setup: Setup = {}) {
     stateRoot: tmpDir('aidlc-web-state-'),
     env: { PATH: 'x' },
     limits: { lockPollMs: 1, installLockWaitMs: 5000 },
+    releases: { [PKG]: { '1.0.2': 'sha512-x', '1.10.0': 'sha512-x', '1.0.2&calc': 'sha512-x' }, 'chrome-devtools-mcp': { '1.14.0': 'sha512-x' } },
   };
   const installs = () => calls.filter((c) => c.args[0] === 'install');
   const elapsed = () => clock - OWN_START;
@@ -793,3 +795,32 @@ test('LOCKED guard: a store error with another code inside the record update kee
   assert.equal(err.failureClass, 'internal');
   assert.equal(ran, false);
 });
+
+test('T0-WEB-LISTED-RELEASES acceptance 3: a release outside the list is refused with no process and no write, and the built-in list holds one release of each package [R3]', async () => {
+  for (const [pkg, version, integrity] of [
+    [PKG, '1.0.5', 'sha512-/v3qjzCq5qJJT2WfILhMpBGwmkcYTYPW7RiXvdasHzjaAOZyhzdy7aVUb3/PxL43AcT8VJEIDnG1WE6YSyxqfQ=='],
+    ['chrome-devtools-mcp', '1.17.0', 'sha512-ak40ip3Q5hp9U45Dta4nKM1rmG1PhKO66JoQvR1jCdfqK8m/HWPxEhXC9LZT4VVenAUkNjkfnYCjrisX53rHPg=='],
+  ] as const) {
+    const f = fixture({ onInstall: (cwd) => writeFileSync(path.join(cwd, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { [`node_modules/${pkg}`]: { integrity } } })) });
+    for (const deps of [f.deps, { ...f.deps, releases: undefined }]) assert.equal((await failure(ensureInstall(deps, pkg, '999.0.0'))).failureClass, 'refused');
+    assert.deepEqual([f.calls, readdirSync(f.root)], [[], []]);
+    assert.equal(await ensureInstall({ ...f.deps, releases: undefined }, pkg, version), path.join(f.root, NPMJS, pkg, version));
+  }
+});
+
+test('T0-WEB-LISTED-RELEASES acceptance 4: an install that is not the listed tarball alone is not published, and one in the cache is replaced once [R4]', async () => {
+  const own = `node_modules/${PKG}`;
+  const forms = { 'another tarball': { [own]: { integrity: 'sha512-y' } }, 'no integrity': { [own]: {} }, 'a second package': { [own]: { integrity: 'sha512-x' }, 'node_modules/y': {} }, 'no record': undefined };
+  for (const [name, packages] of Object.entries(forms)) {
+    const record = (dir: string, file = path.join(dir, 'node_modules', '.package-lock.json')) => (packages ? writeFileSync(file, JSON.stringify({ packages })) : unlinkSync(file));
+    const f = fixture({ onInstall: record });
+    assert.deepEqual([(await failure(ensureInstall(f.deps, PKG, '1.0.2'))).failureClass, existsSync(path.join(f.root, NPMJS, PKG, '1.0.2'))], ['install-failed', false], name);
+    const g = fixture();
+    const dir = seedComplete(g.root, NPMJS, '1.0.2');
+    record(dir);
+    for (let call = 0; call < 2; call++) assert.equal(await ensureInstall(g.deps, PKG, '1.0.2'), dir, name);
+    assert.equal(g.installs().length, 1, name);
+  }
+});
+
+test('T0-WEB-LISTED-RELEASES acceptance 5: an http registry of another computer is refused before the install [R5]', () => refusedRegistry('http://registry.example.test/'));

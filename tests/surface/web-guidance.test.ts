@@ -42,6 +42,7 @@ function seedInstall(cacheRoot: string): string {
   writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: PKG, version: '1.0.2', bin: { [PKG]: 'bin/mwg.js' } }));
   writeFileSync(path.join(pkgDir, 'bin', 'mwg.js'), '');
   writeFileSync(path.join(cacheRoot, 'registry.npmjs.org', PKG, '1.0.2', 'aidlc-complete.json'), '{}');
+  writeFileSync(path.join(cacheRoot, 'registry.npmjs.org', PKG, '1.0.2', 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { [`node_modules/${PKG}`]: { integrity: 'sha512-x' } } }));
   return realpathSync(path.join(pkgDir, 'bin', 'mwg.js'));
 }
 
@@ -64,6 +65,7 @@ function fixture(setup: Setup = {}) {
     stateRoot,
     env: { PATH: 'x', AIDLC_SESSION: 's1' },
     limits: { lockPollMs: 1, guidanceMs: 4321 },
+    releases: { [PKG]: { '1.0.2': 'sha512-x' }, 'chrome-devtools-mcp': {} },
   });
   const cards = setup.cards ?? { [SKIP_CARD]: { forbid: ['Network access'] }, [OPEN_CARD]: { forbid: ['a new package dependency'] } };
   const env: GuidanceEnv = { deps, card: setup.card ?? ((id) => cards[id]) };
