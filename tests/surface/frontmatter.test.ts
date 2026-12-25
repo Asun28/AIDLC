@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { blockList, flowItems, hasKey, renderFrontMatter, scalar, splitFrontMatter, stripComment } from '../../src/artifacts/frontmatter.ts';
+import { blockList, flowItems, hasKey, referenceCuts, renderFrontMatter, scalar, scalarRange, splitFrontMatter, stripComment } from '../../src/artifacts/frontmatter.ts';
 
 const FM = [
   'id: T1-FOO',
@@ -94,6 +94,21 @@ test('stripComment reads a comment as YAML does: a hash inside a quoted scalar i
     ['%50 faster #45', '%50 faster', 'a percent sign at the value start is text of the value'],
   ];
   for (const [value, stripped, label] of cut) assert.equal(stripComment(value), stripped, label);
+});
+
+test('T0-SMALL-ISSUES-1544-1608 acceptance 1: a value ends before its closing blanks, and each of them and one more character is read once [R1] [R2]', (t) => {
+  const read = t.mock.method(String.prototype, 'charAt');
+  const value = `a${' \t'.repeat(50)}b`;
+  for (const [closing, once, end] of [['', 1, '\n'], ['  \t', 4, '\n'], [' ', 2, '\r\n'], ['\u00a0 ', 2, '\n'], [' ', 2, '\u2028']] as const) {
+    const text = `x: 1\nid : ${value}${closing}${end}y: 2\n`;
+    const steps = (get: () => unknown): unknown[] => (read.mock.resetCalls(), [get(), read.mock.callCount()]);
+    assert.deepEqual(steps(() => scalar(text, 'id')), [value, once], JSON.stringify(closing + end));
+    assert.deepEqual(steps(() => scalarRange(text, 'id')), [{ start: 10, end: 10 + value.length }, once], JSON.stringify(closing + end));
+  }
+  const line = `"${value}" #5`;
+  read.mock.resetCalls();
+  assert.deepEqual(referenceCuts(`id: ${line} \t\r\n`), [{ key: 'id', raw: line, kept: `"${value}"`, comment: '#5' }]);
+  assert.equal(read.mock.calls.filter((call) => String(call.this) === `${line} \t\r`).length, 4);
 });
 
 test('flowItems splits a one-line flow list only at a comma outside a quoted item (T0-FM-COMMENT-CUT) [R1]', () => {

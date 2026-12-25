@@ -8,6 +8,7 @@ import { isUtf8 } from 'node:buffer';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, DEFAULT_CARDS_DIR, parseProjectConfig } from '../config.ts';
+import { withoutClosing } from '../core/closing-text.ts';
 import { quotedText } from '../core/quoted-text.ts';
 
 export interface InitOptions {
@@ -151,13 +152,6 @@ function overlay(base: Record<string, unknown>, over: Record<string, unknown>): 
   return out;
 }
 
-/** `text` without the CR and LF characters that close it. The scan starts at the end and stops at the first other character. */
-function withoutClosingLineEnds(text: string): string {
-  let end = text.length;
-  while (end > 0 && '\r\n'.includes(text.charAt(end - 1))) end--;
-  return text.slice(0, end);
-}
-
 /** The profile of `options` with its model in place, or undefined; throws, before any write, for an unknown name or a missing or malformed model. */
 function readProfile(tpl: string, options: InitOptions): Record<string, unknown> | undefined {
   const { profile, reviewerModel } = options;
@@ -230,7 +224,7 @@ export function initProject(options: InitOptions): InitReport {
     const current = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
     const missing = need.filter((n) => !current.split(/\r?\n/).some((l) => l.trim() === n || l.trim() === n.replace(/\/$/, '')));
     if (missing.length) {
-      if (!options.dryRun) writeFileSync(gi, (current ? withoutClosingLineEnds(current) + '\n' : '') + '# aidlc runtime state (never committed)\n' + missing.join('\n') + '\n');
+      if (!options.dryRun) writeFileSync(gi, (current ? withoutClosing(current, '\r\n') + '\n' : '') + '# aidlc runtime state (never committed)\n' + missing.join('\n') + '\n');
       report.merged.push('.gitignore');
     }
   };
@@ -270,7 +264,7 @@ export function initProject(options: InitOptions): InitReport {
     const current = readFileSync(claudeMd, 'utf8');
     if (current.includes(MARKER)) report.skipped.push('CLAUDE.md (section present)');
     else {
-      if (!options.dryRun) writeFileSync(claudeMd, withoutClosingLineEnds(current) + '\n\n' + section.trim() + '\n');
+      if (!options.dryRun) writeFileSync(claudeMd, withoutClosing(current, '\r\n') + '\n\n' + section.trim() + '\n');
       report.merged.push('CLAUDE.md');
     }
   } else {
