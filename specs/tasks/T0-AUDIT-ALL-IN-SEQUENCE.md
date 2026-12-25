@@ -1,7 +1,7 @@
 ---
 id: T0-AUDIT-ALL-IN-SEQUENCE
 title: "`aidlc audit verify --all` audits one goal after another, and the lock decides whether it stayed (issue 1602)"
-status: todo
+status: merged
 branch: T0-AUDIT-ALL-IN-SEQUENCE
 worktree: D:\wt\AIDLC\T0-AUDIT-ALL-IN-SEQUENCE
 allow_paths:
@@ -57,23 +57,3 @@ On 83b8faf8 the first part of acceptance 1 gives exit 1, a false `JOURNAL_MISSIN
 
 ## Order
 This card waits for no card. It shares no file with T0-EMPTY-VERDICT-SHA or T0-PROD-GATE-LONG-LINE.
-
-## Attempt evidence
-| Item | Test or command | Result |
-|---|---|---|
-| 1 | `node --test tests/scenarios/audit.test.ts`, the test of acceptance 1 | red before the change (exit 1, a false `JOURNAL_MISSING`, audits first, second, first), green after it |
-| 2 | `node --test tests/scenarios/audit.test.ts`, the 11 other tests; `git diff origin/main -- tests/scenarios/audit.test.ts` | green; the diff only adds lines at the end of the file |
-| 3 | nine mutants, each alone, with `tests/scenarios/audit.test.ts`; the unchanged copy is green | each one ends and fails a test, see below |
-| 4 | `node --test tests/surface/changelog-fragments.test.ts`; the texts by reading | green; the reviewer checks the texts |
-
-| Mutant or loosened guard | Acceptance 1 of this card | `T0-AUDIT-LOST-RECORDS acceptance 2` |
-|---|---|---|
-| the audits started together | fails | passes |
-| the clock in place of the lock after a wait | fails | passes |
-| a lock always counts as one that stayed | fails | fails |
-| a lock never counts as one that stayed (ended after 10 rounds, else it has no end) | passes | fails |
-| a wait of 4 s | passes | fails |
-| an error kept until each goal had its audit | fails | passes |
-| the reports in the reverse order | fails | fails |
-| guard `held \|\| !locked()` loosened to `true` | fails | fails |
-| guard `held \|\| !locked()` reduced to `!locked()` | passes | fails |
