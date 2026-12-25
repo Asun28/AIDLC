@@ -60,3 +60,26 @@ T0-CLI-JSON-ERRORS changes the head of `src/cli/main.ts` and runs after this car
 ## PR text
 Closes #1608
 Closes #1614
+
+## Attempt evidence
+RED: at a05cc025 (the test alone on 593639aa) acceptance 1 fails at its first row: `undefined` in place of the id of the R3 pass.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test --test-name-pattern T0-SMALL-ISSUES-1608-1614 tests/scenarios/r3-fallback.test.ts` | passes; two more rows: an R3 no-verdict in between, and an R3 decision that is itself the last |
+| 2 | `dod_command` | exit 0: 393 tests, 393 pass, 0 fail |
+| 3 | one copy of the candidate for each mutant, acceptance 1 run on each | control passes, 8 of 8 fail |
+| 4 | `tests/surface/changelog-fragments.test.ts` in `dod_command`; `classifyFormal` is in `src/loop/card-formal-review.ts`, line 393 | passes; R3 and the text of R4 are for the reviewer |
+
+Guard sweep, each loosened form against acceptance 1 (item 3 names the first five):
+- The last decision alone, as on the base: fails.
+- The first R3 decision and not the last: fails.
+- An R3 decision on any candidate: fails.
+- Any outcome: fails.
+- A ship result that stands for a ship result: fails.
+- An R3 result without a verdict counts as a decision: fails.
+- An R3 block does not count as a decision: fails.
+- The search runs also when the last decision is an R3 decision: fails.
+- `stem === undefined` removed: `equivalent:` with no R3 decision the outcome is `undefined` and differs from each outcome; the check is there for the compiler.
+
+`node --test tests/scenarios/fault-points.test.ts` (skill verify-card-run-writes): exit 0, 51 tests pass. The order of the writes does not change.
