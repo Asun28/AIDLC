@@ -1912,17 +1912,26 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .option('--all')
     .option('--claim-full', 'evaluate the "fully audited" claim (requires a host capture boundary)')
     .option('--capture-boundary', 'assert that the host captured model/tool events for the declared inventory')
-    .action((o: { goal?: string; all?: boolean; claimFull?: boolean; captureBoundary?: boolean }) => {
+    .action(async (o: { goal?: string; all?: boolean; claimFull?: boolean; captureBoundary?: boolean }) => {
       const c = ctx(g());
       const ids = o.all ? c.store.listGoals().map((x) => x.id) : [latestActiveGoalId(c, o.goal)];
       // The merge facts are re-derived by real git and gh (card T1-AUDIT-FACTS) against origin/<base>, else the local branch.
       const git = new GitProbe();
       const probes = { git, gh: new GhProbe(), cwd: c.root, repository: c.config.repository, base: git.resolveBase(c.root, c.config.base)?.ref ?? c.config.base };
-      const reports = ids.map((id) => {
+      const auditGoal = async (id: string, seen = '', expired = false): Promise<ReturnType<typeof verifyAudit>> => {
         const ev = new EvidenceStore(c.paths.evidence, id);
         const mf = ev.read();
-        return verifyAudit({ goalId: id, journal: Journal.forGoal(c.paths.journal, id), operations: new OperationLedger(c.paths.operations), evidence: ev, manifest: mf, hostCaptureBoundary: o.claimFull ? { present: Boolean(o.captureBoundary), detail: o.captureBoundary ? 'asserted by operator' : 'no host capture boundary asserted' } : undefined, finalCandidateDigest: mf?.finalCandidateDigest, probes, now: new Date().toISOString() });
-      });
+        const report = verifyAudit({ goalId: id, journal: Journal.forGoal(c.paths.journal, id), operations: new OperationLedger(c.paths.operations), evidence: ev, manifest: mf, hostCaptureBoundary: o.claimFull ? { present: Boolean(o.captureBoundary), detail: o.captureBoundary ? 'asserted by operator' : 'no host capture boundary asserted' } : undefined, finalCandidateDigest: mf?.finalCandidateDigest, probes, now: new Date().toISOString() });
+        if (!report.journal.events) report.findings.push({ severity: 'block', code: 'JOURNAL_MISSING', detail: existsSync(c.store.goalFile(id)) ? `the journal of goal ${id} is missing or empty` : `no goal has the id ${id}` });
+        // 'goal new' and 'audit seal' write a file and its event in one lock section, so a loss counts when two audits in a row report it, and no lock is held now or one was held for 2 s between them.
+        const lost = report.findings.filter((f) => f.code === 'JOURNAL_MISSING' || f.code === 'MANIFEST_MISSING').map((f) => f.detail).join();
+        const locked = () => [c.store.goalFile(id), ev.manifestFile()].some((f) => existsSync(`${f}.lock`));
+        if (!lost || (lost === seen && (expired || !locked()))) return report;
+        const end = Date.now() + 2_000;
+        while (locked() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
+        return auditGoal(id, lost, Date.now() >= end);
+      };
+      const reports = await Promise.all(ids.map((id) => auditGoal(id)));
       out(c, reports, () => reports.map((r) => [`${r.goalId}: level=${r.level} journal=${r.journal.events} events chain=${r.journal.ok ? 'ok' : 'BROKEN'}${r.manifest ? ` manifest=${r.manifest.sealed ? (r.manifest.sealOk ? 'sealed' : 'SEAL BROKEN') : 'unsealed'}` : ''} fully-audited=${r.fullyAuditedStatus}${r.prerequisite ? ` (${r.prerequisite})` : ''}`, ...r.findings.map((f) => `  ${f.severity === 'block' ? 'BLOCK' : 'warn '} ${f.code} ${f.detail}`)].join('\n')).join('\n'));
       if (reports.some((r) => r.findings.some((f) => f.severity === 'block'))) process.exitCode = 1;
     });

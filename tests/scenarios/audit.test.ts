@@ -298,7 +298,7 @@ test('T0-AUDIT-LOST-RECORDS acceptance 2: aidlc audit verify exits 1 for a goal 
     .then((r) => [r.status, ...(JSON.parse(r.stdout) as Array<{ goalId: string; level: string; findings: Array<{ code: string; detail: string }> }>).map((x) => [x.goalId, x.level, ...x.findings.map((f) => `${f.code} ${f.detail}`)])]);
   const ev = new EvidenceStore(fx.paths.evidence, a), record = fx.store.goalFile(a), file = fx.journal(a).file;
   mkdirSync(ev.dir, { recursive: true });
-  // The steps of other processes, in the order in which the code writes: a creation takes its lock, writes the record, then its events, and releases the lock (GoalController.newGoal);
+  // The steps of other processes, in the order in which the code writes: a creation takes its lock, writes the record, then its events, and releases the lock (GoalController.createGoal);
   // a seal takes its lock, appends its event, then writes the manifest (aidlc audit seal). `audits` runs before the journal read of each audit, and what a step returns runs after that read; `waits` runs in each wait.
   const audits: Array<() => unknown> = [], waits: Array<() => unknown> = [];
   const hide = () => [record, file].forEach((f) => renameSync(f, `${f}.kept`)), create = () => [record, file].forEach((f) => renameSync(`${f}.kept`, f));

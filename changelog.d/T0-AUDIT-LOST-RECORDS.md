@@ -1,0 +1,1 @@
+- T0-AUDIT-LOST-RECORDS (1582): `aidlc audit verify` exits 1 for a goal without a journal event, for an unknown goal id, and for a manifest or a retained entry that the journal records and the store does not hold. A caller of `verifyAudit` that passes an evidence store gets the two manifest findings without the wait of the command.

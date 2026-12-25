@@ -184,6 +184,15 @@ export function verifyAudit(input: VerifierInput): AuditReport {
   for (const card of rederived.keys()) if (!withFacts.has(card)) findings.push({ severity: 'warn', code: 'FACT_MISSING', detail: `${card}: its merge result carries no facts` });
   const noFacts = [...rederived].filter(([, n]) => n === 0).map(([card]) => card);
 
+  // 'evidence retain' writes the manifest before the event that names its id, so the stored manifest, read after the journal, lists each id that is not lost. Other writers journal no id.
+  const retained = [...new Set(events.filter((e) => e.type === 'EVIDENCE_RETAINED').map((e) => e.data['id']))].filter((id) => typeof id === 'string');
+  if (input.evidence && (retained.length || events.some((e) => e.type === 'MANIFEST_SEALED'))) {
+    const stored = input.evidence.read();
+    const lost = retained.filter((id) => !stored?.entries.some((e) => e.id === id)).join(', ');
+    if (!stored) findings.push({ severity: 'block', code: 'MANIFEST_MISSING', detail: `the journal records ${lost ? `the retained evidence ${lost}` : 'a seal'}, and the goal has no manifest.json` });
+    else if (lost) findings.push({ severity: 'block', code: 'MANIFEST_ENTRY_MISSING', detail: `the journal records retained evidence that the manifest does not list: ${lost}` });
+  }
+
   // Manifest / artifacts.
   let manifestInfo: AuditReport['manifest'];
   if (input.manifest && input.evidence) {
