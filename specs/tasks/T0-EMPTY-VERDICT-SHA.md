@@ -58,3 +58,12 @@ On the base, acceptance 1 fails at the bound `sha` of the first row, acceptance 
 
 ## Order
 This card waits for no card and shares no file with T0-AUDIT-LOST-RECORDS, T0-AUDIT-LOST-OPERATIONS, T0-WEB-LISTED-RELEASES, T0-PROD-GATE-LONG-LINE or T0-HOOK-LOAD-FAILURE-EXIT.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/core/verdict-binding.test.ts, `T0-EMPTY-VERDICT-SHA acceptance 1` | fails at 83e954fb on the bound `sha` of the first row; passes with the change |
+| 2 | tests/scenarios/r3-binding.test.ts, `T0-EMPTY-VERDICT-SHA acceptance 2` | fails at 83e954fb on the published `sha`; passes with the change |
+| 3 | the other six tests of both files | at 83e954fb only the changed expectation of `T0-BIND-VERDICT-SHA-OPTIONAL acceptance 1` fails; all six pass with the change |
+| 4 | the seven mutants of the item, each alone on a copy of the tree, run with both test files | each fails one to six tests, each on an assertion; the copy without a mutant passes 8 of 8 |
+| 5 | tests/surface/changelog-fragments.test.ts and the texts in the diff | passes; the changelog line and the comment above `bindVerdict` state the rule |
