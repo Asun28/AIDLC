@@ -80,7 +80,7 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
   const shipAdvisory = stripped?.advisory ?? [];
   // A completed pass that names no `sha` is no verdict when the ship refused it, as one for another commit is.
   const unbound = result.outcome === 'review-no-verdict' && shipVerdict?.verdict === 'pass' && !shipVerdict.sha && (shipVerdict.run_status ?? 'success') === 'success';
-  const classified = classifyVerdict(unbound ? undefined : shipVerdict, { candidateSha: run.candidate?.sha, tier: card.tier, gateRequired: deps.config.gateRequired, receipt: result.receipt });
+  const classified = classifyVerdict(unbound ? undefined : shipVerdict, { candidateSha: run.candidate?.sha, tier: card.tier, gateRequired: deps.config.gateRequired, receipt: unbound ? undefined : result.receipt });
   const invocationId = `ship:${operationId}`;
   let review = run.review;
   let reviewDecision: ReturnType<typeof recordReviewOutcome>['decision'] | undefined;
