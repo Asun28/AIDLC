@@ -1,0 +1,1 @@
+- T0-UNUSED-WAIT-EDGES: `GOAL_TRANSITIONS` and `RELEASE_TRANSITIONS` lose the `WAIT` edges that no command takes, so no path that `assertGoalTransition` or `assertReleaseTransition` accepts reaches DONE without a mandatory guard. A goal enters `WAIT` from `RUN` alone. A stored release `WAIT` only stops.

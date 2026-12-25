@@ -1,7 +1,7 @@
 /**
  * Target-specific release state machine (plan v5 LC5-LC7, LC10).
  *
- * PREPARE -> STAGE -> CHECKPOINT -> APPLY -> OBSERVE -> CLOSE -> DONE, with RECOVER/WAIT/STOP.
+ * PREPARE -> STAGE -> CHECKPOINT -> APPLY -> OBSERVE -> CLOSE -> DONE, with RECOVER and STOP.
  * A package-only goal finishes after PREPARE; a staging goal after STAGE. CHECKPOINT and APPLY
  * are production steps and are never entered for a staging-only goal. Recovery is reported as
  * `recovered`, never as successful delivery of the failed candidate.
@@ -11,14 +11,15 @@ import { makeStop } from './stop.ts';
 import type { AuthorizationRecord, DeliveryTarget, HealthResult, ReleaseAttempt, ReleaseState, StopRecord } from './types.ts';
 
 export const RELEASE_TRANSITIONS: Record<ReleaseState, ReleaseState[]> = {
-  PREPARE: ['STAGE', 'DONE', 'WAIT', 'STOP'],
-  STAGE: ['CHECKPOINT', 'DONE', 'RECOVER', 'WAIT', 'STOP'],
-  CHECKPOINT: ['APPLY', 'WAIT', 'STOP'],
-  APPLY: ['OBSERVE', 'RECOVER', 'WAIT', 'STOP'],
-  OBSERVE: ['CLOSE', 'RECOVER', 'WAIT', 'STOP'],
-  RECOVER: ['CLOSE', 'WAIT', 'STOP'],
+  PREPARE: ['STAGE', 'DONE', 'STOP'],
+  STAGE: ['CHECKPOINT', 'DONE', 'RECOVER', 'STOP'],
+  CHECKPOINT: ['APPLY', 'STOP'],
+  APPLY: ['OBSERVE', 'RECOVER', 'STOP'],
+  OBSERVE: ['CLOSE', 'RECOVER', 'STOP'],
+  RECOVER: ['CLOSE', 'STOP'],
   CLOSE: ['DONE', 'STOP'],
-  WAIT: ['PREPARE', 'STAGE', 'CHECKPOINT', 'APPLY', 'OBSERVE', 'RECOVER', 'STOP'],
+  // No step enters WAIT: a wait is a directive, and the attempt keeps its state. STOP is its only exit.
+  WAIT: ['STOP'],
   DONE: [],
   STOP: [],
 };
