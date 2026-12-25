@@ -29,10 +29,11 @@ function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
 
 /**
  * A preload that replaces each `spawn` of `git` by a stand-in: a node child that waits 1500 ms, writes the file
- * `EXIT_MARKER` names and exits 128 with no output. A `spawnSync` of `git` runs the real git.
+ * `EXIT_MARKER` names and exits 128 with no output. A `spawnSync` of `git` runs the real git. `EXIT_ENTRY`, when set, is the
+ * source of the entry module.
  */
 const PRELOAD = `import cp from 'node:child_process';
-import { syncBuiltinESMExports } from 'node:module';
+import { registerHooks, syncBuiltinESMExports } from 'node:module';
 const realSpawn = cp.spawn;
 const STAND_IN = "setTimeout(() => { require('node:fs').writeFileSync(process.env.EXIT_MARKER, 'ended'); process.exit(128); }, 1500);";
 cp.spawn = function (cmd, args, options) {
@@ -40,6 +41,8 @@ cp.spawn = function (cmd, args, options) {
   return realSpawn.call(this, process.execPath, ['-e', STAND_IN], options);
 };
 syncBuiltinESMExports();
+const source = process.env.EXIT_ENTRY;
+if (source) registerHooks({ load: (url, context, next) => (/\\/hooks\\/entry\\.(js|ts)$/.test(url) ? { format: 'module', source, shortCircuit: true } : next(url, context)) });
 `;
 
 const preload = path.join(tmpDir('aidlc-hook-exit-preload-'), 'preload.mjs');
@@ -51,14 +54,14 @@ interface Expected {
   stderr: string | RegExp;
 }
 
-/** Runs the hook entry in a new directory of `tmpDir` under the preload, with the event `event(dir)` on stdin. */
-function runEntry(event: (dir: string) => string) {
+/** Runs the hook entry in a new directory of `tmpDir` under the preload, with the event `event(dir)` on stdin and `entry` as `EXIT_ENTRY`. */
+function runEntry(event: (dir: string) => string, entry: string) {
   const dir = tmpDir('aidlc-hook-exit-');
   const marker = path.join(dir, 'lookup-ended');
   const r = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, path.join(root, 'bin', 'aidlc-hook.js')], {
     cwd: dir,
     input: event(dir),
-    env: childEnv({ AIDLC_STATE_DIR: path.join(dir, 'state'), AIDLC_SESSION: 'hook-exit', EXIT_MARKER: marker }),
+    env: childEnv({ AIDLC_STATE_DIR: path.join(dir, 'state'), AIDLC_SESSION: 'hook-exit', EXIT_MARKER: marker, EXIT_ENTRY: entry }),
     encoding: 'utf8',
     windowsHide: true,
     timeout: 60_000,
@@ -66,8 +69,8 @@ function runEntry(event: (dir: string) => string) {
   return { r, marker };
 }
 
-function check(event: (dir: string) => string, expected: Expected): void {
-  const { r, marker } = runEntry(event);
+function check(event: (dir: string) => string, expected: Expected, entry = ''): void {
+  const { r, marker } = runEntry(event, entry);
   assert.equal(r.error, undefined);
   assert.equal(r.status, expected.status, r.stderr);
   assert.equal(r.stdout, expected.stdout);
@@ -113,3 +116,18 @@ for (const route of routes) {
 test('acceptance 2: a PreToolUse Bash event in the process directory waits for the lookup as before: exit 0 with no output [R2]', () => {
   check((dir) => `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm test"},"session_id":"hook-exit","cwd":${JSON.stringify(dir)}}`, { status: 0, stdout: '', stderr: '' });
 });
+
+// Card T0-HOOK-LOAD-FAILURE-EXIT (issue 1595): the entry module fails to load, or its `main` throws.
+const STOP = '{"hook_event_name":"Stop"}';
+const PRE = '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm test"}}';
+const failures: [name: string, entry: string, event: string, expected: Expected][] = [
+  ['1 [R1] [R2]: a syntax error on a Stop event gives exit 1 and names the file and line', 'const x = ;', STOP, { status: 1, stdout: '', stderr: /^file:\S+\/hooks\/entry\.[jt]s:1\r?\nconst x = ;[^]*SyntaxError/ }],
+  ['1 [R1] [R2]: an entry with no callable main gives exit 1 on a Stop event', 'export const main = 42;', STOP, { status: 1, stdout: '', stderr: /TypeError: mod\.main is not a function/ }],
+  ['1 [R1] [R2]: a main that throws gives exit 1 on a PreToolUse event', "export async function main() { throw new Error('boom'); }", PRE, { status: 1, stdout: '', stderr: /^file:\S+\/hooks\/entry\.[jt]s:1\r?\nexport async[^]*Error: boom/ }],
+  ['2 [R3]: a load failure on a PreToolUse event gives exit 2 and the block line', "throw new Error('boom');", PRE, { status: 2, stdout: '', stderr: '[aidlc hook] cannot load the hook modules; the tool call is blocked: boom\n' }],
+];
+for (const [name, entry, event, expected] of failures) {
+  test(`T0-HOOK-LOAD-FAILURE-EXIT acceptance ${name}, after the git lookup has ended`, () => {
+    check(() => event, expected, entry);
+  });
+}
