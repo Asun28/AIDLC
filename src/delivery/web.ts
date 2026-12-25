@@ -36,6 +36,11 @@ export class WebError extends Error {
 /** The bin each installable package must provide; no other package is installed. */
 const BINS = { 'modern-web-guidance': 'modern-web-guidance', 'chrome-devtools-mcp': 'chrome-devtools' } as const;
 export type WebPackage = keyof typeof BINS;
+/** The releases that run, each with the integrity of its tarball; only a change of this list adds one. */
+const RELEASES: Record<WebPackage, Record<string, string>> = {
+  'chrome-devtools-mcp': { '1.17.0': 'sha512-ak40ip3Q5hp9U45Dta4nKM1rmG1PhKO66JoQvR1jCdfqK8m/HWPxEhXC9LZT4VVenAUkNjkfnYCjrisX53rHPg==' },
+  'modern-web-guidance': { '1.0.5': 'sha512-/v3qjzCq5qJJT2WfILhMpBGwmkcYTYPW7RiXvdasHzjaAOZyhzdy7aVUb3/PxL43AcT8VJEIDnG1WE6YSyxqfQ==' },
+};
 
 /** Bounds in milliseconds (plan web-platform-tools, Defaults); `selectWaitMs` covers a holder's two npm calls of `registryMs` and its writes. */
 const LIMITS = { guidanceMs: 60_000, registryMs: 30_000, installMs: 300_000, installLockWaitMs: 330_000, lockPollMs: 100, recordWaitMs: 5_000, selectWaitMs: 75_000 };
@@ -53,6 +58,7 @@ export interface WebDeps {
   stateRoot: string;
   env: NodeJS.ProcessEnv;
   limits?: Partial<WebLimits>;
+  releases?: typeof RELEASES;
 }
 
 const VERSION = /^\d+\.\d+\.\d+$/;
@@ -79,8 +85,8 @@ const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 /**
  * The cache directory of a registry URL, `<cacheRoot>/<host>` or `<cacheRoot>/<host>_<port>` for a port other than the
- * scheme's default, and the URL as the install receives it. Only an http or https URL whose host name is dot-separated
- * labels is accepted; anything else is refused with class `install-failed` before any file-system call.
+ * scheme's default, and the URL as the install receives it. Only https, or http on this computer, with a host name of
+ * dot-separated labels is accepted; anything else is refused with class `install-failed` before any file-system call.
  */
 function registryDir(cacheRoot: string, registry: string): { dir: string; url: string } {
   let url: URL | undefined;
@@ -90,8 +96,8 @@ function registryDir(cacheRoot: string, registry: string): { dir: string; url: s
     /* refused below */
   }
   // No refusal quotes the value: it can hold a user name and password.
-  const refused = () => new WebError('install-failed', 'the registry value of the npm configuration is not a plain http or https URL');
-  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname.split('.').every((l) => LABEL.test(l))) throw refused();
+  const refused = () => new WebError('install-failed', 'the registry value of the npm configuration is not a plain https URL, nor an http one of localhost or 127.0.0.1');
+  if (!url || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) || !url.hostname.split('.').every((l) => LABEL.test(l))) throw refused();
   if (url.username || url.password) throw new WebError('install-failed', 'the registry URL of the npm configuration holds a user name or password');
   const dir = path.join(cacheRoot, url.port ? `${url.hostname}_${url.port}` : url.hostname);
   if (!inside(cacheRoot, dir)) throw refused();
@@ -177,6 +183,16 @@ function complete(dir: string, pkg: string, version: string): boolean {
   }
 }
 
+/** Whether npm recorded in `dir` that it installed `pkg` alone, from a tarball with this integrity. Files changed after the install are not seen. */
+function fromTarball(dir: string, pkg: string, integrity: string): boolean {
+  try {
+    const { packages } = JSON.parse(readFileSync(path.join(dir, 'node_modules', '.package-lock.json'), 'utf8')) as { packages: Record<string, { integrity?: unknown }> };
+    return Object.keys(packages).length === 1 && packages[`node_modules/${pkg}`]?.integrity === integrity;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Newest first, with no precision lost: a name of the `VERSION` form by the value of each group (leading zeros dropped, then
  * the longer group is larger, then the characters decide), equal values by the plain string order of the whole name; every
@@ -242,9 +258,12 @@ function verify(staging: string, pkg: WebPackage, version: string): string {
 /**
  * The directory of a complete install of `pkg@version` in the cache: reused when complete, else installed in a staging
  * directory under the install lock, verified, marked and published by one rename. Every failure is a `WebError`.
+ * Only a listed release from its tarball is installed or reused; another one is `refused` before any process or write.
  */
 export async function ensureInstall(deps: WebDeps, pkg: WebPackage, version: string): Promise<string> {
   if (!Object.hasOwn(BINS, pkg) || !VERSION.test(version)) throw new WebError('refused', `${String(pkg)}@${version} is not an installable package version`);
+  const integrity = (deps.releases ?? RELEASES)[pkg][version];
+  if (integrity === undefined) throw new WebError('refused', `${pkg}@${version} is not a listed release`);
   try {
     mkdirSync(deps.cacheRoot, { recursive: true });
   } catch (err) {
@@ -254,7 +273,8 @@ export async function ensureInstall(deps: WebDeps, pkg: WebPackage, version: str
   const registry = registryDir(deps.cacheRoot, (await npm(deps, ['config', 'get', 'registry'], deps.cacheRoot, limit(deps, 'registryMs'))).stdout.trim());
   const base = path.join(registry.dir, pkg);
   const target = path.join(base, version);
-  if (complete(target, pkg, version)) return target;
+  const ready = (): boolean => complete(target, pkg, version) && fromTarball(target, pkg, integrity);
+  if (ready()) return target;
   // The install fetches from the registry its directory is named for: the URL goes in the child's environment, never in argv.
   const env = registryEnv(deps.env, registry.url);
   return recordLock(deps, path.join(base, 'install.json'), limit(deps, 'installLockWaitMs'), install).catch((err: unknown) => {
@@ -264,14 +284,15 @@ export async function ensureInstall(deps: WebDeps, pkg: WebPackage, version: str
   });
 
   async function install(): Promise<string> {
-    if (complete(target, pkg, version)) return target;
+    if (ready()) return target;
     const staging = path.join(base, `.staging-${randomBytes(6).toString('hex')}`);
     try {
       mkdirSync(staging, { recursive: true });
       await npm(deps, ['install', '--prefix', '.', '--ignore-scripts', `${pkg}@${version}`], staging, limit(deps, 'installMs'), env);
       verify(staging, pkg, version);
+      if (!fromTarball(staging, pkg, integrity!)) throw new WebError('install-failed', `${pkg}@${version} did not come alone from the listed tarball`);
       writeFileSync(path.join(staging, MARKER), JSON.stringify({ package: pkg, version, installedAt: new Date(deps.now()).toISOString() }));
-      if (complete(target, pkg, version)) return target;
+      if (ready()) return target;
       rmSync(target, { recursive: true, force: true });
       renameSync(staging, target);
       return target;
@@ -433,6 +454,7 @@ const checkFailure = (err: unknown, call: string): WebError =>
  * registry, pinned as `cached` with no freshness write, else ends with the class of the check. A registry that cannot be
  * resolved ends the call with no fallback: its cache directory is unknown. A record failure is `internal`; no detail quotes
  * npm output, a registry value or a record.
+ * Only a listed release counts: for another latest value the newest listed one is taken, and a pin, a record or an install of another one is passed over.
  */
 export async function selectVersion(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
   if (!Object.hasOwn(BINS, pkg)) throw new WebError('refused', 'the package is not one of the bin table');
@@ -446,6 +468,8 @@ export async function selectVersion(deps: WebDeps, pkg: WebPackage): Promise<Web
 async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
   // The journal's identity; its default session lives in the state directory of these records.
   const session = resolveSessionId({ ...deps.env, [ENV_NAMES.stateDir]: deps.stateRoot }).session;
+  const releases = (deps.releases ?? RELEASES)[pkg];
+  const listed = <T extends { version: string }>(e: T | undefined): T | undefined => (e && Object.hasOwn(releases, e.version) ? e : undefined);
   const pinFile = path.join(deps.stateRoot, 'web', 'pins', `${shortKey(session)}.json`);
   const freshFile = path.join(deps.stateRoot, 'web', 'freshness.json');
   const otherSession = () => new WebError('internal', 'the pin file of this session holds another session');
@@ -454,7 +478,7 @@ async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
     const record = await writeRecord(deps, pinFile, PinRecord, (current) => {
       if (current && current.session !== session) throw otherSession();
       // A pin another call of this session wrote first stands.
-      return current?.pins[pkg] ? current : { session, pins: { ...current?.pins, [pkg]: entry } };
+      return listed(current?.pins[pkg]) ? current! : { session, pins: { ...current?.pins, [pkg]: entry } };
     }, 'pin record');
     return selection(record.pins[pkg]!);
   };
@@ -462,7 +486,7 @@ async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
   const pinOf = (): PinEntry | undefined => {
     const pinned = readRecord(pinFile, PinRecord, 'pin record');
     if (pinned && pinned.session !== session) throw otherSession();
-    return pinned?.pins[pkg];
+    return listed(pinned?.pins[pkg]);
   };
   const clock = (): number => {
     const t = deps.now();
@@ -483,7 +507,7 @@ async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
     if (kind && !kind.isDirectory()) throw new WebError('internal', 'a record directory of the state is not a directory', { fileSystem: true });
   }
 
-  // A pin takes no lock: the store writes a record whole by rename, and a pin, once written, is never changed or removed.
+  // A pin takes no lock: the store writes a record whole by rename, and a pin of a listed release, once written, is never changed or removed.
   const own = pinOf();
   if (own) return selection(own);
   // The clock is checked before the wait too: a lock bound of no time would never end.
@@ -495,7 +519,7 @@ async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
   });
 
   async function check(now: number): Promise<WebSelection> {
-    const last = readRecord(freshFile, Freshness, 'freshness record')?.[pkg];
+    const last = listed(readRecord(freshFile, Freshness, 'freshness record')?.[pkg]);
     // R2: "WHILE the record of the last successful check of a package is younger than 60 minutes". A checkedAt later than
     // the clock is younger, so it answers too, until the clock passes checkedAt plus 60 minutes.
     if (last && now - Date.parse(last.checkedAt) < FRESH_MS) return pin({ version: last.version, selectedAs: 'fresh', at: last.checkedAt });
@@ -527,8 +551,9 @@ async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
     if (!failed) {
       // One line end, `\n` or `\r\n`, may follow the value; nothing else may. `VERSION` then needs the whole rest: in
       // JavaScript `$` without the `m` flag matches only at the end of the text, and `\d` is the ASCII digits 0 to 9.
-      const version = stdout.endsWith('\r\n') ? stdout.slice(0, -2) : stdout.endsWith('\n') ? stdout.slice(0, -1) : stdout;
+      let version = stdout.endsWith('\r\n') ? stdout.slice(0, -2) : stdout.endsWith('\n') ? stdout.slice(0, -1) : stdout;
       if (!VERSION.test(version)) throw new WebError('refused', `the latest dist-tag of ${pkg} is not three dot-separated numbers`);
+      if (!listed({ version })) version = Object.keys(releases).sort(newerFirst)[0]!;
       // The check time is the time of the validated answer, read after both npm calls.
       const checkedAt = new Date(clock()).toISOString();
       await writeRecord(deps, freshFile, Freshness, (current) => ({ ...current, [pkg]: { version, checkedAt } }), 'freshness record');
@@ -537,7 +562,7 @@ async function select(deps: WebDeps, pkg: WebPackage): Promise<WebSelection> {
     let newest: string | undefined;
     try {
       // completeInstalls lists every complete install, those of the VERSION form first and newest first; only that form is selected.
-      newest = completeInstalls(deps, registry.url, pkg).find((v) => VERSION.test(v));
+      newest = completeInstalls(deps, registry.url, pkg).find((v) => VERSION.test(v) && Object.hasOwn(releases, v) && fromTarball(path.join(registry.dir, pkg, v), pkg, releases[v]!));
     } catch {
       throw new WebError('internal', 'the cache directory of the package cannot be listed', { fileSystem: true });
     }
