@@ -11,7 +11,7 @@ allow_paths:
   - tests/infra/unknown-keys.test.ts
   - changelog.d/T0-KEEP-UNKNOWN-FIELDS.md
   - specs/tasks/T0-KEEP-UNKNOWN-FIELDS.md
-dod_command: npm run typecheck && node --test tests/infra/unknown-keys.test.ts tests/infra/store.test.ts tests/infra/goal-store.test.ts tests/infra/web-cache.test.ts tests/scenarios/seal-binding.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && node --test tests/infra/unknown-keys.test.ts tests/infra/update-json.test.ts tests/infra/store.test.ts tests/infra/goal-store.test.ts tests/infra/web-cache.test.ts tests/scenarios/seal-binding.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
