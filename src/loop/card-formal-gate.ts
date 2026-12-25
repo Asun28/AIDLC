@@ -240,6 +240,8 @@ function repairCanonical(deps: FormalGateDeps, goal: Goal, card: Card, run: Card
   const decided = isR3Decision(latest) ? latest : run.review.invocations.findLast((i) => i.candidateDigest === latest.candidateDigest && isR3Decision(i));
   const stem = decided && r3Stem(decided.invocationId);
   if (stem === undefined || decided?.outcome !== latest.outcome) return;
+  // A decision that stands in for a ship result is published as a pass only when its own record says that it does not stop the merge.
+  if (decided !== latest && decided.mergeBlocking !== false) return;
   const reviewDir = path.join(reviewCheckout(deps, run), '.review');
   const canonicalFile = canonicalPath(reviewDir, card.id);
   const sha = decided.candidateSha ?? run.candidate?.sha;
