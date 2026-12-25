@@ -34,7 +34,7 @@ acceptance:
   - "5. Attempt evidence: each mutant alone fails a test of 1 to 3: each check left out; a record of another goal or id accepted; the ledger not read; `running` accepted; the first status used; each final status refused; either event type ignored; `UNKNOWN` as a block; the level not lowered; an event without an id read as a loss; the given manifest trusted; the manifest read without need; one id named; no second audit; two at most; a loss compared by its code; a new lock not seen; no end for a lock that stays; no wait; one that is not awaited, of 1 s, of 200 steps or in steps of 1 ms; each lock left out. [R1] [R2] [R3] [R4] [R5] [R6]"
   - "6. Attempt evidence: `aidlc audit verify --all` on a copy of the stored state of this repository gives no finding of R1 to R4. [R1] [R2] [R3] [R4]"
   - "7. reviewer-verified against the diff: the texts of R8 to R10. [R8] [R9] [R10]"
-depends_on: []
+depends_on: [T0-KEEP-UNKNOWN-FIELDS, T0-DEFAULT-SESSION-RACE]
 budget: 120
 tdd: true
 sweep: "On 8fc0e081 `git grep -n 'EVIDENCE_RETAINED' -- src` finds writers in three files; only `evidence retain` writes a text `data.id`. `git grep -n \"type: 'OPERATION_INTENT'\" -- src` finds three writers; each writes the ledger record first."
