@@ -1,0 +1,1 @@
+- T0-EMPTY-VERDICT-SHA (issue 1600): `aidlc review r3` reads an empty `sha` in a reviewer's verdict as an absent one and writes the `sha` of the candidate. `aidlc card next` corrects the published document of an earlier pass with an empty `sha` when it reaches the ship step. A verdict that names another commit stays refused.

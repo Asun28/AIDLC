@@ -75,7 +75,16 @@ test('T0-BIND-VERDICT-SHA-OPTIONAL acceptance 1: with no candidate sha, a verdic
   assert.deepStrictEqual(policy.bindVerdict(v, undefined, 'T0-A', 'success'), BOUND);
   assert.deepStrictEqual(policy.bindVerdict({ ...v, sha: undefined }, undefined, 'T0-A', 'success'), BOUND);
   assert.deepStrictEqual(policy.bindVerdict({ ...v, sha: 'sha-0' }, undefined, 'T0-A', 'success'), { ...BOUND, sha: 'sha-0' });
-  assert.deepStrictEqual(policy.bindVerdict({ ...v, sha: '' }, undefined, 'T0-A', 'success'), { ...BOUND, sha: '' }, 'an empty sha is a sha, as on main');
+  assert.deepStrictEqual(policy.bindVerdict({ ...v, sha: '' }, undefined, 'T0-A', 'success'), BOUND, 'an empty sha is an absent one (card T0-EMPTY-VERDICT-SHA)');
+});
+
+test('T0-EMPTY-VERDICT-SHA acceptance 1: an empty sha binds to the candidate as an absent one, and any other value stays as the reviewer gave it [R1] [R2]', () => {
+  for (const [sha, bound, stale] of [['', 'sha-1', undefined], ['sha-0', 'sha-0', SHA], [' ', ' ', SHA], ['sha', 'sha', SHA]] as const) {
+    for (const verdict of ['pass', 'block'] as const) {
+      const b = policy.bindVerdict({ verdict, reasons: [], sha }, 'sha-1', 'T0-A', 'success');
+      assert.deepStrictEqual([b.sha, policy.staleVerdict(b, 'sha-1', 'T0-A')], [bound, stale], `${verdict}, sha ${JSON.stringify(sha)}`);
+    }
+  }
 });
 
 test('T0-BIND-VERDICT-SHA-OPTIONAL acceptance 2: publishCanonical of a verdict bound with no sha writes a document with no sha key [R5]', () => {
