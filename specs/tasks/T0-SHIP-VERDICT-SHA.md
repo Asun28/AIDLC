@@ -67,3 +67,14 @@ On the base, these assertions fail: the outcome in acceptance 1, the directive a
 
 ## Order
 This card waits for no card. It shares `docs/OPERATIONS.md`, in other paragraphs, with T0-AUDIT-LOST-RECORDS, T0-WEB-LISTED-RELEASES, T0-PROD-GATE-LONG-LINE and T0-SHIP-GITLEAKS.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/infra/pr-summary.test.ts, the six tests `T0-SHIP-VERDICT-SHA acceptance 1` | the rows for an absent, an empty and a null `sha` fail at 8578bd1b on the outcome; all six pass with the change |
+| 2 | tests/scenarios/review-block.test.ts, the ten tests `T0-SHIP-VERDICT-SHA acceptance 2` | the rows for no commit and for an empty `sha` fail at 8578bd1b on the directive and the outcomes; the other rows pass there and with the change, as R3 asks. Four rows go beyond the six. A refused block that names no `sha`, and one that holds only a question, hold the last sentence of R3. A refused pass with a quota word in the ship output (F1 of R3 decision 1) fails at 3a36cc04, and one after a ship that recorded the pass and stopped before the gate (F2 of R3 decision 3) fails at f1250d8d; both pass with the repair |
+| 3 | tests/infra/pr-summary.test.ts, `T0-PR-SUMMARY: the GitHub ship`, acceptance 5 | fails at 8578bd1b on the last line of the text, passes with the change |
+| 4 | the four test files of the item, not in the diff | pass |
+| 5 | the mutants of the item, each alone on a copy of the tree, run with pr-summary, review-block and github-ship tests | each fails a test of items 1 to 4, and so do the mutants of the two repairs; the copy without a mutant passes alone in three of three runs. Beside three mutants it failed once, in `T0-CI-RED-LOGS-BOUNDS acceptance 4`, which reads nothing that this card changes; no mutant is counted on that test. One more mutant, a null `sha` accepted, is equivalent: the reader of the verdict file turns null into an absent `sha` |
+| 6 | tests/surface/changelog-fragments.test.ts and the texts in the diff | passes; the texts state R6 and R7 |
+| 7 | `node --test tests/scenarios/fault-points.test.ts` at 89f852a6, whose code is that of the candidate | exit 0, 51 of 51 pass |

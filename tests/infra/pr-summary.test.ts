@@ -135,13 +135,15 @@ function shipOnce(opts: { verdict?: Record<string, unknown> | string; cardText?:
   if (opts.verdict !== undefined) writeFileSync(path.join(wt, '.review', 'T1-A.json'), typeof opts.verdict === 'string' ? opts.verdict : JSON.stringify(opts.verdict));
   if (opts.cardText !== undefined) writeFileSync(path.join(wt, 'specs', 'tasks', 'T1-A.md'), opts.cardText);
   const creates: string[][] = [];
+  let pushes = 0;
   const base = scriptedRunner({ ...SCRIPT, ...opts.script });
   const runner: typeof base = (cmd, args, o) => {
     if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'create') creates.push(args);
+    if (cmd === 'git' && args[0] === 'push') pushes += 1;
     return base(cmd, args, o);
   };
   const r = new GitHubShipPath({ mainRoot: root, worktreeRoot: path.join(root, 'wt'), repository: 'o/r', runner, sleep: () => {}, requireVerdict: opts.requireVerdict }).ship({ cardId: 'T1-A', base: 'main', mode: 'remote', ...opts.req });
-  return { r, creates, lines: r.receipt.stdout.split('\n') };
+  return { r, creates, pushes, lines: r.receipt.stdout.split('\n') };
 }
 /** The arguments of the one `gh pr create` of a ship, with this body. */
 const createArgs = (body: string): string[][] => [['pr', 'create', '--repo', 'o/r', '--base', 'main', '--head', 'T1-A', '--title', 'feat: [T1-A]', '--body', body]];
@@ -178,6 +180,7 @@ describe('T0-PR-SUMMARY: the GitHub ship', () => {
       ['a verdict file that does not parse', '{not json'],
       ['a pass for another commit', { verdict: 'pass', reasons: [], sha: OTHER }],
       ['a pass whose sha is the empty string', { verdict: 'pass', reasons: [], sha: '' }],
+      ['a pass without a sha', { verdict: 'pass', reasons: [] }],
       ['a pass for the head whose run_status is tool_error', { ...PASS_VERDICT, run_status: 'tool_error' }],
       ['a pass for the head whose run_status is the empty string', { ...PASS_VERDICT, run_status: '' }],
       ['a block for another commit', { verdict: 'block', reasons: ['[spec] 1 x'], sha: OTHER }],
@@ -187,13 +190,7 @@ describe('T0-PR-SUMMARY: the GitHub ship', () => {
       assert.equal(s.r.outcome, 'merged', `${name}: ${s.r.receipt.stdout}`);
       assert.deepEqual(s.creates, createArgs(`${SUMMARY}\n\n---\n${NO_PASS}`), name);
     }
-    for (const verdict of [{ verdict: 'pass', reasons: [] }, { ...PASS_VERDICT, run_status: 'success' }]) {
-      assert.deepEqual(shipOnce({ verdict, cardText: card(LINES) }).creates, createArgs(`${SUMMARY}\n\n---\n${PASS}`), JSON.stringify(verdict));
-    }
-    // R3 decision 1, F1: with the default requireVerdict the gates take an empty sha as none, so the ship reaches the create call; the line still says no pass.
-    const empty = shipOnce({ verdict: { verdict: 'pass', reasons: [], sha: '' }, cardText: card(LINES) });
-    assert.equal(empty.r.outcome, 'merged', empty.r.receipt.stdout);
-    assert.deepEqual(empty.creates, createArgs(`${SUMMARY}\n\n---\n${NO_PASS}`));
+    assert.deepEqual(shipOnce({ verdict: { ...PASS_VERDICT, run_status: 'success' }, cardText: card(LINES) }).creates, createArgs(`${SUMMARY}\n\n---\n${PASS}`));
   });
 
   test('acceptance 6: a ship that creates no pull request writes no PR body line [R5]', () => {
@@ -209,6 +206,18 @@ describe('T0-PR-SUMMARY: the GitHub ship', () => {
     assert.deepEqual([timedOut.r.outcome, timedOut.creates.length], ['effect-unknown', 1], timedOut.r.receipt.stdout);
     for (const s of [failed, unreviewed, noNumber, timedOut]) assert.deepEqual(bodyLines(s.lines), [], s.r.receipt.stdout);
   });
+});
+
+// One test for each value, so each shows its own failure.
+for (const [name, sha, named] of [['no sha', undefined, '(none)'], ['an empty sha', '', '(none)'], ['a null sha', null, '(none)'], ['the sha of another commit', OTHER, OTHER], ['the first 12 characters of the head', HEAD.slice(0, 12), HEAD.slice(0, 12)]] as const) {
+  test(`T0-SHIP-VERDICT-SHA acceptance 1: a pass with ${name} ends the ship before the push [R1]`, () => {
+    const s = shipOnce({ verdict: { ...PASS_VERDICT, sha }, cardText: card(LINES) });
+    assert.deepEqual([s.r.outcome, s.pushes, s.lines.includes(`[R3-STALE-VERDICT-SHA] verdict sha ${named} != HEAD ${HEAD}`)], ['review-no-verdict', 0, true], s.r.receipt.stdout);
+  });
+}
+test('T0-SHIP-VERDICT-SHA acceptance 1: a block without a sha still blocks before the push [R2]', () => {
+  const s = shipOnce({ verdict: { verdict: 'block', reasons: ['[spec] 1 x'] }, cardText: card(LINES) });
+  assert.deepEqual([s.r.outcome, s.pushes], ['review-blocked', 0], s.r.receipt.stdout);
 });
 
 /** One remote ship of T1-A whose card file sits at `fileDir` in the worktree, with the `cardsDir` option given only when `opts` has the key. */

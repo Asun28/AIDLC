@@ -78,7 +78,9 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
   const stripped = verdictInfo.verdict ? stripAdvisoryTags(verdictInfo.verdict, shipChangedLines(deps, run, verdictInfo.verdict)) : undefined;
   const shipVerdict = stripped?.verdict;
   const shipAdvisory = stripped?.advisory ?? [];
-  const classified = classifyVerdict(shipVerdict, { candidateSha: run.candidate?.sha, tier: card.tier, gateRequired: deps.config.gateRequired, receipt: result.receipt });
+  // A completed pass that names no `sha` is no verdict when the ship refused it, as one for another commit is.
+  const unbound = result.outcome === 'review-no-verdict' && verdictInfo.verdict?.verdict === 'pass' && !verdictInfo.verdict.sha && (verdictInfo.verdict.run_status ?? 'success') === 'success';
+  const classified = classifyVerdict(unbound ? undefined : shipVerdict, { candidateSha: run.candidate?.sha, tier: card.tier, gateRequired: deps.config.gateRequired, receipt: unbound ? undefined : result.receipt });
   const invocationId = `ship:${operationId}`;
   let review = run.review;
   let reviewDecision: ReturnType<typeof recordReviewOutcome>['decision'] | undefined;
@@ -119,7 +121,7 @@ export function applyShipResult(deps: ShipResultDeps, goal: Goal, card: Card, ru
   // A ship-path verdict file re-read for the same candidate (a CI retry re-reading an unchanged advisory verdict) is the
   // same decision: it is recorded once.
   const artifactDigest = verdictInfo.verdict ? createHash('sha256').update(JSON.stringify(verdictInfo.verdict)).digest('hex') : undefined;
-  const standingFor = (ledger: ReviewLedger): ReviewInvocation | undefined => (artifactDigest !== undefined ? [...ledger.invocations].reverse().find((i) => i.candidateDigest === candidateDigest && i.artifactDigest === artifactDigest && (i.outcome === 'pass' || i.outcome === 'block')) : undefined);
+  const standingFor = (ledger: ReviewLedger): ReviewInvocation | undefined => (artifactDigest !== undefined && !unbound ? [...ledger.invocations].reverse().find((i) => i.candidateDigest === candidateDigest && i.artifactDigest === artifactDigest && (i.outcome === 'pass' || i.outcome === 'block')) : undefined);
   // A resume (`resume`, card T0-SHIP-CI-WAIT-RESUME R4) records no review decision and makes no pool step.
   if (resume === undefined && !sameArtifact && !ruledArtifact && (verdictInfo.verdict || ['review-blocked', 'review-no-verdict'].includes(result.outcome))) {
     // The decision, its counters and its findings are recorded in one locked update against the record as it is at

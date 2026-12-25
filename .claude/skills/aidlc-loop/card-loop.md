@@ -34,7 +34,7 @@ Dirty/untracked inputs need the digest, not only a SHA.
 base/merge fields; keep the retained number. Retargeted, closed-unmerged
 or multiple PRs never mean a new start.
 - DoD: run the parsed command in the worktree; retain exit + output receipt.
-- Review: `.review/<branch>.json`; verdict enum is case-sensitive; keep raw
+- Review: `.review/<branch>.json`, `sha`=HEAD; enum case-sensitive; keep raw
 output.
 - CI: `gh run view <id> --json status,conclusion,headSha,jobs`.
 
