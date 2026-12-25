@@ -45,6 +45,7 @@ function seedInstall(cacheRoot: string): void {
   writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: PKG, version: '1.14.0', bin: { 'chrome-devtools': 'build/src/bin/chrome-devtools.js' } }));
   writeFileSync(path.join(pkgDir, 'build', 'src', 'bin', 'chrome-devtools.js'), '');
   writeFileSync(path.join(dir, 'aidlc-complete.json'), '{}');
+  writeFileSync(path.join(dir, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { [`node_modules/${PKG}`]: { integrity: 'sha512-x' } } }));
 }
 
 interface Setup {
@@ -98,6 +99,7 @@ function fixture(setup: Setup = {}) {
     stateRoot,
     env: { PATH: 'x', AIDLC_SESSION: 'devcli' },
     limits: { lockPollMs: 5 },
+    releases: { [PKG]: { '1.14.0': 'sha512-x' }, 'modern-web-guidance': {} },
     platform: setup.platform ?? 'win32',
     ...(setup.realListing ? {} : {
       listProcesses: async () => {

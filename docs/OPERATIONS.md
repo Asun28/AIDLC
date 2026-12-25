@@ -1131,7 +1131,7 @@ This repository has one, `verify-card-run-writes`, for the card-run write protoc
 
 ## Web platform tools
 
-`aidlc web` runs two npm tools for browser work: `modern-web-guidance` for current web practice and `chrome-devtools-mcp` for a headless Chrome session (goal web-platform-tools, cards T1-WEB-*). `aidlc init` installs the skill files `.claude/skills/web-guidance/SKILL.md` and `.claude/skills/web-devtools/SKILL.md`, which say when to run each command and when to do nothing.
+`aidlc web` runs two npm tools for browser work: `modern-web-guidance` for current web practice and `chrome-devtools-mcp` for a headless Chrome session (goal web-platform-tools, cards T1-WEB-*). `aidlc web guidance` and `aidlc web devtools start` run each only in a release that `RELEASES` of `src/delivery/web.ts` lists, and only when npm recorded the package alone with the listed integrity of its tarball (card T0-WEB-LISTED-RELEASES). Another new install ends with `install-failed`, and another install in the cache is replaced. An existing DevTools session keeps its recorded release until `stop`. When the registry check gives a listed release, the command selects, records and pins it. For another release of three dot-separated numbers, it selects, records and pins the newest listed one. The registry URL must be https, or http on `localhost` or `127.0.0.1`. For any other URL, a version check ends with `refused`, and an install ends with `install-failed` before `npm install` starts. `aidlc init` installs the skill files `.claude/skills/web-guidance/SKILL.md` and `.claude/skills/web-devtools/SKILL.md`, which say when to run each command and when to do nothing.
 
 ```bash
 aidlc web guidance search "<query>" [--card <id>]

@@ -81,6 +81,7 @@ function fixture(setup: Setup = {}) {
     stateRoot,
     env: session === null ? { PATH: 'x' } : { PATH: 'x', AIDLC_SESSION: session },
     limits: { lockPollMs: 1, recordWaitMs: 5000, selectWaitMs: 5000 },
+    releases: new Proxy({} as never, { get: () => new Proxy({}, { get: () => '', getOwnPropertyDescriptor: () => ({ configurable: true, value: '' }) }) }), // holds every release
     };
   };
   /**
@@ -99,10 +100,11 @@ function fixture(setup: Setup = {}) {
 }
 
 /** A complete install as T1-WEB-CACHE publishes it. */
-function seedComplete(cacheRoot: string, version: string, host = NPMJS, pkg: WebPackage = PKG): void {
+function seedComplete(cacheRoot: string, version: string, host = NPMJS, pkg: WebPackage = PKG, recorded: { integrity?: string } = { integrity: '' }): void {
   const dir = path.join(cacheRoot, host, pkg, version);
   mkdirSync(path.join(dir, 'node_modules', pkg, 'bin'), { recursive: true });
   writeFileSync(path.join(dir, 'node_modules', pkg, 'package.json'), JSON.stringify({ name: pkg, version, bin: {} }));
+  writeFileSync(path.join(dir, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { [`node_modules/${pkg}`]: recorded } }));
   writeFileSync(path.join(dir, 'aidlc-complete.json'), '{}');
 }
 
@@ -1123,4 +1125,29 @@ test('F10: a fallback after a slow failed check pins cached with the time of the
   const moves = slowNpm(f);
   assert.deepEqual(await selectVersion(f.deps(), PKG), sel('1.0.2', 'cached', T0_ISO));
   assert.deepEqual(moves.map(([call, before, after]) => [call, after - before]), [['config', 15_000], ['view', 25_000]], 'the clock moved inside each npm call');
+});
+
+const only = (deps: WebDeps, ...versions: string[]): WebDeps => ({ ...deps, releases: { [PKG]: Object.fromEntries(versions.map((v) => [v, ''])), [OTHER]: {} } });
+
+test('T0-WEB-LISTED-RELEASES acceptance 1: a listed latest release is selected, and for another one the newest listed release is, recorded and pinned [R1]', async () => {
+  for (const [latest, version] of [['1.9.0', '1.9.0'], ['1.10.0', '1.10.0'], ['1.11.0', '1.10.0'], ['0.0.1', '1.10.0']] as const) for (const list of [['1.9.0', '1.10.0'], ['1.10.0', '1.9.0']]) {
+    const f = fixture({ view: { stdout: `${latest}\n` } });
+    for (const session of ['s1', 's1', 's2']) assert.deepEqual(await selectVersion(only(f.deps(session), ...list), PKG), { package: PKG, version, selectedAs: 'fresh', checkedAt: T0_ISO }, latest);
+    assert.equal(f.views().length, 1);
+  }
+  for (const [pkg, version] of [[PKG, '1.0.5'], [OTHER, '1.17.0']] as const) assert.equal((await selectVersion({ ...fixture({ view: { stdout: '999.0.0\n' } }).deps(), releases: undefined }, pkg)).version, version, 'the built-in list');
+});
+
+test('T0-WEB-LISTED-RELEASES acceptance 2: a pin, a freshness record and a cached install of a release outside the list, and a cached install from another tarball, are not selected [R2]', async () => {
+  for (const session of ['s1', 's2']) { // s1 holds the pin; s2 finds only the freshness record
+    const f = fixture({ view: { stdout: '1.11.0\n' } });
+    await selectVersion(only(f.deps(), '1.11.0'), PKG);
+    for (let call = 0; call < 2; call++) assert.deepEqual([(await selectVersion(only(f.deps(session), '1.9.0'), PKG)).version, f.views().length], ['1.9.0', 2], session);
+  }
+  const f = fixture({ view: { exitCode: 1 } });
+  seedComplete(f.cacheRoot, '1.11.0', NPMJS, PKG, {});
+  seedComplete(f.cacheRoot, '1.10.0', NPMJS, PKG, { integrity: 'sha512-other' });
+  await assert.rejects(selectVersion(only(f.deps(), '1.10.0', '1.9.0'), PKG), (e: unknown) => e instanceof WebError && e.failureClass === 'registry-unreachable');
+  seedComplete(f.cacheRoot, '1.9.0');
+  assert.deepEqual(await selectVersion(only(f.deps(), '1.10.0', '1.9.0'), PKG), { package: PKG, version: '1.9.0', selectedAs: 'cached', checkedAt: null });
 });
