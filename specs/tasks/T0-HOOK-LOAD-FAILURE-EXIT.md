@@ -56,3 +56,26 @@ On the base the three tests of acceptance 1 fail at the marker assertion, and th
 
 ## Order
 This card waits for no card and shares no file with T0-AUDIT-LOST-RECORDS, T0-AUDIT-LOST-OPERATIONS, T0-WEB-LISTED-RELEASES, T0-PROD-GATE-LONG-LINE or T0-EMPTY-VERDICT-SHA.
+
+## Attempt evidence
+Windows 11, Node 22.23.1. RED commit db62c3ec, on base 951060ea.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-HOOK-LOAD-FAILURE-EXIT acceptance 1`, three tests | On db62c3ec each fails only at the marker assertion. On the candidate each passes. |
+| 2 | `T0-HOOK-LOAD-FAILURE-EXIT acceptance 2` | Passes on db62c3ec and on the candidate. |
+| 3 | The six older tests of the file, `tests/surface/hook-load-fail-closed.test.ts`, `tests/infra/bin-entry.test.ts` | Pass, no expectation changed. Also, exit code, stdout and stderr were equal to the base in 16 kinds of failure on each of `Stop`, `UserPromptSubmit` and `PreToolUse`, apart from the package folder and the line number in `bin/aidlc-hook.js`. |
+| 4 | Each mutant alone, on a copy, against the tests of 1 to 3 | Control: 26 pass. See the table below. |
+| 5 | `tests/surface/changelog-fragments.test.ts` | Passes. The changelog line states the four facts of R4. |
+
+| Mutant of `bin/aidlc-hook.js` | Failing tests |
+|---|---|
+| the error of `failHookLoad` not caught | 2, of acceptance 1 |
+| the error of `main` not caught | 1, of acceptance 1 |
+| the error dropped | 6 |
+| the error written with `console.error` and an exit code | 2, of acceptance 1 |
+| `process.exit(1)` after the text | 3, of acceptance 1 |
+| `failHookLoad` not called | 5, acceptance 2 among them |
+| the wait ended on the next turn of the event loop | 3, of acceptance 1 |
+| the throw put into the `beforeExit` listener | 1, of acceptance 1 |
+| `if (mod)` dropped (guard sweep) | 4, acceptance 2 among them |
