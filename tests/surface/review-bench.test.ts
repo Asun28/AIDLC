@@ -875,7 +875,7 @@ test('T1-BENCH-TRIALS-2 acceptance 8: bench compare refuses a report that breaks
     writeCase(fx, 'evals/review', bugCase(fx, 'a-hit', fx.heads.c1, 12, 2));
     const valid = JSON.stringify(await bench(fx, reviewer(fx, []), { trials: 3 }));
     const save = (name: string, doc: unknown) => (writeFileSync(path.join(fx.dir, name), JSON.stringify(doc)), path.join(fx.dir, name));
-    const cli = (a: string, b: string) => spawnSync(process.execPath, [path.join(repoRoot, 'src', 'cli', 'main.ts'), 'review', 'bench', 'compare', a, b, '--json'], { cwd: fx.dir, encoding: 'utf8', windowsHide: true });
+    const cli = (a: string, b: string) => spawnSync(process.execPath, [path.join(repoRoot, 'src', 'cli', 'main.ts'), 'review', 'bench', 'compare', a, b], { cwd: fx.dir, encoding: 'utf8', windowsHide: true });
     const run = save('run.json', JSON.parse(valid));
     assert.equal(cli(run, run).status, 0);
     type Case = Record<string, unknown> & { matched?: Record<string, unknown> };

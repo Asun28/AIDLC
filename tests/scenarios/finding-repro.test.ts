@@ -98,9 +98,9 @@ function setup(firstInvocation: 'child' | 'in-process' = 'in-process') {
   // A nested `node --test` that inherits this runner's context reports to it and exits 0 whatever its tests do.
   delete env['NODE_TEST_CONTEXT'];
   const cli = async (...args: string[]) => {
-    if (firstInvocation === 'in-process') return runCliInProcess(['--json', ...args], { cwd: repo.dir, env });
+    if (firstInvocation === 'in-process') return runCliInProcess(args, { cwd: repo.dir, env });
     firstInvocation = 'in-process';
-    return spawnSync(process.execPath, [BIN, '--json', ...args], { cwd: repo.dir, env, encoding: 'utf8', timeout: 120_000, windowsHide: true });
+    return spawnSync(process.execPath, [BIN, ...args], { cwd: repo.dir, env, encoding: 'utf8', timeout: 120_000, windowsHide: true });
   };
   const worktrees = () => git(repo.dir, 'worktree', 'list', '--porcelain').split(/\r?\n/).filter((l) => l.startsWith('worktree '));
   return { fx, goal, repo, cli, worktrees };
@@ -215,7 +215,7 @@ test('T0-REPRO-SAME-SHA acceptance 1: a current candidate that is the finding\'s
       const file = fx.store.cardFile(goal.id, cardId);
       const bytes = readFileSync(file);
       const dirs = reproDirs();
-      const r = await runCliInProcess(['--json', 'review', 'repro', cardId, 'F1', '--argv', argv, '--goal', goal.id], { cwd: repo.dir, env });
+      const r = await runCliInProcess(['review', 'repro', cardId, 'F1', '--argv', argv, '--goal', goal.id], { cwd: repo.dir, env });
       assert.equal(r.status, 1, `${cardId}: exit 1 (${r.stderr})`);
       for (const m of messages) assert.match(r.stderr, m, `${cardId}: the refusal says ${m}`);
       assert.equal(existsSync(marker), false, `${cardId}: the argv never ran`);

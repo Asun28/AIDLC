@@ -205,7 +205,7 @@ function cliGoal() {
   writeCard(fx, { id: 'T1-MANIFEST', title: 'retains evidence' });
   const goal = goalForCards(fx, ['T1-MANIFEST']);
   const ev = new EvidenceStore(fx.paths.evidence, goal.id);
-  const cli = (...args: string[]) => spawnSync(process.execPath, [MAIN, ...args, '--goal', goal.id, '--json'], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root }, encoding: 'utf8', timeout: 60_000, windowsHide: true });
+  const cli = (...args: string[]) => spawnSync(process.execPath, [MAIN, ...args, '--goal', goal.id], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root }, encoding: 'utf8', timeout: 60_000, windowsHide: true });
   const journal = () => bytes(fx.journal(goal.id).file);
   return { fx, goal, ev, cli, journal };
 }

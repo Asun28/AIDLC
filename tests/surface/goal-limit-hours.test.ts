@@ -15,7 +15,7 @@ async function goalNew(...options: string[]) {
   const [repo, state] = [tmpDir('aidlc-limit-repo-'), tmpDir('aidlc-limit-state-')];
   writeFileSync(path.join(repo, 'aidlc.config.json'), JSON.stringify({ userLimitMs: 3_600_000 }));
   assert.equal(spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: repo }).status, 0);
-  const r = await runCliInProcess(['-C', repo, '--json', 'goal', 'new', 'write release notes', '--size', 'T1', ...options], { cwd: repo, env: { ...process.env, AIDLC_STATE_DIR: state } });
+  const r = await runCliInProcess(['-C', repo, 'goal', 'new', 'write release notes', '--size', 'T1', ...options], { cwd: repo, env: { ...process.env, AIDLC_STATE_DIR: state } });
   const goal = r.status === 0 ? (JSON.parse(readFileSync(path.join(state, 'goals', `${(JSON.parse(r.stdout) as { goal: string }).goal}.json`), 'utf8')) as { deadlines: { createdAt: string; goalDeadline: string } }) : undefined;
   return { ...r, state: readdirSync(state), limitMs: goal && Date.parse(goal.deadlines.goalDeadline) - Date.parse(goal.deadlines.createdAt) };
 }

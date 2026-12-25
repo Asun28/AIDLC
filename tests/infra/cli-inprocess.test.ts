@@ -214,7 +214,7 @@ describe('runCliInProcess, per-call state and output', () => {
       const before = process.rawListeners('exit');
       const refused = closeFixture(false);
       fixtures.push(refused.fx);
-      const r1 = await runCliInProcess(['card', 'close', CLOSING, '--goal', refused.goalId, '--cleanup', '--json'], { cwd: refused.fx.tmp, env: refused.env });
+      const r1 = await runCliInProcess(['card', 'close', CLOSING, '--goal', refused.goalId, '--cleanup'], { cwd: refused.fx.tmp, env: refused.env });
       assert.equal(r1.status, 1, r1.stderr);
       assert.match(r1.stderr, new RegExp(`aidlc: card ${CLOSING} not found`));
       assert.match(r1.stderr, new RegExp(`worktree removed: ${FINISHED}`));

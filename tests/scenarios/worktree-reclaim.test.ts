@@ -109,7 +109,7 @@ function stable(fx: Fixture, text: string): string {
 }
 
 function cli(fx: Fixture, ...args: string[]) {
-  return spawnSync(process.execPath, [MAIN, ...args, '--json'], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: actorA.session }, encoding: 'utf8', timeout: 120_000 });
+  return spawnSync(process.execPath, [MAIN, ...args], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: actorA.session }, encoding: 'utf8', timeout: 120_000 });
 }
 
 test('T0-WORKTREE-RECLAIM-2 acceptance 1: a superseded card loses its worktree and keeps its branch and its verdicts [R1] [R2] [R4]', () => {

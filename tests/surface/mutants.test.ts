@@ -1041,7 +1041,7 @@ describe('aidlc card mutants through the CLI (card T1-VERIFY-MUTANTS)', () => {
     writeCard(fx, { id: 'T1-MNORUN', title: 'a card with no run' });
     const goal = goalForCards(fx, [CLI_CARD, 'T1-MNORUN']);
     fx.store.saveCardRun({ ...fx.controller.ensureCardRun(goal, CLI_CARD), worktree: dir, base: { ref: 'main', oid: base } });
-    const cli = (...args: string[]) => spawnSync(process.execPath, [MAIN, 'card', 'mutants', ...args, '--json'], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: 'win-A' }, encoding: 'utf8', timeout: 120_000 });
+    const cli = (...args: string[]) => spawnSync(process.execPath, [MAIN, 'card', 'mutants', ...args], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: 'win-A' }, encoding: 'utf8', timeout: 120_000 });
     return { fx, dir, base, goal, cli, cleanup: () => { fx.cleanup(); rmSync(dir, { recursive: true, force: true }); } };
   }
 

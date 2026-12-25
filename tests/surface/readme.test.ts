@@ -244,7 +244,7 @@ test('T1-INIT-PROFILE acceptance 4: the CLI exits 1 with the message for an unkn
   ];
   for (const [args, status, stderr] of rows) {
     const target = freshTarget();
-    const r = initCli('init', target, '--json', ...args);
+    const r = initCli('init', target, ...args);
     assert.equal(r.status, status, `${args.join(' ')}: ${r.stderr}`);
     assert.ok(r.stderr.includes(stderr), r.stderr);
     assert.equal(existsSync(target), status === 0, args.join(' '));
@@ -305,7 +305,7 @@ test('T0-INIT-SHIP-PATH-VALIDATION acceptance 1: init exits 1 with the R1 text f
   for (const [value, dry] of [['githbu', false], ['githbu', true], ['', false], ['', true], ['GitHub', false], [' github', false]] as const) {
     for (const target of [freshTarget(), tmpDir('aidlc-ship-path-')]) {
       const before = listing(target);
-      const r = initCli('init', target, '--json', '--ship-path', value, ...(dry ? ['--dry-run'] : []));
+      const r = initCli('init', target, '--ship-path', value, ...(dry ? ['--dry-run'] : []));
       assert.deepEqual([r.status, r.stdout, r.stderr, listing(target)], [1, '', BAD_SHIP_PATH(value), before], JSON.stringify([value, dry, before]));
     }
   }
@@ -336,7 +336,7 @@ for (const value of ['', '   ', '\t\n']) {
     for (const dry of [[], ['--dry-run']]) {
       for (const [target, force] of [[freshTarget(), []], [initialized, []], [initialized, ['--force']]] as const) {
         const before = digest(target);
-        const r = initCli('init', target, '--json', '--cards-dir', value, ...dry, ...force);
+        const r = initCli('init', target, '--cards-dir', value, ...dry, ...force);
         assert.deepEqual([r.status, r.stdout, r.stderr, digest(target)], [1, '', BAD_CARDS_DIR(value), before], JSON.stringify([value, dry, target === initialized, force]));
       }
     }
