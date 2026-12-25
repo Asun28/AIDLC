@@ -1,7 +1,7 @@
 ---
 id: T0-WEB-LISTED-RELEASES
 title: "`aidlc web` selects and installs only a listed release of its two npm packages, from the tarball with the listed integrity"
-status: todo
+status: merged
 branch: T0-WEB-LISTED-RELEASES
 worktree: D:\wt\AIDLC\T0-WEB-LISTED-RELEASES
 allow_paths:
@@ -76,24 +76,3 @@ This card waits for no card. It shares `docs/OPERATIONS.md`, in other paragraphs
 
 ## RED
 On the base, acceptance 1 to 5 fail.
-
-## Attempt evidence
-RED: c9cc9295, the tests of acceptance 1 to 5 on the code of f172279e: 5 of 5 fail on their assertions. The final tests fail there in the same way.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 2 | `node --test tests/infra/web-version.test.ts` | pass |
-| 3, 4, 5 | `node --test tests/infra/web-cache.test.ts` | pass |
-| 6 | `dod_command`; no expectation of an earlier test changed | pass |
-| 7 | 34 mutants of `src/delivery/web.ts`, each alone in a detached copy: 34 fail a test. The guard sweep is part of them | pass |
-| 8, 9 | the texts in the diff of changelog.d, docs/OPERATIONS.md and docs/ARCHITECTURE.md | for the reviewer |
-
-Mutants of item 7, all of its list, by the test that fails:
-- Acceptance 1: the built-in list ignored in the selection; `latest` always taken; the newest by first place, by last place, by text order; the oldest.
-- Acceptance 2: no check of the list in the pin read, the pin write, the freshness record, and the cached install (two forms); the integrity of a cached install not read.
-- Acceptance 3: no check of the list in `ensureInstall`; the built-in list ignored there; a character of each integrity changed.
-- Acceptance 4: any integrity; no integrity; a second package; no record; each of the three reuse checks and the check of the new install left out.
-- Acceptance 5: http from any computer; http from a host name that starts with `localhost`; another scheme on `localhost`.
-- Earlier tests: `latest` never taken; the list of the fixture ignored; a listed pin replaced; a cached install of another version form; http from none, not from `localhost`, not from `127.0.0.1`.
-
-Outside check, not part of the DoD: with an empty cache and the real registry, the code selected and installed 1.0.5 and 1.17.0. npm recorded one package in each, with the listed integrity. A second call reused both.
