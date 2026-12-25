@@ -70,7 +70,7 @@ Existing tests of 13 files read the text of an error from a call with `--json`. 
 On 3962700c acceptance 1 fails at its first row and acceptance 2 at the parse: the line is text. The calls without the flag pass on the base too.
 
 ## Order
-After T0-SMALL-ISSUES-1544-1608, which changed `tests/surface/mutants.test.ts`. T0-HOOK-GUARD-FILES has a ready candidate that adds three lines to the section Hooks of `docs/OPERATIONS.md`. This card adds one paragraph to the section Setup, so the two can run at the same time, and the second one takes the base of the first. T0-SHIP-GITLEAKS changes the file too and comes after both.
+The cards that it waited for are merged: T0-SMALL-ISSUES-1544-1608, T0-CLI-SECTIONS, T0-SMALL-ISSUES-1608-1614 and T0-HOOK-GUARD-FILES. T0-RED-TESTS-KEPT and T0-SHIP-GITLEAKS change `docs/OPERATIONS.md` too and come after this card.
 
 ## PR text
 Closes #1558
