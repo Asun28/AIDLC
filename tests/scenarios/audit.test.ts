@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,7 @@ import { makeFixture, writeCard, goalForCards, driveCardToDone, candidateShaFor 
 import { HOUR_MS, MINUTE_MS, addMs } from '../../src/core/types.ts';
 import { EvidenceStore } from '../../src/audit/manifest.ts';
 import { verifyAudit } from '../../src/audit/verifier.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { DryRunShipPath, type ShipRequest, type ShipResult } from '../../src/delivery/ship.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
@@ -257,6 +258,75 @@ test('T1-AUDIT-FACTS acceptance 4: aidlc audit verify --claim-full is BLOCKED na
   } finally {
     fx.cleanup();
   }
+});
+
+const lostManifest = (what: string) => `MANIFEST_MISSING the journal records ${what}, and the goal has no manifest.json`;
+test('T0-AUDIT-LOST-RECORDS acceptance 1: a retained entry or a seal that the journal records and the stored manifest lost blocks, whatever copy of the manifest the caller gives', (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  const goalId = finishedGoal(fx), ev = new EvidenceStore(fx.paths.evidence, goalId);
+  const audit = (id: string, manifest?: ReturnType<EvidenceStore['read']>) => {
+    const r = verifyAudit({ goalId: id, journal: fx.journal(id), operations: fx.ops, evidence: new EvidenceStore(fx.paths.evidence, id), manifest, now: fx.now() });
+    return [r.level, ...r.findings.filter((f) => f.severity === 'block').map((f) => `${f.code} ${f.detail}`)];
+  };
+  const journaled = (...data: Array<Record<string, unknown>>) => data.forEach((d) => fx.journal(goalId).append({ type: 'EVIDENCE_RETAINED', goalId, data: d }));
+  journaled({ files: ['no id'] }, { id: 7 });
+  mkdirSync(ev.dir, { recursive: true });
+  writeFileSync(ev.manifestFile(), '{');
+  assert.deepEqual(audit(goalId), ['traceable'], 'no event requires a manifest, so none is read');
+  rmSync(ev.manifestFile());
+  journaled({ id: 'log' }, { id: 'dod-receipt' }, { id: 'log' });
+  assert.deepEqual(verifyAudit({ goalId, journal: fx.journal(goalId), now: fx.now() }).findings.filter((f) => f.severity === 'block'), [], 'a call without a store');
+  assert.deepEqual(audit(goalId), ['traceable', lostManifest('the retained evidence log, dod-receipt')]);
+  assert.deepEqual(audit(goalId, sealed(fx, goalId).manifest), ['traceable', 'MANIFEST_ENTRY_MISSING the journal records retained evidence that the manifest does not list: log']);
+  rmSync(ev.manifestFile());
+  const [older, complete] = ['log', 'dod-receipt'].map((id) => ev.retain(ev.load(goalId, 0, 0, fx.now()), { id, kind: 'log', content: 'x' }));
+  assert.deepEqual([audit(goalId, older), audit(goalId)], [['traceable'], ['traceable']], 'the stored manifest decides');
+  rmSync(ev.manifestFile());
+  assert.deepEqual(audit(goalId, complete), ['traceable', lostManifest('the retained evidence log, dod-receipt')]);
+  fx.journal('g-sealed').append({ type: 'MANIFEST_SEALED', goalId: 'g-sealed', data: { entries: 0 } });
+  assert.deepEqual(audit('g-sealed', { ...older!, entries: [] }), ['traceable', lostManifest('a seal')]);
+  writeFileSync(fx.journal('g-sealed').file, '{', { flag: 'a' });
+  assert.deepEqual(audit('g-sealed'), ['recorded', 'JOURNAL_CHAIN line 2: malformed JSON']);
+});
+
+test('T0-AUDIT-LOST-RECORDS acceptance 2: aidlc audit verify exits 1 for a goal without a journal event and for an unknown id, and waits for a goal creation and a seal that are under way', async (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  const [a, b] = ['T0-A', 'T0-B'].map((id) => (writeCard(fx, { id, title: id }), fx.advance(60_000), goalForCards(fx, [id]).id)) as [string, string];
+  const verify = (...args: string[]) => runCliInProcess(['audit', 'verify', ...args, '--json'], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, GIT_CEILING_DIRECTORIES: path.dirname(fx.tmp) } })
+    .then((r) => [r.status, ...(JSON.parse(r.stdout) as Array<{ goalId: string; level: string; findings: Array<{ code: string; detail: string }> }>).map((x) => [x.goalId, x.level, ...x.findings.map((f) => `${f.code} ${f.detail}`)])]);
+  const ev = new EvidenceStore(fx.paths.evidence, a), record = fx.store.goalFile(a), file = fx.journal(a).file;
+  mkdirSync(ev.dir, { recursive: true });
+  // The steps of other processes, in the order in which the code writes: a creation takes its lock, writes the record, then its events, and releases the lock (GoalController.createGoal);
+  // a seal takes its lock, appends its event, then writes the manifest (aidlc audit seal). `audits` runs before the journal read of each audit, and what a step returns runs after that read; `waits` runs in each wait.
+  const audits: Array<() => unknown> = [], waits: Array<() => unknown> = [];
+  const hide = () => [record, file].forEach((f) => renameSync(f, `${f}.kept`)), create = () => [record, file].forEach((f) => renameSync(`${f}.kept`, f));
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(fx.now()) });
+  const journal = Object.getPrototypeOf(fx.journal(a)), { verify: check } = journal;
+  const read = t.mock.method(journal, 'verify', function (this: unknown) {
+    if (read.mock.callCount() > 99) throw new Error('endless');
+    const after = audits.shift()?.(), result = check.call(this);
+    if (typeof after === 'function') after();
+    return result;
+  });
+  // A timer of 10 ms takes 25 ms of the mocked clock.
+  const wait = t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => { t.mock.timers.tick(ms + 15); queueMicrotask(() => { waits.shift()?.(); done(); }); }) as typeof setTimeout);
+  const run = async (...args: string[]) => { read.mock.resetCalls(); wait.mock.resetCalls(); return [await verify(...args), read.mock.callCount(), wait.mock.callCount()]; };
+
+  hide();
+  audits.push(() => undefined, () => create);
+  assert.deepEqual(await run('--goal', a), [[0, [a, 'traceable']], 3, 0], 'a creation that runs whole inside the second audit, after its read of the journal');
+  hide();
+  let head: ReturnType<ReturnType<typeof fx.journal>['append']>;
+  audits.push(() => undefined, () => writeFileSync(`${record}.lock`, ''), () => { writeFileSync(`${ev.manifestFile()}.lock`, ''); head = fx.journal(a).append({ type: 'MANIFEST_SEALED', goalId: a, data: { entries: 0 } }); });
+  // Together the two locks stay for more than 2 s, and neither does alone.
+  waits.push(() => { t.mock.timers.tick(1_500); create(); rmSync(`${record}.lock`); }, () => t.mock.timers.tick(1_000), () => { rmSync(`${ev.manifestFile()}.lock`); ev.seal(ev.load(a, 0, 0, fx.now()), { journalHead: head.hash, journalEvents: head.seq + 1, finalCandidateDigest: 'd', now: fx.now() }); });
+  assert.deepEqual(await run('--goal', a), [[0, [a, 'independently-verified']], 4, 3], 'a creation that takes its lock after the first audit, and a seal after it');
+  renameSync(ev.manifestFile(), `${ev.manifestFile()}.lock`);
+  assert.deepEqual(await run('--goal', a), [[1, [a, 'traceable', lostManifest('a seal')]], 2, 80], 'a lost manifest whose lock stays');
+  for (const lose of [rmSync, (f: string) => writeFileSync(f, '')]) assert.deepEqual([lose(file), await verify('--all')], [undefined, [1, [b, 'traceable'], [a, 'none', `JOURNAL_MISSING the journal of goal ${a} is missing or empty`]]]);
+  assert.deepEqual(await verify('--goal', 'g-none'), [1, ['g-none', 'none', 'JOURNAL_MISSING no goal has the id g-none']]);
 });
 
 /** Event data whose assessment is bound to goal g, generation `g` and revision `r`, with one target per [id, disposition] pair. */
