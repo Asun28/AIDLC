@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -327,6 +327,34 @@ test('T0-AUDIT-LOST-RECORDS acceptance 2: aidlc audit verify exits 1 for a goal 
   assert.deepEqual(await run('--goal', a), [[1, [a, 'traceable', lostManifest('a seal')]], 2, 80], 'a lost manifest whose lock stays');
   for (const lose of [rmSync, (f: string) => writeFileSync(f, '')]) assert.deepEqual([lose(file), await verify('--all')], [undefined, [1, [b, 'traceable'], [a, 'none', `JOURNAL_MISSING the journal of goal ${a} is missing or empty`]]]);
   assert.deepEqual(await verify('--goal', 'g-none'), [1, ['g-none', 'none', 'JOURNAL_MISSING no goal has the id g-none']]);
+});
+
+test('T0-AUDIT-LOST-OPERATIONS acceptance 1: a journaled intent with neither a record of its goal and id nor a final last status blocks, and a last status UNKNOWN warns', (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  const own = fx.ops.markResult(fx.ops.recordIntent({ kind: 'merge', goalId: 'own', target: 'x', ownerGeneration: 0, timeoutMs: 1 }, fx.now()).id, 'cancelled', {}, fx.now()).id;
+  copyFileSync(path.join(fx.paths.operations, `${own}.json`), path.join(fx.paths.operations, 'op-1.json'));
+  const lost = (id: string, status = 'absent') => `block OP_RECORD_MISSING operation ${id} has no record, and its last status in the journal is ${status}`;
+  for (const [goalId, operationId, statuses, expected] of [
+    ['own', own, [], ['traceable']],
+    ['own', 'op-1', [], ['recorded', lost('op-1')]],
+    ['own', 'op-2', [], ['recorded', lost('op-1'), lost('op-2')]],
+    ['other', own, [], ['recorded', lost(own)]],
+    ['running', 'op-1', ['succeeded', 'running'], ['recorded', lost('op-1', 'running')]],
+    ['late', 'op-1', ['running', 'UNKNOWN', 'succeeded'], ['traceable']],
+    ...['succeeded', 'failed', 'cancelled'].map((status) => [status, 'op-1', ['UNKNOWN', status], ['traceable']] as const),
+    ['unknown', 'op-1', ['UNKNOWN'], ['traceable', 'warn OP_UNKNOWN operation op-1 outcome remains UNKNOWN (explicit), and its record is missing']],
+  ] as const) {
+    fx.journal(goalId).append({ type: 'OPERATION_INTENT', goalId, data: { operationId, kind: 'deploy' } });
+    fx.journal(goalId).append({ type: 'OPERATION_ISSUED', goalId, data: { operationId, status: 'succeeded' } });
+    statuses.forEach((status, i) => fx.journal(goalId).append({ type: i % 2 ? 'OPERATION_RECONCILED' : 'OPERATION_RESULT', goalId, data: { operationId, status } }));
+    const r = verifyAudit({ goalId, journal: fx.journal(goalId), operations: fx.ops, now: fx.now() });
+    assert.deepEqual([r.level, ...r.findings.map((f) => `${f.severity} ${f.code} ${f.detail}`)], expected, goalId);
+  }
+  assert.equal(verifyAudit({ goalId: 'running', journal: fx.journal('running'), now: fx.now() }).level, 'traceable', 'a call without a ledger');
+  const { file } = fx.journal('running');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('"deploy"', '"merge"'));
+  assert.deepEqual(verifyAudit({ goalId: 'running', journal: fx.journal('running'), operations: fx.ops, now: fx.now() }).findings.map((f) => f.code), ['JOURNAL_CHAIN']);
 });
 
 /** Event data whose assessment is bound to goal g, generation `g` and revision `r`, with one target per [id, disposition] pair. */
