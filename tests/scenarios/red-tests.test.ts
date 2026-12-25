@@ -1,0 +1,83 @@
+/** Card T0-RED-TESTS-KEPT (issue 1554): what a candidate did to the tests of its RED commit, on real git repositories. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { goalForCards, makeFixture, writeCard } from './_harness.ts';
+import { redTests } from '../../src/loop/card-review-common.ts';
+import { CardRunner } from '../../src/loop/card-runner.ts';
+import { runSync, scriptedRunner } from '../../src/probes/exec.ts';
+import { GitProbe } from '../../src/probes/git.ts';
+import { buildReviewPrompt, type RedTests } from '../../src/review/pre-review.ts';
+import { git, makeCard, tmpDir } from '../infra/helpers.ts';
+
+const CUT = 'tests/n\u00e4me one.test.ts';
+
+/** Writes and commits `files` in `dir`, and returns the commit. */
+function commit(dir: string, files: Record<string, string>): string {
+  for (const file of ['src', 'tests']) mkdirSync(path.join(dir, file), { recursive: true });
+  for (const [file, text] of Object.entries(files)) writeFileSync(path.join(dir, file), text);
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-q', '-m', 'c']);
+  return git(dir, ['rev-parse', 'HEAD']);
+}
+
+/** A card branch off a `main` that moves on: two commits up to RED, and a candidate that cuts one of its tests, extends one, renames one and changes two other files. */
+function branch(dir: string): { base: string; red: string; head: string } {
+  git(dir, ['init', '-q', '-b', 'main']);
+  const base = commit(dir, { 'tests/of-main.test.ts': 'one\ntwo\n', 'src/a.ts': '1\n' });
+  git(dir, ['branch', 'card']);
+  commit(dir, { 'tests/of-main.test.ts': 'main moved\n' });
+  git(dir, ['checkout', '-q', 'card']);
+  commit(dir, { [CUT]: 'one\ntwo\nthree\n' });
+  const red = commit(dir, { 'tests/old.test.ts': 'one\n', 'tests/longer.test.ts': 'one\n', 'src/a.ts': '2\n' });
+  git(dir, ['mv', 'tests/old.test.ts', 'tests/new.test.ts']);
+  return { base, red, head: commit(dir, { [CUT]: 'one\nTWO\n', 'tests/longer.test.ts': 'one\ntwo\n', 'tests/of-main.test.ts': 'one\n', 'src/a.ts': '3\n' }) };
+}
+
+test('T0-RED-TESTS-KEPT acceptance 1: the test files that the branch had at RED are compared with the candidate, and only they [R1]', () => {
+  const dir = tmpDir();
+  const { base, red, head } = branch(dir);
+  const read = (receipt: string | undefined, o: { tdd?: boolean; testPathPatterns?: string[]; at?: string; main?: string } = {}) =>
+    redTests({ git: new GitProbe(), config: { hooks: { testPathPatterns: o.testPathPatterns } } } as unknown as Parameters<typeof redTests>[0], dir, o.main ?? 'main', makeCard('T0-RT', { tdd: o.tdd ?? true }), receipt, o.at ?? head);
+  const files = [{ path: 'tests/longer.test.ts', added: '1', removed: '0', gone: false }, { path: CUT, added: '1', removed: '2', gone: false }, { path: 'tests/old.test.ts', added: '0', removed: '1', gone: true }];
+  assert.deepEqual(read(`${red}:1`), { red, files });
+  assert.deepEqual(read(` ${red.slice(0, 8)}: tests fail`), { red: red.slice(0, 8), files });
+  assert.deepEqual(read(`${red}:1`, { testPathPatterns: ['^src/A'] })?.files.map((f) => f.path), ['src/a.ts']);
+  // The base holds no test of the card. A commit that the candidate lacks, one that git lacks, a text and a base that git lacks give nothing to compare.
+  assert.deepEqual(read(`${base}:1`), { red: base, files: [] });
+  assert.deepEqual([read(`${head}:1`, { at: red }), read('deadbeef:1'), read(`on ${red}`), read(`${red}:1`, { main: 'none' })], [{ files: [] }, { files: [] }, { files: [] }, { files: [] }]);
+  assert.deepEqual([read(undefined), read(`${red}:1`, { tdd: false })], [undefined, undefined]);
+});
+
+test('T0-RED-TESTS-KEPT acceptance 2: R3 alone is told of the tests that lost lines, or that nothing was compared [R2]', () => {
+  const file = (name: string, removed: string) => ({ path: name, added: '4', removed, gone: false });
+  const prompt = (redTests?: RedTests, stage: 'pre' | 'formal' = 'formal') => buildReviewPrompt({ stage, includeDiff: true, reviewPolicy: 'P', card: makeCard('T0-RT'), base: 'main', head: 'h1', changedPaths: [], diff: '', priorFindings: [], round: 1, maxRounds: 2, redTests });
+  const entries = (text: string) => text.split('## Tests changed after RED\n')[1]?.split('\n\n')[0]!.split('\n').slice(1);
+  assert.deepEqual(entries(prompt({ red: 'r1', files: [file('a "b".ts', '3'), file('longer.ts', '0'), file('binary.ts', '-')] })), ['- "a \\"b\\".ts": 3 lines removed, 4 added; `git diff r1 h1` shows them', '- "binary.ts": - lines removed, 4 added; `git diff r1 h1` shows them']);
+  assert.deepEqual(entries(prompt({ files: [] })), ['- not compared: the RED receipt starts with no commit of this branch, or git failed']);
+  assert.deepEqual([entries(prompt()), prompt({ red: 'r1', files: [file('longer.ts', '0')] }), prompt({ files: [] }, 'pre')], [undefined, prompt(), prompt(undefined, 'pre')]);
+});
+
+test('T0-RED-TESTS-KEPT acceptance 3: a success whose candidate lacks a test of its RED commit records nothing; with the test back, R3 is told of the lines that another one lost [R2] [R3]', async () => {
+  const fx = makeFixture({ config: { formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
+  try {
+    writeCard(fx, { id: 'T0-RT', title: 'red tests', allowPaths: ['src/a.ts', 'tests/**'] });
+    const goal = goalForCards(fx, ['T0-RT']), card = fx.card('T0-RT'), run = () => fx.store.getCardRun(goal.id, card.id)!;
+    fx.runner().next(goal, card, fx.controller.ensureCardRun(goal, card.id));
+    const dir = fx.runner().next(goal, card, run()).run.worktree!;
+    mkdirSync(dir, { recursive: true });
+    const { red } = branch(dir);
+    let prompt = '';
+    const script = scriptedRunner({ 'fake-r3': (args) => ({ stdout: (prompt = args[0]!) && '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n' }), node: {}, pwsh: {} });
+    const runner = new CardRunner({ ...fx.deps, config: { ...fx.config, shipPath: 'github', repository: 'o/r' }, runner: (command, args, options) => (command === 'git' ? runSync : script)(command, args, options) });
+    const before = run(), record = () => runner.recordAttempt(goal, card, run(), { outcome: 'success', dodReceipt: 'dod:1', redReceipt: `${red}:1` });
+    assert.throws(record, /the candidate lacks "tests\/old\.test\.ts", a test of its RED commit; nothing was recorded: .*--red-receipt "<sha>:<test>"/);
+    assert.deepEqual(run(), before);
+    const head = commit(dir, { 'tests/old.test.ts': 'one\n' });
+    await runner.formalReview(goal, card, runner.next(goal, card, record()).run);
+    assert.ok(prompt.includes(`\n- ${JSON.stringify(CUT)}: 2 lines removed, 1 added; \`git diff ${red} ${head}\` shows them\n`), prompt);
+  } finally {
+    fx.cleanup();
+  }
+});

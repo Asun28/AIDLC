@@ -16,7 +16,7 @@ import type { ReviewQueue } from '../coordination/review-queue.ts';
 import { thrownText } from '../delivery/ship.ts';
 import { oneLine } from '../probes/git.ts';
 import { mutantsReportPath } from '../review/mutants.ts';
-import { MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, collectCandidateDiff, type MutantEvidence, type PriorFinding, type ReviewDelta } from '../review/pre-review.ts';
+import { MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, collectCandidateDiff, type MutantEvidence, type PriorFinding, type RedTests, type ReviewDelta } from '../review/pre-review.ts';
 import { type AttemptArtifactId, readAttemptArtifact } from '../state/attempt-artifacts.ts';
 import { currentActor } from '../state/journal.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
@@ -436,6 +436,10 @@ export function findingIdentities(deps: ReviewCommonDeps, checkout: string, cand
     if (identity) identities[reason] = identity;
   }
   return identities;
+}
+
+export function redTests(_deps: ReviewCommonDeps, _cwd: string, _baseRef: string, _card: Card, _receipt: string | undefined, _head: string): RedTests | undefined {
+  return undefined;
 }
 
 /** The `role` text, the review proof by default, of the latest success or failure, only for a success whose loop DoD passed clean on this candidate; a missing or changed file throws an error that names its digest and the way on. */

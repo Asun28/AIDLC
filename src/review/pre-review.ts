@@ -60,6 +60,7 @@ export interface ReviewPromptInput {
   advisoryNotes?: string[];
   /** What the mutant report of this candidate is; rendered on the formal stage only, absent renders the `missing` entry. */
   mutantEvidence?: MutantEvidence;
+  redTests?: RedTests;
   /** The review proof that `attemptProof` gives for this candidate; absent renders no section. */
   attemptProof?: string;
   /** The repository's learned invariants (the NEVER and ALWAYS lessons) under their cap; absent renders the section with `none`. */
@@ -78,6 +79,11 @@ export interface ReviewPromptInput {
 export type MutantEvidence =
   | { state: 'missing' | 'unusable' | 'other-candidate' }
   | { state: 'current'; generated: number; mutants: Array<Pick<MutantResult, 'file' | 'line' | 'column' | 'operator' | 'original' | 'mutated' | 'outcome'>> };
+
+export interface RedTests {
+  red?: string;
+  files: Array<{ path: string; added: string; removed: string; gone: boolean }>;
+}
 
 /** The committed changes since the candidate the stage last reviewed; the same commit gives an empty delta, an omitted one (card T0-DELTA-NO-MERGE) its reason alone. */
 export type ReviewDelta = { sinceSha: string; changedPaths: string[]; diff: string; omitted?: undefined } | { sinceSha: string; omitted: string; changedPaths?: undefined; diff?: undefined };
