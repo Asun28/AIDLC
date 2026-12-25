@@ -1,0 +1,1 @@
+- T0-INIT-LINE-END-SCAN (1585): `aidlc init` finds the line ends that close a `CLAUDE.md` or a `.gitignore` in one scan from the end of the text, which stops at the first other character. So line ends inside the text add no time to it. The text that `init` writes is the same.
