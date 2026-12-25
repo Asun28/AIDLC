@@ -1,0 +1,1 @@
+- T0-AUDIT-LOST-OPERATIONS (1582): `aidlc audit verify` exits 1 for an operation that the journal records and the ledger does not hold, when its last journaled status is not final and not `UNKNOWN`. For `UNKNOWN` it gives the warning `OP_UNKNOWN`.
