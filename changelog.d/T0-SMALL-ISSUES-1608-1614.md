@@ -1,0 +1,1 @@
+- T0-SMALL-ISSUES-1608-1614 (issues 1608, 1614): when a ship result is the last decision under the name of a formal reviewer, `aidlc card next` repairs a missing or stale published verdict document from the last R3 decision on the candidate, if the two have the same outcome. Before, the document was not written.

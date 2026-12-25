@@ -399,6 +399,27 @@ test('a failure cancelling the other reviewer\'s request never fails the admitte
   }
 });
 
+test('T0-SMALL-ISSUES-1608-1614 acceptance 1: a missing canonical document is repaired from the last R3 decision when a ship result under the reviewer name came after it, and not when the two differ [R1]', async () => {
+  const between: Array<[Partial<ReviewInvocation> | undefined, boolean]> = [[undefined, true], [{ candidateDigest: 'another candidate' }, true], [{ outcome: 'no-verdict' }, true], [{ outcome: 'block' }, false], [{ reviewer: 'former' }, true]];
+  for (const [other, repaired] of between) {
+    const { fx, runner, card, g, run } = await atReview(false);
+    try {
+      const f = await runner.formalReview(g(), card, run);
+      const canonical = path.join(path.dirname(f.verdictRef!), `${card.id}.json`);
+      rmSync(canonical);
+      const decided = f.run.review.invocations.at(-1)!;
+      writeFileSync(path.join(path.dirname(canonical), `${decided.invocationId.slice('r3:'.length)}x.json`), other?.outcome === 'block' ? BLOCK : PASS);
+      // The 'former' row has no ship result: the pass of the configured reviewer is still the last decision and stays the source [R2].
+      const later = [...(other ? [{ ...decided, invocationId: `${decided.invocationId}x`, ...other }] : []), ...(other?.reviewer ? [] : [{ ...decided, invocationId: 'ship:op-1' }])];
+      runner.next(g(), card, fx.store.updateCardRun(g().id, card.id, (current) => ({ ...current!, review: { ...current!.review, invocations: [...current!.review.invocations, ...later] } })));
+      const published = existsSync(canonical) ? (JSON.parse(readFileSync(canonical, 'utf8')) as { invocationId: string }).invocationId : undefined;
+      assert.equal(published, repaired ? decided.invocationId : undefined, JSON.stringify(other));
+    } finally {
+      fx.cleanup();
+    }
+  }
+});
+
 test('a missing canonical document of a fallback pass is repaired under the fallback name before the ship [R5]', async () => {
   const { fx, runner, card, g, primary, run } = await atReview();
   try {
