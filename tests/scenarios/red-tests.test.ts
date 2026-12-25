@@ -42,11 +42,12 @@ test('T0-RED-TESTS-KEPT acceptance 1: the test files that the branch had at RED 
     redTests({ git: new GitProbe(), config: { hooks: { testPathPatterns: o.testPathPatterns } } } as unknown as Parameters<typeof redTests>[0], dir, o.main ?? 'main', makeCard('T0-RT', { tdd: o.tdd ?? true }), receipt, o.at ?? head);
   const files = [{ path: 'tests/longer.test.ts', added: '1', removed: '0', gone: false }, { path: CUT, added: '1', removed: '2', gone: false }, { path: 'tests/old.test.ts', added: '0', removed: '1', gone: true }];
   assert.deepEqual(read(`${red}:1`), { red, files });
-  assert.deepEqual(read(` ${red.slice(0, 8)}: tests fail`), { red: red.slice(0, 8), files });
+  assert.deepEqual(read(` ${red.slice(0, 8).toUpperCase()}: tests fail`), { red: red.slice(0, 8).toUpperCase(), files });
   assert.deepEqual(read(`${red}:1`, { testPathPatterns: ['^src/A'] })?.files.map((f) => f.path), ['src/a.ts']);
   // The base holds no test of the card. A commit that the candidate lacks, one that git lacks, a text and a base that git lacks give nothing to compare.
   assert.deepEqual(read(`${base}:1`), { red: base, files: [] });
   assert.deepEqual([read(`${head}:1`, { at: red }), read('deadbeef:1'), read(`on ${red}`), read(`${red}:1`, { main: 'none' })], [{ files: [] }, { files: [] }, { files: [] }, { files: [] }]);
+  assert.deepEqual([read(`${red.slice(0, 6)}:1`), read(`${red.slice(0, 8)}x:1`)], [{ files: [] }, { files: [] }]);
   assert.deepEqual([read(undefined), read(`${red}:1`, { tdd: false })], [undefined, undefined]);
 });
 
