@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { ClaudeCodeProvider } from '../../src/providers/claude-code.ts';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import { tmpDir } from '../infra/helpers.ts';
 
@@ -37,6 +38,23 @@ test('T0-CLI-JSON-ERRORS acceptance 1: with --json an error is one line with a J
   const web = await run('web', 'nope');
   assert.match(web.stderr, /^web: refused: /);
   assert.deepEqual(await run('--json', 'web', 'nope'), web);
+});
+
+test('T0-CLI-JSON-ERRORS acceptance 1: an error beside a result on stdout is the same line [R1] [R2] [R3] [R4]', async (t) => {
+  t.mock.method(ClaudeCodeProvider.prototype, 'complete', () => Promise.reject(new Error('no claude')));
+  const incidents = path.join(root, 'state', 'incidents', 'incidents.json');
+  mkdirSync(path.dirname(incidents), { recursive: true });
+  for (const [file, text] of [[incidents, '{'], ['bands.yaml', 'metric: m\nmin_samples: 1\ntiers:\n  3sigma: { action: log }\n'], ['data.json', '{"baseline":[1],"recent":[]}'], ['aidlc.config.json', '{"provider":"claude-code"}']] as const) writeFileSync(path.resolve(root, file), text);
+  const { goal } = JSON.parse((await run('goal', 'new', 'write release notes', '--size', 'T1')).stdout) as { goal: string };
+  for (const [args, prefix, error] of [
+    [['-C', root, 'monitor', 'check', '--bands', 'bands.yaml', '--data', 'data.json', '--file-intent'], 'aidlc: ', { code: 'MALFORMED_JSON', file: incidents }],
+    [['run', '--goal', goal], 'aidlc run: ', { code: 'ERROR' }],
+  ] as const) {
+    const [plain, json] = [await run(...args), await run(...args, '--json')];
+    const message = plain.stderr.slice(prefix.length).trimEnd();
+    assert.deepEqual([json.status, json.stdout, JSON.parse(json.stderr)], [plain.status, plain.stdout, { error: { message, ...error } }]);
+    assert.deepEqual([plain.status, plain.stdout === '', plain.stderr.startsWith(prefix)], [1, false, true]);
+  }
 });
 
 test('T0-CLI-JSON-ERRORS acceptance 2: the entry prints the same line, and exits with the same code [R1] [R2]', () => {

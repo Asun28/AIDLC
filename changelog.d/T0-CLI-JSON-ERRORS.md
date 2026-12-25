@@ -1,0 +1,1 @@
+- T0-CLI-JSON-ERRORS: with `--json` an error of the CLI is one line `{"error":{"code","message","file"}}` on standard error, `file` where the error names one. Without `--json` the text stays, and no exit code changes. `aidlc web` keeps its own line (issue 1558).
