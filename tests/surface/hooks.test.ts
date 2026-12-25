@@ -521,6 +521,9 @@ function isBlock(r: HookResult): boolean {
   return r.exitCode === 2 || decision(r) === 'deny';
 }
 
+/** The refusal of card T0-HOOK-GUARD-FILES, which main's decision does not hold. */
+const isGuardRefusal = (r: HookResult): boolean => decision(r) === 'deny' && denyReason(r).startsWith('GUARD: ');
+
 const KEY_OF = { 'production-gate': 'productionPatterns', 'protect-paths': 'frozenPaths', 'protect-tests': 'testPathPatterns' } as const;
 type ConfigGuardName = keyof typeof KEY_OF;
 
@@ -568,6 +571,7 @@ function mainDecision(event: HookEvent, cwd: string, env: NodeJS.ProcessEnv, con
       const r = runHook(name, event, { cwd, env, config });
       // A PreToolUse guard that throws now returns this block (card T0-HOOK-FAIL-CLOSED); main let the throw through as a pass.
       if (r.exitCode === 2 && r.stderr?.startsWith(`[aidlc hook] ${name} could not decide; the tool call is blocked: `)) return { exitCode: 0 };
+      if (isGuardRefusal(r)) continue;
       if (isBlock(r)) return r;
       if (!advisory && (r.stdout || r.stderr)) advisory = r;
     }
@@ -654,7 +658,7 @@ test('T0-HOOK-CONFIG-CLOSED-3 acceptance 1: the loader gives a config error with
   assert.equal(decision(runHook('protect-paths', { tool_input: { file_path: 'contracts/(x.yaml' } }, { cwd: literal.cwd, env: literal.env })), 'deny');
 });
 
-test('T0-HOOK-CONFIG-CLOSED-3 acceptance 2: for every config text and call, a call main denied is denied, and under a valid config the result is main result', () => {
+test('T0-HOOK-CONFIG-CLOSED-3 acceptance 2: for every config text and call, a call main denied is denied, and under a valid config the result is main result, except that an edit of the config is refused', () => {
   const gated = ['make deploy', 'ENV=production'].join(' ');
   const texts: Array<[string, string | null, boolean]> = [
     ['valid', JSON.stringify({ hooks: { frozenPaths: ['contracts/'], testPathPatterns: ['\\.check\\.ts$'], productionPatterns: ['\\bship-it\\b'] } }), true],
@@ -693,7 +697,9 @@ test('T0-HOOK-CONFIG-CLOSED-3 acceptance 2: for every config text and call, a ca
           blockedBefore += 1;
           assert.ok(isBlock(after), `main denied and the card passes: ${cell}`);
         }
-        if (valid) assert.deepEqual(after, before, cell);
+        // An edit of a valid config passed until card T0-HOOK-GUARD-FILES (issue 1551, decided by the owner on 2026-12-25).
+        if (valid && event.tool_input?.['file_path'] === file) assert.ok(isGuardRefusal(after), cell);
+        else if (valid) assert.deepEqual(after, before, cell);
       }
     }
   }
