@@ -79,7 +79,7 @@ Before issue 1552, which builds on it. It shares `docs/OPERATIONS.md` with T0-SH
 Closes #1551
 
 ## Attempt evidence
-Runs of 2026-12-26 (Windows 11, Node 22) on base 0957089b. The test commit is d8fbf83e.
+Runs of 2026-12-26 (Windows 11, Node 22) on base 0957089b, and again on 56567449 after the amendment, except the mutants: `src/hooks/index.ts` and `guard-files.test.ts` did not change. The test commit is d8fbf83e.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -87,7 +87,7 @@ Runs of 2026-12-26 (Windows 11, Node 22) on base 0957089b. The test commit is d8
 | 2 | `guard-files.test.ts` acceptance 2 | passes on both |
 | 3 | `guard-files.test.ts` acceptance 3, with an index that git cannot read for the last sentence of R4 | fails on d8fbf83e, passes with the code |
 | 4 | `guard-files.test.ts` acceptance 4 | fails on d8fbf83e, passes with the code |
-| 5 | `hooks.test.ts`, `T0-HOOK-CONFIG-CLOSED-3 acceptance 2` | fails on d8fbf83e, passes with the code |
+| 5 | `hooks.test.ts`, `T0-HOOK-CONFIG-CLOSED-3 acceptance 2`; `bug-properties.test.ts` for the title in the index | the first fails on d8fbf83e; both pass with the code and the index row |
 | 6 | 40 mutants, each alone, against `guard-files.test.ts` | each fails a test of 1 to 4; the unchanged control passes |
 | 7 | `npm run build && npm run bench -- --check` | exit 0; `hook.pre-edit` makes 25 file system calls, 8 on the base |
 | 8 | `changelog-fragments.test.ts`; the texts of `docs/OPERATIONS.md`, `docs/QUICKSTART.md`, `README.md` and the changelog entry | passes; the diff holds the rule, the first setup and the repair in one edit |
