@@ -238,7 +238,7 @@ Everything lives under `<main checkout>/.aidlc/` (gitignored, shared by all link
 | `orch/ledger.json` | Orch ledger: the claims, holds, verdicts and unholds of `aidlc orch`, parsed with `OrchLedger`; each change is one `updateJson` section under `<file>.lock`; the lock is a leaf: the section takes no other lock, and its callers start it holding none | `state/orch-ledger.ts` |
 | `fix-task` | active fix-task marker read by the protect-tests hook; written by CLI `card fix-task`, deleted by `card fix-task --clear` | CLI `card fix-task` |
 | `heartbeat/<hash>` | one marker per session holding the UTC minute window (floor(now / 60 000 ms)) of its last card lease scan; an event in that window or an earlier one does not scan (card T0-CARD-LEASE-HEARTBEAT-2) | `hooks/index.ts` |
-| `session-default` | default session token shared by processes that set no `AIDLC_SESSION` and run outside Claude Code (no `CLAUDE_CODE_SESSION_ID`) | `state/journal.ts` |
+| `session-default` | default session token shared by processes that set no `AIDLC_SESSION` and run outside Claude Code (no `CLAUDE_CODE_SESSION_ID`). A new token is `default-` and the first 8 digits of the SHA-256 of the JSON list of the host name and the canonical path of the state directory. Removing `session-default` gives the same token again on the same host and path; set `AIDLC_SESSION` for another session. | `state/journal.ts` |
 
 Two records live in git instead, as local refs: `refs/aidlc/candidates/<sha>` keeps each commit R3 decided on, written by the card runner before the decision, and `refs/aidlc/bench/<id>` keeps the candidate of a bench case.
 

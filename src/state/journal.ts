@@ -6,13 +6,13 @@
  * a sequence gap, or a malformed line. The journal records runtime facts; the accepted plan
  * and cards remain the requirement authority.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
-import { createHash, randomBytes } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, truncateSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { ActorIdentity, JournalEvent, JournalEventType, nowIso } from '../core/types.ts';
 import { ENV_NAMES } from '../core/env-name.ts';
-import { StoreError, canonicalJson, withLock } from './store.ts';
-import { hostName, resolveStatePaths } from './paths.ts';
+import { StoreError, atomicWriteText, canonicalJson, withLock } from './store.ts';
+import { canonical, hostName, resolveStatePaths } from './paths.ts';
 
 export const GENESIS_HASH = '0'.repeat(64);
 
@@ -44,8 +44,9 @@ export function resolveSessionId(env: NodeJS.ProcessEnv = process.env, cwd: stri
     }
     if (!create) return { session: '', source: 'default' };
     mkdirSync(root, { recursive: true });
-    const id = `default-${randomBytes(4).toString('hex')}`;
-    writeFileSync(file, id + '\n', 'utf8');
+    // Processes that all find no token, or a blank one, make the same token, so no lock is needed.
+    const id = `default-${sha256(JSON.stringify([hostName(), canonical(root)])).slice(0, 8)}`;
+    atomicWriteText(file, id + '\n');
     return { session: id, source: 'default' };
   } catch {
     return { session: `s-${process.pid}`, source: 'default' };
