@@ -67,7 +67,6 @@ Source: `GOAL_TRANSITIONS` and guards in `src/core/goal-machine.ts`.
 stateDiagram-v2
   [*] --> PLAN
   PLAN --> CARDS: intent accepted / plan produced
-  PLAN --> WAIT
   PLAN --> STOP: unresolved decision, planning allowance exhausted
   CARDS --> RUN: projection validated and authorized
   CARDS --> PLAN
@@ -78,15 +77,12 @@ stateDiagram-v2
   RUN --> STOP: no admissible work
   WAIT --> RUN: evidence permits progress
   WAIT --> PLAN: accepted revision
-  WAIT --> CARDS
-  WAIT --> DELIVER
   WAIT --> STOP
   VERIFY_ARC --> CARDS: one bounded repair cycle
   VERIFY_ARC --> CLOSE: development target verified
   VERIFY_ARC --> DELIVER: package / staging / production requested
   VERIFY_ARC --> STOP: repair cycle exhausted
   VERIFY_ARC --> PLAN: accepted revision that adds an unmerged card
-  DELIVER --> WAIT
   DELIVER --> CARDS: in GOAL_TRANSITIONS; no report result takes it
   DELIVER --> CLOSE: target verified
   DELIVER --> STOP
@@ -120,35 +116,24 @@ stateDiagram-v2
   [*] --> PREPARE
   PREPARE --> STAGE: candidate verified, staging providers bound, staging authority
   PREPARE --> DONE: package target with install/run proof
-  PREPARE --> WAIT
   PREPARE --> STOP: NOT CONFIGURED (release-config) / no authority (release-auth) / failed run proof (release-health)
   STAGE --> CHECKPOINT: production target, staging verified
   STAGE --> DONE: staging target, staging verified
   STAGE --> RECOVER
-  STAGE --> WAIT
   STAGE --> STOP
   CHECKPOINT --> APPLY: matching production authority
-  CHECKPOINT --> WAIT
   CHECKPOINT --> STOP
   APPLY --> OBSERVE
   APPLY --> RECOVER
-  APPLY --> WAIT
   APPLY --> STOP
   OBSERVE --> CLOSE: health PASS over the declared window
   OBSERVE --> RECOVER: health BREACH
-  OBSERVE --> WAIT: window open or INSUFFICIENT_DATA within max wait
+  OBSERVE --> OBSERVE: window open or INSUFFICIENT_DATA within max wait
   OBSERVE --> STOP: INSUFFICIENT_DATA past max wait (release-health)
   RECOVER --> CLOSE: recovery verified (disposition recovered)
-  RECOVER --> WAIT
   RECOVER --> STOP: no recovery authority (rollback-auth)
   CLOSE --> DONE
   CLOSE --> STOP
-  WAIT --> PREPARE
-  WAIT --> STAGE
-  WAIT --> CHECKPOINT
-  WAIT --> APPLY
-  WAIT --> OBSERVE
-  WAIT --> RECOVER
   WAIT --> STOP
   DONE --> [*]
   STOP --> [*]

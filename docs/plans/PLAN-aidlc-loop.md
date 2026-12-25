@@ -251,7 +251,7 @@ stateDiagram-v2
   [*] --> PLAN
   PLAN --> CARDS: sufficient accepted intent / design
   CARDS --> RUN: validated authorized projection
-  PLAN --> WAIT: planning or approval pending
+  PLAN --> PLAN: planning or approval pending
   RUN --> WAIT: child / external result pending
   WAIT --> RUN: evidence permits progress
   WAIT --> PLAN: accepted revision
@@ -260,8 +260,7 @@ stateDiagram-v2
   VERIFY_ARC --> CARDS: bounded in-scope repair
   VERIFY_ARC --> CLOSE: source target verified
   VERIFY_ARC --> DELIVER: package or deployment requested
-  DELIVER --> WAIT: provider result or scoped approval pending
-  WAIT --> DELIVER: matching release evidence and authority
+  DELIVER --> DELIVER: provider result or scoped approval pending
   DELIVER --> CARDS: bounded authorized repair
   DELIVER --> CLOSE: requested delivery target verified
   DELIVER --> STOP: failed or unavailable required delivery

@@ -9,12 +9,13 @@
 import type { DeliveryTarget, Goal, GoalState, StageStatus, StopRecord } from './types.ts';
 
 export const GOAL_TRANSITIONS: Record<GoalState, GoalState[]> = {
-  PLAN: ['CARDS', 'WAIT', 'STOP'],
+  PLAN: ['CARDS', 'STOP'],
   CARDS: ['RUN', 'STOP', 'PLAN'],
   RUN: ['RUN', 'WAIT', 'VERIFY_ARC', 'STOP'],
-  WAIT: ['RUN', 'PLAN', 'DELIVER', 'STOP', 'CARDS'],
+  // Entered from RUN alone: an entry from another state, or an exit past RUN, passes over the guards in between.
+  WAIT: ['RUN', 'PLAN', 'STOP'],
   VERIFY_ARC: ['CARDS', 'CLOSE', 'DELIVER', 'STOP', 'PLAN'],
-  DELIVER: ['WAIT', 'CARDS', 'CLOSE', 'STOP'],
+  DELIVER: ['CARDS', 'CLOSE', 'STOP'],
   CLOSE: ['DONE', 'STOP'],
   DONE: [],
   STOP: [],
