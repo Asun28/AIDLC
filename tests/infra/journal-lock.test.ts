@@ -6,11 +6,12 @@
 import { after, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import fs, { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Journal, setActorForTests } from '../../src/state/journal.ts';
+import { Journal, resolveSessionId, setActorForTests, sha256 } from '../../src/state/journal.ts';
+import { hostName } from '../../src/state/paths.ts';
 import { StoreError } from '../../src/state/store.ts';
 import { actor, cleanup, tmpDir } from './helpers.ts';
 
@@ -21,7 +22,7 @@ const AT = '2026-11-11T00:00:00.000Z';
 /** A pid no platform has (pid 1 is init on Linux, alive and unsignallable). */
 const DEAD_PID = 999999999;
 
-type FsName = 'readFileSync' | 'openSync' | 'appendFileSync' | 'truncateSync' | 'writeFileSync';
+type FsName = 'readFileSync' | 'openSync' | 'appendFileSync' | 'truncateSync' | 'mkdirSync' | 'renameSync';
 
 /** Route one `node:fs` function through `wrap` while `body` runs (the ESM binding of a builtin follows the CJS export after a sync). */
 function throughFs<T>(name: FsName, wrap: (real: (...args: unknown[]) => unknown, args: unknown[]) => unknown, body: () => T): T {
@@ -355,6 +356,43 @@ describe('T0-JOURNAL-APPEND-LOCK: Journal.append under one per-journal lock', ()
     assert.deepEqual(j.readAll().map((e) => e.data), [{ outer: true }], 'the journal holds one event');
   });
 
+  it('T0-DEFAULT-SESSION-RACE acceptance 1: starts that all find no token, or a blank one, make one token from the host and the state directory, and a reader sees it whole [R1] [R2] [R3] [R4]', () => {
+    const ask = (root: string, create?: boolean) => resolveSessionId({ AIDLC_STATE_DIR: root }, dir, create).session;
+    const root = path.join(dir, 'Race');
+    const file = path.join(root, 'session-default');
+    const link = path.join(dir, 'race-link');
+    for (const text of [undefined, '', ' \n']) {
+      if (text !== undefined) writeFileSync(file, text);
+      assert.deepEqual([ask(root, false), existsSync(root), existsSync(file) ? readFileSync(file, 'utf8') : undefined], ['', text !== undefined, text], 'without create, no session and no write');
+      let first: string | undefined;
+      let reader: string | undefined;
+      // The other start runs whole after this one found no token, and a reader runs while this one writes its own.
+      const second = throughFs('mkdirSync', (real, args) => {
+        if (first === undefined && String(args[0]) === root) {
+          first = '';
+          first = ask(root);
+        }
+        return real(...args);
+      }, () => throughFs('renameSync', (real, args) => {
+        if (first) reader = ask(root, false);
+        return real(...args);
+      }, () => ask(root)));
+      assert.deepEqual([first, reader, readFileSync(file, 'utf8'), ask(root)], [second, second, `${second}\n`, second], 'both starts, a reader and a later start have the stored token');
+      assert.equal(second, `default-${sha256(JSON.stringify([hostName(), realpathSync.native(root)])).slice(0, 8)}`);
+      if (text === undefined) symlinkSync(root, link, 'junction');
+      unlinkSync(file);
+      assert.equal(ask(link), second, 'a link to the directory');
+    }
+    writeFileSync(file, 'default-0a1b2c3d');
+    assert.equal(throughFs('renameSync', () => assert.fail('a stored token is not written again'), () => ask(root)), 'default-0a1b2c3d');
+    assert.equal(readFileSync(file, 'utf8'), 'default-0a1b2c3d');
+    unlinkSync(file);
+    const refuse = () => { throw Object.assign(new Error('EIO: rename'), { code: 'EIO' }); };
+    assert.equal(throughFs('renameSync', refuse, () => ask(root)), `s-${process.pid}`, 'a token that cannot be written');
+    mkdirSync(file);
+    assert.equal(ask(root), `s-${process.pid}`, 'a token file that cannot be read');
+  });
+
   it('the actor is resolved before the lock and ts is read inside it [R1] [R7]', () => {
     const stateDir = path.join(dir, 'fresh-state');
     const j = new Journal(path.join(dir, 'actor.jsonl'));
@@ -366,8 +404,8 @@ describe('T0-JOURNAL-APPEND-LOCK: Journal.append under one per-journal lock', ()
       delete process.env['CLAUDE_CODE_SESSION_ID'];
       process.env['AIDLC_STATE_DIR'] = stateDir;
       setActorForTests(undefined);
-      throughFs('writeFileSync', (real, args) => {
-        if (path.basename(String(args[0])) === 'session-default') order.push('session-default');
+      throughFs('renameSync', (real, args) => {
+        if (path.basename(String(args[1])) === 'session-default') order.push('session-default');
         return real(...args);
       }, () =>
         throughFs('openSync', (real, args) => {
