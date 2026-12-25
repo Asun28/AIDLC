@@ -534,7 +534,7 @@ export class GitHubShipPath implements ShipPath {
     }
     // A block verdict is never waived: requireVerdict false only tolerates a missing or stale verdict, not a blocking one.
     if (v.verdict?.verdict === 'block' && (!v.verdict.sha || v.verdict.sha === head)) return fail('[R3-SPEC-BLOCK]', v.verdict.reasons.join('; '));
-    if (this.options.requireVerdict !== false && v.verdict?.sha && v.verdict.sha !== head) return fail('[R3-STALE-VERDICT-SHA]', `verdict sha ${v.verdict.sha} != HEAD ${head}`);
+    if (this.options.requireVerdict !== false && v.verdict?.sha !== head) return fail('[R3-STALE-VERDICT-SHA]', `verdict sha ${v.verdict?.sha || '(none)'} != HEAD ${head}`);
     // The base name, normalised exactly once: the branch the PR targets and the ref the sync fetches and tests.
     const base = req.base.replace(/^origin\//, '');
     // GitHub can merge a PR between an OPEN view and a queue read that is not true, so that read gets one fresh view. It
@@ -625,15 +625,14 @@ export class GitHubShipPath implements ShipPath {
       if (push.exitCode !== 0) return fail('[SHIP-PUSH-FAIL]', push.stderr, prNumber);
     }
     // The text of the pull request (card T0-PR-SUMMARY): a card file that cannot be read is no text, and the review counts
-    // as passed only for a pass verdict whose `sha` is absent or this head and whose review completed. An empty `sha` is
-    // not absent (R3 decision 1): the gates above take it as none, this line does not.
+    // as passed only for a pass verdict whose `sha` is this head and whose review completed.
     let cardText: string | undefined;
     try {
       cardText = readFileSync(path.join(wt, this.options.cardsDir ?? DEFAULT_CARDS_DIR, `${req.cardId}.md`), 'utf8');
     } catch {
       cardText = undefined;
     }
-    const passed = v.verdict?.verdict === 'pass' && (v.verdict.sha === undefined || v.verdict.sha === head) && (v.verdict.run_status ?? 'success') === 'success';
+    const passed = v.verdict?.verdict === 'pass' && v.verdict.sha === head && (v.verdict.run_status ?? 'success') === 'success';
     const reviewed = passed && req.blockLifted && req.candidateSha === head ? 'lifted' : passed;
     const text = resumePr === undefined ? this.finalBody(req, wt, head, cardText, reviewed, 'final') : { body: '', which: '' }; // a CI resume sends no text
     const which = text.which;

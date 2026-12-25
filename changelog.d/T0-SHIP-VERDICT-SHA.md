@@ -1,0 +1,1 @@
+- T0-SHIP-VERDICT-SHA: with `github.requireVerdict` on, the GitHub ship needs a verdict whose `sha` is the HEAD of the worktree. A pass for any other value, or for none, ends the ship with `[R3-STALE-VERDICT-SHA]`, and the card counts it as no verdict. `aidlc review r3` writes the `sha` of the candidate when the reviewer names none. A verdict file written by hand names it.
