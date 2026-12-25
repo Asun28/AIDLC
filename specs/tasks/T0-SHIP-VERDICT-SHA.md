@@ -67,3 +67,14 @@ On the base, these assertions fail: the outcome in acceptance 1, the directive a
 
 ## Order
 This card waits for no card. It shares `docs/OPERATIONS.md`, in other paragraphs, with T0-AUDIT-LOST-RECORDS, T0-WEB-LISTED-RELEASES, T0-PROD-GATE-LONG-LINE and T0-SHIP-GITLEAKS.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/infra/pr-summary.test.ts, the six tests `T0-SHIP-VERDICT-SHA acceptance 1` | the rows for an absent, an empty and a null `sha` fail at 8578bd1b on the outcome; all six pass with the change |
+| 2 | tests/scenarios/review-block.test.ts, the seven tests `T0-SHIP-VERDICT-SHA acceptance 2` | the rows for no commit and for an empty `sha` fail at 8578bd1b on the directive and the outcomes; the other rows pass there and with the change, as R3 asks. A seventh row, a refused block that names no `sha`, holds the last sentence of R3 |
+| 3 | tests/infra/pr-summary.test.ts, `T0-PR-SUMMARY: the GitHub ship`, acceptance 5 | fails at 8578bd1b on the last line of the text, passes with the change |
+| 4 | the four test files of the item, not in the diff | pass |
+| 5 | the mutants of the item, each alone on a copy of the tree, run with pr-summary, review-block and github-ship tests | each fails a test of items 1 to 4; the copy without a mutant passes. One more mutant, a null `sha` accepted, is equivalent: the reader of the verdict file turns null into an absent `sha` |
+| 6 | tests/surface/changelog-fragments.test.ts and the texts in the diff | passes; the texts state R6 and R7 |
+| 7 | `node --test tests/scenarios/fault-points.test.ts` at 6111f06f, whose code is that of the candidate | exit 0, 51 of 51 pass |
