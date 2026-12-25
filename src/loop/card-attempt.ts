@@ -16,7 +16,7 @@ import { mutantsMarkerPath } from '../review/mutants.ts';
 import { currentActor } from '../state/journal.ts';
 import { type AttemptArtifactId, writeAttemptArtifact } from '../state/attempt-artifacts.ts';
 import type { CardHost } from './card-host.ts';
-import { type ReviewCommonDeps, contractGate, formalAllowance, inFlight, invocationBlocking, reviewCheckout, ruledPass } from './card-review-common.ts';
+import { type ReviewCommonDeps, contractGate, formalAllowance, inFlight, invocationBlocking, redTests, reviewCheckout, ruledPass } from './card-review-common.ts';
 
 /**
  * What the functions of this file read through `deps`: members of `CardHost`, and what the functions they call in other
@@ -100,6 +100,10 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
       // A probe that returned entries refuses the success before the write (card T0-DIRTY-SUCCESS): a dirty candidate can
       // never be reviewed or shipped, and recording it would end the episode. A probe that threw keeps the prior candidate.
       if (entries.length) throw new Error(`the worktree ${run.worktree} has uncommitted or untracked changes (${entries.slice(0, 5).join(', ')}${entries.length > 5 ? ', ...' : ''}); nothing was recorded: commit, remove or ignore (for example in .gitignore) each entry, then record the attempt again`);
+      // R3 is shown the lines that a test lost after RED; of a test that is gone nothing is left to compare.
+      const base = probed && deps.git.resolveBase(run.worktree, deps.config.base);
+      const gone = (base && probed && redTests(deps, run.worktree, base.ref, card, red, probed.sha)?.files.filter((f) => f.gone)) || [];
+      if (gone.length) throw new Error(`the candidate lacks ${gone.map((f) => JSON.stringify(f.path)).join(', ')}, a test of its RED commit; nothing was recorded: restore it, or prove RED on a commit that lacks it too and record the success again with --red-receipt "<sha>:<test>"`);
     } else if (input.candidateSha) {
       candidate = { sha: input.candidateSha, dirty: false, untracked: [], digest: input.candidateSha };
     }

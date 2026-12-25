@@ -16,6 +16,7 @@ import type { ReviewQueue } from '../coordination/review-queue.ts';
 import { thrownText } from '../delivery/ship.ts';
 import { oneLine } from '../probes/git.ts';
 import { mutantsReportPath } from '../review/mutants.ts';
+import { DEFAULT_TEST_PATH_PATTERNS } from '../config.ts';
 import { MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, collectCandidateDiff, type MutantEvidence, type PriorFinding, type RedTests, type ReviewDelta } from '../review/pre-review.ts';
 import { type AttemptArtifactId, readAttemptArtifact } from '../state/attempt-artifacts.ts';
 import { currentActor } from '../state/journal.ts';
@@ -438,8 +439,16 @@ export function findingIdentities(deps: ReviewCommonDeps, checkout: string, cand
   return identities;
 }
 
-export function redTests(_deps: ReviewCommonDeps, _cwd: string, _baseRef: string, _card: Card, _receipt: string | undefined, _head: string): RedTests | undefined {
-  return undefined;
+/**
+ * The test files (`hooks.testPathPatterns`) that the branch had at the commit its RED receipt starts with and that `head` holds
+ * otherwise. Undefined for a card without `tdd` or a receipt; no `red` when it starts with no commit of the branch, or git fails.
+ */
+export function redTests(deps: ReviewCommonDeps, cwd: string, baseRef: string, card: Card, receipt: string | undefined, head: string): RedTests | undefined {
+  if (!card.tdd || !receipt) return undefined;
+  const red = /^\s*([0-9a-f]{7,40})\b/i.exec(receipt)?.[1];
+  const patterns = (deps.config.hooks.testPathPatterns ?? DEFAULT_TEST_PATH_PATTERNS).map((p) => new RegExp(p, 'i'));
+  const changed = red && deps.git.changedSince(cwd, baseRef, red, head);
+  return changed ? { red, files: changed.filter((f) => patterns.some((p) => p.test(f.path))) } : { files: [] };
 }
 
 /** The `role` text, the review proof by default, of the latest success or failure, only for a success whose loop DoD passed clean on this candidate; a missing or changed file throws an error that names its digest and the way on. */

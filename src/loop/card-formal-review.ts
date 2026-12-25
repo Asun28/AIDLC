@@ -19,7 +19,7 @@ import { failedMarkerPath, formalStem, publishCanonical, publishEnvelope, readCo
 import { buildReviewPrompt, changedLineRanges, citedReasonsOf, materialiseVerdictSchema, policyHash, runReviewPanel, type PanelResult, type PriorFinding } from '../review/pre-review.ts';
 import { currentActor } from '../state/journal.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
-import { type ReviewCommonDeps, admitReview, attemptProof as attemptProofOf, candidateDiff, collectDelta, commitReviewed, discardedDecision, findingIdentities, findingsSnapshot, formalAllowance, keepReceipt, lastReviewedSha, mutantEvidence as mutantEvidenceOf, pinDecided, preReviewEligibility, priorFindingsFor, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, renewOwnLease, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, secondPassDue, withContest } from './card-review-common.ts';
+import { type ReviewCommonDeps, admitReview, attemptProof as attemptProofOf, candidateDiff, collectDelta, commitReviewed, discardedDecision, findingIdentities, findingsSnapshot, formalAllowance, keepReceipt, lastReviewedSha, mutantEvidence as mutantEvidenceOf, pinDecided, preReviewEligibility, priorFindingsFor, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, renewOwnLease, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, secondPassDue, withContest, redTests } from './card-review-common.ts';
 import { type FormalGateDeps, type FormalReviewer, formalAdmission, formalPool, formalReviewerFor, formalReviewerNow } from './card-formal-gate.ts';
 
 /**
@@ -194,6 +194,7 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
   // The mutant report is read with them, so a report written during the review never changes what this reviewer receives.
   const mutantEvidence = mutantEvidenceOf(cwd, card, candidateSha);
   const attemptProof = attemptProofOf(deps.paths.evidence, goal.id, card, persisted, candidateSha, candidateDigest);
+  const redTestChanges = redTests(deps, cwd, baseRef, card, persisted.redReceipt, candidateSha);
   // The cap is checked first (R7): a candidate diff or a delta above it is refused before the hand-off, the release of a
   // failed reservation, the pool request and the reservation, so nothing records the refused review.
   const { changedPaths, diff } = candidateDiff(deps, cwd, baseRef, candidateSha, cfg.maxDiffBytes, capName);
@@ -307,7 +308,7 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
   // R7, once the dispatch is reserved: a refused reservation cancels nothing of the other reviewer.
   cancelOtherReviewerRequest(deps, goal, card, candidateDigest, cfg, now);
   // runReviewPanel passes includeDiff: false exactly when the reviewer's argv takes the prompt.
-  const promptFor = (_perspective: string | undefined, includeDiff: boolean) => buildReviewPrompt({ stage: 'formal', includeDiff, reviewPolicy, lessons, mutantEvidence, attemptProof, card, base: baseRef, head: candidateSha, changedPaths, diff, priorFindings, delta, advisoryNotes, round: decisionNo, maxRounds: Math.max(maxDecisionsNo, decisionNo), ...(baseSyncDecision ? { baseSync: true } : {}) });
+  const promptFor = (_perspective: string | undefined, includeDiff: boolean) => buildReviewPrompt({ stage: 'formal', includeDiff, reviewPolicy, lessons, mutantEvidence, attemptProof, redTests: redTestChanges, card, base: baseRef, head: candidateSha, changedPaths, diff, priorFindings, delta, advisoryNotes, round: decisionNo, maxRounds: Math.max(maxDecisionsNo, decisionNo), ...(baseSyncDecision ? { baseSync: true } : {}) });
   let panel: PanelResult | undefined;
   // Whether the reviewer process returned: a failure after that point is a lost result (charged as a no-verdict, the
   // reviewer ran), a failure before it a dispatch that never happened (released, nothing spent).

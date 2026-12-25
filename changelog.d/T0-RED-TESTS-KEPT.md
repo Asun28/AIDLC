@@ -1,0 +1,1 @@
+- T0-RED-TESTS-KEPT (issue 1554): the R3 prompt names each test file of the RED commit that lost lines in the candidate, with the command that shows them, or says that nothing was compared. `aidlc card attempt --outcome success` is refused when the candidate lacks such a test file.
