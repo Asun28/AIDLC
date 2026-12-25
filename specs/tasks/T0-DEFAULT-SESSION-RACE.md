@@ -66,3 +66,16 @@ Acceptance 1 fails on the base at its comparison of the two starts: they return 
 ## Order
 - docs/ARCHITECTURE.md is shared with T0-AUDIT-LOST-RECORDS and T0-UNUSED-WAIT-EDGES, which change other paragraphs. No two of the three run side by side.
 - No file is shared with T0-HOOK-NESTED-COMMANDS, T0-REVIEWER-ENV-NAMES or T0-KEEP-UNKNOWN-FIELDS.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test --test-name-pattern "T0-DEFAULT-SESSION-RACE" tests/infra/journal-lock.test.ts` | Failed on b0ee86d0 with this test (8d42ace1), because the two starts returned different sessions. Passes on the candidate. |
+| 2 | The other tests of `dod_command`, `the actor is resolved before the lock` included | The changed probe failed on b0ee86d0, because the base writes the token in place. All pass on the candidate. |
+| 3 | Each mutant alone, on its own copy of `src/` and `tests/`, with `tests/infra/journal-lock.test.ts` | The unchanged copy passes. Each of the 15 mutants fails acceptance 1; the list follows. |
+| 4 | The diff of `resolveSessionId`, `docs/ARCHITECTURE.md` and `changelog.d/T0-DEFAULT-SESSION-RACE.md` | For the reviewer. |
+| 5 | `node --test tests/scenarios/fault-points.test.ts` at fcdcd98c | Exit 0: 51 tests, 51 pass. The later commit changes only this card. |
+
+Mutants: a token made at random; one token for every state directory; the host left out; the case of the path folded; the path as given; a stored token replaced; a stored token written again; a blank token returned; `create` ignored; a blank file cleared without `create`; the token not stored; the token written in place; a failure thrown; a failed write ignored; the state directory made without `create`. The change adds no guard.
+
+Two real processes that started together, 60 rounds on Windows: they returned different sessions in 52 rounds on b0ee86d0 and in 0 on the candidate. With six processes: 0 of 60 on the candidate.
