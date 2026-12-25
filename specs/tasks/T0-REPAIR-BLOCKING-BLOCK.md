@@ -1,7 +1,7 @@
 ---
 id: T0-REPAIR-BLOCKING-BLOCK
 title: "A review that blocks the merge is not published as a pass after an advisory ship block under the same reviewer name (issue 1616)"
-status: todo
+status: merged
 branch: T0-REPAIR-BLOCKING-BLOCK
 worktree: D:\wt\AIDLC\T0-REPAIR-BLOCKING-BLOCK
 allow_paths:
@@ -56,11 +56,3 @@ T0-HOOK-GUARD-FILES and T0-CLI-JSON-ERRORS share no file with it.
 
 ## PR text
 Closes #1616
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | tests/scenarios/r3-fallback.test.ts, four tests named `T0-REPAIR-BLOCKING-BLOCK acceptance 1: ...`, one for each card, so that each shows its own RED | On bfef45df (the tests alone): the block with `mergeBlocking` true and the block without the field fail, actual `r3:later`; the other two pass. With the source line: all four pass. |
-| 2 | The DoD command; no existing test is changed | Exit 0, 392 tests pass, 0 fail |
-| 3 | Mutants of `if (decided !== latest && decided.mergeBlocking !== false) return;`, each alone against acceptance 1: the line left out; `decided.mergeBlocking` in place of `!== false`; `decided !== latest` alone; `decided.mergeBlocking !== false` alone | Control passes, 4 of 4 fail acceptance 1 |
-| 4 | tests/surface/changelog-fragments.test.ts; `changelog.d/T0-REPAIR-BLOCKING-BLOCK.md` | Pass; the text states R1 |
