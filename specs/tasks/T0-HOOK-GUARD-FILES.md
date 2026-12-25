@@ -10,10 +10,11 @@ allow_paths:
   - tests/surface/hooks.test.ts
   - docs/OPERATIONS.md
   - docs/QUICKSTART.md
+  - docs/reliability/bug-properties.json
   - README.md
   - changelog.d/T0-HOOK-GUARD-FILES.md
   - specs/tasks/T0-HOOK-GUARD-FILES.md
-dod_command: npm run typecheck && node --test tests/surface/guard-files.test.ts tests/surface/hooks.test.ts tests/surface/notebook-edit-guards.test.ts tests/surface/readme.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && node --test tests/surface/guard-files.test.ts tests/surface/hooks.test.ts tests/surface/notebook-edit-guards.test.ts tests/surface/bug-properties.test.ts tests/surface/readme.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
@@ -28,7 +29,7 @@ acceptance:
   - "2. Same file :: `acceptance 2`: in a repository without `bin/aidlc-hook.js` the paths of R2 pass, `src/hooks/` of an application among them. Git's message files, `_local/`, the plan files, `specs/`, `plans/`, `intent/`, `docs/`, skills and `.claude/worktrees/` pass. It passes on the base too. [R2] [R3] [dod arm 2]"
   - "3. Same file :: `acceptance 3`: the config passes when it is absent, and when it is there and not tracked. It is refused when it is tracked, also when it is gone from the working tree, and outside a repository. A tracked config that is not JSON passes. [R4] [dod arm 2]"
   - "4. Same file :: `acceptance 4`: with `.claude` and `src/hooks` links to another directory, their files are refused under both names. [R1] [R2] [dod arm 2]"
-  - "5. tests/surface/hooks.test.ts: one test changes, `T0-HOOK-CONFIG-CLOSED-3 acceptance 2`, with its title and the helper `mainDecision`, which `T0-HOOK-CONFIG-NONSTRING acceptance 3` also uses. Under a valid config the edit of the config is now refused; every other cell of its table stays equal. The expectations of the other tests do not change. [R1] [R3] [dod arm 2]"
+  - "5. tests/surface/hooks.test.ts: one test changes, `T0-HOOK-CONFIG-CLOSED-3 acceptance 2`, with its title and the helper `mainDecision`, which `T0-HOOK-CONFIG-NONSTRING acceptance 3` also uses. Under a valid config the edit of the config is now refused; every other cell of its table stays equal. The expectations of the other tests do not change. `docs/reliability/bug-properties.json` names the test by its title and takes the new one. [R1] [R3] [dod arm 2]"
   - "6. Attempt evidence: each mutant alone fails a test of 1 to 5: each entry of the two lists left out; the state directory left out; the sources guarded in every repository, or in none; no message file free; those of a linked worktree not free; the target, or the list, read without its links; the config always refused; the config free when git fails; the config free when it is absent; the worktree root or the working directory in place of the main checkout; the refusal in the first pass. [R1] [R2] [R3] [R4] [R5]"
   - "7. Attempt evidence: `npm run build && npm run bench -- --check` exits 0. The edit event makes 25 file system calls, 8 on the base, and the limit is 33. [R1]"
   - "8. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the texts of R6. [R6] [dod arm 2]"
