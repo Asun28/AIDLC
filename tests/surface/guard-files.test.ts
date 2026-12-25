@@ -7,7 +7,8 @@ import { dispatchHook } from '../../src/hooks/entry.ts';
 import { git, tmpDir } from '../infra/helpers.ts';
 
 const PASS = { exitCode: 0 };
-const WIRING = ['aidlc.config.json', '.claude/settings.json', '.claude/settings.local.json', 'node_modules/aidlc/dist/config.js', '.git/hooks/commit-msg', '.git/config', '.aidlc/fix-task'];
+const WIRING = ['aidlc.config.json', '.claude/settings.json', '.claude/settings.local.json', 'node_modules/aidlc/dist/config.js', '.git/hooks/commit-msg', '.git/config', '.aidlc/fix-task',
+  '.git/hooks/A_MSG', '.git/worktrees/wt/hooks/A_MSG', '.git/a-MSG', '.git/MSGS', '.git/..config'];
 const SOURCES = ['bin/aidlc-hook.js', 'bin/resolve-entry.js', 'bin/hook-load-failure.js', 'src/hooks/index.ts', 'dist/hooks/entry.js'];
 
 /** A repository that tracks `files`, with a linked worktree beside it. */
@@ -47,7 +48,7 @@ test('T0-HOOK-GUARD-FILES acceptance 2: every other file of the main checkout pa
   const { root } = checkout('aidlc.config.json');
   for (const file of [
     ...SOURCES, '.git/COMMIT_EDITMSG', '.git/MERGE_MSG', '.git/worktrees/wt/COMMIT_EDITMSG', '.gitignore', '.github/workflows/ci.yml', '.claude/skills/x/SKILL.md', '.claude/worktrees/x/aidlc.config.json',
-    '.claude/worktrees/x/.claude/settings.json', 'aidlc.ops.json', 'CLAUDE.md', 'task_plan.md', '_local/a.md', '.review/r3.json', 'intent/a.md', 'specs/tasks/T0-A.md', 'plans/a.md', 'docs/OPERATIONS.md', 'node_modules/other/a.js',
+    '.claude/worktrees/x/.claude/settings.json', 'aidlc.ops.json', 'CLAUDE.md', 'task_plan.md', '_local/a.md', '.review/r3.json', 'intent/a.md', 'specs/tasks/T0-A.md', 'plans/a.md', 'docs/OPERATIONS.md', 'node_modules/other/a.js', '.', 'Q:/no-such-drive/a.md',
   ]) assert.deepEqual(edit(root, file), PASS, file);
 });
 

@@ -9,7 +9,8 @@
  *
  * Hooks:
  *  - production-gate   (PreToolUse Bash|PowerShell): deploy+production needs a matching release authorization.
- *  - protect-paths     (PreToolUse Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell): frozen paths cannot be edited in place.
+ *  - protect-paths     (PreToolUse Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell): frozen paths cannot be edited in place,
+ *                      and an edit tool changes no guard file of the main checkout (`guardFiles`).
  *  - protect-tests     (PreToolUse Edit|Write|MultiEdit|NotebookEdit): test files are locked while a fix task is active.
  *  - secrets-guard     (PreToolUse Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell): credential-looking content never enters a diff.
  *  An edit names its path in `file_path`, or in `notebook_path` for a NotebookEdit (`editPaths`); a NotebookEdit's text is `new_source`.
@@ -30,7 +31,7 @@
  *
  * `./entry.ts` runs every guard for an event in one process (`bin/aidlc-hook.js`, `aidlc hook auto`).
  */
-import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { droppedCards } from '../core/amendments.ts';
@@ -38,7 +39,7 @@ import { requireAuthority } from '../core/authorization.ts';
 import { AuthorizationRecord, DEFAULT_LEASE_TTL_MS, Goal, credentialKind, goalFinished, nowIso, sameLeaseOwner, type ActorIdentity, type CardRun, type Lease } from '../core/types.ts';
 import { amendedDigest } from '../core/contract.ts';
 import { ENV_NAMES } from '../core/env-name.ts';
-import { canonical, fixTaskMarkerPath, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
+import { canonical, fixTaskMarkerPath, gitOut, hostName, resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
 import { atomicWriteText, readErrorCode, readJson } from '../state/store.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
 import { CONFIG_FILE, DEFAULT_PRODUCTION_PATTERNS, DEFAULT_TEST_PATH_PATTERNS, loadProjectConfig, parseProjectConfig } from '../config.ts';
@@ -562,6 +563,38 @@ export function protectPaths(event: HookEvent, config: Required<HookConfig>, cla
   return { exitCode: 0 };
 }
 
+/** What wires or holds the guards of a main checkout, and git's own data: files and directories relative to its root. */
+const GUARD_FILES = ['.claude/settings.json', '.claude/settings.local.json', CONFIG_FILE, 'node_modules/aidlc', '.git'];
+/** The guards' own sources, guarded only where the first one exists: in any other repository `src/hooks` is application code. */
+const GUARD_SOURCES = ['bin/aidlc-hook.js', 'bin/resolve-entry.js', 'bin/hook-load-failure.js', 'src/hooks', 'dist/hooks'];
+/** A message file of git (`COMMIT_EDITMSG`, `MERGE_MSG`), relative to `.git`: of the main checkout or of a linked worktree. */
+const GIT_MESSAGE = /^(?:worktrees[\\/][^\\/]+[\\/])?\w*MSG$/;
+
+/** `file` with its links resolved, as far as the path exists. */
+function realPath(file: string): string {
+  try {
+    return realpathSync.native(file);
+  } catch {
+    const dir = path.dirname(file);
+    return dir === file ? file : path.join(realPath(dir), path.basename(file));
+  }
+}
+
+/**
+ * The refusal of an edit of a guard file, of git's own data or of the loop state in the main checkout (issue 1551).
+ * The same file of a linked worktree is free, and so is the config until git tracks it: a first setup has no base to
+ * branch from. Only the answer of git frees the config, never a git that fails.
+ */
+function guardFiles(event: HookEvent, cwd: string, env: NodeJS.ProcessEnv): HookResult | undefined {
+  const root = resolveRepoIdentity(cwd).mainRoot;
+  const at = (place: string) => realPath(path.resolve(root, place));
+  const places = [...GUARD_FILES, ...(existsSync(path.join(root, GUARD_SOURCES[0]!)) ? GUARD_SOURCES : []), resolveStatePaths(cwd, env).root].map(at);
+  const within = (dir: string, file: string) => { const rel = path.relative(dir, file); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
+  const hit = editPaths(event).map((file) => realPath(path.resolve(cwd, file))).find((file) =>
+    places.some((place) => within(place, file)) && !GIT_MESSAGE.test(path.relative(at('.git'), file)) && (file !== at(CONFIG_FILE) || gitOut(['ls-files', '--', CONFIG_FILE], root) !== ''));
+  return hit === undefined ? undefined : deny('PreToolUse', `GUARD: ${JSON.stringify(hit)} wires or holds the hook guards of the main checkout, or is git data or loop state there, so a session does not edit it. Change it on a card branch in its worktree, or ask the owner to make the edit. Loop state changes through \`aidlc\` commands.`);
+}
+
 export function protectTests(event: HookEvent, cwd: string, env: NodeJS.ProcessEnv, config: Required<HookConfig>): HookResult {
   const files = editPaths(event);
   if (!files.length) return { exitCode: 0 };
@@ -942,7 +975,7 @@ function unknownHookName(name: string): HookResult {
   return { exitCode: 2, stderr: `aidlc hook: unknown hook name ${quoted}; known names: auto, ${HOOK_NAMES.join(', ')}` };
 }
 
-/** `classic` decides `production-gate` and `protect-paths` with the Bash classification before card T0-HOOK-CLASSIFIER-3 (the first pass of `dispatchHook`). */
+/** `classic` decides `production-gate` and `protect-paths` with the older Bash classification, and `protect-paths` without `guardFiles`: the first pass of `dispatchHook`. */
 export function runHook(name: HookName, event: HookEvent, options: { cwd?: string; env?: NodeJS.ProcessEnv; config?: LoadedHookConfig; classic?: boolean } = {}): HookResult {
   if (!(HOOK_NAMES as readonly string[]).includes(name)) return unknownHookName(name);
   const cwd = options.cwd ?? event.cwd ?? process.cwd();
@@ -967,8 +1000,12 @@ function decideGuard(name: HookName, event: HookEvent, cwd: string, env: NodeJS.
   switch (name) {
     case 'production-gate':
       return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : productionGate(event, env, config, cwd, classic);
-    case 'protect-paths':
-      return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : protectPaths(event, config, classic);
+    case 'protect-paths': {
+      if (isHookConfigError(config)) return unusableConfig(name, event, cwd, env, config);
+      const frozen = protectPaths(event, config, classic);
+      // In the second pass, so it never replaces the block of another guard.
+      return classic || !editPaths(event).length ? frozen : (guardFiles(event, cwd, env) ?? frozen);
+    }
     case 'protect-tests':
       return isHookConfigError(config) ? unusableConfig(name, event, cwd, env, config) : protectTests(event, cwd, env, config);
     case 'secrets-guard':
