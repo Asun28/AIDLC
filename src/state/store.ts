@@ -141,6 +141,14 @@ export function atomicWriteJson(file: string, value: unknown): number {
  * other failure to read it throws READ_FAILED, and invalid content throws MALFORMED_JSON or SCHEMA_VIOLATION.
  */
 export function readJson<T>(file: string, schema: ZodType<T>): T | undefined {
+  return readRecord(file, schema)?.data;
+}
+
+/** A JSON object: a string and a list have indexes, not fields. */
+const isFields = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** `readJson`, with the record as stored beside the parsed one, which lacks the keys that `schema` does not know. */
+function readRecord<T>(file: string, schema: ZodType<T>): { data: T; stored: unknown } | undefined {
   let raw: string;
   try {
     raw = readFileSync(file, 'utf8');
@@ -158,7 +166,7 @@ export function readJson<T>(file: string, schema: ZodType<T>): T | undefined {
   if (!result.success) {
     throw new StoreError('SCHEMA_VIOLATION', file, result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
   }
-  return result.data;
+  return { data: result.data, stored: parsed };
 }
 
 /**
@@ -289,10 +297,15 @@ export function withLock<R>(file: string, body: (owner: string, lock: string) =>
  * by `schema`, and the record it returns is written atomically; a change that throws, or returns the record it received or
  * nothing, writes nothing. The write is ownership-checked (a writer whose lock changed hands refuses with `LOCK_LOST`) and
  * runs inside `within` when given, so a caller holds another lock until the record is on disk; `read` and `write` replace its own.
+ * A top-level field of a stored object that `schema` does not know is of a later version of aidlc, and the write keeps it as stored,
+ * unless `dropUnknown` is set: for a change that starts a new record, or whose digest covers only the fields that `schema` knows.
  */
-export function updateJson<T>(file: string, schema: ZodType<T>, change: (current: T | undefined) => T | undefined, opts: { timeoutMs?: number; within?: (write: () => void) => void; rank?: HeldLock['rank']; read?: () => T | undefined; write?: (next: T) => void } = {}): T | undefined {
+export function updateJson<T>(file: string, schema: ZodType<T>, change: (current: T | undefined) => T | undefined, opts: { timeoutMs?: number; within?: (write: () => void) => void; rank?: HeldLock['rank']; read?: () => T | undefined; write?: (next: T) => void; dropUnknown?: boolean } = {}): T | undefined {
   return withLock(file, (owner, lock) => {
-    const current = opts.read ? opts.read() : readJson(file, schema);
+    const record = opts.read ? undefined : readRecord(file, schema);
+    const current = opts.read ? opts.read() : record?.data;
+    const stored = opts.dropUnknown ? undefined : record?.stored;
+    const unknown = isFields(stored) && isFields(current) ? Object.entries(stored).filter(([key]) => !Object.hasOwn(current, key)) : [];
     const next = change(current);
     if (next === undefined || next === current) return current;
     const write = (): void => {
@@ -304,7 +317,7 @@ export function updateJson<T>(file: string, schema: ZodType<T>, change: (current
         /* unreadable: kept as this writer's */
       }
       if (holder !== owner) throw new StoreError('LOCK_LOST', file, `the lock changed hands during the update (${holder ?? 'lock gone'}); nothing written, run the command again`);
-      if (opts.write) opts.write(next); else atomicWriteJson(file, next);
+      if (opts.write) opts.write(next); else atomicWriteJson(file, isFields(next) ? { ...Object.fromEntries(unknown), ...next } : next);
     };
     if (opts.within) opts.within(write);
     else write();

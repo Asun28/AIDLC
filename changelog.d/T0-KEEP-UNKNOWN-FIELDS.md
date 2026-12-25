@@ -1,0 +1,1 @@
+- T0-KEEP-UNKNOWN-FIELDS: a rewrite of a goal, card run, operation, orch ledger, manifest or web session record keeps the top-level fields that this version of aidlc does not know, in place of deleting them. A seal of a manifest still writes only the fields that its digest covers.

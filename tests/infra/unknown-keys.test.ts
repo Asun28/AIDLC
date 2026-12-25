@@ -33,11 +33,13 @@ test('T0-KEEP-UNKNOWN-FIELDS acceptance 1: a rewrite keeps the top-level fields 
     [[1, 2], z.array(z.number()).transform((l) => l.slice(1)), [3]],
     ['ab', z.string().transform((id) => ({ id })), { id: 'c' }],
     [{ id: 'a', ...LATER }, z.union([Obj, z.array(z.number())]), [2]],
+    [{ id: 'a', ...LATER }, Obj.nullable(), null],
+    [{ id: 'a' }, Obj.transform((r) => r.id), { count: 1 }],
   ];
   for (const [stored, schema, value] of rows) {
     writeFileSync(file, JSON.stringify(stored));
     updateJson(file, schema, () => value);
-    assert.deepEqual(read(file), value, 'a string or a list has no fields to keep');
+    assert.deepEqual(read(file), value, 'only an object has fields to keep');
   }
   const store = new GoalStore(ensureStatePaths(statePathsFromRoot(dir)));
   store.saveGoal(makeGoal('g'));
