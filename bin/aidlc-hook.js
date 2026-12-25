@@ -30,14 +30,24 @@ try {
 } catch {
   /* no lookup started: the guards ask git when they need the root */
 }
+// An error thrown from this file ends the process at once, while that lookup's git still runs in the event's directory. So it waits
+// for `beforeExit`, when the lookup has ended, and then ends the process as before, exit 1 (card T0-HOOK-LOAD-FAILURE-EXIT).
+const throwAtExit = async (err) => {
+  await new Promise((resolve) => process.once('beforeExit', resolve));
+  throw err;
+};
 // Modules that fail to load, or an entry module with no callable `main`, block a PreToolUse call (exit 2) and end as
-// before on any other event (cards T0-HOOK-LOAD-FAIL-CLOSED, T0-HOOK-MAIN-FAIL-CLOSED). `main` runs outside the catch.
+// before on any other event (cards T0-HOOK-LOAD-FAIL-CLOSED, T0-HOOK-MAIN-FAIL-CLOSED). `main` runs outside that catch.
 let mod;
 try {
   const entry = await import(pathToFileURL(chosen.target).href);
   if (typeof entry.main !== 'function') throw new TypeError('mod.main is not a function');
   mod = entry;
 } catch (err) {
-  await (await import('./hook-load-failure.js')).failHookLoad(err, text);
+  await (await import('./hook-load-failure.js')).failHookLoad(err, text).catch(throwAtExit);
 }
-if (mod) await mod.main(text);
+try {
+  if (mod) await mod.main(text);
+} catch (err) {
+  await throwAtExit(err);
+}
