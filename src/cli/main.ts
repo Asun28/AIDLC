@@ -155,7 +155,7 @@ let jsonAsked = (): boolean => false;
 
 /** An error for a caller that passed `--json` (docs/OPERATIONS.md, Errors of the CLI). */
 function errorLine({ code, message, file }: { code?: unknown; message: string; file?: unknown }): string {
-  return `${JSON.stringify({ error: { code: typeof code === 'string' ? code : 'ERROR', message, file: typeof file === 'string' ? file : undefined } })}\n`;
+  return `${JSON.stringify({ error: { code: typeof code === 'string' ? code : 'ERROR', message, file } })}\n`;
 }
 
 function fail(message: string, code = 1): never {

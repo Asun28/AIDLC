@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -10,8 +10,11 @@ import { tmpDir } from '../infra/helpers.ts';
 const root = tmpDir('aidlc-json-errors-');
 const goals = path.join(root, 'state', 'goals');
 const env = { ...process.env, AIDLC_STATE_DIR: path.join(root, 'state'), AIDLC_SESSION: 's' };
-mkdirSync(goals, { recursive: true });
-writeFileSync(path.join(goals, 'g1.json'), '{');
+const incidents = path.join(root, 'state', 'incidents', 'incidents.json');
+for (const dir of [goals, path.dirname(incidents)]) mkdirSync(dir, { recursive: true });
+for (const [file, text] of [[path.join(goals, 'g1.json'), '{'], [incidents, '{'], ['bands.yaml', 'metric: m\nmin_samples: 1\ntiers:\n  3sigma: { action: log }\n'], ['data.json', '{"baseline":[1],"recent":[]}'], ['aidlc.config.json', '{"provider":"claude-code"}']] as const) writeFileSync(path.resolve(root, file), text);
+// The program that the CLI starts: its error has a code that is a number.
+for (const name of ['available', 'complete'] as const) mock.method(ClaudeCodeProvider.prototype, name, () => Promise.reject(Object.assign(new Error('no claude'), { code: 5 })));
 const run = (...args: string[]) => runCliInProcess(args, { cwd: root, env });
 
 test('T0-CLI-JSON-ERRORS acceptance 1: with --json an error is one line with a JSON object that has a code, and without it the text of before [R1] [R2] [R3]', async () => {
@@ -20,6 +23,7 @@ test('T0-CLI-JSON-ERRORS acceptance 1: with --json an error is one line with a J
     [['-C', path.join(root, 'none'), 'status'], 'REFUSED', /^--cwd /],
     [['next', '--goal', 'g1'], 'MALFORMED_JSON', /^MALFORMED_JSON: /],
     [['init', '--profile', 'nope'], 'ERROR', /^unknown profile/],
+    [['doctor'], 'ERROR', /^no claude$/],
     [['next', '--gaol', 'g1'], 'USAGE', /^unknown option '--gaol'/],
     [['card', 'close'], 'USAGE', /^missing required argument/],
   ] as const) {
@@ -40,11 +44,7 @@ test('T0-CLI-JSON-ERRORS acceptance 1: with --json an error is one line with a J
   assert.deepEqual(await run('--json', 'web', 'nope'), web);
 });
 
-test('T0-CLI-JSON-ERRORS acceptance 1: an error beside a result on stdout is the same line [R1] [R2] [R3] [R4]', async (t) => {
-  t.mock.method(ClaudeCodeProvider.prototype, 'complete', () => Promise.reject(new Error('no claude')));
-  const incidents = path.join(root, 'state', 'incidents', 'incidents.json');
-  mkdirSync(path.dirname(incidents), { recursive: true });
-  for (const [file, text] of [[incidents, '{'], ['bands.yaml', 'metric: m\nmin_samples: 1\ntiers:\n  3sigma: { action: log }\n'], ['data.json', '{"baseline":[1],"recent":[]}'], ['aidlc.config.json', '{"provider":"claude-code"}']] as const) writeFileSync(path.resolve(root, file), text);
+test('T0-CLI-JSON-ERRORS acceptance 1: an error beside a result on stdout is the same line [R1] [R2] [R3] [R4]', async () => {
   const { goal } = JSON.parse((await run('goal', 'new', 'write release notes', '--size', 'T1')).stdout) as { goal: string };
   for (const [args, prefix, error] of [
     [['-C', root, 'monitor', 'check', '--bands', 'bands.yaml', '--data', 'data.json', '--file-intent'], 'aidlc: ', { code: 'MALFORMED_JSON', file: incidents }],
@@ -52,8 +52,8 @@ test('T0-CLI-JSON-ERRORS acceptance 1: an error beside a result on stdout is the
   ] as const) {
     const [plain, json] = [await run(...args), await run(...args, '--json')];
     const message = plain.stderr.slice(prefix.length).trimEnd();
-    assert.deepEqual([json.status, json.stdout, JSON.parse(json.stderr)], [plain.status, plain.stdout, { error: { message, ...error } }]);
     assert.deepEqual([plain.status, plain.stdout === '', plain.stderr.startsWith(prefix)], [1, false, true]);
+    assert.deepEqual([json.status, json.stdout, JSON.parse(json.stderr)], [1, plain.stdout, { error: { message, ...error } }]);
   }
 });
 
