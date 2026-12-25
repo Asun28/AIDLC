@@ -1,7 +1,7 @@
 ---
 id: T0-UNUSED-WAIT-EDGES
 title: "The goal and release transition tables lose the `WAIT` edges that no command takes, so no accepted path reaches DONE without a mandatory guard (issue 1545)"
-status: todo
+status: merged
 branch: T0-UNUSED-WAIT-EDGES
 worktree: D:\wt\AIDLC\T0-UNUSED-WAIT-EDGES
 allow_paths:
@@ -70,23 +70,3 @@ All three tests fail on the base. Acceptance 1 finds six paths and acceptance 2 
 
 ## Order
 - docs/ARCHITECTURE.md is shared with T0-AUDIT-LOST-RECORDS and T0-DEFAULT-SESSION-RACE, which change other paragraphs. No two of the three run side by side. This card shares no file with T0-HOOK-NESTED-COMMANDS, T0-REVIEWER-ENV-NAMES or T0-KEEP-UNKNOWN-FIELDS.
-
-## Attempt evidence
-RED is commit 696da047: acceptance 1, 2 and 3 fail on the tables of the base, with 6 paths, 10 paths and the 16 edges.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-UNUSED-WAIT-EDGES acceptance 1` in tests/core/mandatory-guards.test.ts | pass; no path for 5 development and 6 production guards |
-| 2 | `T0-UNUSED-WAIT-EDGES acceptance 2`, same file | pass; no path for 1 package, 4 staging and 7 production guards |
-| 3 | `T0-UNUSED-WAIT-EDGES acceptance 3`, same file | pass |
-| 4 | the DoD command | exit 0; 484 of 484 in the check:tree part of the typecheck, 64 of 64 in the test files |
-| 5 | 35 mutants, each alone on a copy, with the three state machine test files | 35 killed; the unchanged copy passes |
-| 6 | the answers of both functions against 02333469, for each pair of states and each target, with 256 sets of goal guards and 1024 sets of release guards; the diagrams of docs/ARCHITECTURE.md against the tables | only the 16 removed pairs differ; the diagrams have the edges of the tables and `OBSERVE --> OBSERVE` |
-
-Mutants of item 5, by the test that fails:
-- Each of the 16 removed edges put back, `RUN` to `WAIT` lost, `WAIT` to `RUN` lost: acceptance 3. `PLAN` to `WAIT` and `WAIT` to `DELIVER` also fail acceptance 1.
-- `intentAccepted`, `projectionAuthorized`, `requiredCardsClosed`, `integratedAcceptancePassed` (at DELIVER and at CLOSE), `deliveryVerified`, `closureComplete` of the goal: acceptance 1.
-- `candidateVerified`, `packageRunProof`, `providersConfigured` at STAGE, `stagingVerified` (at CHECKPOINT and at DONE), staging authority, production authority, health, `closureComplete` of the release: acceptance 2.
-- `providersConfigured` at APPLY: the test `Q18/LC3` of tests/core/release-machine.test.ts. STAGE reads the same guard first, so the path search does not show it.
-
-Guard sweep: the change adds no guard to `src/`. It removes table entries only.
