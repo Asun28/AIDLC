@@ -966,6 +966,7 @@ for (const [name, fields, outcomes, expected, stdout] of [
   ['a refused unfinished pass keeps its run status', { run_status: 'timeout' }, ['review-no-verdict'], REFUSED_TWICE('timeout')],
   ['a refused pass for the candidate stays a pass', { sha: candidateShaFor('T1-HELLO') }, ['review-no-verdict'], [['stop', ['pass'], undefined]]],
   ['a pass for no commit after a merge stays a pass', {}, ['merged'], [['close', ['pass'], undefined]]],
+  ['a refused block that holds only a question is recorded as before', { verdict: 'block', reasons: ['[question] 1 x'] }, ['review-no-verdict'], [['stop', ['pass'], undefined]]],
   ['a refused block for no commit stays a block', { verdict: 'block', reasons: ['[spec] 1 x'] }, ['review-no-verdict'], [['stop', ['block'], undefined]]],
 ] as [string, Partial<Verdict>, ShipOutcomeClass[], unknown[], string?][]) {
   test(`T0-SHIP-VERDICT-SHA acceptance 2: ${name} [R3]`, () => {
