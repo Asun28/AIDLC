@@ -26,8 +26,8 @@ acceptance:
   - "1. tests/scenarios/audit.test.ts :: `T0-AUDIT-LOST-OPERATIONS acceptance 1`, ten intents of a deploy, each with an `OPERATION_ISSUED` of status `succeeded`: a record of the goal; a file of that name that holds another id; a second lost one; a record of another goal; and no record with `succeeded` then `running`, with `running`, `UNKNOWN`, then `succeeded`, with `UNKNOWN` then `succeeded`, `failed` or `cancelled`, and with `UNKNOWN`. Each compares the level and all findings. A call without a ledger keeps `traceable`. A broken chain gives `JOURNAL_CHAIN` alone. [R1] [R2] [R3] [R4] [dod arm 2]"
   - "2. The other tests of the DoD pass with no line changed. [R1] [dod arm 2]"
   - "3. Attempt evidence: each mutant alone fails test 1: the check left out; a record of another goal, or a file name, accepted; the ledger not read; a call without a ledger read as an empty one; any status accepted; the first status used; each final status refused; either event type ignored; a reconciliation preferred to a later result; the status of `OPERATION_ISSUED` read; only a merge checked; only the first lost operation named; a broken chain read; `UNKNOWN` as a block; the level not lowered. [R1] [R2] [R3] [R4]"
-  - "4. Attempt evidence: `aidlc audit verify --all` on a copy of the stored state of this repository, with no `git` or `gh` on `PATH`, gives no `OP_RECORD_MISSING`, and no `OP_UNKNOWN` that the base does not give. Copy a goal again that was written during the copy. [R1] [R2]"
-  - "5. reviewer-verified against the diff: the texts of R5 to R7. [R5] [R6] [R7]"
+  - "4. Attempt evidence: `aidlc audit verify --all` on a copy of the stored state of this repository, with no `git` or `gh` on `PATH`, gives no `OP_RECORD_MISSING`, and no `OP_UNKNOWN` that the base does not give. Copy a goal again that was written during the copy. Set `PATH` to an empty folder: on Windows a Node child started without `PATH` gets that of its parent. The audit takes about 15 minutes, so run it in the background. [R1] [R2]"
+  - "5. reviewer-verified against the diff: the texts of R5 to R7, and that `verifyAudit` lists the ledger after it reads the journal. [R1] [R5] [R6] [R7]"
 depends_on: [T0-AUDIT-LOST-RECORDS]
 budget: 60
 tdd: true
@@ -67,5 +67,5 @@ Acceptance 1 fails on the base: `traceable` in place of `recorded` with `OP_RECO
 ## Order
 - After T0-AUDIT-LOST-RECORDS: the two share each file of `allow_paths` but the changelog line and the card file. The prototype is a diff on top of the prototype of that card.
 - That card waits for T0-KEEP-UNKNOWN-FIELDS and T0-DEFAULT-SESSION-RACE. So this lane, too, starts from the merged `src/state/store.ts`, `src/audit/manifest.ts`, `src/state/journal.ts` and `docs/ARCHITECTURE.md`. It changes only the last of these four, in another paragraph than T0-DEFAULT-SESSION-RACE.
-- Not beside a card that shares a file, in other paragraphs: T0-UNUSED-WAIT-EDGES (`docs/ARCHITECTURE.md`), T0-SHIP-VERDICT-SHA and T0-PROD-GATE-LONG-LINE (`docs/OPERATIONS.md`), T0-WEB-LISTED-RELEASES (both).
+- Not beside a card that shares a file, in other paragraphs: T0-SHIP-VERDICT-SHA and T0-PROD-GATE-LONG-LINE (`docs/OPERATIONS.md`), T0-WEB-LISTED-RELEASES (both).
 - docs/OPERATIONS.md, Audit: the code goes into the paragraph that starts "`verify` reports the level", its text into the paragraph "Lost records". docs/ARCHITECTURE.md: only item 3 changes.

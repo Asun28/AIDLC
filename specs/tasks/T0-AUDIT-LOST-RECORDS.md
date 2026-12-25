@@ -21,7 +21,7 @@ requirements:
   - R3. IF the stored manifest does not list the text `data.id` of an `EVIDENCE_RETAINED` event, THEN `verifyAudit` shall add one block `MANIFEST_ENTRY_MISSING` that names each such id once.
   - R4. WHILE another process retains, seals or creates the goal under its lock, `aidlc audit verify` shall report no finding of R1 to R3 for it, unless a lock stays for more than 2 s. This includes a seal right after a creation.
   - R5. WHERE the journal has no event of R2, or its chain does not verify, or no evidence store is given, `verifyAudit` shall read no manifest for this check and add no finding of R2 or R3. It shall report a goal without events as on b0ee86d0.
-  - R6. `docs/OPERATIONS.md`, Audit, shall state (a) each code and its condition, (b) the wait and the second audit, (c) what to do for each code, a sealed manifest and the lock of a crashed seal, and (d) that a deleted goal record is not found.
+  - R6. `docs/OPERATIONS.md`, Audit, shall state (a) each code and its condition, (b) the wait and the second audit, (c) what to do for each code, a sealed manifest, the lock of a crashed seal, and a creation that was cut off after it wrote the goal record (delete its lock, then `aidlc goal cancel`), and (d) that a deleted goal record is not found.
   - R7. `docs/ARCHITECTURE.md`, Evidence and audit chain, item 3, shall state that `aidlc audit verify` blocks at the level `none`, and that `independently-verified` needs each retained id of the journal in the stored manifest.
   - R8. `changelog.d/T0-AUDIT-LOST-RECORDS.md` shall hold one line that states the deliverable, and that a caller of `verifyAudit` gets R2 and R3 without the wait.
 acceptance:
@@ -29,7 +29,7 @@ acceptance:
   - "2. Same file :: `T0-AUDIT-LOST-RECORDS acceptance 2`, through the CLI, with the writes of the other processes in the order of the code. A creation that runs whole inside the second audit, after its read of the journal, exits 0 after three audits and no wait. A creation that takes its lock after the first audit, and a seal after it, exit 0 after four audits and three waits; the two locks together stay for more than 2 s. A lost manifest whose lock stays exits 1 after two audits and 2 s of a mocked clock. A deleted and an empty journal with `--all`, and an unknown id, exit 1. Each compares the exit code, and the id, level and findings of each goal. [R1] [R2] [R4] [dod arm 2]"
   - "3. The other tests of the DoD pass with no line changed. tests/surface/verifier.test.ts pins a goal without events. [R5] [dod arm 2]"
   - "4. Attempt evidence: each mutant alone fails a test of 1 or 2: each check left out; an unknown id named as a lost journal; a seal, or a retained id, that needs no manifest; an event without an id, or with one that is no text, read as a loss; an id named twice; a broken chain read; the given manifest trusted; the manifest read without need; a call without a store read as a loss; one id named; no second audit; two at most; a loss compared by its code; a new lock not seen; no end for a lock that stays; one limit for all waits; no wait; one that is not awaited, of 1 s, of 200 steps or in steps of 1 ms; each lock left out. [R1] [R2] [R3] [R4] [R5]"
-  - "5. Attempt evidence: `aidlc audit verify --all` on a copy of the stored state of this repository, with no `git` or `gh` on `PATH`, gives no finding of R1 to R3. Copy a goal again that was written during the copy. [R1] [R2] [R3]"
+  - "5. Attempt evidence: `aidlc audit verify --all` on a copy of the stored state of this repository, with no `git` or `gh` on `PATH`, gives no finding of R1 to R3. Copy a goal again that was written during the copy. Set `PATH` to an empty folder: on Windows a Node child started without `PATH` gets that of its parent. The audit takes about 15 minutes, so run it in the background. [R1] [R2] [R3]"
   - "6. reviewer-verified against the diff: the texts of R6 to R8. [R6] [R7] [R8]"
 depends_on: [T0-KEEP-UNKNOWN-FIELDS, T0-DEFAULT-SESSION-RACE]
 budget: 115
@@ -70,6 +70,6 @@ Both tests fail on the base. Acceptance 1: `traceable` without `MANIFEST_MISSING
 
 ## Order
 - After T0-KEEP-UNKNOWN-FIELDS and T0-DEFAULT-SESSION-RACE. The lane starts from the merged `src/state/store.ts`, `src/audit/manifest.ts`, `src/state/journal.ts` and `docs/ARCHITECTURE.md`. This card changes only the last of these four, in another paragraph.
-- Not beside a card that shares a file, in other paragraphs: T0-UNUSED-WAIT-EDGES (`docs/ARCHITECTURE.md`), T0-SHIP-VERDICT-SHA and T0-PROD-GATE-LONG-LINE (`docs/OPERATIONS.md`), T0-WEB-LISTED-RELEASES (both).
+- Not beside a card that shares a file, in other paragraphs: T0-SHIP-VERDICT-SHA and T0-PROD-GATE-LONG-LINE (`docs/OPERATIONS.md`), T0-WEB-LISTED-RELEASES (both).
 - T0-AUDIT-LOST-OPERATIONS follows on the same files.
 - docs/OPERATIONS.md, Audit: the codes go into the paragraph that starts "`verify` reports the level". A new paragraph "Lost records" follows it. docs/ARCHITECTURE.md: only item 3 changes. Find these places by their text.
