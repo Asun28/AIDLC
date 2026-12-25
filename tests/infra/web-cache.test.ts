@@ -823,4 +823,6 @@ test('T0-WEB-LISTED-RELEASES acceptance 4: an install that is not the listed tar
   }
 });
 
-test('T0-WEB-LISTED-RELEASES acceptance 5: an http registry of another computer is refused before the install [R5]', () => refusedRegistry('http://registry.example.test/'));
+test('T0-WEB-LISTED-RELEASES acceptance 5: an http registry of another computer and another scheme on this one are refused before the install [R5]', async () => {
+  for (const registry of ['http://registry.example.test/', 'http://localhost.example.test/', 'ftp://localhost/']) await refusedRegistry(registry);
+});
