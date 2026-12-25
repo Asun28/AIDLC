@@ -405,3 +405,42 @@ test('T0-AMBITION-TARGET-DROPPED acceptance 2: only a projection that drops or d
   assert.deepEqual(droppedDetails(pair, true), []);
   assert.deepEqual(droppedDetails([plan(assessed(0, 0, a, a)), cards(assessed(0, 0))]), ['CARDS_PROJECTED #1 drops or defers 1 within-scope target(s) of PLAN_INVOKED #0']);
 });
+
+test('T0-AUDIT-ALL-IN-SEQUENCE acceptance 1: aidlc audit verify --all audits a goal to its end before the next one, waits again for a new lock, and ends at a goal that it cannot read', async (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  // `--all` takes the newest goal first.
+  const [second, first] = ['T0-A', 'T0-B'].map((id) => (writeCard(fx, { id, title: id }), fx.advance(60_000), goalForCards(fx, [id]).id)) as [string, string];
+  const { file } = fx.journal(first), lock = `${fx.store.goalFile(first)}.lock`, ev = new EvidenceStore(fx.paths.evidence, first);
+  let audits: string[] = [];
+  const waits: Array<() => void> = [];
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(fx.now()) });
+  const journal = Object.getPrototypeOf(fx.journal(first)), { verify } = journal;
+  t.mock.method(journal, 'verify', function (this: { file: string }) {
+    audits.push(this.file === file ? 'first' : 'second');
+    // Another process takes the lock again before the second audit of the first goal.
+    if (audits.filter((x) => x === 'first').length === 2) writeFileSync(lock, '');
+    return verify.call(this);
+  });
+  t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => { t.mock.timers.tick(ms); queueMicrotask(() => { waits.shift()?.(); done(); }); }) as typeof setTimeout);
+  const run = async () => {
+    audits = [];
+    const r = await runCliInProcess(['audit', 'verify', '--all', '--json'], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, GIT_CEILING_DIRECTORIES: path.dirname(fx.tmp) } });
+    const reports = JSON.parse(r.stdout || '[]') as Array<{ goalId: string; level: string; findings: unknown[] }>;
+    return [r.status, reports.map((x) => [x.goalId, x.level, x.findings.length]), audits, r.stderr];
+  };
+  const refusal = (read: () => unknown) => { try { return read(); } catch (err) { return `aidlc: ${(err as Error).message}\n`; } };
+
+  renameSync(file, `${file}.kept`);
+  writeFileSync(lock, '');
+  // The first timer ends 2.5 s late, and the lock was released before that. The holder of the second lock writes the journal before it releases it.
+  waits.push(() => { t.mock.timers.tick(2_500); rmSync(lock); }, () => { renameSync(`${file}.kept`, file); rmSync(lock); });
+  assert.deepEqual(await run(), [0, [[first, 'traceable', 0], [second, 'traceable', 0]], ['first', 'first', 'first', 'second'], '']);
+  mkdirSync(ev.dir, { recursive: true });
+  writeFileSync(ev.manifestFile(), '{');
+  assert.deepEqual(await run(), [1, [], [], refusal(() => ev.read())]);
+  rmSync(ev.manifestFile());
+  rmSync(file);
+  mkdirSync(file);
+  assert.deepEqual(await run(), [1, [], ['first'], refusal(() => fx.journal(first).readAll())]);
+});
