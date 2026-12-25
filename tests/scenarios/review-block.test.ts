@@ -957,21 +957,24 @@ test('T1-REVIEW-CLASS-SWEEP acceptance 5: the pending-block review-fix of the fo
 });
 
 const REFUSED_TWICE = (status: string) => [['ship', ['no-verdict'], status], ['stop', ['no-verdict', 'no-verdict'], undefined]];
-for (const [name, fields, outcome, expected] of [
+for (const [name, fields, outcome, expected, stdout] of [
   ['a refused pass for no commit is no verdict', {}, 'review-no-verdict', REFUSED_TWICE('malformed')],
+  ['a refused pass for no commit is no verdict when the ship output holds a quota word', {}, 'review-no-verdict', REFUSED_TWICE('malformed'), '[SAGA-RESUME] aidlc card next T0-EVAL-SUITE-QUOTA'],
   ['a refused pass for an empty sha is no verdict', { sha: '' }, 'review-no-verdict', REFUSED_TWICE('malformed')],
   ['a refused pass for another commit is no verdict', { sha: 'f'.repeat(40) }, 'review-no-verdict', REFUSED_TWICE('no_output')],
   ['a refused unfinished pass keeps its run status', { run_status: 'timeout' }, 'review-no-verdict', REFUSED_TWICE('timeout')],
   ['a refused pass for the candidate stays a pass', { sha: candidateShaFor('T1-HELLO') }, 'review-no-verdict', [['stop', ['pass'], undefined]]],
   ['a pass for no commit after a merge stays a pass', {}, 'merged', [['close', ['pass'], undefined]]],
   ['a refused block for no commit stays a block', { verdict: 'block', reasons: ['[spec] 1 x'] }, 'review-no-verdict', [['stop', ['block'], undefined]]],
-] as [string, Partial<Verdict>, ShipOutcomeClass, unknown[]][]) {
+] as [string, Partial<Verdict>, ShipOutcomeClass, unknown[], string?][]) {
   test(`T0-SHIP-VERDICT-SHA acceptance 2: ${name} [R3]`, () => {
     const fx = makeFixture();
     try {
       tierSCard(fx);
       const goalId = goalForCards(fx, ['T1-HELLO']).id;
       const ship = new DryRunShipPath([outcome]);
+      const dryShip = ship.ship.bind(ship);
+      ship.ship = (req) => { const r = dryShip(req); return { ...r, receipt: { ...r.receipt, stdout: stdout ?? r.receipt.stdout } }; };
       ship.readVerdict = () => ({ verdict: { verdict: 'pass', reasons: [], ...fields } });
       const runner = fx.runner(ship);
       const next = () => runner.next(fx.goal(goalId), fx.card('T1-HELLO'), fx.controller.ensureCardRun(fx.goal(goalId), 'T1-HELLO'));
