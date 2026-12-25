@@ -1,7 +1,7 @@
 ---
 id: T0-CLI-SECTIONS
 title: "`mainProgram` in `src/cli/main.ts` is cut at its section comments: each group of commands is a function of its own (issue 1563, option B)"
-status: todo
+status: merged
 branch: T0-CLI-SECTIONS
 worktree: D:\wt\AIDLC\T0-CLI-SECTIONS
 allow_paths:
@@ -54,14 +54,3 @@ T0-CLI-JSON-ERRORS changes the head of the same file (`fail`, `main` and the fir
 
 ## PR text
 Closes #1563
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `node --test tests/surface/cli-sections.test.ts` | fails on d54f8768 (the test alone: 1 function adds commands, 11 expected), passes on the candidate |
-| 2 | the DoD, arm 2 | passes, no existing test changed |
-| 3 | `help.mjs` on `src/cli/main.ts` of 4541cbd1 and of the candidate, then `cmp` | equal, 117 commands each, SHA-256 64bc159d2d701e5b... of both files |
-| 4 | `mut.mjs`: the four mutants of item 4, each alone, and a control | control passes, 4 of 4 fail acceptance 1 |
-| 5 | `tests/surface/changelog-fragments.test.ts`, and the diff read against R2 and R4 | passes; the section comments are unchanged lines, each now the first line of its function |
-
-Guard sweep: the change adds no guard. The condition of `planRef` reads the same variable through `g()`; with the condition set to `true`, or to `false`, tests of `tests/surface/cli-cwd-paths.test.ts` fail.
