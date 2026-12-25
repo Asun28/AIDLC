@@ -955,3 +955,31 @@ test('T1-REVIEW-CLASS-SWEEP acceptance 5: the pending-block review-fix of the fo
   assert.deepEqual(tagged.summary, PENDING_END);
   assert.deepEqual(plain.summary, PENDING_END);
 });
+
+const REFUSED_TWICE = (status: string) => [['ship', ['no-verdict'], status], ['stop', ['no-verdict', 'no-verdict'], undefined]];
+for (const [name, fields, outcome, expected] of [
+  ['a refused pass for no commit is no verdict', {}, 'review-no-verdict', REFUSED_TWICE('malformed')],
+  ['a refused pass for an empty sha is no verdict', { sha: '' }, 'review-no-verdict', REFUSED_TWICE('malformed')],
+  ['a refused pass for another commit is no verdict', { sha: 'f'.repeat(40) }, 'review-no-verdict', REFUSED_TWICE('no_output')],
+  ['a refused unfinished pass keeps its run status', { run_status: 'timeout' }, 'review-no-verdict', REFUSED_TWICE('timeout')],
+  ['a refused pass for the candidate stays a pass', { sha: candidateShaFor('T1-HELLO') }, 'review-no-verdict', [['stop', ['pass'], undefined]]],
+  ['a pass for no commit after a merge stays a pass', {}, 'merged', [['close', ['pass'], undefined]]],
+] as [string, Partial<Verdict>, ShipOutcomeClass, unknown[]][]) {
+  test(`T0-SHIP-VERDICT-SHA acceptance 2: ${name} [R3]`, () => {
+    const fx = makeFixture();
+    try {
+      tierSCard(fx);
+      const goalId = goalForCards(fx, ['T1-HELLO']).id;
+      const ship = new DryRunShipPath([outcome]);
+      ship.readVerdict = () => ({ verdict: { verdict: 'pass', reasons: [], ...fields } });
+      const runner = fx.runner(ship);
+      const next = () => runner.next(fx.goal(goalId), fx.card('T1-HELLO'), fx.controller.ensureCardRun(fx.goal(goalId), 'T1-HELLO'));
+      const built = (next(), next());
+      runner.recordAttempt(fx.goal(goalId), fx.card('T1-HELLO'), built.run, { outcome: 'success', dodReceipt: 'dod:1', redReceipt: 'red:1', candidateSha: candidateShaFor('T1-HELLO') });
+      const seen = expected.map(() => next()).map((r) => [r.directive.kind, r.run.review.invocations.map((i) => i.outcome), /No verdict \((\w+)\)/.exec(r.directive.narration)?.[1]]);
+      assert.deepEqual(seen, expected);
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
