@@ -840,7 +840,6 @@ function goalCommands({ program, g, fileArg }: Cli): void {
 
 /** What the commands on one card share: the runner, the goal of the card, and its run. */
 function cardTools() {
-  // ------------------------------------------------------------------ cards
   const runnerFor = (c: Ctx) => new CardRunner({ paths: c.paths, repo: c.repo, config: c.config, store: c.store, allowShip: process.env[ENV_NAMES.runNoShip] !== '1', dodTimeoutMs: c.config.loopDod?.timeoutMs });
   /**
    * The card's goal from one read of the goal records (cards T0-CARD-TERMINAL-GOAL, T0-CARD-TERMINAL-GOAL-2): resolved as
@@ -880,6 +879,7 @@ function cardTools() {
 }
 
 function cardCommands({ program, g, fileArg }: Cli): void {
+  // ------------------------------------------------------------------ cards
   const { runnerFor, checkedGoal, runCtx, cardCtx } = cardTools();
   const card = program.command('card').description('single-card execution');
   card
