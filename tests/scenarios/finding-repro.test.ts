@@ -425,3 +425,14 @@ test('acceptance 4: the review-fix directive after a formal block and the REVIEW
     fx.cleanup();
   }
 });
+
+test('T0-CLI-JSON-ERRORS acceptance 1: what the cleanup of a repro leaves is one JSON line with --json and the text of before without it [R1] [R3] [R4]', async (t) => {
+  const { fx, goal, cli } = setup();
+  t.after(() => fx.cleanup());
+  // Git keeps a locked worktree in its list, so the cleanup reports it.
+  const args = ['review', 'repro', 'T1-REPRO', 'F1', '--argv', '["git","worktree","lock","."]', '--goal', goal.id];
+  const [plain, json] = [await cli(...args), await cli(...args, '--json')];
+  assert.match(plain.stderr, /^aidlc: the repro was recorded, but the cleanup left "checkout .+"\n$/);
+  assert.match(json.stderr, /^\{"error":\{"code":"ERROR","message":"the repro was recorded, but the cleanup left \\"checkout .+\\""\}\}\n$/);
+  assert.deepEqual([plain.status, json.status], [1, 1]);
+});

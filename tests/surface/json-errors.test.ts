@@ -17,25 +17,25 @@ for (const [file, text] of [[path.join(goals, 'g1.json'), '{'], [incidents, '{']
 for (const name of ['available', 'complete'] as const) mock.method(ClaudeCodeProvider.prototype, name, () => Promise.reject(Object.assign(new Error('no claude'), { code: 5 })));
 const run = (...args: string[]) => runCliInProcess(args, { cwd: root, env });
 
-test('T0-CLI-JSON-ERRORS acceptance 1: with --json an error is one line with a JSON object that has a code, and without it the text of before [R1] [R2] [R3]', async () => {
-  for (const [args, code, text] of [
-    [['init', '--ship-path', 'nowhere'], 'REFUSED', /ship-path/],
-    [['-C', path.join(root, 'none'), 'status'], 'REFUSED', /^--cwd /],
-    [['next', '--goal', 'g1'], 'MALFORMED_JSON', /^MALFORMED_JSON: /],
-    [['init', '--profile', 'nope'], 'ERROR', /^unknown profile/],
-    [['doctor'], 'ERROR', /^no claude$/],
-    [['next', '--gaol', 'g1'], 'USAGE', /^unknown option '--gaol'/],
-    [['card', 'close'], 'USAGE', /^missing required argument/],
+test('T0-CLI-JSON-ERRORS acceptance 1: with --json an error is one line with a JSON object that has a code, and without it the text of before [R1] [R2] [R3] [R4]', async () => {
+  const { goal } = JSON.parse((await run('goal', 'new', 'write release notes', '--size', 'T1')).stdout) as { goal: string };
+  for (const [args, code, text, file] of [
+    [['init', '--ship-path', 'nowhere'], 'REFUSED', /^aidlc: init: --ship-path must be /, undefined],
+    [['-C', path.join(root, 'none'), 'status'], 'REFUSED', /^aidlc: --cwd /, undefined],
+    [['next', '--goal', 'g1'], 'MALFORMED_JSON', /^aidlc: MALFORMED_JSON: /, path.join(goals, 'g1.json')],
+    [['init', '--profile', 'nope'], 'ERROR', /^aidlc: unknown profile/, undefined],
+    [['doctor'], 'ERROR', /^aidlc: no claude\n$/, undefined],
+    [['next', '--gaol', 'g1'], 'USAGE', /^error: unknown option '--gaol'/, undefined],
+    [['card', 'close'], 'USAGE', /^error: missing required argument/, undefined],
+    [['monitor', 'check', '--bands', 'bands.yaml', '--data', 'data.json', '--file-intent'], 'MALFORMED_JSON', /^aidlc: MALFORMED_JSON: /, incidents],
+    [['run', '--goal', goal], 'ERROR', /^aidlc run: provider error: no claude\n$/, undefined],
   ] as const) {
     const plain = await run(...args);
-    assert.match(plain.stderr, /^(aidlc|error): /, args.join(' '));
+    assert.match(plain.stderr, text);
+    assert.deepEqual([plain.status, plain.stdout === ''], [1, !['monitor', 'run'].includes(args[0])], 'monitor and run print a result too');
+    const message = plain.stderr.replace(/^(aidlc|aidlc run|error): /, '').trim();
     for (const flags of [['--json', ...args], [...args, '--json'], ['--no-json', ...args, '--json']]) {
-      const r = await run(...flags);
-      assert.match(r.stderr, /^\{[^\n]*\}\n$/, flags.join(' '));
-      const { error } = JSON.parse(r.stderr) as { error: { code: string; message: string; file?: string } };
-      assert.deepEqual([r.status, r.stdout, error.code, error.file], [plain.status, '', code, code === 'MALFORMED_JSON' ? path.join(goals, 'g1.json') : undefined], flags.join(' '));
-      assert.match(error.message, text);
-      assert.equal(plain.stderr.replace(/^(aidlc|error): /, '').trim(), error.message);
+      assert.deepEqual(await run(...flags), { ...plain, stderr: `${JSON.stringify({ error: { code, message, file } })}\n` }, flags.join(' '));
     }
     assert.equal((await run('--json', ...args, '--no-json')).stderr, plain.stderr);
   }
@@ -44,21 +44,10 @@ test('T0-CLI-JSON-ERRORS acceptance 1: with --json an error is one line with a J
   assert.deepEqual(await run('--json', 'web', 'nope'), web);
 });
 
-test('T0-CLI-JSON-ERRORS acceptance 1: an error beside a result on stdout is the same line [R1] [R2] [R3] [R4]', async () => {
-  const { goal } = JSON.parse((await run('goal', 'new', 'write release notes', '--size', 'T1')).stdout) as { goal: string };
-  for (const [args, prefix, error] of [
-    [['-C', root, 'monitor', 'check', '--bands', 'bands.yaml', '--data', 'data.json', '--file-intent'], 'aidlc: ', { code: 'MALFORMED_JSON', file: incidents }],
-    [['run', '--goal', goal], 'aidlc run: ', { code: 'ERROR' }],
-  ] as const) {
-    const [plain, json] = [await run(...args), await run(...args, '--json')];
-    const message = plain.stderr.slice(prefix.length).trimEnd();
-    assert.deepEqual([plain.status, plain.stdout === '', plain.stderr.startsWith(prefix)], [1, false, true]);
-    assert.deepEqual([json.status, json.stdout, JSON.parse(json.stderr)], [1, plain.stdout, { error: { message, ...error } }]);
-  }
-});
-
 test('T0-CLI-JSON-ERRORS acceptance 2: the entry prints the same line, and exits with the same code [R1] [R2]', () => {
   const cli = path.resolve(import.meta.dirname, '../../bin/aidlc.js');
-  const r = spawnSync(process.execPath, [cli, '--json', 'next', '--goal', 'g1'], { cwd: root, env, encoding: 'utf8' });
-  assert.deepEqual([r.status, r.stdout, (JSON.parse(r.stderr) as { error: { code: string } }).error.code], [1, '', 'MALFORMED_JSON']);
+  const [json, text] = [['--json', 'next', '--goal', 'g1'], ['monitor', 'check', '--bands', 'data.json', '--data', 'data.json']].map((args) => spawnSync(process.execPath, [cli, ...args], { cwd: root, env, encoding: 'utf8' }));
+  assert.deepEqual([json!.status, json!.stdout, (JSON.parse(json!.stderr) as { error: { code: string } }).error.code], [1, '', 'MALFORMED_JSON']);
+  // Without the flag the entry still joins the lines of a message.
+  assert.match(text!.stderr, /^aidlc: \[ \| [^\n]+\n$/);
 });
