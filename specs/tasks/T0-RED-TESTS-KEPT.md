@@ -100,4 +100,4 @@ Guard sweep beyond the 19 mutants, each guard loosened alone:
 | no receipt | `!receipt` removed | fails acceptance 1 |
 | `changedSince`, `!own` | removed | fails acceptance 1 (a base that git lacks) |
 | `changedSince`, `!gone` and `!stat` | removed | equivalent: both calls read two commits that `merge-base` has just resolved, so only a git failure between the calls tells them apart |
-| `recordAttempt`, `base &&` | removed | equivalent at run time: without a base ref, git fails and no file is named; the type needs it |
+| `recordAttempt`, `base &&` | removed | fails `dirty-success.test.ts` and `dod-record.test.ts` (a worktree without a base ref) |
