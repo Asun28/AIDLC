@@ -425,7 +425,7 @@ test('T0-AUDIT-ALL-IN-SEQUENCE acceptance 1: aidlc audit verify --all audits a g
   t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => { t.mock.timers.tick(ms); queueMicrotask(() => { waits.shift()?.(); done(); }); }) as typeof setTimeout);
   const run = async () => {
     audits = [];
-    const r = await runCliInProcess(['audit', 'verify', '--all', '--json'], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, GIT_CEILING_DIRECTORIES: path.dirname(fx.tmp) } });
+    const r = await runCliInProcess(['audit', 'verify', '--all'], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, GIT_CEILING_DIRECTORIES: path.dirname(fx.tmp) } });
     const reports = JSON.parse(r.stdout || '[]') as Array<{ goalId: string; level: string; findings: unknown[] }>;
     return [r.status, reports.map((x) => [x.goalId, x.level, x.findings.length]), audits, r.stderr];
   };

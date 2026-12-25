@@ -150,8 +150,16 @@ function out(c: { json: boolean }, data: unknown, human?: () => string): void {
   else process.stdout.write(human() + '\n');
 }
 
-function fail(message: string, code = 1): never {
-  process.stderr.write(`aidlc: ${message}\n`);
+/** Whether the running command was given `--json`. `mainProgram` sets it: Commander reads the program's options before it refuses another. */
+let jsonAsked = (): boolean => false;
+
+/** The text of an error without its line end: JSON for a caller that passed `--json` (docs/OPERATIONS.md, Errors of the CLI). */
+function errorText({ code, message, file }: { code?: unknown; message: string; file?: unknown }, prefix = 'aidlc'): string {
+  return jsonAsked() ? JSON.stringify({ error: { code: typeof code === 'string' ? code : 'ERROR', message, file } }) : `${prefix}: ${message}`;
+}
+
+function fail(error: string | Error, code = 1): never {
+  process.stderr.write(`${errorText(typeof error === 'string' ? { code: 'REFUSED', message: error } : error)}\n`);
   process.exit(code);
 }
 
@@ -396,13 +404,16 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     await mainProgram(split ? [...argv.slice(0, 2), ...split.head] : argv, web, split?.tail);
   } catch (err) {
     // Any other command keeps what it printed; a value that is not an Error (the exit of a test harness) passes on.
-    if (!web || !(err instanceof Error)) throw err;
+    if (!(err instanceof Error) || !(web || jsonAsked())) throw err;
+    if (!web) fail(err);
     await webFailure(err);
   }
 }
 
 async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: string[]): Promise<void> {
   const program = new Command();
+  jsonAsked = () => program.opts<{ json?: boolean }>().json === true;
+  program.configureOutput({ outputError: (text, write) => write(jsonAsked() ? `${errorText({ code: 'USAGE', message: text.trim().replace(/^error: /, '') })}\n` : text) });
   if (webInvoked) {
     // Inherited by every command created below. A parse error, and the help a group prints for a missing subcommand, go to
     // writeErr and are thrown to main's catch, which prints the web line; `--help` goes to writeOut and exits 0 as before.
@@ -704,7 +715,7 @@ function goalCommands({ program, g, fileArg }: Cli): void {
       if (!Number.isSafeInteger(maxSteps) || maxSteps < 1) fail('--max-steps must be a positive integer');
       const c = ctx(g());
       if (c.config.provider !== 'claude-code') fail(`aidlc run needs a command-capable provider (claude-code); configured ${c.config.provider}`);
-      const directive = await runGoal(o.goal, maxSteps, { controller: c.controller, store: c.store, queue: new ReviewQueue(c.paths.reviewQueue), provider: runProviderFor(c.paths.root, run, c.config.claudeCode.forwardEffort), cwd: c.root, onFailure: (reason) => { process.stderr.write(`aidlc run: ${reason}\n`); process.exitCode = 1; } });
+      const directive = await runGoal(o.goal, maxSteps, { controller: c.controller, store: c.store, queue: new ReviewQueue(c.paths.reviewQueue), provider: runProviderFor(c.paths.root, run, c.config.claudeCode.forwardEffort), cwd: c.root, onFailure: (reason) => { process.stderr.write(`${errorText({ message: reason }, 'aidlc run')}\n`); process.exitCode = 1; } });
       out(c, directive, () => `[${directive.kind}] goal=${directive.goalId} gen=${directive.generation} state=${directive.goalState} deadline=${directive.deadline}\n${directive.narration}`);
     });
 
@@ -1540,7 +1551,7 @@ function reviewCommands({ program, g, fileArg }: Cli): void {
       const exit = (x: { exitCode: number | null; timedOut: boolean }) => (x.timedOut ? 'timed out' : x.exitCode === null ? 'no exit code' : `exit ${x.exitCode}`);
       out(c, r, () => `${r.findingId} repro ${JSON.stringify(JSON.stringify(r.repro.argv))}: ${exit(r.repro.reviewed)} at the reviewed candidate, ${exit(r.repro.current)} at the current candidate; ${r.repro.reproduced ? 'reproduced' : 'not reproduced'}`);
       if (r.leftOver.length) {
-        note(`aidlc: the repro was recorded, but the cleanup left ${r.leftOver.map((x) => JSON.stringify(x)).join(', ')}`);
+        note(errorText({ message: `the repro was recorded, but the cleanup left ${r.leftOver.map((x) => JSON.stringify(x)).join(', ')}` }));
         process.exitCode = 1;
       }
     });
@@ -2064,14 +2075,14 @@ function evidenceCommands({ program, g, fileArg }: Cli): void {
       // The two cases in which evaluateBands applies no rule.
       const notEvaluated = baseline.length < cfg.min_samples ? `baseline holds ${baseline.length} of the ${cfg.min_samples} samples of min_samples` : recent.length === 0 ? 'recent holds no sample' : undefined;
       const filed: string[] = [];
-      let refused: string | undefined;
+      let refused: Error | undefined;
       if (o.fileIntent) {
         const ledger = new IncidentLedger(c.paths.incidents);
         // The ledger is read once, before any breach is filed, so one that does not parse stops the command whatever the breaches (card T0-INCIDENT-INTENT-LEDGER).
         try {
           ledger.read();
         } catch (err) {
-          refused = (err as Error).message;
+          refused = err as Error;
         }
         for (const b of refused === undefined ? breaches : []) {
           if (b.action === 'log') continue;
@@ -2086,7 +2097,7 @@ function evidenceCommands({ program, g, fileArg }: Cli): void {
       }
       out(c, { breaches, filed, notEvaluated }, () => (notEvaluated !== undefined ? `not evaluated: ${notEvaluated}` : breaches.length ? breaches.map((b) => `${b.tier} ${b.rule} ${b.side} -> ${b.action}: ${b.detail}`).join('\n') + (filed.length ? `\nfiled: ${filed.join(', ')}` : '') : 'no breach'));
       if (refused !== undefined) {
-        process.stderr.write(`aidlc: ${refused}\n`);
+        process.stderr.write(`${errorText(refused)}\n`);
         process.exitCode = 1;
       }
     });

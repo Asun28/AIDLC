@@ -579,7 +579,7 @@ async function thresholdRun(...args: string[]) {
   writeFileSync(path.join(cwd, 'evals', 'missing.json'), JSON.stringify({ id: 'missing', prompt: 'p', checks: [{ type: 'contains', file: 'note.txt', text: 'missing-line' }] }));
   const complete = mock.method(MockProvider.prototype, 'complete');
   try {
-    const r = await runCliInProcess(['evals', 'run', '--json', ...args], { cwd, env: { ...process.env, AIDLC_STATE_DIR: tempDir('aidlc-evals-state-') } });
+    const r = await runCliInProcess(['evals', 'run', ...args], { cwd, env: { ...process.env, AIDLC_STATE_DIR: tempDir('aidlc-evals-state-') } });
     return { ...r, ran: existsSync(marker), calls: complete.mock.callCount() };
   } finally {
     complete.mock.restore();

@@ -65,7 +65,7 @@ test('aidlc audit verify: an absent manifest reports no manifest and creates no 
   const goalId = goalForCards(fx, ['T0-A']).id;
   const ev = new EvidenceStore(fx.paths.evidence, goalId);
   const env = { ...process.env, AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: 'manifest-read', GIT_CEILING_DIRECTORIES: path.dirname(realpathSync.native(fx.tmp)) };
-  const verify = () => runCliInProcess(['audit', 'verify', '--goal', goalId, '--json'], { cwd: fx.tmp, env });
+  const verify = () => runCliInProcess(['audit', 'verify', '--goal', goalId], { cwd: fx.tmp, env });
 
   const absent = await verify();
   assert.equal(absent.status, 0, absent.stderr);

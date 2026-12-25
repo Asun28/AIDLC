@@ -374,7 +374,7 @@ describe('T0-DOD-RECEIPT-REQUIRED: aidlc card attempt [R1] [R6]', () => {
     env['AIDLC_SESSION'] = 'win-A';
     return env;
   };
-  const cli = (fx: Fixture, args: string[], json = true) => spawnSync(process.execPath, [MAIN, ...args, ...(json ? ['--json'] : [])], { cwd: fx.tmp, env: cliEnv(fx), encoding: 'utf8', timeout: 60_000 });
+  const cli = (fx: Fixture, args: string[]) => spawnSync(process.execPath, [MAIN, ...args], { cwd: fx.tmp, env: cliEnv(fx), encoding: 'utf8', timeout: 60_000 });
 
   it('aidlc card attempt refuses a success without a receipt, and its help says the option is required on success [acceptance 7]', (t) => {
     const c = atBuild(t);
@@ -399,7 +399,7 @@ describe('T0-DOD-RECEIPT-REQUIRED: aidlc card attempt [R1] [R6]', () => {
     const types = fx.events(goalId).filter((e) => e.cardId === 'T0-DR').map((e) => e.type);
     assert.equal(types.filter((x) => x === 'CARD_DISPATCHED').length, 1);
     assert.ok(!types.includes('ATTEMPT_STARTED') && !types.includes('ATTEMPT_FINISHED'), types.join(','));
-    const help = cli(fx, ['card', 'attempt', '--help'], false);
+    const help = cli(fx, ['card', 'attempt', '--help']);
     assert.equal(help.status, 0, help.stderr);
     assert.ok(help.stdout.replace(/\s+/g, ' ').includes('--dod-receipt <text> the DoD command, its exit code and counts (required on success)'), help.stdout);
   });

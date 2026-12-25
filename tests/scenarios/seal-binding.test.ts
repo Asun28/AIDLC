@@ -52,7 +52,7 @@ function goal(t: TestContext) {
   const goalId = goalForCards(fx, ['T0-A']).id;
   const ev = new EvidenceStore(fx.paths.evidence, goalId);
   const run = async (args: string[], options: { extra?: Record<string, string>; preload?: boolean; goal?: string; child?: boolean } = {}) => {
-    const argv = [...args, '--goal', options.goal ?? goalId, '--json'];
+    const argv = [...args, '--goal', options.goal ?? goalId];
     const env = childEnv(fx, options.extra ?? {});
     // Child process: R3, the preload of --import on the source entry; R2, the bin/aidlc.js case of its command. Else in-process (R1).
     if (options.preload || options.child) return spawnSync(process.execPath, [...(options.preload ? ['--import', PRELOAD, MAIN] : [BIN]), ...argv], { cwd: fx.tmp, env, encoding: 'utf8', timeout: 60_000, windowsHide: true });
