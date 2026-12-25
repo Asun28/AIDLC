@@ -80,7 +80,7 @@ Closes #1558
 |---|---|---|
 | 1 | `tests/surface/json-errors.test.ts` and `tests/scenarios/finding-repro.test.ts`, the test `acceptance 1` of this card in each | pass; RED without the change |
 | 2 | `tests/surface/json-errors.test.ts`, `acceptance 2` | pass; RED on the base |
-| 3 | the other tests of the DoD, with 18 calls changed in 13 files | pass on the test commit d23c3af5 without the source change, and with it |
+| 3 | the other tests of the DoD, with 18 lines changed in 13 files | pass on the test commit d23c3af5 without the source change, and with it |
 | 4 | the mutants below, each alone against the tests of items 1 and 2 | 23 fail a test, 1 equivalent, the unchanged source passes |
 | 5 | `tests/surface/changelog-fragments.test.ts`; the texts are in `docs/OPERATIONS.md` (Setup) and `changelog.d/T0-CLI-JSON-ERRORS.md` | pass; the texts are for the reviewer |
 
