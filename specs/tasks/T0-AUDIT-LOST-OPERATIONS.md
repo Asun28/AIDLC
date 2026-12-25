@@ -1,7 +1,7 @@
 ---
 id: T0-AUDIT-LOST-OPERATIONS
 title: "`aidlc audit verify` blocks for an operation that the journal records and the ledger does not hold, when its last journaled status is neither final nor `UNKNOWN` (issue 1582)"
-status: todo
+status: merged
 branch: T0-AUDIT-LOST-OPERATIONS
 worktree: D:\wt\AIDLC\T0-AUDIT-LOST-OPERATIONS
 allow_paths:
@@ -69,17 +69,3 @@ Acceptance 1 fails on the base: `traceable` in place of `recorded` with `OP_RECO
 - That card waits for T0-KEEP-UNKNOWN-FIELDS and T0-DEFAULT-SESSION-RACE. So this lane, too, starts from the merged `src/state/store.ts`, `src/audit/manifest.ts`, `src/state/journal.ts` and `docs/ARCHITECTURE.md`. It changes only the last of these four, in another paragraph than T0-DEFAULT-SESSION-RACE.
 - Not beside a card that shares a file, in other paragraphs: T0-SHIP-VERDICT-SHA and T0-PROD-GATE-LONG-LINE (`docs/OPERATIONS.md`), T0-WEB-LISTED-RELEASES (both).
 - docs/OPERATIONS.md, Audit: the code goes into the paragraph that starts "`verify` reports the level", its text into the paragraph "Lost records". docs/ARCHITECTURE.md: only item 3 changes.
-
-## Attempt evidence
-RED: c7902db5, `T0-AUDIT-LOST-OPERATIONS acceptance 1` fails on its assertion: `traceable` in place of `recorded` with `OP_RECORD_MISSING`. The code is that of da800b23. The final test fails there in the same way.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `node --test tests/scenarios/audit.test.ts`, `T0-AUDIT-LOST-OPERATIONS acceptance 1` | pass |
-| 2 | `dod_command`: check:tree 484 of 484, card test files 76 of 76, no other test changed | pass |
-| 3 | 19 mutants of the item, each alone in a detached copy: 19 fail test 1. Guard sweep, 3 more: 3 fail test 1 | pass |
-| 4 | `aidlc audit verify --all` on a copy of the stored state, `PATH` an empty folder, `git` and `gh` not found: 951 goals in 1,073 s, no `OP_RECORD_MISSING` and no `OP_UNKNOWN`. The base on the same copy: the same level and findings for each goal | pass |
-| 5 | `verifyAudit` reads the journal at `src/audit/verifier.ts:91` and lists the ledger at line 96. The texts are in the diff of docs/OPERATIONS.md, docs/ARCHITECTURE.md and changelog.d | for the reviewer |
-
-Guard sweep, each loosened alone: an intent without a text id reported, one finding for each intent event, the result of another operation read.
-The copy of item 4 holds the goals, the journals, the operations and each manifest.json, and no artifact bodies. It holds 2,336 journaled intents, and each has its record. One goal has a chain that does not verify, so R4 applies to it.
