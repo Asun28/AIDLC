@@ -35,11 +35,12 @@ test('T0-KEEP-UNKNOWN-FIELDS acceptance 1: a rewrite keeps the top-level fields 
     [{ id: 'a', ...LATER }, z.union([Obj, z.array(z.number())]), [2]],
     [{ id: 'a', ...LATER }, Obj.nullable(), null],
     [{ id: 'a' }, Obj.transform((r) => r.id), { count: 1 }],
+    [{ id: 'a', ...LATER }, Obj, { id: 'b', added: 1, flag: 2 }],
   ];
   for (const [stored, schema, value] of rows) {
     writeFileSync(file, JSON.stringify(stored));
     updateJson(file, schema, () => value);
-    assert.deepEqual(read(file), value, 'only an object has fields to keep');
+    assert.deepEqual(read(file), value, 'only an object has fields to keep, and a field of the change wins');
   }
   const store = new GoalStore(ensureStatePaths(statePathsFromRoot(dir)));
   store.saveGoal(makeGoal('g'));
