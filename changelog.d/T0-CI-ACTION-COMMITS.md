@@ -1,0 +1,1 @@
+- T0-CI-ACTION-COMMITS (issue 1560): the workflows of this repository and the ones `aidlc init` installs name each action by its full commit, with the release as a comment. A repository that installs them takes a later release by changing the commit.

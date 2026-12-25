@@ -79,3 +79,16 @@ On the base the new test fails and lists the 30 lines.
 
 ## Order
 Run it after T0-COMMAND-TIME-LIMITS and not beside it: both change ci.yml and tests/surface/ci-node24.test.ts. Neither needs the code of the other, so `depends_on` is empty. The two diffs touch at the `bench` job: the prototype of this card applies after that one with `git apply --3way`. It shares no file with T0-INIT-MERGE-INPUTS, T0-HOOK-NESTED-COMMANDS, T0-REVIEWER-ENV-NAMES or T0-AUDIT-LOST-RECORDS.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-CI-ACTION-COMMITS acceptance 1` in tests/surface/workflow-action-commits.test.ts | fails on aa0317c7 with the 30 lines; passes on the candidate |
+| 2 | `git diff origin/main -- tests/surface/ci-*.test.ts`; the three files in the DoD | one line changed in each file, the line of `read`; they pass. Each fails when the comments of ci.yml name `v8`, and passes with another commit and release of `v7` |
+| 3 | the DoD command | workflow-permissions, install-smoke and templates pass with no line changed. The full suite runs in CI |
+| 4 | the ten mutants of item 4, each alone on a copy | each fails the test of 1 |
+| 5 | `git diff origin/main -U0 -- .github templates`; `git grep -n 'uses: ' -- .github templates`; `cmp` of the three templates | only `uses:` lines differ: 14 checkout, 12 setup-node and 4 upload-artifact lines with the values of Commits; the templates are byte-equal; the changelog line states R5 |
+
+The commits were read again on 2026-12-25 with `gh api`: in each action's own repository, the tag of the release and `v7` name the commit of the table, and the default branch holds it.
+
+Guards of the new test, each loosened alone on a copy: a commit of any length passes the short commit; a limit of two commits for one action passes the other commit; no end anchor passes text after the release; without the exemption of a local path the test fails on `./local`; a key that no workflow has fails on the check that the workflows use actions. With the guard, each of the first three inputs fails the test, and `./local` passes.

@@ -6,7 +6,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
-const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
+const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n').replace(/@[0-9a-f]{40} # (v\d+)\S*/g, '@$1');
 
 type Step = { uses?: string; run?: string; with?: Record<string, unknown> };
 type Job = { 'runs-on'?: string; strategy?: { matrix?: Record<string, unknown> }; steps?: Step[]; [key: string]: unknown };
