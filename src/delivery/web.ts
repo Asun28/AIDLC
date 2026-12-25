@@ -140,7 +140,7 @@ export async function recordLock<T>(deps: WebDeps, file: string, waitMs: number,
         // lock) is a missed acquisition, polled again under the injected clock. Any other store error keeps its class.
         const taken = fsOp(() => {
           try {
-            return updateJson(file, Holder, take, { timeoutMs: limit(deps, 'lockPollMs') });
+            return updateJson(file, Holder, take, { timeoutMs: limit(deps, 'lockPollMs'), dropUnknown: true });
           } catch (err) {
             if (err instanceof StoreError && err.code === 'LOCKED') return undefined;
             throw err;

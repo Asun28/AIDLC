@@ -156,6 +156,7 @@ export class EvidenceStore {
   /**
    * Seal the stored manifest inside its lock section; `manifest` stands in only when no file exists, and its `models`, when it
    * has the key, replace the stored ones. A binding given as a function receives the manifest being sealed, inside the section.
+   * The digest covers the fields that this version knows, so the sealed manifest holds no other field.
    */
   seal(manifest: Omit<Manifest, 'models'> & { models?: Manifest['models'] }, binding: SealBinding | ((sealing: Manifest) => SealBinding)): Manifest {
     const sealed = updateJson(this.manifestFile(), Manifest, (stored) => {
@@ -165,7 +166,7 @@ export class EvidenceStore {
       const unsealed: Manifest = { ...sealing, sealedAt: b.now, journalHead: b.journalHead, journalEvents: b.journalEvents, finalSha: b.finalSha, finalCandidateDigest: b.finalCandidateDigest, host: b.host ?? sealing.host, seal: undefined };
       const seal = createHash('sha256').update(canonicalJson({ ...unsealed, seal: undefined })).digest('hex');
       return { ...unsealed, seal };
-    });
+    }, { dropUnknown: true });
     return sealed!;
   }
 
