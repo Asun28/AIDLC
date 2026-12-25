@@ -1,7 +1,7 @@
 ---
 id: T0-CLI-JSON-ERRORS
 title: "With `--json` an error of the CLI is one JSON line with a code (issue 1558, option A)"
-status: todo
+status: merged
 branch: T0-CLI-JSON-ERRORS
 worktree: D:\wt\AIDLC\T0-CLI-JSON-ERRORS
 allow_paths:
@@ -74,26 +74,3 @@ The cards that it waited for are merged: T0-SMALL-ISSUES-1544-1608, T0-CLI-SECTI
 
 ## PR text
 Closes #1558
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `tests/surface/json-errors.test.ts` and `tests/scenarios/finding-repro.test.ts`, the test `acceptance 1` of this card in each | pass; RED without the change |
-| 2 | `tests/surface/json-errors.test.ts`, `acceptance 2` | pass; RED on the base |
-| 3 | the other tests of the DoD, with 18 lines changed in 13 files | pass on the test commit d23c3af5 without the source change, and with it |
-| 4 | the mutants below, each alone against the tests of items 1 and 2 | 23 fail a test, 1 equivalent, the unchanged source passes |
-| 5 | `tests/surface/changelog-fragments.test.ts`; the texts are in `docs/OPERATIONS.md` (Setup) and `changelog.d/T0-CLI-JSON-ERRORS.md` | pass; the texts are for the reviewer |
-
-The sweep of this card names three places that print an error. Three commands print one of their own beside a result on stdout: `monitor check --file-intent` with a damaged incident ledger, `aidlc run` when its provider fails, and `review repro` when its cleanup leaves something (R3 decision 1). R1 covers them, so they print the line too. Each other write to standard error in `src/cli/main.ts` was read: progress of `card mutants`, the `--metrics` line, a note of the worktree sweep, a `web:` line, and the output of `aidlc hook`.
-
-The reason with which `aidlc hook` blocks a tool call stays text. It is the answer of the guard to Claude Code, not an error of a command. `docs/OPERATIONS.md` says so.
-
-Mutants that fail a test:
-- The flag: read from the arguments; true when it is absent; kept from the run before.
-- The parser: error left as text; the text without the flag changed; `error: ` kept; the line end kept.
-- `fail`: left as text; without its code.
-- A thrown error: left as text; without the flag printed here and not by the entry; the exit of the test harness not passed on; exit code 2; the line for `aidlc web`.
-- The line: `REFUSED` for each error; code left out; file left out; no `ERROR`; a code that is a number printed as it is.
-- `aidlc run`: left as text; its prefix lost. `monitor check` and `review repro`: left as text.
-
-`equivalent:` the pattern `/^error: /` without its anchor. Commander starts each text it gives to `outputError` with `error: `, and `replace` takes the first match only.
