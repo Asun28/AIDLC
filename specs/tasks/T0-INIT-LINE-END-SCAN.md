@@ -52,7 +52,7 @@ On 83b8faf8 acceptance 1 fails at its first row: the text is equal, and the numb
 This card waits for no card. It shares no file with T0-EMPTY-VERDICT-SHA or T0-PROD-GATE-LONG-LINE.
 
 ## Attempt evidence
-On Windows 11, Node 24, base df007002. Each mutant ran alone against the whole of `tests/infra/init.test.ts`, on a copy of the candidate; the copy without a mutant passes. Each run ended by itself.
+On Windows 11, Node 22.23.1, base df007002. Each mutant ran alone against the whole of `tests/infra/init.test.ts`, on a copy of the candidate; the copy without a mutant passes. Each run ended by itself.
 
 | Item | Proof | Result |
 |---|---|---|
