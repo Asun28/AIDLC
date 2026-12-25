@@ -17,6 +17,7 @@ export interface PrListEntry {
   mergedAt?: string | null;
   url?: string;
   isDraft?: boolean;
+  isCrossRepository?: boolean;
 }
 
 export interface RunView {
@@ -76,6 +77,9 @@ export interface IssueEntry {
   body: string;
 }
 
+/** The fields of a `PrListEntry` that both listing calls ask for. */
+const PR_LIST_FIELDS = 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft,isCrossRepository';
+
 export class GhProbe {
   readonly runner: SyncRunner;
 
@@ -98,17 +102,17 @@ export class GhProbe {
     }
   }
 
-  /** All PRs for head/base, paginated (limit 100 with a full-page check). */
+  /** All PRs for head/base whose branch is in `repo` itself, paginated (limit 100; the full-page check counts what `gh` returned). */
   prsForBranch(repo: string, head: string, base: string, cwd?: string): PrListEntry[] {
     const limit = 100;
-    const list = this.json<PrListEntry[]>(['pr', 'list', '--repo', repo, '--state', 'all', '--head', head, '--base', base, '--json', 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft', '--limit', String(limit)], cwd);
+    const list = this.json<PrListEntry[]>(['pr', 'list', '--repo', repo, '--state', 'all', '--head', head, '--base', base, '--json', PR_LIST_FIELDS, '--limit', String(limit)], cwd);
     if (list.length >= limit) {
       // Full page: use a search-based query to make sure nothing was cut off.
-      const more = this.json<PrListEntry[]>(['pr', 'list', '--repo', repo, '--state', 'all', '--search', `head:${head} base:${base}`, '--json', 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft', '--limit', '500'], cwd);
+      const more = this.json<PrListEntry[]>(['pr', 'list', '--repo', repo, '--state', 'all', '--search', `head:${head} base:${base}`, '--json', PR_LIST_FIELDS, '--limit', '500'], cwd);
       const seen = new Set(list.map((p) => p.number));
       for (const p of more) if (!seen.has(p.number)) list.push(p);
     }
-    return list;
+    return list.filter((p) => p.isCrossRepository !== true);
   }
 
   /** Resolve the retained PR identity or report why a new start is not allowed. */

@@ -322,7 +322,7 @@ describe('probes/gh (review follow-up issues)', () => {
 
 describe('T0-TIMEOUT-PROBES-GH', () => {
   const LIST = ['pr', 'list', '--repo', REPO, '--state', 'all'];
-  const FIELDS = ['--json', 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft'];
+  const FIELDS = ['--json', 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft,isCrossRepository'];
   const FULL_PAGE = JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ number: i + 1, state: 'CLOSED', headRefOid: 'h', baseRefName: 'main' })));
   const killed = (stdout: string) => ({ exitCode: 0, timedOut: true, stderr: 'killed', stdout });
   const rows: Array<[string, Record<string, Partial<ExecReceipt>>, (p: GhProbe) => unknown, string[]]> = [
@@ -347,4 +347,26 @@ describe('T0-TIMEOUT-PROBES-GH', () => {
       assert.throws(() => call(probe), (e: unknown) => e instanceof GhProbeError && e.receipt === receipts.at(-1) && e.receipt.timedOut && e.message === `gh ${args.join(' ')} failed (exit 0): killed`);
     });
   }
+});
+
+describe('T0-PR-LIST-SAME-REPO', () => {
+  const pr = (number: number, state: string, isCrossRepository?: boolean) => ({ number, state, headRefOid: 'h', baseRefName: 'main', ...(isCrossRepository === undefined ? {} : { isCrossRepository }) });
+  const probe = (first: unknown[], second: unknown[] = []) => new GhProbe(scriptedRunner({ 'gh pr list': (args) => ({ stdout: JSON.stringify(args.includes('--search') ? second : first) }) }));
+
+  it('acceptance 1: the listing leaves out each pull request of another repository, on both pages [R1]', () => {
+    const listed = (first: unknown[], second?: unknown[]) => probe(first, second).prsForBranch(REPO, 'T1-FOO', 'main').map((p) => p.number);
+    assert.deepEqual(listed([pr(1, 'OPEN', true), pr(2, 'OPEN', false), pr(3, 'MERGED', true), pr(4, 'CLOSED')]), [2, 4]);
+    const page = Array.from({ length: 100 }, (_, i) => pr(i + 1, 'CLOSED', i > 0));
+    assert.deepEqual(listed(page, [pr(1, 'CLOSED', false), pr(100, 'CLOSED', true), pr(101, 'OPEN', true), pr(102, 'OPEN', false), pr(103, 'CLOSED')]), [1, 102, 103]);
+  });
+
+  it('acceptance 2: a pull request of another repository neither is the one of the card nor hides it [R1]', () => {
+    for (const state of ['OPEN', 'MERGED', 'CLOSED']) {
+      assert.deepEqual(probe([pr(1, state, true)]).resolvePr(REPO, 'T1-FOO', 'main'), {}, state);
+      for (const own of ['OPEN', 'MERGED']) {
+        const r = probe([pr(1, state, true), pr(2, own, false)]).resolvePr(REPO, 'T1-FOO', 'main');
+        assert.deepEqual([r.pr?.number, r.problem], [2, undefined], `${state} ${own}`);
+      }
+    }
+  });
 });
