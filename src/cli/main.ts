@@ -1918,7 +1918,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       // The merge facts are re-derived by real git and gh (card T1-AUDIT-FACTS) against origin/<base>, else the local branch.
       const git = new GitProbe();
       const probes = { git, gh: new GhProbe(), cwd: c.root, repository: c.config.repository, base: git.resolveBase(c.root, c.config.base)?.ref ?? c.config.base };
-      const auditGoal = async (id: string, seen = '', expired = false): Promise<ReturnType<typeof verifyAudit>> => {
+      const auditGoal = async (id: string, seen = '', held = false): Promise<ReturnType<typeof verifyAudit>> => {
         const ev = new EvidenceStore(c.paths.evidence, id);
         const mf = ev.read();
         const report = verifyAudit({ goalId: id, journal: Journal.forGoal(c.paths.journal, id), operations: new OperationLedger(c.paths.operations), evidence: ev, manifest: mf, hostCaptureBoundary: o.claimFull ? { present: Boolean(o.captureBoundary), detail: o.captureBoundary ? 'asserted by operator' : 'no host capture boundary asserted' } : undefined, finalCandidateDigest: mf?.finalCandidateDigest, probes, now: new Date().toISOString() });
@@ -1926,12 +1926,14 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         // 'goal new' and 'audit seal' write a file and its event in one lock section, so a loss counts when two audits in a row report it, and no lock is held now or one was held for 2 s between them.
         const lost = report.findings.filter((f) => f.code === 'JOURNAL_MISSING' || f.code === 'MANIFEST_MISSING').map((f) => f.detail).join();
         const locked = () => [c.store.goalFile(id), ev.manifestFile()].some((f) => existsSync(`${f}.lock`));
-        if (!lost || (lost === seen && (expired || !locked()))) return report;
+        if (!lost || (lost === seen && (held || !locked()))) return report;
         const end = Date.now() + 2_000;
-        while (locked() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
-        return auditGoal(id, lost, Date.now() >= end);
+        while ((held = locked()) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
+        return auditGoal(id, lost, held);
       };
-      const reports = await Promise.all(ids.map((id) => auditGoal(id)));
+      // One goal after another: no other audit runs during a wait, and a goal that cannot be read ends the command at its turn.
+      const reports: Array<ReturnType<typeof verifyAudit>> = [];
+      for (const id of ids) reports.push(await auditGoal(id));
       out(c, reports, () => reports.map((r) => [`${r.goalId}: level=${r.level} journal=${r.journal.events} events chain=${r.journal.ok ? 'ok' : 'BROKEN'}${r.manifest ? ` manifest=${r.manifest.sealed ? (r.manifest.sealOk ? 'sealed' : 'SEAL BROKEN') : 'unsealed'}` : ''} fully-audited=${r.fullyAuditedStatus}${r.prerequisite ? ` (${r.prerequisite})` : ''}`, ...r.findings.map((f) => `  ${f.severity === 'block' ? 'BLOCK' : 'warn '} ${f.code} ${f.detail}`)].join('\n')).join('\n'));
       if (reports.some((r) => r.findings.some((f) => f.severity === 'block'))) process.exitCode = 1;
     });
