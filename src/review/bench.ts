@@ -487,8 +487,8 @@ export function citedSite(reason: string): { file: string; from: number; to: num
 }
 
 /**
- * The review result with the binding rule of the loop's R3 classification (`classifyFormal` in src/loop/card-runner.ts,
- * mirrored because the bench imports nothing from src/loop/): an absent sha or branch binds to this candidate and card,
+ * The review result with the binding rule of the loop's R3 classification (`classifyFormal` in src/loop/card-formal-review.ts,
+ * mirrored because the bench imports nothing from src/loop/): an absent or empty sha and an absent branch bind to this candidate and card,
  * and `staleVerdict` makes a verdict bound to another sha, else one bound to another branch, a no-verdict.
  * The formal stage alone applies it: the loop records an R2 round's outcome without reading its binding, and so does the bench.
  */

@@ -231,11 +231,17 @@ export function formalAdmission(deps: FormalGateDeps, current: CardRun, card: Ca
  * decision's committed result envelope (bound to the invocation and agreeing with its outcome) with
  * the classification the ledger recorded, never from the verdict sidecar beside the envelope; a decision committed before
  * envelopes existed falls back to a sidecar whose verdict agrees with the recorded outcome. A repair that writes is
- * journaled once; a document that already publishes this decision is left alone.
+ * journaled once; a document that already publishes this decision is left alone. A ship result can be the `latest` decision
+ * under the name of a formal reviewer and has no review file: the last R3 decision on its candidate then stands for it, when
+ * the two have the same outcome.
  */
-function repairCanonical(deps: FormalGateDeps, goal: Goal, card: Card, run: CardRun, decided: ReviewInvocation): void {
-  const stem = r3Stem(decided.invocationId);
-  if (stem === undefined) return;
+function repairCanonical(deps: FormalGateDeps, goal: Goal, card: Card, run: CardRun, latest: ReviewInvocation): void {
+  const isR3Decision = (i: ReviewInvocation) => r3Stem(i.invocationId) !== undefined && (i.outcome === 'pass' || i.outcome === 'block');
+  const decided = isR3Decision(latest) ? latest : run.review.invocations.findLast((i) => i.candidateDigest === latest.candidateDigest && isR3Decision(i));
+  const stem = decided && r3Stem(decided.invocationId);
+  if (stem === undefined || decided?.outcome !== latest.outcome) return;
+  // A decision that stands in for a ship result is published as a pass only when its own record says that it does not stop the merge.
+  if (decided !== latest && decided.mergeBlocking !== false) return;
   const reviewDir = path.join(reviewCheckout(deps, run), '.review');
   const canonicalFile = canonicalPath(reviewDir, card.id);
   const sha = decided.candidateSha ?? run.candidate?.sha;

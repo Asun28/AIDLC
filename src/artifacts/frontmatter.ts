@@ -4,6 +4,7 @@
  * comments stripped as the yaml lexer reads them, block lists only (`- item`), and a strict YAML fallback.
  */
 import YAML, { CST, Lexer } from 'yaml';
+import { withoutClosing } from '../core/closing-text.ts';
 
 export interface FrontMatterDoc {
   raw: string;
@@ -176,7 +177,7 @@ export function referenceCuts(frontMatter: string): ReferenceCut[] {
         item = 0;
       } else key = `${parent}.${key}`;
     }
-    const raw = line.slice(valueStart).replace(/[ \t\r]+$/, '');
+    const raw = withoutClosing(line.slice(valueStart), ' \t\r');
     const at = commentStart(raw);
     const kept = raw.slice(0, at).trim();
     if (at >= 0 && (/^#\S/.test(raw.slice(at)) || !/^(?:[^"'`]|"[^"]*"|'[^']*'|`[^`]*`)*$/.test(kept))) cuts.push({ key, raw, kept, comment: raw.slice(at) });
@@ -184,25 +185,24 @@ export function referenceCuts(frontMatter: string): ReferenceCut[] {
   return cuts;
 }
 
-/** The line `scalar` reads for `key`: group 1 ends where the raw value, group 2, starts. */
-function scalarLine(frontMatter: string, key: string): RegExpMatchArray | null {
-  return frontMatter.match(new RegExp(`^(${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[ \\t]*:[ \\t]*)(.*?)[ \\t\\r]*$`, 'm'));
+/** The raw value of the line `scalar` reads for `key`, without its closing blanks, and the offset where it starts. */
+function scalarLine(frontMatter: string, key: string): { raw: string; at: number } | undefined {
+  const m = frontMatter.match(new RegExp(`^(${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[ \\t]*:[ \\t]*)(.*)`, 'm'));
+  return m ? { raw: withoutClosing(m[2] ?? '', ' \t'), at: (m.index ?? 0) + (m[1] ?? '').length } : undefined;
 }
 
 /** Scalar lookup the scaffold way: first line `key: value`, comments stripped. */
 export function scalar(frontMatter: string, key: string): string | undefined {
-  const m = scalarLine(frontMatter, key);
-  if (!m) return undefined;
-  return stripComment(m[2] ?? '');
+  const line = scalarLine(frontMatter, key);
+  return line && stripComment(line.raw);
 }
 
 /** The offsets of the text `scalar` returns for `key`, so a writer replaces what the parser reads. */
 export function scalarRange(frontMatter: string, key: string): { start: number; end: number } | undefined {
-  const m = scalarLine(frontMatter, key);
-  if (!m) return undefined;
-  const raw = m[2] ?? '';
-  const value = stripComment(raw);
-  const start = (m.index ?? 0) + (m[1] ?? '').length + raw.indexOf(value);
+  const line = scalarLine(frontMatter, key);
+  if (!line) return undefined;
+  const value = stripComment(line.raw);
+  const start = line.at + line.raw.indexOf(value);
   return { start, end: start + value.length };
 }
 

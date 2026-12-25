@@ -463,7 +463,29 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     if (!r.ok) return fail(r.message);
     return workDir === undefined ? value : r.path;
   };
+  const cli: Cli = { program, g, fileArg };
+  setupCommands(cli);
+  goalCommands(cli);
+  cardCommands(cli);
+  artifactCommands(cli);
+  reviewCommands(cli);
+  releaseCommands(cli);
+  migrateCommands(cli);
+  evidenceCommands(cli);
+  const webGroup = webCommands(cli);
+  devtoolsCommands(cli, webGroup, toolArgs);
+  hookCommands(cli);
+  await program.parseAsync(argv);
+}
 
+/** What each group of commands takes from `mainProgram`: the program, its global options and the check of a path value. */
+interface Cli {
+  program: Command;
+  g: () => Parameters<typeof ctx>[0];
+  fileArg: (value: string, option: string) => string;
+}
+
+function setupCommands({ program, g, fileArg }: Cli): void {
   // ------------------------------------------------------------------ init / doctor
   program
     .command('init [dir]')
@@ -534,7 +556,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const shown = { ...checks, lessonRetirements: !retirements.present ? 'none' : retirements.problems.length === 0 ? `ok (${retirements.entries} entries)` : `PROBLEMS: ${retirements.problems.map((p) => `entry ${p.line}: ${p.check}`).join('; ')}` };
       out(c, checks, () => Object.entries(shown).map(([k, v]) => `${k.padEnd(12)} ${Array.isArray(v) ? v.join('\n' + ' '.repeat(13)) : v}`).join('\n'));
     });
+}
 
+function goalCommands({ program, g, fileArg }: Cli): void {
   // ------------------------------------------------------------------ goals
   const goal = program.command('goal').description('goal intake and lifecycle');
   goal
@@ -812,9 +836,10 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const stats = summarizeBounds(records.goals, records.runs);
       process.stdout.write(`${c.json ? asciiJson(stats, 2) : formatBounds(stats)}\n`);
     });
+}
 
-  // ------------------------------------------------------------------ cards
-  const card = program.command('card').description('single-card execution');
+/** What the commands on one card share: the runner, the goal of the card, and its run. */
+function cardTools() {
   const runnerFor = (c: Ctx) => new CardRunner({ paths: c.paths, repo: c.repo, config: c.config, store: c.store, allowShip: process.env[ENV_NAMES.runNoShip] !== '1', dodTimeoutMs: c.config.loopDod?.timeoutMs });
   /**
    * The card's goal from one read of the goal records (cards T0-CARD-TERMINAL-GOAL, T0-CARD-TERMINAL-GOAL-2): resolved as
@@ -850,6 +875,13 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     if (!run.effort?.attempts.some((a) => a.outcome === 'success') && run.pendingRepair?.kind !== 'withdrawn') fail(`${cardId} has no successful attempt in goal ${goalRec.id}; record one first with \`aidlc card attempt ${cardId} --outcome success --dod-receipt "<command: exit code and counts>"\``);
     return { goalRec, parsed, run };
   };
+  return { runnerFor, checkedGoal, runCtx, cardCtx, reviewCtx };
+}
+
+function cardCommands({ program, g, fileArg }: Cli): void {
+  // ------------------------------------------------------------------ cards
+  const { runnerFor, checkedGoal, runCtx, cardCtx } = cardTools();
+  const card = program.command('card').description('single-card execution');
   card
     .command('next <cardId>')
     .description('gather evidence, select the card state and perform its bounded action')
@@ -1219,7 +1251,7 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const c = ctx(g());
       const rows = parsePlanCards(readFileSync(planFile, 'utf8'));
       // R7: without -C main's expression on the value as typed; with -C the plan and the directory both canonical.
-      const planRef = workDir === undefined ? path.relative(c.root, o.plan) : path.relative(canonical(c.root), canonical(planFile));
+      const planRef = g().cwd === undefined ? path.relative(c.root, o.plan) : path.relative(canonical(c.root), canonical(planFile));
       const dir = path.join(c.root, c.config.cardsDir);
       const drafted: string[] = [];
       for (const row of rows) {
@@ -1233,7 +1265,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       }
       if (o.write) out(c, { drafted, rows: rows.length }, () => `drafted ${drafted.length} card(s); replace path/to placeholders and acceptance before validate`);
     });
+}
 
+function artifactCommands({ program, g, fileArg }: Cli): void {
   // ------------------------------------------------------------------ artifacts
   const intent = program.command('intent').description('stage 1 artifact');
   intent
@@ -1312,8 +1346,11 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       if (!r.ok) return fail(`lessons retire: ${r.check}`);
       out(c, { entry: r.entry, file: r.file }, () => `${r.entry}\n${r.file}`);
     });
+}
 
+function reviewCommands({ program, g, fileArg }: Cli): void {
   // ------------------------------------------------------------------ review / ci / ops
+  const { runnerFor, checkedGoal, cardCtx, reviewCtx } = cardTools();
   const review = program.command('review').description('shared review admission queue, the R2 and R3 review commands, and the findings of a card run');
   review
     .command('status')
@@ -1739,7 +1776,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       Journal.forGoal(c.paths.journal, rec.goalId).append({ type: 'OPERATION_INTENT', goalId: rec.goalId, data: { operationId: rec.id, kind: rec.kind, target: rec.target } });
       out(c, rec, () => `intent ${rec.id} recorded`);
     });
+}
 
+function releaseCommands({ program, g }: Cli): void {
   // ------------------------------------------------------------------ release
   const release = program.command('release').description('opt-in delivery targets (package / staging / production)');
   const releaseCtx = (c: Ctx, attemptId: string, goalId?: string) => {
@@ -1820,7 +1859,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const roles = resolveRoles(load, o.target);
       out(c, { status: load.status, roles: roles.roles.map((r) => ({ role: r.role, status: r.status })), ok: roles.ok, problem: roles.problem }, () => [`ops: ${load.status}`, ...roles.roles.map((r) => `  ${r.role.padEnd(17)} ${r.status}`)].join('\n'));
     });
+}
 
+function migrateCommands({ program, g, fileArg }: Cli): void {
   // ------------------------------------------------------------------ migrate
   const migrate = program.command('migrate').description('data impact and migration planning');
   migrate
@@ -1852,7 +1893,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       const recovery = steps.map((s) => ({ id: s.id, ...assessRecovery(s, {}) }));
       out(c, { steps, ordering, recovery }, () => [...steps.map((s) => `${s.id.padEnd(12)} ${s.phase.padEnd(9)} ${s.reversible ? 'reversible  ' : 'IRREVERSIBLE'} deps=${s.dependsOn.join(',') || '-'} ${s.description}`), ordering ? `ordering: ${ordering.ok ? 'ok' : ordering.problems.join('; ')}` : ''].join('\n'));
     });
+}
 
+function evidenceCommands({ program, g, fileArg }: Cli): void {
   // ------------------------------------------------------------------ evals / audit / monitor / evidence
   program
     .command('evals')
@@ -2056,7 +2099,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       out(c, { status: 'NOT CONFIGURED', detail: "aidlc binds no security scanner; run the project's own scanner or a CI security job; a missing scanner is never a pass" }, () => "security: NOT CONFIGURED (aidlc binds no scanner; run the project's own or a CI security job; never a pass)");
       process.exitCode = 2;
     });
+}
 
+function webCommands({ program, g }: Cli): Command {
   // ------------------------------------------------------------------ web (card T1-WEB-GUIDANCE-CMD)
   // The adapter is imported only when a web command runs, so no other command loads it; every failure is one `web:` line.
   const webGroup = program.command('web').description('the web platform tools: modern-web-guidance and chrome-devtools-mcp');
@@ -2086,7 +2131,10 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
         await web.webAction(() => web.guidance(call, { deps: () => web.webDeps(context().paths.root), card }));
       });
   }
+  return webGroup;
+}
 
+function devtoolsCommands({ g }: Cli, webGroup: Command, toolArgs: string[] | undefined): void {
   // ------------------------------------------------------------------ web devtools (card T1-WEB-DEVTOOLS-CLI)
   // `main` takes every token after the tool name of `run` out of argv (`splitToolArgs`), so no option of any command reads it.
   const devtoolsGroup = webGroup.command('devtools').description('run Chrome DevTools sessions of chrome-devtools-mcp');
@@ -2121,7 +2169,9 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
     .command('stop <session>')
     .description('stop a session and remove its record once nothing of it is left')
     .action((session: string) => runDevtools({ command: 'stop', session }));
+}
 
+function hookCommands({ program, g }: Cli): void {
   // ------------------------------------------------------------------ hooks
   program
     .command('hook <name>')
@@ -2148,8 +2198,6 @@ async function mainProgram(argv: string[], webInvoked: boolean, toolArgs?: strin
       if (result.stderr) process.stderr.write(result.stderr + '\n');
       process.exit(result.exitCode);
     });
-
-  await program.parseAsync(argv);
 }
 
 // Direct execution (`node src/cli/main.ts`) — bin/aidlc.js imports `main` instead.

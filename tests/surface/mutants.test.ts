@@ -491,9 +491,12 @@ describe('runMutants (card T1-VERIFY-MUTANTS)', () => {
       writeFileSync(r.marker, text);
       if (code === 'READ_FAILED') mock.method(fs, 'readFileSync', () => { throw new Error('EACCES: injected'); }, { times: 1 });
       syncBuiltinESMExports();
-      assert.throws(() => restoreMutants(r.worktree, CARD), (err: Error) => err.message.startsWith(`${code}: `) && err.message.endsWith(` (${r.marker}); the marker stays: compare the source files with the commit that was swept, and delete the marker only once no mutant sweep is running in this worktree and each source file holds its bytes from before the sweep`), text);
-      mock.restoreAll();
-      syncBuiltinESMExports();
+      try {
+        assert.throws(() => restoreMutants(r.worktree, CARD), (err: Error) => err.message.startsWith(code === 'READ_FAILED' ? 'READ_FAILED: EACCES: injected (' : `${code}: `) && err.message.endsWith(` (${r.marker}); the marker stays: compare the source files with the commit that was swept, and delete the marker only once no mutant sweep is running in this worktree and each source file holds its bytes from before the sweep`), text);
+      } finally {
+        mock.restoreAll();
+        syncBuiltinESMExports();
+      }
       assert.deepEqual([readFileSync(r.marker, 'utf8'), r.read()], [text, held], text);
     }
   }));

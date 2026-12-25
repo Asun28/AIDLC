@@ -299,8 +299,9 @@ export function withLock<R>(file: string, body: (owner: string, lock: string) =>
  * runs inside `within` when given, so a caller holds another lock until the record is on disk; `read` and `write` replace its own.
  * A top-level field of the stored record that the parsed one lacks is of a later version of aidlc: the write keeps it as stored, and
  * neither `change` nor the result holds it. A field of the parsed record that `change` leaves out is not written. Only the record that
- * `change` returns is written when the stored, the parsed or the changed record is not an object, or when `dropUnknown` is set: for a
- * change that starts a new record, or whose digest covers only the fields that `schema` knows.
+ * `change` returns is written when the caller gives its own `read`, as for a lease, when the stored, the parsed or the changed record is
+ * not an object, or when `dropUnknown` is set: for a change that starts a new record, or whose digest covers only the fields that
+ * `schema` knows.
  */
 export function updateJson<T>(file: string, schema: ZodType<T>, change: (current: T | undefined) => T | undefined, opts: { timeoutMs?: number; within?: (write: () => void) => void; rank?: HeldLock['rank']; read?: () => T | undefined; write?: (next: T) => void; dropUnknown?: boolean } = {}): T | undefined {
   return withLock(file, (owner, lock) => {

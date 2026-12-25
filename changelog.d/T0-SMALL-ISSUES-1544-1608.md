@@ -1,0 +1,1 @@
+- T0-SMALL-ISSUES-1544-1608 (1607): `scalar`, `scalarRange` and `referenceCuts` find the blanks that close a front matter value in one scan from the end, which stops at the first other character. So a long run of blanks inside a value adds no quadratic time. The three readers give the same result for every text.
