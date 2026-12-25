@@ -127,6 +127,20 @@ _local/
     assert.doesNotThrow(() => initProject({ target, hooks: false }));
   });
 
+  test('T0-INIT-LINE-END-SCAN acceptance 1: init drops the line ends that close a CLAUDE.md or a .gitignore, and reads each of them and one more character once', (t) => {
+    const read = t.mock.method(String.prototype, 'charAt');
+    const inner = `a${'\r\n'.repeat(50)}\n\r b`;
+    for (const [rel, added] of [['CLAUDE.md', '\n\n## AI-native SDLC (aidlc)\n'], ['.gitignore', `\n${HEADER}\n`]] as const) {
+      for (const [kept, closing] of [[inner, ''], [inner, '\n'], [inner, '\r\n\n\r'], [`${inner} \t`, '\r\n'], [`${inner}\u2028`, '\n'], ['', '\r\n\n']] as const) {
+        const { target, bytes } = targetWith(rel, kept + closing);
+        read.mock.resetCalls();
+        initProject({ target });
+        const steps = read.mock.calls.filter((call) => String(call.this) === kept + closing).length;
+        assert.deepEqual([bytes().toString().slice(0, (kept + added).length), steps], [kept + added, closing.length + (kept ? 1 : 0)], `${rel} ${JSON.stringify(closing)}`);
+      }
+    }
+  });
+
   test('merges an existing settings.json (hooks + deny) and appends to an existing CLAUDE.md', () => {
     const target = tmpDir('aidlc-init-');
     dirs.push(target);

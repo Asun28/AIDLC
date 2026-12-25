@@ -50,3 +50,16 @@ On 83b8faf8 acceptance 1 fails at its first row: the text is equal, and the numb
 
 ## Order
 This card waits for no card. It shares no file with T0-EMPTY-VERDICT-SHA or T0-PROD-GATE-LONG-LINE.
+
+## Attempt evidence
+On Windows 11, Node 24, base df007002. Each mutant ran alone against the whole of `tests/infra/init.test.ts`, on a copy of the candidate; the copy without a mutant passes. Each run ended by itself.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-INIT-LINE-END-SCAN acceptance 1` in `tests/infra/init.test.ts` | On the base it fails at its first row: 0 `charAt` calls in place of 1, the text equal. With the change it passes. |
+| 2 | the other tests of the file; the diff adds one test and changes no line | All pass. |
+| 3 | nine mutants: the expression again for `.gitignore`; the same for `CLAUDE.md`; each character read once more; a scan from the start; only LF; only CR; each white space; one line end only; no bound at the start | Each fails acceptance 1. The first four change the reads and not the text. The other five change the text too. |
+| 4 | a script outside the repository, which takes the function from the candidate | 335,923 short and 100,000 longer texts: equal. One run of 40,000 LF inside a text: 1,006 ms with the expression, 0.01 ms with the scan. |
+| 5 | `tests/surface/changelog-fragments.test.ts`; the diff read | It passes. The function reads the text through `length`, one `charAt` in the loop and the last `slice`; its two calls pass the text and read nothing. |
+
+Guard sweep: `end > 0` loosened to `end > -9` and tightened to `end > 1`, and the character set `\r\n` changed in three ways (item 3). Each fails acceptance 1.
