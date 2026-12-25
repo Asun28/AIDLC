@@ -1,0 +1,1 @@
+- T0-CLI-SECTIONS (issue 1563): in `src/cli/main.ts` each of the 11 groups of commands is a function of its own. `mainProgram` reads the global options and calls the 11 functions. No command, option or text changes.
