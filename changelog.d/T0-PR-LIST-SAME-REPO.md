@@ -1,0 +1,1 @@
+- T0-PR-LIST-SAME-REPO: the pull request listing of a card branch counts only pull requests whose branch is in the repository itself. The ship, the draft pull request of an R3 request and `aidlc card adopt-merge` read the pull request of a card from this listing.

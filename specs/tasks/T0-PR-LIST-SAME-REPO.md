@@ -59,3 +59,13 @@ On the base, the assertions of acceptance 1 and 2 on the listed numbers fail, an
 
 ## Order
 This card waits for no card. It shares no file with T0-SHIP-VERDICT-SHA, T0-SHIP-GITLEAKS, T0-PROD-GATE-LONG-LINE or T0-WEB-LISTED-RELEASES.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/infra/gh.test.ts, `T0-PR-LIST-SAME-REPO`, acceptance 1 | fails at 7f7c6072 on the listed numbers, passes with the change |
+| 2 | the same file, acceptance 2 | fails at 7f7c6072 on the result of `resolvePr`, passes with the change |
+| 3 | the six quoted field lists in the three test files of dod arm 2 | their tests fail at 7f7c6072 on the field list, pass with the change |
+| 4 | tests/scenarios/adopt-merge.test.ts, not in the diff | passes |
+| 5 | the ten mutants of the item, each alone on a copy, run with the three test files of item 3 | each fails a test of items 1 to 3; the copy without a mutant passes |
+| 6 | tests/surface/changelog-fragments.test.ts and the text of the entry | passes; one line that states the deliverable |
