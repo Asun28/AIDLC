@@ -1,7 +1,7 @@
 ---
 id: T0-SMALL-ISSUES-1544-1608
 title: "Five small issues in one card: a front matter value ends in one scan (issue 1607), and one test and three texts say what the code does (issues 1544, 1593, 1598 and point 1 of 1608)"
-status: todo
+status: merged
 branch: T0-SMALL-ISSUES-1544-1608
 worktree: D:\wt\AIDLC\T0-SMALL-ISSUES-1544-1608
 allow_paths:
@@ -66,16 +66,3 @@ This card waits for no card. It shares no file with T0-HOOK-GUARD-FILES, T0-SHIP
 
 ## PR text
 Closes #1544, closes #1593, closes #1598, closes #1607. Part of #1608.
-
-## Attempt evidence
-On Windows 11, Node 22.23.1, base 3962700c. Each mutant ran alone on a copy of the candidate; the copies without a mutant pass.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-SMALL-ISSUES-1544-1608 acceptance 1` in `tests/surface/frontmatter.test.ts` | On the base it fails at its first row: 0 `charAt` calls in place of 1, the value equal. With the change it passes. |
-| 2 | the other tests of the DoD files; the diff changes no other line of a test than those of R4 | All pass. Two tests of `tests/surface/mutants.test.ts` skip themselves, because this account cannot create symbolic links. |
-| 3 | fourteen mutants, each against the test files of its place: `frontmatter.test.ts` and `fm-comment-fast-path.test.ts`, `init.test.ts`, or `T0-MUTANT-MARKER-FIRST-WRITE acceptance 3` | Each fails. Without the bound at the start the scan of `init.test.ts` does not end, and a limit of 60 s stopped it. The other thirteen fail an assertion. |
-| 4 | a script outside the repository, which loads the readers of the candidate and of the base | 11,111 short and 100,000 longer texts: equal. With 40,000 spaces inside a value, `scalar` took 3.8 s on the base and 0.5 ms with the change. |
-| 5 | the diff read against `updateJson`, `bindVerdict` and `transitionRelease` | The texts say what the code does. |
-
-Guard sweep: `end > 0` removed; the loop made one step; the character sets of `referenceCuts`, `scalarLine` and the two places of `init` each made smaller (item 3). Each fails a test.
