@@ -19,7 +19,7 @@ const recoveryAuth = auth({
 const STAGING_EFFECTS = { candidateDigest: 'cand-1', environment: 'staging', operations: ['deploy'] };
 
 describe('release state machine (LC5 / Q16-Q22)', () => {
-  test('diagram: terminal states have no exits; CHECKPOINT is reachable only from STAGE/WAIT', () => {
+  test('diagram: terminal states have no exits; CHECKPOINT is reachable only from STAGE', () => {
     assert.deepEqual(RELEASE_TRANSITIONS.DONE, []);
     assert.deepEqual(RELEASE_TRANSITIONS.STOP, []);
     assert.ok(!RELEASE_TRANSITIONS.PREPARE.includes('CHECKPOINT'));
