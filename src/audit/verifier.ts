@@ -92,11 +92,20 @@ export function verifyAudit(input: VerifierInput): AuditReport {
 
   // Mutation intents must have results or explicit UNKNOWN.
   if (input.operations) {
+    const recorded = new Set<unknown>();
     for (const op of input.operations.list({ goalId: input.goalId })) {
+      recorded.add(op.id);
       if (['intended', 'issued', 'running'].includes(op.status)) findings.push({ severity: 'block', code: 'OP_UNRESOLVED', detail: `operation ${op.id} (${op.kind}) has no result; reconcile before closing` });
       if (op.status === 'UNKNOWN') findings.push({ severity: 'warn', code: 'OP_UNKNOWN', detail: `operation ${op.id} outcome remains UNKNOWN (explicit)` });
       const intentEvent = events.find((e) => e.type === 'OPERATION_INTENT' && operationIdOf(e.data) === op.id);
       if (!intentEvent) findings.push({ severity: 'block', code: 'OP_INTENT_MISSING', detail: `operation ${op.id} has no OPERATION_INTENT journal event` });
+    }
+    // Each writer stores the record before it journals the intent, and the ledger is read after the journal, so an intent without a record has lost it.
+    for (const id of new Set(events.filter((e) => e.type === 'OPERATION_INTENT').map((e) => operationIdOf(e.data)))) {
+      if (typeof id !== 'string' || recorded.has(id)) continue;
+      const status = events.findLast((e) => (e.type === 'OPERATION_RESULT' || e.type === 'OPERATION_RECONCILED') && operationIdOf(e.data) === id)?.data['status'];
+      if (status === 'UNKNOWN') findings.push({ severity: 'warn', code: 'OP_UNKNOWN', detail: `operation ${id} outcome remains UNKNOWN (explicit), and its record is missing` });
+      else if (!['succeeded', 'failed', 'cancelled'].includes(status as string)) findings.push({ severity: 'block', code: 'OP_RECORD_MISSING', detail: `operation ${id} has no record, and its last status in the journal is ${status ?? 'absent'}` });
     }
   }
 
@@ -231,7 +240,7 @@ export function verifyAudit(input: VerifierInput): AuditReport {
   const blocks = findings.filter((f) => f.severity === 'block');
   let level: AuditLevel = 'none';
   if (chain.events > 0) level = 'recorded';
-  if (chain.events > 0 && chain.ok && !blocks.some((b) => ['OP_UNRESOLVED', 'OP_INTENT_MISSING', 'TRACE_MISSING', 'WORK_AFTER_TERMINAL', 'JOURNAL_CHAIN'].includes(b.code))) level = 'traceable';
+  if (chain.events > 0 && chain.ok && !blocks.some((b) => ['OP_UNRESOLVED', 'OP_INTENT_MISSING', 'OP_RECORD_MISSING', 'TRACE_MISSING', 'WORK_AFTER_TERMINAL', 'JOURNAL_CHAIN'].includes(b.code))) level = 'traceable';
   if (level === 'traceable' && manifestInfo?.sealed && manifestInfo.sealOk && !blocks.some((b) => b.code.startsWith('ARTIFACT') || b.code.startsWith('MANIFEST') || b.code === 'EVIDENCE_STALE_CANDIDATE' || b.code === 'FACT_MISMATCH') && !findings.some((f) => f.code === 'MANIFEST_UNBOUND' || f.code === 'EVIDENCE_UNBOUND')) level = 'independently-verified';
 
   let fullyAuditedStatus: AuditReport['fullyAuditedStatus'] = 'not-claimed';
