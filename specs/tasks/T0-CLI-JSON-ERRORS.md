@@ -74,3 +74,26 @@ The cards that it waited for are merged: T0-SMALL-ISSUES-1544-1608, T0-CLI-SECTI
 
 ## PR text
 Closes #1558
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/json-errors.test.ts`, the two tests `acceptance 1` | pass; RED on the base at the first row and at the parse |
+| 2 | same file, `acceptance 2` | pass; RED on the base |
+| 3 | the other files of the DoD, with 18 changed lines in 13 files | pass on the base commit d23c3af5 and with the change |
+| 4 | the mutants below, each alone against `tests/surface/json-errors.test.ts` | 21 fail a test, 1 equivalent, the unchanged source passes |
+| 5 | `tests/surface/changelog-fragments.test.ts`; the texts are in `docs/OPERATIONS.md` (Setup) and `changelog.d/T0-CLI-JSON-ERRORS.md` | pass; the texts are for the reviewer |
+
+The sweep of this card names three places that print an error. Two commands print one of their own beside a result on stdout: `monitor check --file-intent` with a damaged incident ledger, and `aidlc run` when its provider fails. R1 covers them, so they print the line too. The second test of acceptance 1 holds them.
+
+The reason with which `aidlc hook` blocks a tool call stays text. It is the answer of the guard to Claude Code, not an error of a command. `docs/OPERATIONS.md` says so.
+
+Mutants that fail a test:
+- The flag: read from the arguments; true when it is absent; kept from the run before.
+- The parser: error left as text; `error: ` kept; the line end kept.
+- `fail` left as text.
+- A thrown error: left as text; always JSON; the exit of the test harness not passed on; exit code 2; the line for `aidlc web`.
+- The line: `REFUSED` for each error; code left out; file left out; no `ERROR`; a code that is a number printed as it is.
+- `aidlc run` and `monitor check`: left as text; always JSON.
+
+`equivalent:` the pattern `/^error: /` without its anchor. Commander starts each text it gives to `outputError` with `error: `, and `replace` takes the first match only.
