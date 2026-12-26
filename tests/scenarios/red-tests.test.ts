@@ -101,18 +101,20 @@ function real(t: TestContext, mode: 'local' | 'remote', base = 'main') {
 }
 
 test('T0-RED-TESTS-BASE acceptance 1: the refusal compares with the local base branch in mode local, and with that of origin in mode remote [R1]', async (t) => {
-  // One leading `origin/` names no other branch: `origin/main` is `main`, and `origin/origin/main` is the branch `origin/main`.
-  for (const [mode, base, name = 'main', origin = true] of [['local', 'main'], ['remote', 'main'], ['local', 'origin/main'], ['remote', 'origin/main'], ['remote', 'origin/main', 'main', false], ['local', 'origin/origin/main', 'origin/main'], ['remote', 'origin/origin/main', 'origin/main'], ['remote', 'a/origin/main', 'a/origin/main']] as const) {
-    const { dir, record, review } = real(t, mode, base);
+  const MAIN = '"tests/of-main.test.ts", ', OWN = '"tests/own.test.ts", ';
+  // One leading `origin/` names no other branch. `absent`: the preferred ref is gone, and a tag has its full name.
+  for (const [mode, base, name, lacks, absent] of [['local', 'main', 'main', ''], ['remote', 'main', 'main', MAIN], ['local', 'origin/main', 'main', ''], ['remote', 'origin/main', 'main', MAIN], ['local', 'origin/origin/main', 'origin/main', ''],
+    ['remote', 'origin/origin/main', 'origin/main', MAIN], ['remote', 'a/origin/main', 'a/origin/main', MAIN], ['local', 'main', 'main', MAIN + OWN, true], ['remote', 'origin/main', 'main', OWN, true]] as const) {
+    const { dir, record, review } = real(t, mode, base), ref = `refs/${mode === 'local' ? 'heads' : 'remotes/origin'}/${name}`;
     commit(dir, { 'src/a.ts': '1\n' });
-    git(dir, ['branch', '-m', name]);
-    if (origin) git(dir, ['update-ref', `refs/remotes/origin/${name}`, 'HEAD']);
+    for (const args of [['branch', '-m', name], ['update-ref', `refs/remotes/origin/${name}`, 'HEAD']]) git(dir, args);
     commit(dir, { 'tests/of-main.test.ts': 'one\n' });
     git(dir, ['checkout', '-q', '-b', 'card']);
+    if (absent) for (const args of [['update-ref', `refs/tags/${ref}`, ref], ['update-ref', '-d', ref]]) git(dir, args);
     const red = commit(dir, { 'tests/own.test.ts': 'one\n' });
-    git(dir, ['rm', '-q', 'tests/of-main.test.ts', ...(origin ? [] : ['tests/own.test.ts'])]);
+    git(dir, ['rm', '-q', 'tests/of-main.test.ts', ...(absent ? ['tests/own.test.ts'] : [])]);
     commit(dir, { 'src/a.ts': '2\n' });
-    if (mode === 'remote') assert.throws(() => record(red), origin ? /the candidate lacks "tests\/of-main\.test\.ts"/ : /the candidate lacks "tests\/own\.test\.ts", a test/);
+    if (lacks) assert.throws(() => record(red), (e: Error) => e.message.startsWith(`the candidate lacks ${lacks}a test`), `${mode} ${base} ${absent}`);
     else {
       assert.doesNotThrow(() => record(red));
       assert.doesNotMatch(await review(), /## Tests changed after RED/, base);
