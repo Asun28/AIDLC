@@ -241,14 +241,14 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
         }
         heredocs.push({ delimiter, tabs, quoted: /['"\\]/.test(text.slice(start, i)) });
       } else if (c === '>' || c === '<' || (c === '&' && text[i + 1] === '>')) {
-        if (c === '&') endWord(); else endOperand();
+        if (c === '&' || (!powershell && text[i + 1] === '(')) endWord(); else endOperand(); // `2<(...)` is two words
         redirected = true;
         i += 1;
         while (i < text.length && /[<>&|]/.test(text[i]!)) i += 1;
       } else if (c === '(' || (powershell && c === '{')) {
         // A bracketed group: its commands are listed on their own, and the command around it goes on after it.
         const outer = words;
-        const pending = word;
+        const pending: string | undefined = word ?? (powershell && redirected && !redirections ? '' : undefined);
         words = [];
         word = undefined;
         redirected &&= pending !== undefined; // `> ${f}` goes on after its brackets
@@ -302,39 +302,38 @@ function subcommandAt(words: string[]): number {
   return at;
 }
 
-/** Settings that turn the git hooks off, give a command another name, read another file of settings, or add to a push. */
-const GUARDED_SETTING = /^(?:core\.hookspath|alias\..+|include\.path|includeif\..+\.path|remote\..+\.(?:push|mirror))$/is;
+/** Settings that turn the git hooks off, give a command another name, read another file of settings, or add to a push. A refusal names one in this form, without the text of the command, which can hold a secret. */
+const GUARDED_SETTINGS = ['core.hooksPath', 'alias.<name>', 'include.path', 'includeIf.<condition>.path', 'remote.<name>.push', 'remote.<name>.mirror']
+  .map((name) => ({ name, pattern: new RegExp(`^${name.replace(/\./g, '\\.').replace(/<\w+>/, '.+')}$`, 'is') }));
+const guardedName = (setting: string): string | undefined => GUARDED_SETTINGS.find(({ pattern }) => pattern.test(setting))?.name;
 /** The assignment of a variable that holds settings of git. */
-const SETTING_VARIABLE = /^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+)=/i;
-/** The start of a word that a refusal shows: a fixed word, an option name, or the name of a setting or variable. The rest can hold a secret. */
-const SHOWN = /^((?:git|config|set|unset|export)$|--[a-z-]+=?|-[a-z]|(?:\$env:)?GIT_CONFIG_[A-Z]+(?:_\d+)?=|(?:core\.hooksPath|include\.path|(?:alias|includeIf|remote)\.[\w.:/-]+)(?:=|$))?(.*)$/is;
+const SETTING_VARIABLE = /^(GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+))=/i;
 /** The options of `git config` whose value is the next word. */
 const CONFIG_VALUES = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value', '--url']);
 
-/** Whether a git command sets a guarded setting, for itself with `-c` or `--config-env`, or for later commands with `git config`. */
-function guardedSetting(words: string[]): boolean {
+/** The guarded setting that a git command sets, for itself with `-c` or `--config-env`, or for later commands with `git config`. */
+function guardedSetting(words: string[]): string | undefined {
   const at = subcommandAt(words);
   for (let k = 1; k < at; k += GIT_VALUES.has(words[k]!) ? 2 : 1) {
     const next = words[k + 1] ?? '';
     // git ends the name at the first `=` of `-c`, and at the last one of `--config-env`.
     const name = words[k] === '-c' ? next.replace(/=.*$/s, '') : /^--config-env=(.*)=/s.exec(words[k] === '--config-env' ? `--config-env=${next}` : words[k]!)?.[1];
-    if (name !== undefined && GUARDED_SETTING.test(name)) return true;
+    if (name && guardedName(name)) return guardedName(name);
   }
-  if (words[at] !== 'config') return false;
   let unset = false;
   let verb = false;
-  for (let k = at + 1; k < words.length; k += 1) {
+  for (let k = at + 1; words[at] === 'config' && k < words.length; k += 1) {
     const word = words[k]!;
     // The first word that is no option is the name, or the name follows `set` or `unset`. Any other subcommand reads.
-    if (word.startsWith('--get')) return false;
+    if (word.startsWith('--get')) return undefined;
     if (word === '--unset' || word === '--unset-all') unset = true;
     else if (CONFIG_VALUES.has(word)) k += 1;
     else if (!verb && (word === 'set' || word === 'unset')) {
       verb = true;
       unset ||= word === 'unset';
-    } else if (!word.startsWith('-')) return GUARDED_SETTING.test(word) && (unset || k < words.length - 1);
+    } else if (!word.startsWith('-')) return unset || k < words.length - 1 ? guardedName(word) : undefined;
   }
-  return false;
+  return undefined;
 }
 
 /** Whether the words of a git command (`words[0]` is its name) run an operation that cannot be taken back. */
@@ -402,10 +401,10 @@ function innerCommand(name: string, words: string[]): { text: string; powershell
 }
 
 /**
- * The first command of `text` that is refused, as its words: git that cannot be taken back, or, with `settings`, what sets a
- * guarded setting of git, read without the redirections; a shell's own command is read again, at any depth.
+ * The first command of `text` that is refused: git that cannot be taken back, as its words, or, with `settings`, the
+ * guarded setting or variable that it sets, read without the redirections; a shell's own command is read again, at any depth.
  */
-function refusedGit(text: string, powershell: boolean, settings: boolean): string[] | undefined {
+function refusedGit(text: string, powershell: boolean, settings: boolean): string | undefined {
   const work = [{ text, powershell }];
   for (let item = work.shift(); item; item = work.shift()) {
     for (const all of scan(item.text, item.powershell, !settings)) {
@@ -413,13 +412,16 @@ function refusedGit(text: string, powershell: boolean, settings: boolean): strin
       while (at < all.length && (WRAPPERS.has(all[at]!) || /^[A-Za-z_]\w*=/.test(all[at]!))) at += 1;
       const words = all.slice(at);
       const name = (words[0] ?? '').toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, '');
-      // `$env:<variable> =` of PowerShell, before its value can look like the path of a program.
-      const variable = words[1]?.startsWith('=') ? `${words[0]}=` : (words[0] ?? '');
-      if (settings && item.powershell && /^\$env:/i.test(variable) && SETTING_VARIABLE.test(variable.slice(5))) return [`${variable}...`];
-      if (name === 'git' && (settings ? guardedSetting(words) : irreversible(words))) return words;
-      // A variable set in front of git, or for a later command with `export`.
-      const set = name === 'git' ? all.slice(0, at) : words[0] === 'export' ? words : [];
-      if (settings && set.some((w) => SETTING_VARIABLE.test(w))) return all;
+      if (!settings && name === 'git' && irreversible(words)) return words.join(' ');
+      if (settings) {
+        const setting = name === 'git' && guardedSetting(words);
+        if (setting) return `git ... ${setting} ...`;
+        // The value of `$env:<variable> =` of PowerShell can look like the path of a program, so it is read before the name.
+        const env = /^\$env:(.*)/is.exec(words[1]?.startsWith('=') ? `${words[0]}=` : (words[0] ?? ''))?.[1];
+        const set = item.powershell && env ? [env] : name === 'git' ? all.slice(0, at) : words[0] === 'export' ? words : [];
+        const variable = set.map((w) => SETTING_VARIABLE.exec(w)?.[1]).find(Boolean);
+        if (variable) return `${variable.toUpperCase().replace(/\d+/, '<n>')}=...`;
+      }
       const inner = innerCommand(name, words);
       // Each inner text is shorter than the text it came from, so the work list ends.
       if (inner && inner.text.length < item.text.length) work.push(inner);
@@ -434,8 +436,8 @@ export function protectGit(event: HookEvent): HookResult {
   if ((event.tool_name !== 'Bash' && event.tool_name !== 'PowerShell') || typeof command !== 'string') return { exitCode: 0 };
   const powershell = event.tool_name === 'PowerShell';
   const lost = refusedGit(command, powershell, false);
-  const git = lost ?? refusedGit(command, powershell, true)?.map((w) => w.replace(SHOWN, (_, shown = '', rest) => (rest ? `${shown}...` : shown)));
+  const git = lost ?? refusedGit(command, powershell, true);
   if (!git) return { exitCode: 0 };
   const reason = lost ? 'discards work or history that cannot be taken back (CLAUDE.md, Hard limits)' : 'sets what can turn the git hooks off, or give a refused command another form';
-  return { exitCode: 2, stderr: `Blocked: the git command ${JSON.stringify(git.join(' '))} ${reason}. The owner runs it by hand if it is needed.` };
+  return { exitCode: 2, stderr: `Blocked: the git command ${JSON.stringify(git)} ${reason}. The owner runs it by hand if it is needed.` };
 }
