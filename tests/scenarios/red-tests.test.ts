@@ -84,8 +84,8 @@ test('T0-RED-TESTS-KEPT acceptance 3: a success whose candidate lacks a test of 
 });
 
 /** A run of T0-RT in `mode` on real git, and a reviewer that keeps its prompt. */
-function real(t: TestContext, mode: 'local' | 'remote') {
-  const fx = makeFixture({ config: { mode, formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
+function real(t: TestContext, mode: 'local' | 'remote', base = 'main') {
+  const fx = makeFixture({ config: { mode, base, formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
   t.after(fx.cleanup);
   writeCard(fx, { id: 'T0-RT', title: 'red tests', allowPaths: ['src/a.ts', 'tests/**'] });
   const goal = goalForCards(fx, ['T0-RT']), card = fx.card('T0-RT'), run = () => fx.store.getCardRun(goal.id, card.id)!;
@@ -101,19 +101,20 @@ function real(t: TestContext, mode: 'local' | 'remote') {
 }
 
 test('T0-RED-TESTS-BASE acceptance 1: the refusal compares with the local base branch in mode local, and with that of origin in mode remote [R1]', async (t) => {
-  for (const mode of ['local', 'remote'] as const) {
-    const { dir, record, review } = real(t, mode);
+  // `origin/main` names the same branch as `main`; without a ref of origin the local branch is read.
+  for (const [mode, base, origin = true] of [['local', 'main'], ['remote', 'main'], ['local', 'origin/main'], ['remote', 'origin/main'], ['remote', 'origin/main', false]] as const) {
+    const { dir, record, review } = real(t, mode, base);
     commit(dir, { 'src/a.ts': '1\n' });
-    git(dir, ['update-ref', 'refs/remotes/origin/main', 'main']);
+    if (origin) git(dir, ['update-ref', 'refs/remotes/origin/main', 'main']);
     commit(dir, { 'tests/of-main.test.ts': 'one\n' });
     git(dir, ['checkout', '-q', '-b', 'card']);
     const red = commit(dir, { 'tests/own.test.ts': 'one\n' });
     git(dir, ['rm', '-q', 'tests/of-main.test.ts']);
     commit(dir, { 'src/a.ts': '2\n' });
-    if (mode === 'remote') assert.throws(() => record(red), /the candidate lacks "tests\/of-main\.test\.ts"/);
+    if (mode === 'remote' && origin) assert.throws(() => record(red), /the candidate lacks "tests\/of-main\.test\.ts"/);
     else {
       assert.doesNotThrow(() => record(red));
-      assert.doesNotMatch(await review(), /\n- "tests\/of-main\.test\.ts": /);
+      assert.doesNotMatch(await review(), /## Tests changed after RED/, `${mode} ${base} ${origin}`);
     }
   }
 });
