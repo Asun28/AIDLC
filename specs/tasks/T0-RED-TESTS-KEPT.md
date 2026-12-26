@@ -90,7 +90,7 @@ Closes #1554
 | 3 | Same file :: acceptance 3 | passes; fails on 0d712a71 |
 | 4 | The other nine test files of `dod_command` | pass, no existing test changed |
 | 5 | `mut.mjs` of the draft folder, 19 mutants and a control | the control passes, 19 of 19 are killed by acceptance 1, 2 or 3 |
-| 6 | `changelog-fragments.test.ts`; the texts of R4 in the diff | passes |
+| 6 | `changelog-fragments.test.ts`; the texts of R4 in the diff | passes; the texts name the compared files as R1 does since R3 decision 1 |
 
 Guard sweep beyond the 19 mutants, each guard loosened alone:
 

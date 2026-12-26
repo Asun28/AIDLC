@@ -35,7 +35,7 @@ function branch(dir: string): { base: string; red: string; head: string } {
   return { base, red, head: commit(dir, { [CUT]: 'one\nTWO\n', 'tests/longer.test.ts': 'one\ntwo\n', 'tests/of-main.test.ts': 'one\n', 'src/a.ts': '3\n' }) };
 }
 
-test('T0-RED-TESTS-KEPT acceptance 1: the test files that the branch had at RED are compared with the candidate, and only they [R1]', () => {
+test('T0-RED-TESTS-KEPT acceptance 1: the test files that the branch changed up to RED are compared with the candidate, and only they [R1]', () => {
   const dir = tmpDir();
   const { base, red, head } = branch(dir);
   const read = (receipt: string | undefined, o: { tdd?: boolean; testPathPatterns?: string[]; at?: string; main?: string } = {}) =>

@@ -440,7 +440,7 @@ export function findingIdentities(deps: ReviewCommonDeps, checkout: string, cand
 }
 
 /**
- * The test files (`hooks.testPathPatterns`) that the branch had at the commit its RED receipt starts with and that `head` holds
+ * The test files (`hooks.testPathPatterns`) that the branch changed up to the commit its RED receipt starts with and that `head` holds
  * otherwise. Undefined for a card without `tdd` or a receipt; no `red` when it starts with no commit of the branch, or git fails.
  */
 export function redTests(deps: ReviewCommonDeps, cwd: string, baseRef: string, card: Card, receipt: string | undefined, head: string): RedTests | undefined {
