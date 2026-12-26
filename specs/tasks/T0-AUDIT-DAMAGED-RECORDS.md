@@ -57,14 +57,15 @@ State R1 to R4 in the words of this card. No issue belongs to it.
 
 ## Attempt evidence
 RED commit d746e4fd holds the tests alone. The three new tests fail there on an assertion.
+R3 decision 1 blocked on two findings. F1: a short write left the repro as `SHORT_WRITE`. Acceptance 3 now has a short write and a locked record, and the short write failed before the repair. F2: the changelog line now states all of R1 to R4.
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `tests/surface/manifest-read.test.ts`, `T0-AUDIT-DAMAGED-RECORDS acceptance 1` | RED: `Missing expected exception` at `read`. Now it passes |
 | 2 | `tests/scenarios/audit.test.ts`, `T0-AUDIT-DAMAGED-RECORDS acceptance 2` | RED: the finding prints `7`. Now it passes |
-| 3 | `tests/scenarios/finding-repro.test.ts`, `T0-AUDIT-DAMAGED-RECORDS acceptance 3` | RED: `REFUSED` without a file for the damaged goal record. Now it passes |
+| 3 | `tests/scenarios/finding-repro.test.ts`, `T0-AUDIT-DAMAGED-RECORDS acceptance 3` | RED: `REFUSED` without a file for the damaged goal record. Before the repair of F1: `SHORT_WRITE` with a file. Now it passes |
 | 4 | `dod_command` | 69 tests pass, 0 fail. No test that was there before has a changed line |
-| 5 | `mut62.mjs`, each mutant alone on a copy, with the three changed test files | The control passes. 8 of 8 mutants fail a test, listed below |
+| 5 | `mut62.mjs`, each mutant alone on a copy, with the three changed test files | The control passes. 8 of 8 mutants fail a test, listed below. Mutants 7 and 8 name the repaired source line. Mutants 9 to 11 are new, one for each part of the repaired condition, and each fails a test |
 | 6 | `tests/surface/changelog-fragments.test.ts` | It passes. The diff holds the text of R5 |
 
 Guard sweep, one row per mutant:
@@ -79,3 +80,6 @@ Guard sweep, one row per mutant:
 | 6. An empty id is printed as it is | acceptance 2 |
 | 7. A damaged record is a refusal | acceptance 3 |
 | 8. Each error leaves the repro | acceptance 3 |
+| 9. Each `StoreError` leaves the repro | acceptance 3 |
+| 10. A locked record is a refusal | acceptance 3 |
+| 11. A record that fails its read is a refusal | acceptance 3 |

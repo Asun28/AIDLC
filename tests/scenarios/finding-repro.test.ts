@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFixture, writeCard, goalForCards, candidateShaFor, type Fixture } from './_harness.ts';
@@ -448,6 +450,15 @@ test('T0-AUDIT-DAMAGED-RECORDS acceptance 3: with --json a repro that a damaged 
     return [e.code, e.file];
   };
   assert.deepEqual(await error('F9'), ['REFUSED', undefined]);
+  const run = fx.store.cardFile(goal.id, 'T1-REPRO'), { writeSync } = fs;
+  writeFileSync(`${run}.lock`, `pid=${process.pid} at=${new Date().toISOString()} nonce=ab`);
+  assert.deepEqual(await error('F1'), ['LOCKED', run]);
+  fs.rmSync(`${run}.lock`);
+  // A short write of the run record: the record stays whole, so this is no damaged record.
+  t.after(() => (Object.assign(fs, { writeSync }), syncBuiltinESMExports()));
+  Object.assign(fs, { writeSync: (fd: number, text: string, ...rest: []) => writeSync(fd, text, ...rest) - (String(text).includes('"findings"') ? 1 : 0) });
+  syncBuiltinESMExports();
+  assert.deepEqual(await error('F1'), ['REFUSED', undefined]);
   const file = fx.store.goalFile(goal.id);
   writeFileSync(file, '{');
   assert.deepEqual(await error('F1'), ['MALFORMED_JSON', file]);
