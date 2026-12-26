@@ -39,11 +39,12 @@ test('T0-RED-TESTS-KEPT acceptance 1: the test files that the branch changed up 
   const dir = tmpDir();
   const { base, red, head } = branch(dir);
   const read = (receipt: string | undefined, o: { tdd?: boolean; testPathPatterns?: string[]; at?: string; main?: string } = {}) =>
-    redTests({ git: new GitProbe(), config: { base: o.main ?? 'main', hooks: { testPathPatterns: o.testPathPatterns } } } as unknown as Parameters<typeof redTests>[0], dir, 'remote', makeCard('T0-RT', { tdd: o.tdd ?? true }), receipt, o.at ?? head);
+    redTests({ git: new GitProbe(), repo: { mainRoot: dir }, config: { base: o.main ?? 'main', hooks: { testPathPatterns: o.testPathPatterns } } } as unknown as Parameters<typeof redTests>[0], dir, 'remote', makeCard('T0-RT', { tdd: o.tdd ?? true }), receipt, o.at ?? head);
   const files = [{ path: 'tests/longer.test.ts', added: '1', removed: '0', gone: false }, { path: CUT, added: '1', removed: '2', gone: false }, { path: 'tests/old.test.ts', added: '0', removed: '1', gone: true }];
   assert.deepEqual(read(`${red}:1`), { red, files });
   assert.deepEqual(read(` ${red.slice(0, 8).toUpperCase()}: tests fail`), { red: red.slice(0, 8).toUpperCase(), files });
   assert.deepEqual(read(`${red}:1`, { testPathPatterns: ['^src/A'] })?.files.map((f) => f.path), ['src/a.ts']);
+  assert.throws(() => read(`${red}:1`, { testPathPatterns: ['a', '('] }), { message: 'aidlc.config.json: hooks.testPathPatterns.1 is not a valid regular expression', file: path.join(dir, 'aidlc.config.json') });
   // The base holds no test of the card. A commit that the candidate lacks, one that git lacks, a text and a base that git lacks give nothing to compare.
   assert.deepEqual(read(`${base}:1`), { red: base, files: [] });
   assert.deepEqual([read(`${head}:1`, { at: red }), read('deadbeef:1'), read(`on ${red}`), read(`${red}:1`, { main: 'none' })], [{ files: [] }, { files: [] }, { files: [] }, { files: [] }]);

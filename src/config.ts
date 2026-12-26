@@ -224,21 +224,25 @@ export function ambitionEnrolled(config: ProjectConfig, createdAt: string): bool
 
 export const CONFIG_FILE = 'aidlc.config.json';
 
-/** An `aidlc.config.json` that is not JSON or fails the schema; a file that cannot be read throws Node's own error. */
+/** An `aidlc.config.json` that is not JSON or fails the schema; a file that cannot be read throws Node's own error, with `file` too. */
 export class ConfigError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
+  readonly file: string;
+  constructor(file: string, message: string, options?: ErrorOptions) {
+    super(`${CONFIG_FILE}: ${message}`, options);
     this.name = 'ConfigError';
+    this.file = file;
   }
 }
 
 export function loadProjectConfig(root: string): { config: ProjectConfig; file: string; found: boolean } {
   const file = path.join(root, CONFIG_FILE);
   if (!existsSync(file)) return { config: ProjectConfig.parse({}), file, found: false };
-  const parsed = parseProjectConfig(readFileSync(file, 'utf8'));
+  let text: string;
+  try { text = readFileSync(file, 'utf8'); } catch (err) { throw Object.assign(err as Error, { file }); }
+  const parsed = parseProjectConfig(text);
   if (parsed.ok) return { config: parsed.config, file, found: true };
-  if ('jsonError' in parsed) throw new ConfigError(`${CONFIG_FILE}: ${parsed.jsonError.message}`, { cause: parsed.jsonError });
-  throw new ConfigError(`${CONFIG_FILE}: ${parsed.issues}`);
+  if ('jsonError' in parsed) throw new ConfigError(file, parsed.jsonError.message, { cause: parsed.jsonError });
+  throw new ConfigError(file, parsed.issues);
 }
 
 /**

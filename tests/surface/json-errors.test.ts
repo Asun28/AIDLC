@@ -1,7 +1,7 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ClaudeCodeProvider } from '../../src/providers/claude-code.ts';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
@@ -14,7 +14,7 @@ const incidents = path.join(root, 'state', 'incidents', 'incidents.json');
 for (const dir of [goals, path.dirname(incidents)]) mkdirSync(dir, { recursive: true });
 for (const [file, text] of [[path.join(goals, 'g1.json'), '{'], [incidents, '{'], ['bands.yaml', 'metric: m\nmin_samples: 1\ntiers:\n  3sigma: { action: log }\n'], ['data.json', '{"baseline":[1],"recent":[]}'], ['aidlc.config.json', '{"provider":"claude-code"}']] as const) writeFileSync(path.resolve(root, file), text);
 // The program that the CLI starts: its error has a code that is a number.
-for (const name of ['available', 'complete'] as const) mock.method(ClaudeCodeProvider.prototype, name, () => Promise.reject(Object.assign(new Error('no claude'), { code: 5 })));
+for (const name of ['available', 'complete'] as const) mock.method(ClaudeCodeProvider.prototype, name, () => Promise.reject(Object.assign(new Error('no claude'), { code: 5, syscall: 'spawn claude', path: 'claude' })));
 const run = (...args: string[]) => runCliInProcess(args, { cwd: root, env });
 
 test('T0-CLI-JSON-ERRORS acceptance 1: with --json an error is one line with a JSON object that has a code, and without it the text of before [R1] [R2] [R3] [R4]', async () => {
@@ -42,6 +42,24 @@ test('T0-CLI-JSON-ERRORS acceptance 1: with --json an error is one line with a J
   const web = await run('web', 'nope');
   assert.match(web.stderr, /^web: refused: /);
   assert.deepEqual(await run('--json', 'web', 'nope'), web);
+});
+
+test('T0-SMALL-ISSUES-1618-1620 acceptance 1: the JSON line names the file of a system error and of a config that cannot be used [R1]', async () => {
+  const cwd = tmpDir('aidlc-json-errors-');
+  const config = path.join(cwd, 'aidlc.config.json');
+  const line = async (...args: string[]) => {
+    const { error } = JSON.parse((await runCliInProcess([...args, '--json'], { cwd, env })).stderr) as { error: { code: string; file?: string } };
+    return [error.code, error.file];
+  };
+  const got = [await line('monitor', 'check', '--bands', path.join(cwd, 'none.yaml'), '--data', 'none.json')];
+  for (const text of ['{', '{"hooks":1}']) {
+    writeFileSync(config, text);
+    got.push(await line('status'));
+  }
+  rmSync(config);
+  mkdirSync(config); // Node's error for the read of a directory has no path
+  got.push(await line('status'));
+  assert.deepEqual(got, [['ENOENT', path.join(cwd, 'none.yaml')], ['ERROR', config], ['ERROR', config], ['EISDIR', config]]);
 });
 
 test('T0-CLI-JSON-ERRORS acceptance 2: the entry prints the same line, and exits with the same code [R1] [R2]', () => {
