@@ -450,7 +450,9 @@ export function redTests(deps: ReviewCommonDeps, cwd: string, mode: CardRun['mod
   const patterns = (deps.config.hooks.testPathPatterns ?? DEFAULT_TEST_PATH_PATTERNS).map((p) => new RegExp(p, 'i'));
   const name = deps.config.base.replace(/^origin\//, ''); // once: `resolveBase` takes a branch `origin/x` for the branch `x` of origin
   const refs = [`refs/heads/${name}`, `refs/remotes/origin/${name}`];
-  const base = red && (mode === 'local' ? refs : refs.reverse()).find((ref) => deps.git.objectType(cwd, ref));
+  // `show-ref --verify` reads the exact ref: for an absent `refs/heads/main`, `rev-parse` and `cat-file` take a tag of that name.
+  const show = (ref: string) => deps.git.runner('git', ['show-ref', '--verify', '--hash', ref], { cwd, timeoutMs: 60_000 });
+  const base = red && (mode === 'local' ? refs : refs.reverse()).map(show).find((r) => r.exitCode === 0)?.stdout.trim();
   const changed = base && deps.git.changedSince(cwd, base, red, head);
   return changed ? { red, files: changed.filter((f) => patterns.some((p) => p.test(f.path))) } : { files: [] };
 }
