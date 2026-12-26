@@ -52,6 +52,8 @@ test('T0-PROD-GATE-LONG-LINE acceptance 3: each pair of words counts, on one lin
   for (const verb of ['deploy', 'release', 'rollout', 'promote', 'apply']) for (const word of ['prod', 'production', 'live']) assert.deepEqual([hits(`${verb} x ${word}`), hits(`${word} x ${verb}`)], [true, word !== 'live'], `${verb} ${word}`);
   const rows = ['release a deploy b prod', 'release T0-PROD-X prod', 'prod T0-PROD-X release', 'prod a production b release', 'prod live release', 'release\nprod', 'prod\nrelease'];
   assert.deepEqual(rows.map(hits), [true, true, true, true, true, false, false]);
-  const VERBS = 'deploy|release|rollout|promote|apply';
-  assert.deepEqual(DEFAULT_PRODUCTION_PATTERNS.map((p) => [...p.matchAll(/\((\w+(?:\|\w+)+)\)/g)].map((m) => m[1])), [[VERBS, VERBS, 'prod|production|live'], ['prod|production', 'prod|production', VERBS]], 'a search stops at the words at which it starts');
+  const parts = ['undeploy prod', 'deployed prod', 'release xprod', 'release products', 'xprod release', 'products release', 'prod undeploy', 'prod deployed'];
+  assert.deepEqual(parts.filter(hits), [], 'a part of a longer word is not the word');
+  const stops = DEFAULT_PRODUCTION_PATTERNS.map((p) => { const start = p.slice(0, p.indexOf('(?:[^')); return p.startsWith(`${start}(?:[^\\n](?!${start}))*?`); });
+  assert.deepEqual(stops, [true, true], 'a search stops at the words at which it starts');
 });
