@@ -16,7 +16,7 @@ import type { ReviewQueue } from '../coordination/review-queue.ts';
 import { thrownText } from '../delivery/ship.ts';
 import { oneLine } from '../probes/git.ts';
 import { mutantsReportPath } from '../review/mutants.ts';
-import { DEFAULT_TEST_PATH_PATTERNS } from '../config.ts';
+import { CONFIG_FILE, ConfigError, DEFAULT_TEST_PATH_PATTERNS } from '../config.ts';
 import { MUTANT_REPORT_MAX_BYTES, MUTANT_REPORT_MAX_MUTANTS, collectCandidateDiff, type MutantEvidence, type PriorFinding, type RedTests, type ReviewDelta } from '../review/pre-review.ts';
 import { type AttemptArtifactId, readAttemptArtifact } from '../state/attempt-artifacts.ts';
 import { currentActor } from '../state/journal.ts';
@@ -447,7 +447,13 @@ export function findingIdentities(deps: ReviewCommonDeps, checkout: string, cand
 export function redTests(deps: ReviewCommonDeps, cwd: string, mode: CardRun['mode'], card: Card, receipt: string | undefined, head: string): RedTests | undefined {
   if (!card.tdd || !receipt) return undefined;
   const red = /^\s*([0-9a-f]{7,40})\b/i.exec(receipt)?.[1];
-  const patterns = (deps.config.hooks.testPathPatterns ?? DEFAULT_TEST_PATH_PATTERNS).map((p) => new RegExp(p, 'i'));
+  const patterns = (deps.config.hooks.testPathPatterns ?? DEFAULT_TEST_PATH_PATTERNS).map((p, i) => {
+    try {
+      return new RegExp(p, 'i');
+    } catch (err) {
+      throw new ConfigError(path.join(deps.repo.mainRoot, CONFIG_FILE), `hooks.testPathPatterns.${i} is not a valid regular expression`, { cause: err });
+    }
+  });
   const name = deps.config.base.replace(/^origin\//, ''); // once: `resolveBase` takes a branch `origin/x` for the branch `x` of origin
   const refs = [`refs/heads/${name}`, `refs/remotes/origin/${name}`];
   // `show-ref --verify` reads the exact ref: for an absent `refs/heads/main`, `rev-parse` and `cat-file` take a tag of that name.

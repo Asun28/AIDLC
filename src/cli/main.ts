@@ -153,8 +153,8 @@ function out(c: { json: boolean }, data: unknown, human?: () => string): void {
 /** Whether the running command was given `--json`. `mainProgram` sets it: Commander reads the program's options before it refuses another. */
 let jsonAsked = (): boolean => false;
 
-/** The text of an error without its line end: JSON for a caller that passed `--json` (docs/OPERATIONS.md, Errors of the CLI). */
-function errorText({ code, message, file }: { code?: unknown; message: string; file?: unknown }, prefix = 'aidlc'): string {
+/** The text of an error without its line end: JSON for a caller that passed `--json` (docs/OPERATIONS.md, Errors of the CLI). The `path` of a failed start is a program and not a file. */
+function errorText({ code, message, syscall, path, file = /^spawn/.test(String(syscall)) ? undefined : path }: { code?: unknown; message: string; file?: unknown; path?: unknown; syscall?: unknown }, prefix = 'aidlc'): string {
   return jsonAsked() ? JSON.stringify({ error: { code: typeof code === 'string' ? code : 'ERROR', message, file } }) : `${prefix}: ${message}`;
 }
 
