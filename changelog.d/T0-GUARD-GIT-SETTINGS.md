@@ -1,0 +1,1 @@
+- T0-GUARD-GIT-SETTINGS: `protect-git` refuses a command that sets `core.hooksPath`, an alias, an included file of settings, or `remote.<name>.push` or `.mirror`. It reads `-c`, `--config-env`, `git config` and the variables `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS` and `GIT_CONFIG_KEY_<n>`. A command that reads a setting passes.
