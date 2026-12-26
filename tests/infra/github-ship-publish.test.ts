@@ -57,7 +57,7 @@ test('T1-SHIP-PUBLISH acceptance 1 - publish scans the candidate, pushes that co
   const list = rec.calls[2]!.args;
   assert.deepEqual(list.slice(0, 10), ['pr', 'list', '--repo', 'o/r', '--state', 'all', '--head', 'T1-A', '--base', 'main']);
   assert.equal(list[10], '--json', list.join(' '));
-  assert.deepEqual(lines.slice(3, 6), [RESOLVE_REMOTE, `scan --range=${RANGE}`, `git push origin ${HEAD}:refs/heads/T1-A`]);
+  assert.deepEqual(lines.slice(3, 6), [RESOLVE_REMOTE, `scan --range=${RANGE}`, `git push origin ${HEAD}^{commit}:refs/heads/T1-A`]);
   const body = 'Closed loop: worktree + TDD + independent review. DoD in specs/tasks/T1-A.md.';
   assert.deepEqual(rec.calls[6]!.args, ['pr', 'create', '--draft', '--repo', 'o/r', '--base', 'main', '--head', 'T1-A', '--title', 'feat: [T1-A]', '--body', body]);
   for (const c of rec.calls.filter((c) => c.line.startsWith('git '))) assert.equal(c.cwd, wt, `${c.line} runs in the card worktree`);
