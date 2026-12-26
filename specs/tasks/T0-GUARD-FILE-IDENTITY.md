@@ -26,7 +26,7 @@ acceptance:
   - "5. Attempt evidence: `npm run build && npm run bench -- --check` exits 0; the edit event makes at most 33 file system calls. [R1]"
   - "6. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the texts of R3. [R3] [dod arm 2]"
 depends_on: [T0-HOOK-GUARD-FILES, T0-RED-TESTS-KEPT]
-budget: 120
+budget: 140
 tdd: true
 sweep: "`realPath` has one caller, `guardFiles`. `editPaths` also feeds the frozen paths and the test lock, which match a pattern anywhere in the path text; they stay as they are."
 forbid:
