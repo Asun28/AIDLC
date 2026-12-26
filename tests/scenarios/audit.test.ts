@@ -376,6 +376,13 @@ test('T0-AUDIT-DAMAGED-RECORDS acceptance 2: a last status that is no text, and 
   const ev = new EvidenceStore(fx.paths.evidence, 'e');
   ev.retain(ev.load('e', 0, 0, fx.now()), { id: 'log', kind: 'log', content: 'x' });
   assert.deepEqual(audit('e'), ['MANIFEST_ENTRY_MISSING the journal records retained evidence that the manifest does not list: ""']);
+  // A sealed manifest that lists the retained id, and one that lacks only the empty id.
+  for (const [goalId, id, level, details] of [['s1', 'dod-receipt', 'independently-verified', []], ['s2', '', 'traceable', ['the journal records retained evidence that the manifest does not list: ""']]] as const) {
+    fx.journal(goalId).append({ type: 'EVIDENCE_RETAINED', goalId, data: { id } });
+    const { ev: evidence, manifest, digest } = sealed(fx, goalId);
+    const report = verifyAudit({ goalId, journal: fx.journal(goalId), operations: fx.ops, evidence, manifest, finalCandidateDigest: digest, now: fx.now() });
+    assert.deepEqual([report.level, report.findings], [level, details.map((detail) => ({ severity: 'block', code: 'MANIFEST_ENTRY_MISSING', detail }))]);
+  }
 });
 
 /** Event data whose assessment is bound to goal g, generation `g` and revision `r`, with one target per [id, disposition] pair. */
