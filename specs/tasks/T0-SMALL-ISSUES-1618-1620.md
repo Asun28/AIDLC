@@ -1,7 +1,7 @@
 ---
 id: T0-SMALL-ISSUES-1618-1620
 title: "The JSON error line names the file of a system error and of a config that cannot be used, a test pattern that does not compile is named, and the comment of `repairCanonical` states its whole condition (issues 1618, 1620, 1622)"
-status: todo
+status: merged
 branch: T0-SMALL-ISSUES-1618-1620
 worktree: D:\wt\AIDLC\T0-SMALL-ISSUES-1618-1620
 allow_paths:
@@ -59,19 +59,3 @@ After T0-GUARD-FILE-IDENTITY, which holds `docs/OPERATIONS.md`.
 Closes #1618
 Closes #1620
 Closes #1622
-
-
-## Attempt evidence
-RED is commit a71237d2, which changes the two test files only. All results are of Windows 11; Linux runs in CI.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-SMALL-ISSUES-1618-1620 acceptance 1`, one comparison of all cases | On RED each case has no `file`; now it passes. The test also has a config that is a directory: Node's error for it has no path, and R1 asks for `file`. |
-| 2 | `T0-CLI-JSON-ERRORS acceptance 1` with `syscall` and `path` on the error of the program | It passes on the base too, because the base never gives the `path` of an error as `file`. It guards the new code: the second mutant fails it. |
-| 3 | `T0-RED-TESTS-KEPT acceptance 1`, the new assertion | On RED the error is `Invalid regular expression: /(/i: Unterminated group`; now it names entry 1. The error is a `ConfigError`, so it also has `file`, and the test compares that. |
-| 4 | `dod_command` | The typecheck passes, and the DoD test files give 328 pass, 0 fail, 4 skipped. |
-| 5 | the 6 mutants of `mut.mjs`, and 2 for the two additions in rows 1 and 3 | The control passes and each of the 8 fails a test of 1 to 3. The anchor of `the bare error of the pattern` follows the new class of the error. |
-| 6 | `tests/surface/changelog-fragments.test.ts` | It passes. Each sentence of Errors of the CLI that names an error class was compared with a real command, except the note of the worktree sweep and the failed start, which the test of item 2 covers. |
-
-Guard sweep: the test of the `syscall` without its rule is mutant 2. Its anchor `^` is `equivalent:` no system call of Node has `spawn` after its first letter.
-`tests/scenarios/fault-points.test.ts` of the skill `verify-card-run-writes` passes (51 tests): no write of a card run changes.
