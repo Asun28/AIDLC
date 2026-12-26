@@ -55,7 +55,7 @@ State R1 and R2 in the words of this card. No issue belongs to it.
 ## Attempt evidence
 | Item | Proof | Result |
 |---|---|---|
-| 1 | tests/scenarios/red-tests.test.ts, `T0-RED-TESTS-BASE acceptance 1`; it also reads the R3 prompt in mode local | fails on an assertion at the RED commit 464aa689, passes on the candidate |
+| 1 | tests/scenarios/red-tests.test.ts, `T0-RED-TESTS-BASE acceptance 1`; it also reads the R3 prompt in mode local, and runs with the base `origin/main` and without a ref of origin (finding F1 of R3 decision 1) | fails on an assertion at the RED commit 464aa689, passes on the candidate |
 | 2 | Same file, `T0-RED-TESTS-BASE acceptance 2` | fails on an assertion at 464aa689, passes on the candidate |
 | 3 | tests/infra/ship-reviewed-commit.test.ts, `T0-RED-TESTS-BASE acceptance 3` | fails on an assertion at 464aa689 (the commit of the tag arrived), passes on the candidate |
 | 4 | tests/scenarios/red-tests.test.ts, tests/infra/github-ship-publish.test.ts and tests/scenarios/card-runner-host.test.ts | pass; card-runner-host.test.ts is unchanged. `T0-RED-TESTS-KEPT acceptance 1` and `T1-SHIP-PUBLISH acceptance 1` also fail at 464aa689, because of the new signature and the new push text |
@@ -72,4 +72,5 @@ Mutants of item 5, and the test that fails:
 More mutants of the change:
 - The review always as mode remote: acceptance 1.
 - The base lookup without a RED commit: tests/scenarios/card-runner-host.test.ts.
+- The prefix `origin/` of the configured base stays, in both modes or in mode remote only: acceptance 1.
 - No check for a base that is not found: `T0-RED-TESTS-KEPT acceptance 1` and tests/scenarios/card-runner-host.test.ts.
