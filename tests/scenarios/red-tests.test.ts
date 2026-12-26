@@ -101,11 +101,12 @@ function real(t: TestContext, mode: 'local' | 'remote', base = 'main') {
 }
 
 test('T0-RED-TESTS-BASE acceptance 1: the refusal compares with the local base branch in mode local, and with that of origin in mode remote [R1]', async (t) => {
-  // `origin/main` names the same branch as `main`; without a ref of origin the local branch is read.
-  for (const [mode, base, origin = true] of [['local', 'main'], ['remote', 'main'], ['local', 'origin/main'], ['remote', 'origin/main'], ['remote', 'origin/main', false]] as const) {
+  // One leading `origin/` names no other branch: `origin/main` is `main`, and `origin/origin/main` is the branch `origin/main`.
+  for (const [mode, base, origin = true] of [['local', 'main'], ['remote', 'main'], ['local', 'origin/main'], ['remote', 'origin/main'], ['remote', 'origin/main', false], ['local', 'origin/origin/main'], ['remote', 'origin/origin/main']] as const) {
     const { dir, record, review } = real(t, mode, base);
     commit(dir, { 'src/a.ts': '1\n' });
-    if (origin) git(dir, ['update-ref', 'refs/remotes/origin/main', 'main']);
+    git(dir, ['branch', '-m', base.replace('origin/', '')]);
+    if (origin) git(dir, ['update-ref', `refs/remotes/origin/${base.replace('origin/', '')}`, 'HEAD']);
     commit(dir, { 'tests/of-main.test.ts': 'one\n' });
     git(dir, ['checkout', '-q', '-b', 'card']);
     const red = commit(dir, { 'tests/own.test.ts': 'one\n' });
