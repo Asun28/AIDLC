@@ -448,7 +448,7 @@ export function redTests(deps: ReviewCommonDeps, cwd: string, mode: CardRun['mod
   if (!card.tdd || !receipt) return undefined;
   const red = /^\s*([0-9a-f]{7,40})\b/i.exec(receipt)?.[1];
   const patterns = (deps.config.hooks.testPathPatterns ?? DEFAULT_TEST_PATH_PATTERNS).map((p) => new RegExp(p, 'i'));
-  const base = red && deps.git.resolveBase(cwd, deps.config.base, mode === 'local');
+  const base = red && deps.git.resolveBase(cwd, deps.config.base.replace(/^origin\//, ''), mode === 'local');
   const changed = base && deps.git.changedSince(cwd, base.ref, red, head);
   return changed ? { red, files: changed.filter((f) => patterns.some((p) => p.test(f.path))) } : { files: [] };
 }
