@@ -419,8 +419,8 @@ function refusedGit(text: string, powershell: boolean, settings: boolean): strin
         // The value of `$env:<variable> =` of PowerShell can look like the path of a program, so it is read before the name.
         const env = /^\$env:(.*)/is.exec(words[1]?.startsWith('=') ? `${words[0]}=` : (words[0] ?? ''))?.[1];
         const set = item.powershell && env ? [env] : name === 'git' ? all.slice(0, at) : words[0] === 'export' ? words : [];
-        const variable = set.map((w) => SETTING_VARIABLE.exec(w)?.[1]).find(Boolean);
-        if (variable) return `${variable.toUpperCase().replace(/\d+/, '<n>')}=...`;
+        const variable = set.map((w) => SETTING_VARIABLE.exec(w)?.[1]?.toUpperCase().replace(/\d+/, '<n>')).find(Boolean);
+        if (variable) return item.powershell && env ? `$env:${variable}=...` : name === 'git' ? `${variable}=... git ...` : `export ${variable}=...`;
       }
       const inner = innerCommand(name, words);
       // Each inner text is shorter than the text it came from, so the work list ends.
