@@ -228,19 +228,18 @@ test('T0-PROTECT-GIT-FORMS acceptance 1: each further form is refused and named,
 // Card T0-GUARD-GIT-SETTINGS, issue 1549: a setting that turns the git hooks off, or gives a refused command another form.
 /** [tool, command, the command the refusal names or undefined when it passes]. */
 const SETTINGS: Array<[string, string, string?]> = [
-  // Refused, and named with `...` for each word, or rest of a word, that can hold a secret.
-  ...['git config core.hooksPath', 'git config set --global Core.HooksPath', 'git config include.path', 'git config includeIf.gitdir:x.path', 'git config --add remote.origin.push', 'git config remote.origin.mirror', 'git config --global alias.p', 'git -c core.hooksPath'].map((c): [string, string, string] => ['Bash', `${c} x`, `${c} ...`]),
-  ...['git config unset core.hooksPath', 'git config --unset core.hooksPath', 'git config --unset-all core.hooksPath'].map((c): [string, string, string] => ['Bash', c, c]),
-  ['Bash', 'git config -f alias.x --type path core.hooksPath x', 'git config -f alias.x --type ... core.hooksPath ...'], ['Bash', 'git config remote.a\u2028b.mirror true', 'git config ... ...'],
-  ['Bash', 'git -C d -c "http.extraHeader=A: b c" -c core.hooksPath=/dev/null fetch https://u:p@h/r?ref=main', 'git -C ... -c ... -c core.hooksPath=... ... ...'], ['Bash', 'git_config_count=1 git commit', 'git_config_count=... git ...'],
-  ['Bash', 'git -c core.hooksPath=x config --global github.token t0ken', 'git -c core.hooksPath=... config --global ... ...'], ['Bash', 'git config remote.https://u:p@h.push x', 'git config ... ...'],
-  ['Bash', 'git --config-env core.hooksPath=X commit -mt0ken', 'git --config-env core.hooksPath=... ... -m...'], ['Bash', 'git --config-env=includeIf.onbranch:a=b.path=X gitt0ken', 'git --config-env=... ...'],
-  ['Bash', 'sudo GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="A: b=c" git commit', '... GIT_CONFIG_COUNT=... GIT_CONFIG_VALUE_0=... git ...'], ['Bash', 'GIT_CONFIG_PARAMETERS=x git commit', 'GIT_CONFIG_PARAMETERS=... git ...'],
-  ['Bash', 'export A=1 GIT_CONFIG_KEY_0=core.hooksPath; git commit', 'export ... GIT_CONFIG_KEY_0=...'],
+  // Refused, and named in the words of the list of forms: no text of the command, which can hold a secret, is in the message.
+  ...['config core.hooksPath /dev/null', 'config set --global Core.HooksPath x', 'config -f alias.x --type path core.hooksPath x'].map((c): [string, string, string] => ['Bash', `git ${c}`, 'git config core.hooksPath ...']),
+  ...['unset', '--unset', '--unset-all'].map((c): [string, string, string] => ['Bash', `git config ${c} core.hooksPath`, 'git config unset core.hooksPath']),
+  ['Bash', 'git config include.path x', 'git config include.path ...'], ['Bash', 'git config includeIf.gitdir:x.path x', 'git config includeIf.<condition>.path ...'], ['Bash', "git config --global alias.p 'push --force'", 'git config alias.<name> ...'],
+  ['Bash', 'git config --add remote.https://u:p=@h.push x', 'git config remote.<name>.push ...'], ['Bash', 'git config remote.a\u2028b.mirror true', 'git config remote.<name>.mirror ...'],
+  ['Bash', 'git -C d -c user.name=x -c core.hooksPath=/dev/null fetch https://u:p@h', 'git -c core.hooksPath'], ['Bash', '/usr/bin/git.exe -c core.hooksPath config github.token remote.t0ken', 'git -c core.hooksPath'],
+  ['Bash', 'git --config-env core.hooksPath=X commit', 'git --config-env core.hooksPath'], ['Bash', 'git --config-env=includeIf.onbranch:a=b.path=X commit', 'git --config-env includeIf.<condition>.path'],
+  ['Bash', 'sudo GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="A: b" /usr/bin/git commit', 'GIT_CONFIG_COUNT=... git'], ['Bash', 'GIT_CONFIG_PARAMETERS=x git commit', 'GIT_CONFIG_PARAMETERS=... git'],
+  ['Bash', 'git_config_count=1 git commit', 'GIT_CONFIG_COUNT=... git'], ['Bash', 'export A=1 GIT_CONFIG_KEY_0=core.hooksPath; git commit', 'export GIT_CONFIG_KEY_<n>=...'],
   ...["bash -c 'git config core.hooksPath x'", '2>/dev/null git config core.hooksPath 3>&1 x >f', "bash 2>f -c 'git config core.hooksPath x'", '(2>f git config core.hooksPath x)'].map((c): [string, string, string] => ['Bash', c, 'git config core.hooksPath ...']),
-  ...['*>f', '2 >f', '"2">f', '\\2>f', '""2>f', '2&>f', '2 <(echo)', '<(echo) 2'].map((end): [string, string, string] => ['Bash', `git config core.hooksPath ${end}`, 'git config core.hooksPath ...']),
-  ['PowerShell', '$Env:GIT_CONFIG_COUNT = 1; git commit', '$Env:GIT_CONFIG_COUNT=...'],
-  ['PowerShell', '$env:GIT_CONFIG_COUNT=1; git commit', '$env:GIT_CONFIG_COUNT=...'],
+  ...['*>f', '2 >f', '"2">f', '\\2>f', '""2>f', '2&>f', '2 <(echo)', '<(echo) 2', '2<(echo)', '2>(cat)'].map((end): [string, string, string] => ['Bash', `git config core.hooksPath ${end}`, 'git config core.hooksPath ...']),
+  ...['$Env:GIT_CONFIG_COUNT = 1; git commit', '$env:GIT_CONFIG_COUNT=1; git commit'].map((c): [string, string, string] => ['PowerShell', c, '$env:GIT_CONFIG_COUNT=...']),
   ['PowerShell', '$env:GIT_CONFIG_PARAMETERS="core.hooksPath=/tmp/git"', '$env:GIT_CONFIG_PARAMETERS=...'],
   // Passed: they read, or set another name.
   ...['git config core.hooksPath', 'git config --get core.hooksPath x', 'git config get core.hooksPath', 'git config --get-regexp alias.. x', 'git config -l', 'git config', 'git config user.name alias.x', 'git config --unset-x core.hooksPath',
@@ -248,7 +247,7 @@ const SETTINGS: Array<[string, string, string?]> = [
     'git -c remote.x.url=a.push status', 'git log --grep core.hooksPath=x', 'git commit -m "git config core.hooksPath x"', 'git commit -m GIT_CONFIG_COUNT=1', 'GIT_CONFIG_GLOBAL=x GIT_CONFIG_NOSYSTEM=1 git status', 'GIT_CONFIG_COUNT=1 npm test', 'echo GIT_CONFIG_COUNT=1', '$env:GIT_CONFIG_COUNT=1',
     'git config core.hooksPath 2>/dev/null || true', 'git config core.hooksPath > f 12>&1', 'x=$(git config core.hooksPath 2>&-)', 'x=`git config core.hooksPath &>f`',
     'pwsh -c "git config core.hooksPath" 2>/dev/null', 'git config core.hooksPath 0<<E\nE', 'git -c=core.hooksPath=x status', 'git config set set core.hooksPath x', 'EXPORT GIT_CONFIG_COUNT=1', 'git config core.hooksPath 2\\\n>f'].map((c): [string, string] => ['Bash', c]),
-  ...['Write-Output $env:GIT_CONFIG_COUNT', '$env:GIT_CONFIG_COUNT', 'GIT_CONFIG_COUNT = 1', 'git config core.hooksPath *>$null', 'git config core.hooksPath 2>${f}', 'git config core.hooksPath 12>f', '$env:GIT_CONFIG_ COUNT=1'].map((c): [string, string] => ['PowerShell', c]),
+  ...['Write-Output $env:GIT_CONFIG_COUNT', '$env:GIT_CONFIG_COUNT', 'GIT_CONFIG_COUNT = 1', 'git config core.hooksPath *>$null', 'git config core.hooksPath 2>${f}', 'git config core.hooksPath 12>f', 'git config core.hooksPath 2>(f)', 'git config core.hooksPath > ($f).x', '$env:GIT_CONFIG_ COUNT=1'].map((c): [string, string] => ['PowerShell', c]),
 ];
 
 test('T0-GUARD-GIT-SETTINGS acceptance 1: a command that sets a guarded setting is refused and named, and one that reads passes [R1] [R2] [R3]', async (t) => {
