@@ -1,0 +1,1 @@
+- T0-PROD-GATE-LONG-LINE: the default `hooks.productionPatterns` decide a long line in a time that grows in step with its length. The card-id prefix that skips a production word has at most 125 parts, and the answer to every other line stays. An `aidlc.config.json` that lists the earlier patterns keeps them until its owner copies the new ones from `templates/aidlc.config.json`.
