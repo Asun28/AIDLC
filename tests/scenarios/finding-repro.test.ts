@@ -451,7 +451,7 @@ test('T0-AUDIT-DAMAGED-RECORDS acceptance 3: with --json a repro that a damaged 
   };
   assert.deepEqual(await error('F9'), ['REFUSED', undefined]);
   const run = fx.store.cardFile(goal.id, 'T1-REPRO'), { writeSync } = fs;
-  writeFileSync(`${run}.lock`, `pid=${process.pid} at=${new Date().toISOString()} nonce=ab`);
+  writeFileSync(`${run}.lock`, 'held');
   assert.deepEqual(await error('F1'), ['LOCKED', run]);
   fs.rmSync(`${run}.lock`);
   // A short write of the run record: the record stays whole, so this is no damaged record.
