@@ -605,8 +605,8 @@ export class GitHubShipPath implements ShipPath {
     const sync = resumePr === undefined ? this.baseSync(req.mode, base, wt, head, log, retrying(3)) : undefined;
     if (sync) return fail(sync.sentinel, sync.detail, prNumber);
     if (req.mode === 'local') {
-      const merge = this.runner('git', ['merge', '--no-ff', '--no-edit', req.cardId], { cwd: this.options.mainRoot, timeoutMs: limit(GIT_MS), killTree: true });
-      const unknownMerge = effectUnknown(`git merge --no-ff --no-edit ${req.cardId}`, merge, GIT_MS);
+      const merge = this.runner('git', ['merge', '--no-ff', '--no-edit', '-m', `Merge branch '${req.cardId}'`, head], { cwd: this.options.mainRoot, timeoutMs: limit(GIT_MS), killTree: true });
+      const unknownMerge = effectUnknown(`git merge --no-ff --no-edit ${head}`, merge, GIT_MS);
       if (unknownMerge) return fail('[SHIP-EFFECT-UNKNOWN]', unknownMerge);
       if (merge.exitCode !== 0) return fail('[SHIP-LOCAL-MERGE-FAIL]', merge.stderr);
       this.writeToken(req.cardId, formatMergeToken({ tip: head, merged: this.git.head(this.options.mainRoot), utc: new Date().toISOString() }));
@@ -619,8 +619,8 @@ export class GitHubShipPath implements ShipPath {
       const scan = this.scanCandidate(req.cardId, base, head);
       if (scan.status === 'finding' || scan.status === 'unavailable') return fail(scan.status === 'finding' ? 'check-secrets:' : '[SHIP-PUSH-FAIL]', `${scan.detail}; nothing pushed`, prNumber);
       if (scan.status === 'clean') log.push(encodeUntrusted(`secret scan clean: ${scan.receipt.base}..${scan.receipt.head}`));
-      const push = retrying(2)('git', ['push', '-u', 'origin', req.cardId], { cwd: wt, timeoutMs: limit(PUSH_MS), killTree: true });
-      const unknownPush = effectUnknown(`git push -u origin ${req.cardId}`, push, PUSH_MS, prNumber);
+      const push = retrying(2)('git', ['push', 'origin', `${head}:refs/heads/${req.cardId}`], { cwd: wt, timeoutMs: limit(PUSH_MS), killTree: true });
+      const unknownPush = effectUnknown(`git push origin ${head}:refs/heads/${req.cardId}`, push, PUSH_MS, prNumber);
       if (unknownPush) return fail('[SHIP-EFFECT-UNKNOWN]', unknownPush, prNumber);
       if (push.exitCode !== 0) return fail('[SHIP-PUSH-FAIL]', push.stderr, prNumber);
     }

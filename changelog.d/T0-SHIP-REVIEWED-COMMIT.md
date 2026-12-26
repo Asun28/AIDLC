@@ -1,0 +1,1 @@
+- T0-SHIP-REVIEWED-COMMIT: the GitHub ship pushes and merges the commit that its review passed. Before, it used the card branch, which can be at a later commit. The push sets no upstream branch any more.
