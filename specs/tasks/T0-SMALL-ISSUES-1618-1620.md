@@ -1,6 +1,6 @@
 ---
 id: T0-SMALL-ISSUES-1618-1620
-title: "The JSON error line names the file of a system error and of a config that cannot be used, and the comment of `repairCanonical` states its whole condition (issues 1618, 1620)"
+title: "The JSON error line names the file of a system error and of a config that cannot be used, a test pattern that does not compile is named, and the comment of `repairCanonical` states its whole condition (issues 1618, 1620, 1622)"
 status: todo
 branch: T0-SMALL-ISSUES-1618-1620
 worktree: D:\wt\AIDLC\T0-SMALL-ISSUES-1618-1620
@@ -8,46 +8,53 @@ allow_paths:
   - src/cli/main.ts
   - src/config.ts
   - src/loop/card-formal-gate.ts
+  - src/loop/card-review-common.ts
   - tests/surface/json-errors.test.ts
+  - tests/scenarios/red-tests.test.ts
   - docs/OPERATIONS.md
   - changelog.d/T0-SMALL-ISSUES-1618-1620.md
   - specs/tasks/T0-SMALL-ISSUES-1618-1620.md
-dod_command: npm run typecheck && node --test tests/surface/json-errors.test.ts tests/core/config.test.ts tests/surface/config.test.ts tests/surface/hooks.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && node --test tests/surface/json-errors.test.ts tests/scenarios/red-tests.test.ts tests/surface/card-runner-family.test.ts tests/core/config.test.ts tests/surface/config.test.ts tests/surface/hooks.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
   - R1. WHEN a command with `--json` fails with a system error that has a path, or because `aidlc.config.json` cannot be used, the error line shall have `file` with that path. The path of a program that could not be started is no file. The code, the message, the exit code and the text without `--json` shall stay as on f6266552.
   - R2. The comment of `repairCanonical` shall state that a decision stands for a ship result only when its own record says that it does not stop the merge.
-  - R3. `docs/OPERATIONS.md` (Errors of the CLI) and `changelog.d/T0-SMALL-ISSUES-1618-1620.md` shall state R1.
+  - R3. IF an entry of `hooks.testPathPatterns` is not a valid regular expression, THEN the comparison with the RED commit in `aidlc card attempt` and `aidlc review r3` shall fail with an error that names the file, the key and the index of the entry, in the words of `loadHookConfig`.
+  - R4. `docs/OPERATIONS.md` (Errors of the CLI) shall state R1, and `changelog.d/T0-SMALL-ISSUES-1618-1620.md` shall state R1 and R3.
 acceptance:
   - "1. tests/surface/json-errors.test.ts :: `T0-SMALL-ISSUES-1618-1620 acceptance 1`: a missing `--bands` file gives `ENOENT` and its path; a config that is not JSON and one that breaks the schema give `ERROR` and the path of the config. [R1] [dod arm 2]"
   - "2. Same file :: `T0-CLI-JSON-ERRORS acceptance 1` passes with one stricter input: the error of the program that the CLI starts now has `syscall` and `path`, and its line still has no `file`. No expectation changes. [R1] [dod arm 2]"
-  - "3. The other tests of the DoD files pass unchanged. [R1] [dod arm 2]"
-  - "4. Attempt evidence: each of the 5 mutants in `mut.mjs` of the draft folder alone fails a test of 1 or 2. [R1]"
-  - "5. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the texts of R2 and R3. [R2] [R3] [dod arm 2]"
-depends_on: [T0-CLI-JSON-ERRORS, T0-REPAIR-BLOCKING-BLOCK]
-budget: 50
+  - "3. tests/scenarios/red-tests.test.ts :: `T0-RED-TESTS-KEPT acceptance 1` gains one assertion: with two entries of which the second does not compile, the error names entry 1. [R3] [dod arm 2]"
+  - "4. The other tests of the DoD files pass unchanged. [R1] [R3] [dod arm 2]"
+  - "5. Attempt evidence: each of the 6 mutants in `mut.mjs` of the draft folder alone fails a test of 1 to 3. [R1] [R3]"
+  - "6. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the texts of R2 and R4. [R2] [R4] [dod arm 2]"
+depends_on: [T0-CLI-JSON-ERRORS, T0-REPAIR-BLOCKING-BLOCK, T0-RED-TESTS-KEPT]
+budget: 65
 tdd: true
 sweep: "`ConfigError` is made in two places, both in `loadProjectConfig`; no test makes one. `errorText` is the only place that prints an error of the CLI."
 forbid:
   - "a new error code for a config that cannot be used"
   - "a change of `repairCanonical` other than its comments"
+  - "a refusal of such an entry by the config schema: it would change what the hooks and every other command do with that config"
 non_goals:
   - "the second note of issue 1620: the changelog line of T0-CLI-JSON-ERRORS on main already states the codes, `--no-json` and stdout"
+  - "the two other notes of issue 1622: `docs/OPERATIONS.md` on main already states them"
 doc_sync: "docs/OPERATIONS.md, one sentence of the paragraph Errors of the CLI."
 ---
 
 # T0-SMALL-ISSUES-1618-1620
 
 ## Deliverable
-The review follow-ups of PR 1617 and PR 1619.
+The review follow-ups of PR 1617, PR 1619 and PR 1621.
 
 ## RED
-`acceptance 1` fails on the base: the line has no `file`.
+The new test of the JSON line fails on the base, since the line has no `file`, and the new assertion of `red-tests.test.ts` fails on the words of the error.
 
 ## Order
-After T0-RED-TESTS-KEPT, which holds `docs/OPERATIONS.md`.
+After T0-GUARD-FILE-IDENTITY, which holds `docs/OPERATIONS.md`.
 
 ## PR text
 Closes #1618
 Closes #1620
+Closes #1622
