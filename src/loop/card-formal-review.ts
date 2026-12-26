@@ -194,7 +194,7 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
   // The mutant report is read with them, so a report written during the review never changes what this reviewer receives.
   const mutantEvidence = mutantEvidenceOf(cwd, card, candidateSha);
   const attemptProof = attemptProofOf(deps.paths.evidence, goal.id, card, persisted, candidateSha, candidateDigest);
-  const redTestChanges = redTests(deps, cwd, baseRef, card, persisted.redReceipt, candidateSha);
+  const redTestChanges = redTests(deps, cwd, persisted.mode, card, persisted.redReceipt, candidateSha);
   // The cap is checked first (R7): a candidate diff or a delta above it is refused before the hand-off, the release of a
   // failed reservation, the pool request and the reservation, so nothing records the refused review.
   const { changedPaths, diff } = candidateDiff(deps, cwd, baseRef, candidateSha, cfg.maxDiffBytes, capName);

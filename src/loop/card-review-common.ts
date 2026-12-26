@@ -441,13 +441,15 @@ export function findingIdentities(deps: ReviewCommonDeps, checkout: string, cand
 
 /**
  * The test files (`hooks.testPathPatterns`) that the branch changed up to the commit its RED receipt starts with and that `head` holds
- * otherwise. Undefined for a card without `tdd` or a receipt; no `red` when it starts with no commit of the branch, or git fails.
+ * otherwise. The branch is read against the base branch of the run's `mode`: the local one can be behind origin, or ahead of it.
+ * Undefined for a card without `tdd` or a receipt; no `red` when it starts with no commit of the branch, or git fails.
  */
-export function redTests(deps: ReviewCommonDeps, cwd: string, baseRef: string, card: Card, receipt: string | undefined, head: string): RedTests | undefined {
+export function redTests(deps: ReviewCommonDeps, cwd: string, mode: CardRun['mode'], card: Card, receipt: string | undefined, head: string): RedTests | undefined {
   if (!card.tdd || !receipt) return undefined;
   const red = /^\s*([0-9a-f]{7,40})\b/i.exec(receipt)?.[1];
   const patterns = (deps.config.hooks.testPathPatterns ?? DEFAULT_TEST_PATH_PATTERNS).map((p) => new RegExp(p, 'i'));
-  const changed = red && deps.git.changedSince(cwd, baseRef, red, head);
+  const base = red && deps.git.resolveBase(cwd, deps.config.base, mode === 'local');
+  const changed = base && deps.git.changedSince(cwd, base.ref, red, head);
   return changed ? { red, files: changed.filter((f) => patterns.some((p) => p.test(f.path))) } : { files: [] };
 }
 
