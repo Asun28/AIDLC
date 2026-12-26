@@ -234,7 +234,7 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
   // Card T1-SHIP-PUBLISH-WIRE: the ship path publishes the candidate once, after every refusal above and before the pool
   // request. The record rides on the reservation write; whatever the result, the review goes on as without it.
   let published: CardRun['publish'];
-  if (deps.shipPath.publish && deps.allowShip && persisted.mode === 'remote' && persisted.publish?.head !== candidateSha) {
+  if (deps.shipPath.publish && deps.config.github.publishAtReview !== false && deps.allowShip && persisted.mode === 'remote' && persisted.publish?.head !== candidateSha) {
     try {
       const text = attemptProofOf(deps.paths.evidence, goal.id, card, persisted, candidateSha, candidateDigest, 'pr-summary'); // a changed or missing file throws before the push
       const result = deps.shipPath.publish({ cardId: card.id, base: deps.config.base, mode: 'remote', candidateSha, ...(text === undefined ? {} : { prSummary: { text, sha: candidateSha } }) });
