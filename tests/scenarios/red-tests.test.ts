@@ -100,9 +100,9 @@ function real(t: TestContext, mode: 'local' | 'remote') {
   return { dir, record, review: async () => (await runner.formalReview(goal, card, runner.next(goal, card, run()).run), prompt) };
 }
 
-test('T0-RED-TESTS-BASE acceptance 1: the refusal compares with the local base branch in mode local, and with that of origin in mode remote [R1]', (t) => {
+test('T0-RED-TESTS-BASE acceptance 1: the refusal compares with the local base branch in mode local, and with that of origin in mode remote [R1]', async (t) => {
   for (const mode of ['local', 'remote'] as const) {
-    const { dir, record } = real(t, mode);
+    const { dir, record, review } = real(t, mode);
     commit(dir, { 'src/a.ts': '1\n' });
     git(dir, ['update-ref', 'refs/remotes/origin/main', 'main']);
     commit(dir, { 'tests/of-main.test.ts': 'one\n' });
@@ -110,8 +110,11 @@ test('T0-RED-TESTS-BASE acceptance 1: the refusal compares with the local base b
     const red = commit(dir, { 'tests/own.test.ts': 'one\n' });
     git(dir, ['rm', '-q', 'tests/of-main.test.ts']);
     commit(dir, { 'src/a.ts': '2\n' });
-    if (mode === 'local') assert.equal(record(red).redReceipt, `${red}:1`);
-    else assert.throws(() => record(red), /the candidate lacks "tests\/of-main\.test\.ts"/);
+    if (mode === 'remote') assert.throws(() => record(red), /the candidate lacks "tests\/of-main\.test\.ts"/);
+    else {
+      assert.doesNotThrow(() => record(red));
+      assert.doesNotMatch(await review(), /\n- "tests\/of-main\.test\.ts": /);
+    }
   }
 });
 
