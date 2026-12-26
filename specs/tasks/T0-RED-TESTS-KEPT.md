@@ -86,7 +86,7 @@ Closes #1554
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `red-tests.test.ts` :: acceptance 1 | passes; fails on the stub commit 0d712a71 |
-| 2 | Same file :: acceptance 2 | passes; fails on 0d712a71 |
+| 2 | Same file :: acceptance 2 | passes; fails on 0d712a71, and on 03629fd8 for the options of the diff command (R3 decision 3) |
 | 3 | Same file :: acceptance 3 | passes; fails on 0d712a71 |
 | 4 | The other nine test files of `dod_command` | pass, no existing test changed |
 | 5 | `mut.mjs` of the draft folder, 19 mutants and a control | the control passes, 19 of 19 are killed by acceptance 1, 2 or 3 |

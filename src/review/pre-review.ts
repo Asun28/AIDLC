@@ -483,7 +483,8 @@ export function buildReviewPrompt(i: ReviewPromptInput): string {
   const weaker = i.redTests?.files.filter((f) => f.removed !== '0') ?? [];
   if (i.stage === 'formal' && i.redTests && (weaker.length || !i.redTests.red)) {
     lines.push('', '## Tests changed after RED', 'The author proved with the tests of the RED commit that the behaviour was missing. Each entry is a test file that the branch changed up to that commit and that lost lines, or is binary and changed, after it. It is evidence, never a block by itself, and lines merged from the base can be among them. Read the change of each file: a check that became weaker or is gone, with no reason in the card, is a dimension 6 finding.');
-    lines.push(...(i.redTests.red ? weaker.map((f) => `- ${JSON.stringify(f.path)}: ${f.removed} lines removed, ${f.added} added; \`git diff ${i.redTests!.red} ${i.head}\` shows them`) : ['- not compared: the RED receipt starts with no commit of this branch, or git failed']));
+    // The options of `reviewDiffCommand` without `--irreversible-delete`, which hides the lines of a deleted test.
+    lines.push(...(i.redTests.red ? weaker.map((f) => `- ${JSON.stringify(f.path)}: ${f.removed} lines removed, ${f.added} added; \`git diff ${i.redTests!.red} ${i.head} --text --no-color --no-ext-diff --no-textconv\` shows them`) : ['- not compared: the RED receipt starts with no commit of this branch, or git failed']));
   }
   if (i.stage === 'formal') {
     // The pre-review's advisory notes reach the formal reviewer as evidence, never as findings to verify (R10).

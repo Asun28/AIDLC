@@ -55,7 +55,7 @@ test('T0-RED-TESTS-KEPT acceptance 2: R3 alone is told of the tests that lost li
   const file = (name: string, removed: string) => ({ path: name, added: '4', removed, gone: false });
   const prompt = (redTests?: RedTests, stage: 'pre' | 'formal' = 'formal') => buildReviewPrompt({ stage, includeDiff: true, reviewPolicy: 'P', card: makeCard('T0-RT'), base: 'main', head: 'h1', changedPaths: [], diff: '', priorFindings: [], round: 1, maxRounds: 2, redTests });
   const entries = (text: string) => text.split('## Tests changed after RED\n')[1]?.split('\n\n')[0]!.split('\n').slice(1);
-  assert.deepEqual(entries(prompt({ red: 'r1', files: [file('a "b".ts', '3'), file('longer.ts', '0'), file('binary.ts', '-')] })), ['- "a \\"b\\".ts": 3 lines removed, 4 added; `git diff r1 h1` shows them', '- "binary.ts": - lines removed, 4 added; `git diff r1 h1` shows them']);
+  assert.deepEqual(entries(prompt({ red: 'r1', files: [file('a "b".ts', '3'), file('longer.ts', '0'), file('binary.ts', '-')] })), ['- "a \\"b\\".ts": 3 lines removed, 4 added; `git diff r1 h1 --text --no-color --no-ext-diff --no-textconv` shows them', '- "binary.ts": - lines removed, 4 added; `git diff r1 h1 --text --no-color --no-ext-diff --no-textconv` shows them']);
   assert.deepEqual(entries(prompt({ files: [] })), ['- not compared: the RED receipt starts with no commit of this branch, or git failed']);
   assert.deepEqual([entries(prompt()), prompt({ red: 'r1', files: [file('longer.ts', '0')] }), prompt({ files: [] }, 'pre')], [undefined, prompt(), prompt(undefined, 'pre')]);
 });
@@ -77,7 +77,7 @@ test('T0-RED-TESTS-KEPT acceptance 3: a success whose candidate lacks a test of 
     assert.deepEqual(run(), before);
     const head = commit(dir, { 'tests/old.test.ts': 'one\n' });
     await runner.formalReview(goal, card, runner.next(goal, card, record()).run);
-    assert.ok(prompt.includes(`\n- ${JSON.stringify(CUT)}: 2 lines removed, 1 added; \`git diff ${red} ${head}\` shows them\n`), prompt);
+    assert.ok(prompt.includes(`\n- ${JSON.stringify(CUT)}: 2 lines removed, 1 added; \`git diff ${red} ${head} --text --no-color --no-ext-diff --no-textconv\` shows them\n`), prompt);
   } finally {
     fx.cleanup();
   }
