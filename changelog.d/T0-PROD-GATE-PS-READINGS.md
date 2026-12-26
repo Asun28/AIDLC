@@ -1,0 +1,1 @@
+- T0-PROD-GATE-PS-READINGS: on PowerShell, `production-gate` decides on three readings of a command, alone and nested. The first is the text as written. In the two others a backtick and the line break after it are one blank, and no backtick is left. In the second, a backtick with one of the letters `0abefnrtv` is one blank. In the third, the letter stays.
