@@ -49,3 +49,24 @@ The new tests fail on the base in both modes, each on the commit that arrived.
 
 ## PR text
 State R1 and R2 in the words of this card. No issue belongs to it.
+
+## Attempt evidence
+RED: commit e13af85f holds the new test alone. Both modes fail there on the commit that arrived (`ERR_ASSERTION`).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/infra/ship-reviewed-commit.test.ts`, one test for each mode | pass, 2 of 2 |
+| 2 | `tests/infra/github-ship.test.ts`: the expected commands take the new text. The row of the local merge in `EFFECTS` now names the whole text, so R2 is checked for a merge without a result | pass |
+| 3 | The other DoD files, unchanged | pass |
+| 4 | The mutants of `mut59.mjs`, each alone on a copy; the control passes | 4 of 4 fail a test |
+| 5 | `tests/surface/changelog-fragments.test.ts` | pass |
+
+| Mutant | A test that fails |
+|---|---|
+| the push sends the branch | acceptance 1, mode remote |
+| the merge takes the branch | `acceptance 1: local mode issues no fetch, ...` |
+| the merge without its message | `acceptance 1: local mode issues no fetch, ...` |
+| the text of the push names the branch | `acceptance 3: the last failure the retries allow ...` |
+| added in the lane: the text of the local merge names the branch | `a push, PR create or merge that timed out ...` |
+
+Guard sweep: the change adds no guard (no condition, bound, pattern or filter).
