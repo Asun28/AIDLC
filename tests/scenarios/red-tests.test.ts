@@ -44,6 +44,7 @@ test('T0-RED-TESTS-KEPT acceptance 1: the test files that the branch changed up 
   assert.deepEqual(read(`${red}:1`), { red, files });
   assert.deepEqual(read(` ${red.slice(0, 8).toUpperCase()}: tests fail`), { red: red.slice(0, 8).toUpperCase(), files });
   assert.deepEqual(read(`${red}:1`, { testPathPatterns: ['^src/A'] })?.files.map((f) => f.path), ['src/a.ts']);
+  assert.throws(() => read(`${red}:1`, { testPathPatterns: ['a', '('] }), /^Error: aidlc\.config\.json: hooks\.testPathPatterns\.1 is not a valid regular expression$/);
   // The base holds no test of the card. A commit that the candidate lacks, one that git lacks, a text and a base that git lacks give nothing to compare.
   assert.deepEqual(read(`${base}:1`), { red: base, files: [] });
   assert.deepEqual([read(`${head}:1`, { at: red }), read('deadbeef:1'), read(`on ${red}`), read(`${red}:1`, { main: 'none' })], [{ files: [] }, { files: [] }, { files: [] }, { files: [] }]);
