@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-REVIEWED-COMMIT
 title: "The GitHub ship pushes and merges the commit of the verdict, not the tip of the card branch"
-status: todo
+status: merged
 branch: T0-SHIP-REVIEWED-COMMIT
 worktree: D:\wt\AIDLC\T0-SHIP-REVIEWED-COMMIT
 allow_paths:
@@ -49,33 +49,3 @@ The new tests fail on the base in both modes, each on the commit that arrived.
 
 ## PR text
 State R1 and R2 in the words of this card. No issue belongs to it.
-
-## Attempt evidence
-RED: commit e13af85f holds the new test alone. Both modes fail there on the commit that arrived (`ERR_ASSERTION`).
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `tests/infra/ship-reviewed-commit.test.ts`, one test for each mode | pass, 2 of 2 |
-| 2 | `tests/infra/github-ship.test.ts`: the expected commands take the new text. The row of the local merge in `EFFECTS` now names the whole command, so R2 is checked for a merge without a result | pass |
-| 3 | The other DoD files, unchanged | pass |
-| 4 | The mutants of `mut59.mjs`, each alone on a copy; the control passes | 4 of 4 fail a test |
-| 5 | `tests/surface/changelog-fragments.test.ts` | pass |
-
-| Mutant | A test that fails |
-|---|---|
-| the push sends the branch | acceptance 1, mode remote |
-| the merge takes the branch | `acceptance 1: local mode issues no fetch, ...` |
-| the merge without its message | `acceptance 1: local mode issues no fetch, ...` |
-| the text of the push names the branch | `acceptance 3: the last failure the retries allow ...` |
-| added in the lane: the text of the local merge names the branch | `a push, PR create or merge that timed out ...` |
-| added in the lane: the refspec without `^{commit}` | acceptance 1, mode remote |
-
-Guard sweep: the change adds no guard (no condition, bound, pattern or filter).
-
-R3 decision 1, repaired:
-- The line of a local merge without a result now names the whole command, with `-m` and the subject. The call and the line take the same argument list.
-- The new test removes each inherited `GIT_` name from its process, and its repository sets its own identity, no signing and its own hooks directory. A check ran the test with `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` of another repository, and with a home that has no identity and has signing on. Before the repair 2 and 1 of the 2 tests failed; after it both pass, and the other repository is unchanged.
-
-R3 decision 3, repaired:
-- The push names `<sha>^{commit}`, so a tag with the name of the sha is not its source. The new test holds such a tag at the later commit in both modes. Before the repair, mode remote failed on the commit that arrived. The local merge took the reviewed commit without a change.
-- `publish` still pushes the plain sha. It is outside R1, and `tests/infra/github-ship-publish.test.ts`, which holds the exact text of that push, is not in `allow_paths`. It is left for a follow-up.
