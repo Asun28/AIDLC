@@ -2,7 +2,7 @@
 // its default object only when `read` finds no file, and `aidlc audit verify` reads the manifest through `read`.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { EvidenceStore } from '../../src/audit/manifest.ts';
@@ -83,4 +83,18 @@ test('aidlc audit verify: an absent manifest reports no manifest and creates no 
     message = (e as Error).message;
   }
   assert.deepEqual(malformed, { status: 1, stdout: '', stderr: `aidlc: ${message}\n` });
+});
+
+test('T0-AUDIT-DAMAGED-RECORDS acceptance 1: a manifest whose folder cannot be opened is an error for read, load and aidlc audit verify, not an absent manifest [R1]', async (t: TestContext) => {
+  const fx = makeFixture();
+  t.after(() => cleanup(fx.tmp));
+  writeCard(fx, { id: 'T0-A', title: 'its evidence folder is a loop' });
+  const goalId = goalForCards(fx, ['T0-A']).id, ev = new EvidenceStore(fx.paths.evidence, goalId);
+  mkdirSync(path.dirname(ev.dir), { recursive: true });
+  symlinkSync(ev.dir, ev.dir, 'junction'); // a link to itself: no platform opens it, and existsSync gives false
+  assert.throws(() => ev.read(), { code: 'ELOOP' });
+  assert.throws(() => ev.load(goalId, 0, 0, T), { code: 'ELOOP' });
+  const r = await runCliInProcess(['audit', 'verify', '--goal', goalId], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: 'manifest-read', GIT_CEILING_DIRECTORIES: path.dirname(realpathSync.native(fx.tmp)) } });
+  assert.deepEqual([r.status, r.stdout], [1, '']);
+  assert.match(r.stderr, /^aidlc: ELOOP: /);
 });
