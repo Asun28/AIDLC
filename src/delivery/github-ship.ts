@@ -620,8 +620,10 @@ export class GitHubShipPath implements ShipPath {
       const scan = this.scanCandidate(req.cardId, base, head);
       if (scan.status === 'finding' || scan.status === 'unavailable') return fail(scan.status === 'finding' ? 'check-secrets:' : '[SHIP-PUSH-FAIL]', `${scan.detail}; nothing pushed`, prNumber);
       if (scan.status === 'clean') log.push(encodeUntrusted(`secret scan clean: ${scan.receipt.base}..${scan.receipt.head}`));
-      const push = retrying(2)('git', ['push', 'origin', `${head}:refs/heads/${req.cardId}`], { cwd: wt, timeoutMs: limit(PUSH_MS), killTree: true });
-      const unknownPush = effectUnknown(`git push origin ${head}:refs/heads/${req.cardId}`, push, PUSH_MS, prNumber);
+      // A push source that is a plain sha names a tag of that name first; `^{commit}` names only the commit.
+      const refspec = `${head}^{commit}:refs/heads/${req.cardId}`;
+      const push = retrying(2)('git', ['push', 'origin', refspec], { cwd: wt, timeoutMs: limit(PUSH_MS), killTree: true });
+      const unknownPush = effectUnknown(`git push origin ${refspec}`, push, PUSH_MS, prNumber);
       if (unknownPush) return fail('[SHIP-EFFECT-UNKNOWN]', unknownPush, prNumber);
       if (push.exitCode !== 0) return fail('[SHIP-PUSH-FAIL]', push.stderr, prNumber);
     }

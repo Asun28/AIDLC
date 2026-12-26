@@ -29,6 +29,7 @@ for (const mode of ['local', 'remote'] as const) {
     const reviewed = commit(wt, 'reviewed.txt');
     const later = commit(wt, 'later.txt');
     git(wt, ['checkout', '-q', reviewed]);
+    git(root, ['update-ref', `refs/tags/${reviewed}`, later]); // `git push <sha>:<ref>` takes a tag of that name before the commit
     mkdirSync(path.join(wt, '.review'));
     writeFileSync(path.join(wt, '.review', 'T1-A.json'), JSON.stringify({ verdict: 'pass', reasons: [], sha: reviewed }));
     const gh = scriptedRunner({

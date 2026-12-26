@@ -1834,7 +1834,7 @@ describe('GitHubShipPath subprocess timeouts and effects of unknown outcome (T0-
     ['git diff --cached --quiet', 60_000],
     ['git commit -m', 60_000],
     [LOCAL_MERGE, 60_000],
-    [`git push origin ${HEAD}:refs/heads/T1-A`, 300_000],
+    [`git push origin ${HEAD}^{commit}:refs/heads/T1-A`, 300_000],
     ['gh pr create', 120_000],
     ['gh pr merge', 120_000],
   ];
@@ -2037,7 +2037,7 @@ describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after 
       assert.deepEqual([main.calls, main.waits], [endsAt(clean, key, 1), []], `${key}: a time-out alone ends at that call`);
       assert.deepEqual([end(later), later.calls, later.waits], [end(main), endsAt(clean, key, 2), [5000]], key);
     }
-    assert.deepEqual(end(shipFailing(PUSH, [...fails(1), { exitCode: null, timedOut: true }])), ['effect-unknown', `[SHIP-EFFECT-UNKNOWN] git push origin ${HEAD}:refs/heads/T1-A timed out after 300000 ms; it may have taken effect`]);
+    assert.deepEqual(end(shipFailing(PUSH, [...fails(1), { exitCode: null, timedOut: true }])), ['effect-unknown', `[SHIP-EFFECT-UNKNOWN] git push origin ${HEAD}^{commit}:refs/heads/T1-A timed out after 300000 ms; it may have taken effect`]);
   });
 
   test('acceptance 4: exit 0 or 127, a time-out, no exit code and every other call are made once, with no wait, and the ship ends there as on main [R2]', () => {
@@ -2045,11 +2045,11 @@ describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after 
     const view = (exit: string) => new RegExp(`^GhProbeError: gh pr view 42 --repo o/r --json \\S+ failed \\(exit ${exit}\\): `);
     const cases: Array<[string, Partial<ExecReceipt>, [string, RegExp] | RegExp]> = [
       [FETCH, { exitCode: 127, stderr: 'x' }, ['merge-failed', /^\[SHIP-BASE-SYNC-FAIL\] fetch of origin\/main failed: x$/]],
-      [PUSH, { exitCode: 1, timedOut: true }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push origin a{40}:refs\/heads\/T1-A timed out after 300000 ms; it may have taken effect$/]],
+      [PUSH, { exitCode: 1, timedOut: true }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push origin a{40}\^\{commit\}:refs\/heads\/T1-A timed out after 300000 ms; it may have taken effect$/]],
       [FETCH, { exitCode: 1, timedOut: true, stderr: 'x' }, ['merge-failed', /^\[SHIP-BASE-SYNC-FAIL\] git fetch --quiet --no-tags origin \+refs\/heads\/main:refs\/remotes\/origin\/main timed out after 60000 ms$/]],
       [LIST, { exitCode: 1, timedOut: true, stderr: 'x' }, ['pr-failed', /^\[SHIP-PR-BASE-UNKNOWN\] gh pr list .* failed \(exit 1\): x$/]],
       [VIEW, { exitCode: 1, timedOut: true }, view('1')],
-      [PUSH, { exitCode: null }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push origin a{40}:refs\/heads\/T1-A ended without an exit code; it may have taken effect$/]],
+      [PUSH, { exitCode: null }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push origin a{40}\^\{commit\}:refs\/heads\/T1-A ended without an exit code; it may have taken effect$/]],
       [VIEW, { exitCode: null }, view('null')],
       [LIST, { exitCode: 0, stdout: 'not json' }, ['pr-failed', /^\[SHIP-PR-BASE-UNKNOWN\] gh pr list .* failed \(exit 0\): malformed JSON: /]],
       [VIEW, { exitCode: 0, stdout: 'not json' }, view('0')],
