@@ -6,7 +6,6 @@
  * closed list of `docs/OPERATIONS.md`, Hooks. The guard is a reminder of a written rule, not a security boundary, so a form it
  * does not read is let through. Quotes are read, so a commit message or a heredoc body that mentions a refused command is data.
  * It also refuses `push --mirror`, `checkout --force`, `switch --force` and `switch --discard-changes`, which no deny rule names.
- * A command that sets a guarded setting of git is refused too, since the setting can turn the hooks off or hide a refused command.
  */
 import type { HookEvent, HookResult } from './index.ts';
 
@@ -125,7 +124,9 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
     let words: string[] = [];
     let word: string | undefined;
     let redirected = false; // the word belongs to a redirection
-    const add = (s: string): void => {
+    let bare = true; // no quote, escape or substitution is in the word
+    const add = (s: string, plain = false): void => {
+      bare = plain && (word === undefined || bare);
       word = (word ?? '') + s;
     };
     const endWord = (): void => {
@@ -136,8 +137,7 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
     };
     /** Ends the word before a redirection; an unquoted number (or `*` of PowerShell) that touches the operator belongs to it. */
     const endOperand = (): void => {
-      const from = i - (word ?? '').length;
-      redirected ||= (powershell ? /^[\d*]$/ : /^\d+$/).test(word ?? '') && text.slice(from, i) === word && /^[\s;&|(){}]?$/.test(text.slice(Math.max(0, from - 1), from));
+      redirected ||= bare && (powershell ? /^(?:\d+|\*)$/ : /^\d+$/).test(word ?? '');
       endWord();
     };
     const endCommand = (): void => {
@@ -241,8 +241,7 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
         }
         heredocs.push({ delimiter, tabs, quoted: /['"\\]/.test(text.slice(start, i)) });
       } else if (c === '>' || c === '<' || (c === '&' && text[i + 1] === '>')) {
-        if (c === '&') endWord();
-        else endOperand();
+        if (c === '&') endWord(); else endOperand();
         redirected = true;
         i += 1;
         while (i < text.length && /[<>&|]/.test(text[i]!)) i += 1;
@@ -261,7 +260,7 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
         endCommand();
         i += 1;
       } else {
-        add(c);
+        add(c, true);
         i += 1;
       }
     }
@@ -304,7 +303,7 @@ function subcommandAt(words: string[]): number {
 }
 
 /** Settings that turn the git hooks off, give a command another name, read another file of settings, or add to a push. */
-const GUARDED_SETTING = /^(?:core\.hookspath|alias\..+|include\.path|includeif\..+\.path|remote\..+\.(?:push|mirror))$/i;
+const GUARDED_SETTING = /^(?:core\.hookspath|alias\..+|include\.path|includeif\..+\.path|remote\..+\.(?:push|mirror))$/is;
 /** The assignment of a variable that holds settings of git. */
 const SETTING_VARIABLE = /^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+)=/i;
 /** The options of `git config` whose value is the next word. */
@@ -412,9 +411,12 @@ function refusedGit(text: string, powershell: boolean, settings: boolean): strin
       while (at < all.length && (WRAPPERS.has(all[at]!) || /^[A-Za-z_]\w*=/.test(all[at]!))) at += 1;
       const words = all.slice(at);
       const name = (words[0] ?? '').toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, '');
+      // `$env:<variable> =` of PowerShell, before its value can look like the path of a program.
+      const variable = words[1]?.startsWith('=') ? `${words[0]}=` : (words[0] ?? '');
+      if (settings && item.powershell && /^\$env:/i.test(variable) && SETTING_VARIABLE.test(variable.slice(5))) return [variable];
       if (name === 'git' && (settings ? guardedSetting(words) : irreversible(words))) return words;
-      // A variable set in front of git, or for a later command (`export`, `$env:`).
-      const set = name === 'git' ? all.slice(0, at) : words[0] === 'export' ? words : item.powershell && /^\$env:/i.test(words[0] ?? '') ? [words.slice(0, 2).join('').slice(5)] : [];
+      // A variable set in front of git, or for a later command with `export`.
+      const set = name === 'git' ? all.slice(0, at) : words[0] === 'export' ? words : [];
       if (settings && set.some((w) => SETTING_VARIABLE.test(w))) return all;
       const inner = innerCommand(name, words);
       // Each inner text is shorter than the text it came from, so the work list ends.
@@ -430,7 +432,8 @@ export function protectGit(event: HookEvent): HookResult {
   if ((event.tool_name !== 'Bash' && event.tool_name !== 'PowerShell') || typeof command !== 'string') return { exitCode: 0 };
   const powershell = event.tool_name === 'PowerShell';
   const lost = refusedGit(command, powershell, false);
-  const git = lost ?? refusedGit(command, powershell, true);
+  // The text after the first `=` of a word, and a word with white space or `@`, can hold a secret, so the message leaves them out.
+  const git = lost ?? refusedGit(command, powershell, true)?.map((w) => w.replace(/^([^\s=]+=).*$|^.*[\s@].*$/s, '$1...'));
   if (!git) return { exitCode: 0 };
   const reason = lost ? 'discards work or history that cannot be taken back (CLAUDE.md, Hard limits)' : 'sets what can turn the git hooks off, or give a refused command another form';
   return { exitCode: 2, stderr: `Blocked: the git command ${JSON.stringify(git.join(' '))} ${reason}. The owner runs it by hand if it is needed.` };

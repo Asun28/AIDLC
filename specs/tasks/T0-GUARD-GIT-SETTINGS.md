@@ -72,13 +72,13 @@ On the base, the commands that set pass, so acceptance 1 fails.
 State the forms and the names in the words of this card. The pull request does not close issue 1549.
 
 ## Attempt evidence
-RED commit 6ce8648f (tests alone): the 35 commands that set fail on an assertion, the 37 others pass.
+RED commit 6ce8648f (tests alone): the 35 commands that set fail on an assertion, the 37 others pass. RED commit f28b241f holds the rows for the findings of the first formal review: 14 fail on an assertion.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | tests/surface/protect-git.test.ts, `T0-GUARD-GIT-SETTINGS acceptance 1`, 35 commands that set and 37 that pass | fails at RED, passes now |
+| 1 | tests/surface/protect-git.test.ts, `T0-GUARD-GIT-SETTINGS acceptance 1`, 36 commands that set and 40 that pass | fails at RED, passes now |
 | 2 | the DoD | passes; no line of an earlier test changed |
-| 3 | the 55 mutants of `mut.mjs`, each alone on a copy outside the worktree | control passes; 55 of 55 fail acceptance 1 |
+| 3 | the 62 mutants of `mut.mjs` as adapted to the repair, each alone on a copy outside the worktree | control passes; 62 of 62 fail acceptance 1 |
 | 4 | `corpus-run.mjs` on 146,449 recorded shell commands | 8 decisions differ; each sets `core.hooksPath` with form A or B |
 | 5 | tests/surface/changelog-fragments.test.ts; the texts of R5 in the diff | passes; for the reviewer to read |
 
@@ -86,9 +86,14 @@ Guard sweep: item 3 changes each of these guards and sees a test fail.
 
 | Guard | Changed forms |
 |---|---|
-| the names | each of the six left out; one letter case |
+| the names | each of the six left out; one letter case; a line separator in a name |
 | `-c` and `--config-env` | each left out; no value in the next word; the other `=` ends the name; the value of an option is read as an option |
 | `git config` | no `set`, `unset`, `--unset` or `--unset-all`; any `--unset`; a second `set`; option values as names; `--get` no read; a read refused; `unset` with a value only |
-| the variables | each left out; one letter case; `$env:` in Bash, in one letter case or after a path cut; any first word of PowerShell; no space before `=`; `export` left out or in any letter case; in front of any program; after git |
-| the redirections | read as words, also in a backtick span; the target or the number read; the words after a target or a group lost; a number that is quoted, stands before `&>`, has a character before it, or is long in PowerShell; `*` in each shell; the number of a heredoc |
+| the variables | each left out; one letter case; `$env:` in Bash, in one letter case or after a path cut; a name over two words; any first word of PowerShell; no space before `=`; `export` left out or in any letter case; in front of any program; after git |
+| the redirections | read as words, also in a backtick span; the target or the number read; the words after a target or a group lost; a number that is quoted, in whole or in part, stands before `&>`, or has two digits, in each shell; `*` in each shell; the number of a heredoc |
 | the two runs | one text for both reasons; the first run without redirections |
+| the message | the text after `=`, white space or `@` shown; the last `=` ends the name |
+
+R3, the message: it names the command as the other refusals do, with `...` in place of the text after the first `=` of a word, and of a word that holds white space or `@`. The first formal review showed that this text can be a credential, and CLAUDE.md forbids to echo one. The refusals of main keep their text.
+
+The row `git config core.hooksPath 12>f` in PowerShell moved to the commands that pass. The forms count an unquoted number that touches the operator as a word of the redirection, so the first expectation was wrong.
