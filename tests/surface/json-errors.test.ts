@@ -1,7 +1,7 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ClaudeCodeProvider } from '../../src/providers/claude-code.ts';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
@@ -56,7 +56,10 @@ test('T0-SMALL-ISSUES-1618-1620 acceptance 1: the JSON line names the file of a 
     writeFileSync(config, text);
     got.push(await line('status'));
   }
-  assert.deepEqual(got, [['ENOENT', path.join(cwd, 'none.yaml')], ['ERROR', config], ['ERROR', config]]);
+  rmSync(config);
+  mkdirSync(config); // Node's error for the read of a directory has no path
+  got.push(await line('status'));
+  assert.deepEqual(got, [['ENOENT', path.join(cwd, 'none.yaml')], ['ERROR', config], ['ERROR', config], ['EISDIR', config]]);
 });
 
 test('T0-CLI-JSON-ERRORS acceptance 2: the entry prints the same line, and exits with the same code [R1] [R2]', () => {
