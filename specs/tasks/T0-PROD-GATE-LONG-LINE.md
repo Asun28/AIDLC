@@ -62,3 +62,42 @@ On the base, these assertions fail: acceptance 1, which its limit stops after 30
 
 ## Order
 This card shares `aidlc.config.json`, `src/config.ts` and `docs/OPERATIONS.md` with T0-SHIP-GITLEAKS. Run the two one after the other. It shares only `docs/OPERATIONS.md`, in other paragraphs, with T0-AUDIT-LOST-RECORDS, T0-WEB-LISTED-RELEASES and T0-SHIP-VERDICT-SHA.
+
+## Attempt evidence
+RED commit 3d3fc734 (tests alone): 4 of 7 tests pass. Acceptance 1 is stopped after 30 seconds, acceptance 2 fails on the ids with 126 parts, acceptance 3 on the words at which a search stops.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/surface/prod-gate-card-id.test.ts, `T0-PROD-GATE-LONG-LINE acceptance 1` | fails at RED, passes now; the whole file takes 0.4 seconds |
+| 2 | same file, `T0-PROD-GATE-LONG-LINE acceptance 2` | fails at RED, passes now |
+| 3 | same file, `T0-PROD-GATE-LONG-LINE acceptance 3` | fails at RED, passes now |
+| 4 | the DoD: the earlier tests of the same file, tests/core/config.test.ts, tests/surface/config.test.ts | pass; one title changed, no row and no expectation of an earlier test |
+| 5 | the 35 mutants of the item, each alone on a copy outside the worktree, with the test file of items 1 to 4 | control: 7 pass; 35 of 35 fail a test (table below) |
+| 6 | tests/surface/changelog-fragments.test.ts; the texts of R5 and R6 in the diff | pass; for the reviewer to read |
+
+| Mutant, for each of the two patterns where it applies | Fails at least |
+|---|---|
+| the pattern of 1817ae59 | acceptance 1, 2 and 3 |
+| the limit 124, the limit 126, no limit; the limit 124 at the second place of pattern 2 | acceptance 2 |
+| the search reads on past the next word of its first kind | acceptance 1 and 3 |
+| one word of a list left out, 5 release words in each pattern, 3 and 2 production words | acceptance 3 |
+| a line break accepted | acceptance 3 |
+| the rule for a card id left out | acceptance 1 and 2, and two earlier tests |
+| pattern 2: `live` added to its words, or to the words at which its search stops | acceptance 3 |
+| pattern 2: the search stops at a word inside a card id | acceptance 2 and 3 |
+| a word left out of the words at which the search stops | acceptance 3 |
+
+Guard sweep beyond item 5: each of the 12 word boundaries left out, and the limit 126 and no limit at the second place of pattern 2. 14 of 14 fail acceptance 3. `equivalent:` a greedy search in place of `*?` gives the same answer, because the gate asks only whether a match exists, and both forms try the same ends.
+
+R3, compared with the patterns of 1817ae59, each pattern alone and with the flags `i` and `ims` of the gate:
+
+| Lines | Count | Answers that differ |
+|---|---|---|
+| generated from release words, production words, card ids, separators and line breaks | 3000000 | 0 |
+| generated with card-id prefixes of 1 to 200 parts | 40000 | 24140, each found only now, on a line with a production word after more than 125 parts |
+| recorded shell commands of the development machine, whole | 84678 | 0 |
+| the distinct lines of these commands | 248723 | 0 |
+
+On all of these lines the new patterns also equal the old ones with only the limit of R2 added.
+
+R1, growth: 12 kinds of line, each with 4 beginnings, at 100000, 200000 and 400000 characters. A line of twice the length takes about twice the time. The slowest takes 0.9 seconds at 400000 characters, for both patterns with both flag sets.
