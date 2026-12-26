@@ -109,12 +109,12 @@ test('T0-RED-TESTS-BASE acceptance 1: the refusal compares with the local base b
     commit(dir, { 'tests/of-main.test.ts': 'one\n' });
     git(dir, ['checkout', '-q', '-b', 'card']);
     const red = commit(dir, { 'tests/own.test.ts': 'one\n' });
-    git(dir, ['rm', '-q', 'tests/of-main.test.ts']);
+    git(dir, ['rm', '-q', 'tests/of-main.test.ts', ...(origin ? [] : ['tests/own.test.ts'])]);
     commit(dir, { 'src/a.ts': '2\n' });
-    if (mode === 'remote' && origin) assert.throws(() => record(red), /the candidate lacks "tests\/of-main\.test\.ts"/);
+    if (mode === 'remote') assert.throws(() => record(red), origin ? /the candidate lacks "tests\/of-main\.test\.ts"/ : /the candidate lacks "tests\/own\.test\.ts", a test/);
     else {
       assert.doesNotThrow(() => record(red));
-      assert.doesNotMatch(await review(), /## Tests changed after RED/, `${mode} ${base} ${origin}`);
+      assert.doesNotMatch(await review(), /## Tests changed after RED/, base);
     }
   }
 });
