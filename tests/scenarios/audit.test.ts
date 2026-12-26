@@ -359,6 +359,32 @@ test('T0-AUDIT-LOST-OPERATIONS acceptance 1: a journaled intent with neither a r
   assert.deepEqual(verifyAudit({ goalId: 'running', journal: fx.journal('running'), operations: fx.ops, now: fx.now() }).findings.map((f) => f.code), ['JOURNAL_CHAIN']);
 });
 
+test('T0-AUDIT-DAMAGED-RECORDS acceptance 2: a last status that is no text, and a retained id without a character, are named in the finding [R2] [R3]', (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  const audit = (goalId: string) => {
+    const evidence = new EvidenceStore(fx.paths.evidence, goalId);
+    return verifyAudit({ goalId, journal: fx.journal(goalId), operations: fx.ops, evidence, now: fx.now() }).findings.map((f) => `${f.code} ${f.detail}`);
+  };
+  fx.journal('g').append({ type: 'OPERATION_INTENT', goalId: 'g', data: { operationId: 'op-1', kind: 'deploy' } });
+  for (const [status, text] of [[7, 'no text'], [{ a: 1 }, 'no text'], [{ toString: null }, 'no text'], ['', 'no text'], [null, 'absent'], ['running', 'running']] as const) {
+    fx.journal('g').append({ type: 'OPERATION_RESULT', goalId: 'g', data: { operationId: 'op-1', status } });
+    assert.deepEqual(audit('g'), [`OP_RECORD_MISSING operation op-1 has no record, and its last status in the journal is ${text}`]);
+  }
+  for (const id of ['', 'log']) fx.journal('e').append({ type: 'EVIDENCE_RETAINED', goalId: 'e', data: { id } });
+  assert.deepEqual(audit('e'), [lostManifest('the retained evidence "", log')]);
+  const ev = new EvidenceStore(fx.paths.evidence, 'e');
+  ev.retain(ev.load('e', 0, 0, fx.now()), { id: 'log', kind: 'log', content: 'x' });
+  assert.deepEqual(audit('e'), ['MANIFEST_ENTRY_MISSING the journal records retained evidence that the manifest does not list: ""']);
+  // A sealed manifest that lists the retained id, and one that lacks only the empty id.
+  for (const [goalId, id, level, details] of [['s1', 'dod-receipt', 'independently-verified', []], ['s2', '', 'traceable', ['the journal records retained evidence that the manifest does not list: ""']]] as const) {
+    fx.journal(goalId).append({ type: 'EVIDENCE_RETAINED', goalId, data: { id } });
+    const { ev: evidence, manifest, digest } = sealed(fx, goalId);
+    const report = verifyAudit({ goalId, journal: fx.journal(goalId), operations: fx.ops, evidence, manifest, finalCandidateDigest: digest, now: fx.now() });
+    assert.deepEqual([report.level, report.findings], [level, details.map((detail) => ({ severity: 'block', code: 'MANIFEST_ENTRY_MISSING', detail }))]);
+  }
+});
+
 /** Event data whose assessment is bound to goal g, generation `g` and revision `r`, with one target per [id, disposition] pair. */
 const assessed = (g: number, r: number, ...targets: string[][]) => ({ assessment: { binding: { goalId: 'g', generation: g, revision: r, requestHash: 'h' }, targets: targets.map(([id, disposition]) => ({ id, disposition })) } });
 /** The AMBITION_TARGET_DROPPED details of a journal of `events`, in order; `tamper` edits the first line after the writes. */
