@@ -17,18 +17,18 @@ requirements:
   - R1. The guarded names are these six, in any letter case, `core.hooksPath`, `alias.<name>`, `include.path`, `includeIf.<condition>.path`, `remote.<name>.push` and `remote.<name>.mirror`. WHEN a git command, as `protect-git` reads one, has one of the forms A to C of "The forms" below, `protect-git` shall refuse it.
   - R2. WHEN a command has form D, `protect-git` shall refuse it.
   - R3. The refusal shall exit 2, name the command as the other refusals do, and say that it sets what can turn the git hooks off, or give a refused command another form. The refusals of main shall keep their text.
-  - R4. Every command that has none of the forms A to D shall get the decision that main gives it.
+  - R4. Every command that has none of the forms A to D shall get the decision that main gives it. The words of a redirection are no words of a form, so `git config core.hooksPath 2>/dev/null` reads, and passes.
   - R5. `docs/OPERATIONS.md` (the row and the paragraphs of `protect-git`) and `changelog.d/T0-GUARD-GIT-SETTINGS.md` shall state R1 and R2.
 acceptance:
-  - "1. tests/surface/protect-git.test.ts :: `T0-GUARD-GIT-SETTINGS acceptance 1`, one subtest for each command: 19 that set are refused, with the whole text of the refusal, and 19 that read or that set another name pass. [R1] [R2] [R3] [R4] [dod arm 2]"
+  - "1. tests/surface/protect-git.test.ts :: `T0-GUARD-GIT-SETTINGS acceptance 1`, one subtest for each command: 30 that set are refused, with the whole text of the refusal, and 31 that read or that set another name pass. [R1] [R2] [R3] [R4] [dod arm 2]"
   - "2. The other tests of the DoD pass with no line changed. [R3] [R4] [dod arm 2]"
-  - "3. Attempt evidence: each of the 28 mutants of `mut.mjs` of the draft folder alone fails acceptance 1. [R1] [R2] [R3]"
+  - "3. Attempt evidence: each of the 45 mutants of `mut.mjs` of the draft folder alone fails acceptance 1. [R1] [R2] [R3]"
   - "4. Attempt evidence: `corpus-run.mjs` of the draft folder gives the decision of main and of the candidate on each recorded shell command of the local sessions. Only commands of the forms A to D differ. [R4]"
   - "5. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the texts of R5. [R5] [dod arm 2]"
 depends_on: []
-budget: 110
+budget: 120
 tdd: true
-sweep: "`irreversible` has one caller, `refusedGit`, and `refusedGit` has one, `protectGit`. The loop over the options of git moves into `subcommandAt`, which both readers use."
+sweep: "`irreversible` has one caller, `refusedGit`, and `refusedGit` has one, `protectGit`. The loop over the options of git moves into `subcommandAt`, which both readers use. `scan` is called by `refusedGit` and, for a backtick span, by itself."
 forbid:
   - "a second shell reader: `scan` is used (issue 135)"
   - "a change of an existing test, or of the deny rules of the settings files"
@@ -45,13 +45,13 @@ doc_sync: "docs/OPERATIONS.md (R5)."
 A session cannot turn the git hooks off, or give a refused command another form, with one of the listed forms. The issue stays open for its second part.
 
 ## The forms
-This list is complete. `<guarded>` is a name of R1.
+This list is complete. `<guarded>` is a name of R1. A word is one that `scan` lists, without the words of a redirection: the target, and an unquoted number (in PowerShell also `*`) that touches the operator.
 
 | Form | Command |
 |---|---|
-| A | git with `-c <guarded>`, `-c <guarded>=<value>`, `--config-env <guarded>=<variable>` or `--config-env=<guarded>=<variable>` before its subcommand |
+| A | git with `-c <guarded>`, `-c <guarded>=<value>`, `--config-env <guarded>=<variable>` or `--config-env=<guarded>=<variable>` before its subcommand; the name ends at the first `=` of `-c`, and at the last `=` of `--config-env`, as in git |
 | B | `git config`, with or without `set`, whose first word that is no option is `<guarded>`, with a word after it |
-| C | `git config` whose first word that is no option is `<guarded>`, after `unset`, `--unset` or `--unset-all`, with or without a word after it |
+| C | `git config` whose first word that is no option is `<guarded>`, after `unset`, `--unset` or `--unset-all`, in exactly these spellings, with or without a word after it |
 | D | the assignment of `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_KEY_<n>`, in any letter case: in front of a git command, as a word of `export`, or as `$env:<variable> =` in PowerShell |
 
 An option of `git config` that takes a value, `-f`, `--file`, `--blob`, `--type`, `--default`, `--comment`, `--value` or `--url`, takes the next word. A `git config` with an option that starts `--get` before the name reads, and passes.
@@ -60,10 +60,12 @@ An option of `git config` that takes a value, `-f`, `--file`, `--blob`, `--type`
 - The list is closed, so that a review can decide each command. Another form is a new card.
 - `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` pass. Of 146,449 recorded commands, 92 set the first one, all to run tests with an empty file of settings.
 - Eight recorded commands get another decision. Each sets `core.hooksPath`.
+- The operations that main refuses are read with the words of a redirection, as before: an accepted test refuses `git switch main < '--force'`. So `scan` gets a parameter, and `refusedGit` reads the text a second time for the settings.
+- `scan` lists no word for a process substitution such as `<(echo)`. This card does not change that.
 - `git config <guarded>` with one word after it can be a read of git with a pattern only behind an option that starts `--get`. So a word after the name is a value.
 
 ## RED
-On the base, the 19 commands that set pass, so acceptance 1 fails.
+On the base, the 30 commands that set pass, so acceptance 1 fails.
 
 ## PR text
 State the forms and the names in the words of this card. The pull request does not close issue 1549.
