@@ -24,17 +24,17 @@ requirements:
   - R5. `changelog.d/T0-AUDIT-DAMAGED-RECORDS.md` shall state R1 to R4.
 acceptance:
   - "1. tests/surface/manifest-read.test.ts :: `T0-AUDIT-DAMAGED-RECORDS acceptance 1`: the evidence folder of a goal is a link to itself. `read`, `load` and `aidlc audit verify` give the error, and the command prints no report. The test of an absent manifest in the same file passes unchanged. [R1] [dod arm 2]"
-  - "2. tests/scenarios/audit.test.ts :: `T0-AUDIT-DAMAGED-RECORDS acceptance 2`: a status that is a number, an object, an object without a text value, an empty text, null and a word; an empty id beside another one, without a manifest and with one. Each compares all findings. [R2] [R3] [dod arm 2]"
+  - "2. tests/scenarios/audit.test.ts :: `T0-AUDIT-DAMAGED-RECORDS acceptance 2`: a status that is a number, an object, an object without a text value, an empty text, null and a word; an empty id beside another one, without a manifest and with one; a sealed manifest that lacks only the empty id, with its level. Each compares all findings. [R2] [R3] [dod arm 2]"
   - "3. tests/scenarios/finding-repro.test.ts :: `T0-AUDIT-DAMAGED-RECORDS acceptance 3`: a damaged goal record gives `MALFORMED_JSON` and the file, and an unknown finding gives `REFUSED` without a file. Each compares the text without `--json` with the message. [R4] [dod arm 2]"
   - "4. The other tests of the DoD files pass with no line changed. [R1] [R2] [R3] [R4] [dod arm 2]"
   - "5. Attempt evidence: each of the 8 mutants of `mut62.mjs` in the draft folder alone fails a test of the DoD. [R1] [R2] [R3] [R4]"
   - "6. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the text of R5. [R5] [dod arm 2]"
 depends_on: [T0-AUDIT-LOST-RECORDS, T0-CLI-JSON-ERRORS]
-budget: 85
+budget: 95
 tdd: true
 sweep: "`EvidenceStore.read` is the only reader of a manifest outside `updateJson`, which reports a failed read itself. Of the event data, the findings print the operation id and the retained id, both checked to be texts, the merge digests, checked too, the facts of a merge, read with their schema, and the last status of R2. `status`, `board --watch` and `bounds` also turn a damaged record into a refusal, on purpose: their text gives only the class, because it may not quote a record. They stay."
 forbid:
-  - "a change of a finding's code or severity, or of the audit level"
+  - "a change of a finding's code or severity, or of the audit level, except that a manifest that lacks only a retained id that is an empty text now gives `MANIFEST_ENTRY_MISSING`, with its effect on the level"
   - "a change of the wait of `aidlc audit verify`"
 non_goals:
   - "the waits of `aidlc audit verify` for `MANIFEST_ENTRY_MISSING` and for two locks: they change a sentence of docs/OPERATIONS.md"
