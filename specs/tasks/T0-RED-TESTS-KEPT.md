@@ -80,3 +80,24 @@ After T0-HOOK-GUARD-FILES. T0-CLI-JSON-ERRORS changes another paragraph of `docs
 
 ## PR text
 Closes #1554
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `red-tests.test.ts` :: acceptance 1 | passes; fails on the stub commit 0d712a71 |
+| 2 | Same file :: acceptance 2 | passes; fails on 0d712a71, and on 03629fd8 for the options of the diff command (R3 decision 3) |
+| 3 | Same file :: acceptance 3 | passes; fails on 0d712a71 |
+| 4 | The other nine test files of `dod_command` | pass, no existing test changed |
+| 5 | `mut.mjs` of the draft folder, 19 mutants and a control | the control passes, 19 of 19 are killed by acceptance 1, 2 or 3 |
+| 6 | `changelog-fragments.test.ts`; the texts of R4 in the diff | passes; the texts name the compared files as R1 does since R3 decision 1 |
+
+Guard sweep beyond the 19 mutants, each guard loosened alone:
+
+| Guard | Loosened form | Result |
+|---|---|---|
+| commit form in `redTests` | `{4,40}`; no `\b`; no `i`; no `\s*` | each fails acceptance 1 |
+| no receipt | `!receipt` removed | fails acceptance 1 |
+| `changedSince`, `!own` | removed | fails acceptance 1 (a base that git lacks) |
+| `changedSince`, `!gone` and `!stat` | removed | equivalent: both calls read two commits that `merge-base` has just resolved, so only a git failure between the calls tells them apart |
+| `recordAttempt`, `base &&` | removed | fails `dirty-success.test.ts` and `dod-record.test.ts` (a worktree without a base ref) |

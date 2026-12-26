@@ -1,0 +1,1 @@
+- T0-RED-TESTS-KEPT (issue 1554): for a card with `tdd: true`, the R3 prompt names each test file that the branch changed up to its RED commit and that lost lines in the candidate, or is binary and changed, with the command that shows them, or says that nothing was compared. `aidlc card attempt --outcome success` is refused when the candidate lacks such a test file.

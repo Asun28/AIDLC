@@ -417,6 +417,22 @@ export class GitProbe {
   }
 
   /**
+   * The files that the branch changed against `base` up to its commit `from`, where `to` holds them otherwise: the added and
+   * removed lines since `from` as `--numstat` prints them (`-` for a binary file), and `gone` for one that `to` lacks, a
+   * renamed one too. Undefined when `from` is no commit that `to` contains, or git fails: the result is evidence, never a fact to stop on.
+   */
+  changedSince(cwd: string, base: string, from: string, to: string): Array<{ path: string; added: string; removed: string; gone: boolean }> | undefined {
+    const list = (...args: string[]): string[] | undefined => {
+      const r = this.git(cwd, ['diff', '-z', '--no-renames', ...args, '--']);
+      return ok(r) ? nulList(r.stdout) : undefined;
+    };
+    if (!ok(this.git(cwd, ['merge-base', '--is-ancestor', from, to]))) return undefined;
+    const [own, gone, stat] = [list('--name-only', `${base}...${from}`), list('--name-only', '--diff-filter=D', from, to), list('--numstat', from, to)];
+    if (!own || !gone || !stat) return undefined;
+    return stat.map((line) => /^(\S+)\t(\S+)\t([^]+)$/.exec(line)!).filter(([, , , file]) => own.includes(file!)).map(([, added, removed, file]) => ({ path: file!, added: added!, removed: removed!, gone: gone.includes(file!) }));
+  }
+
+  /**
    * The subject and changed files of each first-parent commit reachable from `ref`, newest first, leaving out the paths
    * that hold no code. The list only helps to choose review rules, so a failed call returns no commits and stops no review.
    */
