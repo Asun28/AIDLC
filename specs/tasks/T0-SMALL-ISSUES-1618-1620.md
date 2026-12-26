@@ -18,7 +18,7 @@ dod_command: npm run typecheck && node --test tests/surface/json-errors.test.ts 
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
-  - R1. WHEN a command with `--json` fails with a system error that has a path, or because `aidlc.config.json` cannot be used, the error line shall have `file` with that path. The path of a program that could not be started is no file. The code, the message, the exit code and the text without `--json` shall stay as on f6266552.
+  - R1. WHEN a command with `--json` fails with a system error that has a path, or because `aidlc.config.json` cannot be used, the error line shall have `file` with that path. The path of a program that could not be started is no file. A refusal in the words of a command (`REFUSED`) gets no `file`. The code, the message, the exit code and the text without `--json` shall stay as on f6266552.
   - R2. The comment of `repairCanonical` shall state that a decision stands for a ship result only when its own record says that it does not stop the merge.
   - R3. IF an entry of `hooks.testPathPatterns` is not a valid regular expression, THEN the comparison with the RED commit in `aidlc card attempt` and `aidlc review r3` shall fail with an error that names the file, the key and the index of the entry, in the words of `loadHookConfig`.
   - R4. `docs/OPERATIONS.md` (Errors of the CLI) shall state R1, and `changelog.d/T0-SMALL-ISSUES-1618-1620.md` shall state R1 and R3.
@@ -29,7 +29,7 @@ acceptance:
   - "4. The other tests of the DoD files pass unchanged. [R1] [R3] [dod arm 2]"
   - "5. Attempt evidence: each of the 6 mutants in `mut.mjs` of the draft folder alone fails a test of 1 to 3. [R1] [R3]"
   - "6. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the texts of R2 and R4. [R2] [R4] [dod arm 2]"
-depends_on: [T0-CLI-JSON-ERRORS, T0-REPAIR-BLOCKING-BLOCK, T0-RED-TESTS-KEPT]
+depends_on: [T0-CLI-JSON-ERRORS, T0-REPAIR-BLOCKING-BLOCK, T0-RED-TESTS-KEPT, T0-RED-TESTS-BASE]
 budget: 65
 tdd: true
 sweep: "`ConfigError` is made in two places, both in `loadProjectConfig`; no test makes one. `errorText` is the only place that prints an error of the CLI."
@@ -38,6 +38,7 @@ forbid:
   - "a change of `repairCanonical` other than its comments"
   - "a refusal of such an entry by the config schema: it would change what the hooks and every other command do with that config"
 non_goals:
+  - "a `file` for a refusal that names a missing file in its own words, as `review bench compare` and `report --assessment` do"
   - "the second note of issue 1620: the changelog line of T0-CLI-JSON-ERRORS on main already states the codes, `--no-json` and stdout"
   - "the two other notes of issue 1622: `docs/OPERATIONS.md` on main already states them"
 doc_sync: "docs/OPERATIONS.md, one sentence of the paragraph Errors of the CLI."
