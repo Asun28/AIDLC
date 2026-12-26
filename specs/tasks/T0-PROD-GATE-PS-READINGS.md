@@ -64,3 +64,26 @@ Acceptance 1 fails on the base.
 
 ## PR text
 State the readings in the words of this card.
+
+## Attempt evidence
+RED commit b399a2d2 (tests alone): 38 of 39 tests pass. Acceptance 1 fails on an assertion.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/surface/hook-nested-commands.test.ts, `T0-PROD-GATE-PS-READINGS acceptance 1` | fails at RED, passes now |
+| 2 | same file, `T0-PROD-GATE-PS-READINGS acceptance 2` | passes at RED and now |
+| 3 | the DoD | passes; no line of an earlier test changed |
+| 4 | the 23 mutants of `mut.mjs`, each alone on a copy outside the worktree, with this test file and tests/surface/ps-guard-read.test.ts | control passes; 23 of 23 fail a test |
+| 5 | `corpus-gate.mjs` on 154323 recorded shell commands, 6067 of them PowerShell | 0 decisions differ, for both guards |
+| 6 | tests/surface/changelog-fragments.test.ts; the texts of R4 in the diff | passes; for the reviewer to read |
+
+R1, segments: on PowerShell the gate splits a text in two ways, as on Bash and also at braces and parentheses. Each reading goes through both. Acceptance 1 holds three more rows for the second way.
+
+Guard sweep beyond item 4, 6 of 6 fail a test:
+
+| Changed form | Fails |
+|---|---|
+| only the text as written splits at braces and parentheses | acceptance 1 |
+| `$(` starts no nested command in PowerShell | acceptance 2 of T0-HOOK-NESTED-COMMANDS |
+| `<(`, `>(`, or both start none | acceptance 1 |
+| white space after such a place is not skipped | acceptance 2 |
