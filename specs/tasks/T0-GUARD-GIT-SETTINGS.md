@@ -20,15 +20,15 @@ requirements:
   - R4. Every command that has none of the forms A to D shall get the decision that main gives it. The words of a redirection are no words of a form, so `git config core.hooksPath 2>/dev/null` reads, and passes.
   - R5. `docs/OPERATIONS.md` (the row and the paragraphs of `protect-git`) and `changelog.d/T0-GUARD-GIT-SETTINGS.md` shall state R1 and R2.
 acceptance:
-  - "1. tests/surface/protect-git.test.ts :: `T0-GUARD-GIT-SETTINGS acceptance 1`, one subtest for each command: 30 that set are refused, with the whole text of the refusal, and 31 that read or that set another name pass. [R1] [R2] [R3] [R4] [dod arm 2]"
+  - "1. tests/surface/protect-git.test.ts :: `T0-GUARD-GIT-SETTINGS acceptance 1`, one subtest for each command: at least 35 that set are refused, with the whole text of the refusal, and at least 37 that read or that set another name pass. [R1] [R2] [R3] [R4] [dod arm 2]"
   - "2. The other tests of the DoD pass with no line changed. [R3] [R4] [dod arm 2]"
-  - "3. Attempt evidence: each of the 45 mutants of `mut.mjs` of the draft folder alone fails acceptance 1. [R1] [R2] [R3]"
+  - "3. Attempt evidence: each mutant of `mut.mjs` of the draft folder, at least 55, alone fails acceptance 1. [R1] [R2] [R3]"
   - "4. Attempt evidence: `corpus-run.mjs` of the draft folder gives the decision of main and of the candidate on each recorded shell command of the local sessions. Only commands of the forms A to D differ. [R4]"
   - "5. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the texts of R5. [R5] [dod arm 2]"
 depends_on: []
-budget: 120
+budget: 140
 tdd: true
-sweep: "`irreversible` has one caller, `refusedGit`, and `refusedGit` has one, `protectGit`. The loop over the options of git moves into `subcommandAt`, which both readers use. `scan` is called by `refusedGit` and, for a backtick span, by itself."
+sweep: "`irreversible` has one caller, `refusedGit`, and `refusedGit` has one, `protectGit`, which calls it twice. The loop over the options of git moves into `subcommandAt`, which both readers use. `scan` is called by `refusedGit` and, for a backtick span, by itself."
 forbid:
   - "a second shell reader: `scan` is used (issue 135)"
   - "a change of an existing test, or of the deny rules of the settings files"
@@ -60,12 +60,13 @@ An option of `git config` that takes a value, `-f`, `--file`, `--blob`, `--type`
 - The list is closed, so that a review can decide each command. Another form is a new card.
 - `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` pass. Of 146,449 recorded commands, 92 set the first one, all to run tests with an empty file of settings.
 - Eight recorded commands get another decision. Each sets `core.hooksPath`.
-- The operations that main refuses are read with the words of a redirection, as before: an accepted test refuses `git switch main < '--force'`. So `scan` gets a parameter, and `refusedGit` reads the text a second time for the settings.
-- `scan` lists no word for a process substitution such as `<(echo)`. This card does not change that.
+- The operations that main refuses are read with the words of a redirection, as before: an accepted test refuses `git switch main < '--force'`. So `scan` gets a parameter, and `refusedGit` runs a second time for the settings, without the words of a redirection, also in the command of a shell. A refusal of main comes first and keeps its text.
+- `scan` lists no word for a process substitution such as `<(echo)`, or for a bare bracket of PowerShell such as `(Get-Location)`. This card does not change that.
+- `unset` and `set` count once, as the first word of `git config` that is no option.
 - `git config <guarded>` with one word after it can be a read of git with a pattern only behind an option that starts `--get`. So a word after the name is a value.
 
 ## RED
-On the base, the 30 commands that set pass, so acceptance 1 fails.
+On the base, the commands that set pass, so acceptance 1 fails.
 
 ## PR text
 State the forms and the names in the words of this card. The pull request does not close issue 1549.
