@@ -72,3 +72,22 @@ test('T0-HOOK-NESTED-COMMANDS acceptance 4: two lines, each about 100 KB, with t
   for (const text of ['`word` and some '.repeat(6_600), '$(date) '.repeat(12_500)]) assert.equal(gate(`echo ${text}`), 0);
   assert.ok(performance.now() - started < 5_000);
 });
+
+test('T0-PROD-GATE-PS-READINGS acceptance 1: PowerShell text that matches in one of the three readings is refused, alone and nested [R1] [R2]', () => {
+  const [verb, target] = D.split(' ') as [string, string];
+  const refused = [
+    ...[...'0abefnrtv'].map((letter) => `make ${verb} V=(Get-Version) "a\`${letter}${target}"`), ...['\n', '\r\n', '\r'].map((eol) => `make ${verb} V=(Get-Version) \`${eol}  --to ${target}`),
+    `make ${verb} V=(Get-Version) --to ${target}\` a`, `make ${verb} V=(Get-Version) '${target}\`x'`, `make ${verb[0]}\`${verb.slice(1)} V=(Get-Version) ${target}`,
+    `make ${verb.slice(0, 3)}\`${verb.slice(3)} V=(Get-Version) "a\`t${target}"`,
+  ];
+  for (const c of refused) for (const command of [c, `Write-Output $(${c})`, `Write-Output "$(${c})"`, `$v = $(${c})`]) assert.equal(gate(command, 'PowerShell'), 2, JSON.stringify(command));
+  // each reading also splits at parentheses
+  for (const c of [`make ${verb} "a\`t${target}"`, `make ${verb[0]}\`${verb.slice(1)} ${target}`]) assert.equal(gate(`Get-Content (${c})`, 'PowerShell'), 2, c);
+});
+
+test('T0-PROD-GATE-PS-READINGS acceptance 2: a PowerShell command that matches in no reading or only reads passes, and Bash and the first pass decide as before [R3]', () => {
+  const [verb, target] = D.split(' ') as [string, string];
+  for (const c of [`Write-Output "a \`${D}\`"`, `Get-Content x \`\n  | Select-String "${D}"`, `gh pr view 1 --json "a\`t${D}"`, `Write-Output "$(git status) \`t${D}"`, `make ${verb} V=(Get-Version) "a\`T${target}"`]) assert.equal(gate(c, 'PowerShell'), 0, JSON.stringify(c));
+  assert.equal(gate(`make ${verb} V=(x) \`\n ${target}`, 'PowerShell', true), 0);
+  assert.equal(gate(`make ${verb} V=x \\\n ${target}`), 0);
+});
