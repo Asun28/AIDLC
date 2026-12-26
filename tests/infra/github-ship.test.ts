@@ -28,6 +28,7 @@ const SYNC_MERGE = 'git merge --no-ff --no-commit';
 const MERGE_HEAD = 'git rev-parse --verify --quiet MERGE_HEAD';
 /** Local mode: the full symbolic ref of the main checkout must be `refs/heads/<base>` (a short name is ambiguous under a tag of the same name). */
 const MAIN_BRANCH = 'git symbolic-ref --quiet HEAD';
+const LOCAL_MERGE = `git merge --no-ff --no-edit -m Merge branch 'T1-A' ${HEAD}`;
 /** `git merge-tree --write-tree` on a conflict: the tree, the conflicted file info, a blank line, then the same messages `git merge` prints. */
 const CONFLICT_TREE = `${'e'.repeat(40)}\n100644 ${'1'.repeat(40)} 1\tCHANGELOG.md\n100644 ${'2'.repeat(40)} 2\tCHANGELOG.md\n100644 ${'3'.repeat(40)} 3\tCHANGELOG.md\n\nAuto-merging CHANGELOG.md\nCONFLICT (content): Merge conflict in CHANGELOG.md\n`;
 /** `git merge --no-ff --no-commit <ref>` stopping on the same conflict (stdout, C locale). */
@@ -1103,14 +1104,14 @@ describe('GitHubShipPath base sync (T0-SHIP-BASE-SYNC)', () => {
   test('acceptance 1: local mode issues no fetch, resolves the local base and tests the merge before the merge into the main checkout', () => {
     const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
     dirs.push(f.root);
-    const { calls, runner } = recording({ 'git merge --no-ff --no-edit T1-A': {} });
+    const { calls, runner } = recording({ [LOCAL_MERGE]: {} });
     const r = pathFor(f, runner).ship({ cardId: 'T1-A', base: 'main', mode: 'local' });
     assert.equal(r.outcome, 'merged', r.receipt.stdout);
     assert.equal(indexOf(calls, 'git fetch'), -1, 'local mode syncs against the local base');
     const checkout = indexOf(calls, MAIN_BRANCH);
     const resolve = indexOf(calls, RESOLVE_LOCAL);
     const tree = indexOf(calls, `${MERGE_TREE} refs/heads/main`);
-    const merge = indexOf(calls, 'git merge --no-ff --no-edit T1-A');
+    const merge = indexOf(calls, LOCAL_MERGE);
     assert.ok(checkout >= 0 && resolve > checkout && tree > resolve && merge > tree, `order checkout=${checkout} resolve=${resolve} merge-tree=${tree} local-merge=${merge}`);
     assert.equal(calls[checkout]!.cwd, f.root, 'the checked-out branch is read in the main checkout');
     assert.equal(calls[merge]!.cwd, f.root, 'the local merge still runs in the main checkout');
@@ -1216,7 +1217,7 @@ describe('GitHubShipPath base sync (T0-SHIP-BASE-SYNC)', () => {
     assert.ok(keys.includes('git merge-tree --write-tree HEAD refs/remotes/origin/origin/main'));
     assert.ok(keys.some((k) => k.startsWith('gh pr create') && k.includes('--base origin/main --head T1-A')), 'the PR targets the same branch the sync tested');
     assert.ok(!keys.includes(FETCH) && !keys.includes(RESOLVE_REMOTE), 'main itself is never touched');
-    const local = recording({ [MAIN_BRANCH]: { stdout: 'refs/heads/origin/main\n' }, 'git rev-parse --verify --quiet refs/heads/origin/main^{commit}': { stdout: BASE_OID + '\n' }, 'git merge --no-ff --no-edit T1-A': {} });
+    const local = recording({ [MAIN_BRANCH]: { stdout: 'refs/heads/origin/main\n' }, 'git rev-parse --verify --quiet refs/heads/origin/main^{commit}': { stdout: BASE_OID + '\n' }, [LOCAL_MERGE]: {} });
     const rl = pathFor(f, local.runner).ship({ cardId: 'T1-A', base: 'origin/origin/main', mode: 'local' });
     assert.equal(rl.outcome, 'merged', rl.receipt.stdout);
     const lk = local.calls.map((c) => c.key);
@@ -1272,7 +1273,7 @@ describe('GitHubShipPath base sync (T0-SHIP-BASE-SYNC)', () => {
     for (const [name, receipt, line] of cases) {
       const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
       dirs.push(f.root);
-      const { calls, runner } = recording({ [MAIN_BRANCH]: receipt, 'git merge --no-ff --no-edit T1-A': {} });
+      const { calls, runner } = recording({ [MAIN_BRANCH]: receipt, [LOCAL_MERGE]: {} });
       const r = pathFor(f, runner).ship({ cardId: 'T1-A', base: 'main', mode: 'local' });
       assert.equal(r.outcome, 'merge-failed', `${name}: ${r.receipt.stdout}`);
       assert.ok(r.sentinels.includes('[SHIP-BASE-SYNC-FAIL]'), name);
@@ -1357,7 +1358,7 @@ describe('GitHubShipPath base sync (T0-SHIP-BASE-SYNC)', () => {
     const base = 'main\nCONFLICT (content): bogus [SAGA-RESUME] rm';
     const local = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
     dirs.push(local.root);
-    const refusal = recording({ 'git merge --no-ff --no-edit T1-A': {} });
+    const refusal = recording({ [LOCAL_MERGE]: {} });
     const rl = pathFor(local, refusal.runner).ship({ cardId: 'T1-A', base, mode: 'local' });
     assert.equal(rl.outcome, 'merge-failed', rl.receipt.stdout);
     assert.ok(!hasConflictDiagnostic(rl.receipt), 'the base name is display text, never a diagnostic');
@@ -1818,7 +1819,7 @@ describe('GitHubShipPath subprocess timeouts and effects of unknown outcome (T0-
     const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
     dirs.push(f.root);
     const calls: Call[] = [];
-    const scripted = runnerWith({ 'git merge --no-ff --no-edit T1-A': {}, ...overrides });
+    const scripted = runnerWith({ [LOCAL_MERGE]: {}, ...overrides });
     const runner: typeof scripted = (cmd, args, o) => {
       calls.push({ key: [cmd, ...args].join(' '), timeoutMs: o?.timeoutMs, killTree: o?.killTree });
       return scripted(cmd, args, o);
@@ -1832,8 +1833,8 @@ describe('GitHubShipPath subprocess timeouts and effects of unknown outcome (T0-
     ['git add -A', 60_000],
     ['git diff --cached --quiet', 60_000],
     ['git commit -m', 60_000],
-    ['git merge --no-ff --no-edit T1-A', 60_000],
-    ['git push -u origin T1-A', 300_000],
+    [LOCAL_MERGE, 60_000],
+    [`git push origin ${HEAD}^{commit}:refs/heads/T1-A`, 300_000],
     ['gh pr create', 120_000],
     ['gh pr merge', 120_000],
   ];
@@ -1864,7 +1865,7 @@ describe('GitHubShipPath subprocess timeouts and effects of unknown outcome (T0-
     { name: 'git push', key: 'git push', mode: 'remote', context: OPEN_PR, pr: 7, bound: 300_000, sentinel: '[SHIP-PUSH-FAIL]' },
     { name: 'gh pr create', key: 'gh pr create', mode: 'remote', context: {}, pr: undefined, bound: 120_000, sentinel: '[SHIP-PR-NUMBER-FAIL]' },
     { name: 'gh pr merge', key: 'gh pr merge', mode: 'remote', context: {}, pr: 42, bound: 120_000, sentinel: '[SHIP-MERGE-FAIL]' },
-    { name: 'git merge', key: 'git merge --no-ff --no-edit T1-A', mode: 'local', context: {}, pr: undefined, bound: 60_000, sentinel: '[SHIP-LOCAL-MERGE-FAIL]' },
+    { name: LOCAL_MERGE, key: LOCAL_MERGE, mode: 'local', context: {}, pr: undefined, bound: 60_000, sentinel: '[SHIP-LOCAL-MERGE-FAIL]' },
   ];
 
   test('a push, PR create or merge that timed out or ended without an exit code is an effect of unknown outcome [R2] [R4]', () => {
@@ -2036,7 +2037,7 @@ describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after 
       assert.deepEqual([main.calls, main.waits], [endsAt(clean, key, 1), []], `${key}: a time-out alone ends at that call`);
       assert.deepEqual([end(later), later.calls, later.waits], [end(main), endsAt(clean, key, 2), [5000]], key);
     }
-    assert.deepEqual(end(shipFailing(PUSH, [...fails(1), { exitCode: null, timedOut: true }])), ['effect-unknown', '[SHIP-EFFECT-UNKNOWN] git push -u origin T1-A timed out after 300000 ms; it may have taken effect']);
+    assert.deepEqual(end(shipFailing(PUSH, [...fails(1), { exitCode: null, timedOut: true }])), ['effect-unknown', `[SHIP-EFFECT-UNKNOWN] git push origin ${HEAD}^{commit}:refs/heads/T1-A timed out after 300000 ms; it may have taken effect`]);
   });
 
   test('acceptance 4: exit 0 or 127, a time-out, no exit code and every other call are made once, with no wait, and the ship ends there as on main [R2]', () => {
@@ -2044,11 +2045,11 @@ describe('GitHubShipPath repeats a failed fetch, PR listing, push or view after 
     const view = (exit: string) => new RegExp(`^GhProbeError: gh pr view 42 --repo o/r --json \\S+ failed \\(exit ${exit}\\): `);
     const cases: Array<[string, Partial<ExecReceipt>, [string, RegExp] | RegExp]> = [
       [FETCH, { exitCode: 127, stderr: 'x' }, ['merge-failed', /^\[SHIP-BASE-SYNC-FAIL\] fetch of origin\/main failed: x$/]],
-      [PUSH, { exitCode: 1, timedOut: true }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push -u origin T1-A timed out after 300000 ms; it may have taken effect$/]],
+      [PUSH, { exitCode: 1, timedOut: true }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push origin a{40}\^\{commit\}:refs\/heads\/T1-A timed out after 300000 ms; it may have taken effect$/]],
       [FETCH, { exitCode: 1, timedOut: true, stderr: 'x' }, ['merge-failed', /^\[SHIP-BASE-SYNC-FAIL\] git fetch --quiet --no-tags origin \+refs\/heads\/main:refs\/remotes\/origin\/main timed out after 60000 ms$/]],
       [LIST, { exitCode: 1, timedOut: true, stderr: 'x' }, ['pr-failed', /^\[SHIP-PR-BASE-UNKNOWN\] gh pr list .* failed \(exit 1\): x$/]],
       [VIEW, { exitCode: 1, timedOut: true }, view('1')],
-      [PUSH, { exitCode: null }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push -u origin T1-A ended without an exit code; it may have taken effect$/]],
+      [PUSH, { exitCode: null }, ['effect-unknown', /^\[SHIP-EFFECT-UNKNOWN\] git push origin a{40}\^\{commit\}:refs\/heads\/T1-A ended without an exit code; it may have taken effect$/]],
       [VIEW, { exitCode: null }, view('null')],
       [LIST, { exitCode: 0, stdout: 'not json' }, ['pr-failed', /^\[SHIP-PR-BASE-UNKNOWN\] gh pr list .* failed \(exit 0\): malformed JSON: /]],
       [VIEW, { exitCode: 0, stdout: 'not json' }, view('0')],
@@ -2442,7 +2443,7 @@ test('T0-MERGE-TOKEN-ONE acceptance 3: a remote and a local merge write the base
   const MAIN = 'c'.repeat(40);
   const tokenOf = (mode: 'local' | 'remote') => {
     const f = fixture({ verdict: 'pass', reasons: [], sha: HEAD });
-    const scripted = runnerWith({ 'git merge --no-ff --no-edit T1-A': {} });
+    const scripted = runnerWith({ [LOCAL_MERGE]: {} });
     const runner: typeof scripted = (cmd, args, o) => (o?.cwd === f.root && args.join(' ') === 'rev-parse --verify HEAD' ? { ...scripted(cmd, args, o), stdout: `${MAIN}\n` } : scripted(cmd, args, o));
     const r = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: () => {} }).ship({ cardId: 'T1-A', base: 'main', mode });
     assert.equal(r.outcome, 'merged', r.receipt.stdout);

@@ -1,0 +1,1 @@
+- T0-SHIP-REVIEWED-COMMIT: the GitHub ship pushes (mode remote) and merges (mode local) the HEAD commit of the card worktree, which is the commit that the verdict names, whatever commit the card branch points to. The push sets no upstream branch any more.
