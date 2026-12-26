@@ -51,3 +51,28 @@ Acceptance 1 to 3 fail on the base: 1 in mode local, 2 on the missing entry, 3 o
 
 ## PR text
 State R1 and R2 in the words of this card. No issue belongs to it.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/scenarios/red-tests.test.ts, `T0-RED-TESTS-BASE acceptance 1`; it also reads the R3 prompt in mode local, and runs with the bases `origin/main`, `origin/origin/main` and `a/origin/main`, and with an absent base ref of either side whose full name a tag has (the findings of R3 decisions 1 to 3) | fails on an assertion at the RED commit 464aa689, passes on the candidate |
+| 2 | Same file, `T0-RED-TESTS-BASE acceptance 2` | fails on an assertion at 464aa689, passes on the candidate |
+| 3 | tests/infra/ship-reviewed-commit.test.ts, `T0-RED-TESTS-BASE acceptance 3` | fails on an assertion at 464aa689 (the commit of the tag arrived), passes on the candidate |
+| 4 | tests/scenarios/red-tests.test.ts, tests/infra/github-ship-publish.test.ts and tests/scenarios/card-runner-host.test.ts | pass; card-runner-host.test.ts is unchanged. `T0-RED-TESTS-KEPT acceptance 1` and `T1-SHIP-PUBLISH acceptance 1` also fail at 464aa689, because of the new signature and the new push text |
+| 5 | The 5 mutants of `mut60.mjs`, each alone on a copy | control passes, 5 of 5 fail a test, listed below |
+| 6 | tests/surface/changelog-fragments.test.ts and changelog.d/T0-RED-TESTS-BASE.md | pass; the text states R1 and R2 |
+
+Mutants of item 5, and the test that fails. Mutants 1 and 2 take the text of the lookup as it is now:
+- 1, origin first in both modes: acceptance 1.
+- 2, the local branch first in both modes: acceptance 1 and 2.
+- 3, the attempt always as mode remote: acceptance 1.
+- 4, the review always as mode local: acceptance 2.
+- 5, publish pushes the plain sha: acceptance 3.
+
+More mutants of the change:
+- The review always as mode remote: acceptance 1.
+- The base lookup without a RED commit: tests/scenarios/card-runner-host.test.ts.
+- The prefix `origin/` of the configured base stays, goes more than once, or goes from the middle of the name: acceptance 1.
+- No check that a base ref exists: acceptance 1 and `T0-RED-TESTS-KEPT acceptance 1` and `3`.
+- The ref is not read exactly, or no fallback to the other base branch in mode local or in mode remote: acceptance 1.
+- No check for a base that is not found: tests/scenarios/card-runner-host.test.ts.

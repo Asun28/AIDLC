@@ -431,8 +431,9 @@ export class GitHubShipPath implements ShipPath {
       if (scanned.receipt.head !== sha) return end(false, `secret scan receipt names ${scanned.receipt.head}, not ${sha}; nothing pushed`);
       scan = scanned.receipt;
       step = 'git push';
-      const push = this.runner('git', ['push', 'origin', `${sha}:refs/heads/${req.cardId}`], { cwd: wt, timeoutMs: PUSH_MS, killTree: true });
-      const pushFailed = failed(`git push origin ${sha}:refs/heads/${req.cardId}`, push, PUSH_MS);
+      const refspec = `${sha}^{commit}:refs/heads/${req.cardId}`; // the form of the push of `ship`
+      const push = this.runner('git', ['push', 'origin', refspec], { cwd: wt, timeoutMs: PUSH_MS, killTree: true });
+      const pushFailed = failed(`git push origin ${refspec}`, push, PUSH_MS);
       if (pushFailed) return end(false, pushFailed);
       if (pr?.success) return end(true, `pushed ${sha}; PR #${pr.data.number} is open`, pr.data.number);
       let cardText: string | undefined;

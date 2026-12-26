@@ -48,3 +48,18 @@ for (const mode of ['local', 'remote'] as const) {
     assert.equal(git(root, ['rev-parse', 'refs/heads/T1-A']), later, 'the later commit stays on the branch');
   });
 }
+
+test('T0-RED-TESTS-BASE acceptance 3: publish pushes the candidate, not a tag that has its sha as a name [R2]', () => {
+  const root = path.join(tmpDir('aidlc-published-'), 'repo'), origin = path.join(root, '..', 'origin.git'), wt = path.join(root, '..', 'wt', 'T1-A');
+  mkdirSync(root);
+  const commit = (dir: string): string => (git(dir, ['commit', '-q', '--allow-empty', '-m', 'c']), git(dir, ['rev-parse', 'HEAD']));
+  git(root, ['init', '-q', '-b', 'main']);
+  const base = commit(root);
+  for (const args of [['init', '-q', '--bare', origin], ['remote', 'add', 'origin', origin], ['push', '-q', 'origin', 'main'], ['worktree', 'add', '-q', '-b', 'T1-A', wt]]) git(root, args);
+  const candidateSha = commit(wt);
+  git(root, ['update-ref', `refs/tags/${candidateSha}`, base]);
+  const other = scriptedRunner({ 'gh api user': { stdout: 'alice\n' }, 'gh pr list': { stdout: '[]' }, 'gh pr create': { stdout: 'https://github.com/o/r/pull/42\n' }, scan: {} });
+  const r = new GitHubShipPath({ mainRoot: root, worktreeRoot: path.dirname(wt), repository: 'o/r', runner: (cmd, args, opts) => (cmd === 'git' ? runSync : other)(cmd, args, opts), secretScan: { command: ['scan'], timeoutMs: 1000, findingExitCode: 2 } }).publish!({ cardId: 'T1-A', base: 'main', mode: 'remote', candidateSha });
+  assert.equal(r.ok, true, r.detail);
+  assert.equal(git(origin, ['rev-parse', 'refs/heads/T1-A']), candidateSha);
+});

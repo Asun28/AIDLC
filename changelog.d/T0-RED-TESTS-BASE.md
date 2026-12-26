@@ -1,0 +1,1 @@
+- T0-RED-TESTS-BASE: the comparison with the tests of the RED commit reads the base branch of the card's mode, the local one in mode local and that of origin in mode remote, in `aidlc card attempt` and in R3. The push of a draft pull request names its commit in the same form as the ship.

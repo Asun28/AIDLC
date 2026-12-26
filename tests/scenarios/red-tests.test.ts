@@ -1,6 +1,6 @@
 /** Card T0-RED-TESTS-KEPT (issue 1554): what a candidate did to the tests of its RED commit, on real git repositories. */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { goalForCards, makeFixture, writeCard } from './_harness.ts';
@@ -39,7 +39,7 @@ test('T0-RED-TESTS-KEPT acceptance 1: the test files that the branch changed up 
   const dir = tmpDir();
   const { base, red, head } = branch(dir);
   const read = (receipt: string | undefined, o: { tdd?: boolean; testPathPatterns?: string[]; at?: string; main?: string } = {}) =>
-    redTests({ git: new GitProbe(), config: { hooks: { testPathPatterns: o.testPathPatterns } } } as unknown as Parameters<typeof redTests>[0], dir, o.main ?? 'main', makeCard('T0-RT', { tdd: o.tdd ?? true }), receipt, o.at ?? head);
+    redTests({ git: new GitProbe(), config: { base: o.main ?? 'main', hooks: { testPathPatterns: o.testPathPatterns } } } as unknown as Parameters<typeof redTests>[0], dir, 'remote', makeCard('T0-RT', { tdd: o.tdd ?? true }), receipt, o.at ?? head);
   const files = [{ path: 'tests/longer.test.ts', added: '1', removed: '0', gone: false }, { path: CUT, added: '1', removed: '2', gone: false }, { path: 'tests/old.test.ts', added: '0', removed: '1', gone: true }];
   assert.deepEqual(read(`${red}:1`), { red, files });
   assert.deepEqual(read(` ${red.slice(0, 8).toUpperCase()}: tests fail`), { red: red.slice(0, 8).toUpperCase(), files });
@@ -81,4 +81,54 @@ test('T0-RED-TESTS-KEPT acceptance 3: a success whose candidate lacks a test of 
   } finally {
     fx.cleanup();
   }
+});
+
+/** A run of T0-RT in `mode` on real git, and a reviewer that keeps its prompt. */
+function real(t: TestContext, mode: 'local' | 'remote', base = 'main') {
+  const fx = makeFixture({ config: { mode, base, formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
+  t.after(fx.cleanup);
+  writeCard(fx, { id: 'T0-RT', title: 'red tests', allowPaths: ['src/a.ts', 'tests/**'] });
+  const goal = goalForCards(fx, ['T0-RT']), card = fx.card('T0-RT'), run = () => fx.store.getCardRun(goal.id, card.id)!;
+  fx.runner().next(goal, card, fx.controller.ensureCardRun(goal, card.id));
+  const dir = fx.runner().next(goal, card, run()).run.worktree!;
+  mkdirSync(dir, { recursive: true });
+  git(dir, ['init', '-q', '-b', 'main']);
+  let prompt = '';
+  const script = scriptedRunner({ 'fake-r3': (args) => ({ stdout: (prompt = args[0]!) && '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n' }), node: {}, pwsh: {} });
+  const runner = new CardRunner({ ...fx.deps, config: { ...fx.config, shipPath: 'github', repository: 'o/r' }, runner: (command, args, options) => (command === 'git' ? runSync : script)(command, args, options) });
+  const record = (red: string) => runner.recordAttempt(goal, card, run(), { outcome: 'success', dodReceipt: 'dod:1', redReceipt: `${red}:1` });
+  return { dir, record, review: async () => (await runner.formalReview(goal, card, runner.next(goal, card, run()).run), prompt) };
+}
+
+test('T0-RED-TESTS-BASE acceptance 1: the refusal compares with the local base branch in mode local, and with that of origin in mode remote [R1]', async (t) => {
+  const MAIN = '"tests/of-main.test.ts", ', OWN = '"tests/own.test.ts", ';
+  // One leading `origin/` names no other branch. `absent`: the preferred ref is gone, and a tag has its full name.
+  for (const [mode, base, name, lacks, absent] of [['local', 'main', 'main', ''], ['remote', 'main', 'main', MAIN], ['local', 'origin/main', 'main', ''], ['remote', 'origin/main', 'main', MAIN], ['local', 'origin/origin/main', 'origin/main', ''],
+    ['remote', 'origin/origin/main', 'origin/main', MAIN], ['remote', 'a/origin/main', 'a/origin/main', MAIN], ['local', 'main', 'main', MAIN + OWN, true], ['remote', 'origin/main', 'main', OWN, true]] as const) {
+    const { dir, record, review } = real(t, mode, base), ref = `refs/${mode === 'local' ? 'heads' : 'remotes/origin'}/${name}`;
+    commit(dir, { 'src/a.ts': '1\n' });
+    for (const args of [['branch', '-m', name], ['update-ref', `refs/remotes/origin/${name}`, 'HEAD']]) git(dir, args);
+    commit(dir, { 'tests/of-main.test.ts': 'one\n' });
+    git(dir, ['checkout', '-q', '-b', 'card']);
+    if (absent) for (const args of [['update-ref', `refs/tags/${ref}`, ref], ['update-ref', '-d', ref]]) git(dir, args);
+    const red = commit(dir, { 'tests/own.test.ts': 'one\n' });
+    git(dir, ['rm', '-q', 'tests/of-main.test.ts', ...(absent ? ['tests/own.test.ts'] : [])]);
+    commit(dir, { 'src/a.ts': '2\n' });
+    if (lacks) assert.throws(() => record(red), (e: Error) => e.message.startsWith(`the candidate lacks ${lacks}a test`), `${mode} ${base} ${absent}`);
+    else {
+      assert.doesNotThrow(() => record(red));
+      assert.doesNotMatch(await review(), /## Tests changed after RED/, base);
+    }
+  }
+});
+
+test('T0-RED-TESTS-BASE acceptance 2: in mode remote R3 is told of the lost line also when the local base branch is behind [R1]', async (t) => {
+  const { dir, record, review } = real(t, 'remote');
+  commit(dir, { 'src/a.ts': '1\n', 'tests/x.test.ts': 'one\nassertion\n' });
+  git(dir, ['checkout', '-q', '-b', 'card']);
+  git(dir, ['update-ref', 'refs/remotes/origin/main', commit(dir, { 'tests/x.test.ts': 'one\n' })]);
+  const red = commit(dir, { 'tests/x.test.ts': 'one\nassertion\n' });
+  commit(dir, { 'tests/x.test.ts': 'one\n', 'src/a.ts': '2\n' });
+  record(red);
+  assert.match(await review(), /\n- "tests\/x\.test\.ts": 1 lines removed, 0 added; /);
 });
