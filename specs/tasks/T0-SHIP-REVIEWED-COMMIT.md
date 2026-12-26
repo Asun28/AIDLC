@@ -56,7 +56,7 @@ RED: commit e13af85f holds the new test alone. Both modes fail there on the comm
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `tests/infra/ship-reviewed-commit.test.ts`, one test for each mode | pass, 2 of 2 |
-| 2 | `tests/infra/github-ship.test.ts`: the expected commands take the new text. The row of the local merge in `EFFECTS` now names the whole text, so R2 is checked for a merge without a result | pass |
+| 2 | `tests/infra/github-ship.test.ts`: the expected commands take the new text. The row of the local merge in `EFFECTS` now names the whole command, so R2 is checked for a merge without a result | pass |
 | 3 | The other DoD files, unchanged | pass |
 | 4 | The mutants of `mut59.mjs`, each alone on a copy; the control passes | 4 of 4 fail a test |
 | 5 | `tests/surface/changelog-fragments.test.ts` | pass |
@@ -70,3 +70,7 @@ RED: commit e13af85f holds the new test alone. Both modes fail there on the comm
 | added in the lane: the text of the local merge names the branch | `a push, PR create or merge that timed out ...` |
 
 Guard sweep: the change adds no guard (no condition, bound, pattern or filter).
+
+R3 decision 1, repaired:
+- The line of a local merge without a result now names the whole command, with `-m` and the subject. The call and the line take the same argument list.
+- The new test removes each inherited `GIT_` name from its process, and its repository sets its own identity, no signing and its own hooks directory. A check ran the test with `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` of another repository, and with a home that has no identity and has signing on. Before the repair 2 and 1 of the 2 tests failed; after it both pass, and the other repository is unchanged.

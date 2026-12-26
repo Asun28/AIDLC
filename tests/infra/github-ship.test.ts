@@ -1865,7 +1865,7 @@ describe('GitHubShipPath subprocess timeouts and effects of unknown outcome (T0-
     { name: 'git push', key: 'git push', mode: 'remote', context: OPEN_PR, pr: 7, bound: 300_000, sentinel: '[SHIP-PUSH-FAIL]' },
     { name: 'gh pr create', key: 'gh pr create', mode: 'remote', context: {}, pr: undefined, bound: 120_000, sentinel: '[SHIP-PR-NUMBER-FAIL]' },
     { name: 'gh pr merge', key: 'gh pr merge', mode: 'remote', context: {}, pr: 42, bound: 120_000, sentinel: '[SHIP-MERGE-FAIL]' },
-    { name: `git merge --no-ff --no-edit ${HEAD}`, key: LOCAL_MERGE, mode: 'local', context: {}, pr: undefined, bound: 60_000, sentinel: '[SHIP-LOCAL-MERGE-FAIL]' },
+    { name: LOCAL_MERGE, key: LOCAL_MERGE, mode: 'local', context: {}, pr: undefined, bound: 60_000, sentinel: '[SHIP-LOCAL-MERGE-FAIL]' },
   ];
 
   test('a push, PR create or merge that timed out or ended without an exit code is an effect of unknown outcome [R2] [R4]', () => {

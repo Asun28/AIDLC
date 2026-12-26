@@ -7,6 +7,9 @@ import { GitHubShipPath } from '../../src/delivery/github-ship.ts';
 import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { git, tmpDir } from './helpers.ts';
 
+// The ship runs git with the environment of this process: a GIT_ name of a parent (a hook) would move it off the test repository.
+for (const name of Object.keys(process.env)) if (name.toUpperCase().startsWith('GIT_')) delete process.env[name];
+
 for (const mode of ['local', 'remote'] as const) {
   test(`T0-SHIP-REVIEWED-COMMIT acceptance 1: mode ${mode} ships the reviewed commit, not the later commit of the branch [R1]`, () => {
     const root = path.join(tmpDir('aidlc-reviewed-'), 'repo');
@@ -19,6 +22,7 @@ for (const mode of ['local', 'remote'] as const) {
     };
     mkdirSync(root);
     git(root, ['init', '-q', '-b', 'main']);
+    for (const [key, value] of [['user.name', 't'], ['user.email', 't@example.com'], ['commit.gpgsign', 'false'], ['core.hooksPath', path.join(root, '.git', 'hooks')]] as const) git(root, ['config', key, value]);
     writeFileSync(path.join(root, '.git', 'info', 'exclude'), '.review/\n');
     commit(root, 'base.txt');
     for (const args of [['init', '-q', '--bare', origin], ['remote', 'add', 'origin', origin], ['push', '-q', 'origin', 'main'], ['worktree', 'add', '-q', '-b', 'T1-A', wt]]) git(root, args);

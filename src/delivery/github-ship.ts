@@ -605,8 +605,9 @@ export class GitHubShipPath implements ShipPath {
     const sync = resumePr === undefined ? this.baseSync(req.mode, base, wt, head, log, retrying(3)) : undefined;
     if (sync) return fail(sync.sentinel, sync.detail, prNumber);
     if (req.mode === 'local') {
-      const merge = this.runner('git', ['merge', '--no-ff', '--no-edit', '-m', `Merge branch '${req.cardId}'`, head], { cwd: this.options.mainRoot, timeoutMs: limit(GIT_MS), killTree: true });
-      const unknownMerge = effectUnknown(`git merge --no-ff --no-edit ${head}`, merge, GIT_MS);
+      const localMerge = ['merge', '--no-ff', '--no-edit', '-m', `Merge branch '${req.cardId}'`, head];
+      const merge = this.runner('git', localMerge, { cwd: this.options.mainRoot, timeoutMs: limit(GIT_MS), killTree: true });
+      const unknownMerge = effectUnknown(`git ${localMerge.join(' ')}`, merge, GIT_MS);
       if (unknownMerge) return fail('[SHIP-EFFECT-UNKNOWN]', unknownMerge);
       if (merge.exitCode !== 0) return fail('[SHIP-LOCAL-MERGE-FAIL]', merge.stderr);
       this.writeToken(req.cardId, formatMergeToken({ tip: head, merged: this.git.head(this.options.mainRoot), utc: new Date().toISOString() }));
