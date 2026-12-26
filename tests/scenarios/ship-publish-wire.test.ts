@@ -3,12 +3,15 @@
  * refusals and before the pool request, and stores the result as `CardRun.publish` with the reservation write.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { actorB, goalForCards, makeFixture, writeCard } from './_harness.ts';
 import { DryRunShipPath, type PublishResult, type ShipRequest } from '../../src/delivery/ship.ts';
 import { CardRunner, ReviewPoolWaitError } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 import { CardRun } from '../../src/core/types.ts';
+import { ProjectConfig } from '../../src/config.ts';
 
 const ID = 'T1-PW';
 const SHA = 'c'.repeat(40);
@@ -30,8 +33,8 @@ class Publishing extends DryRunShipPath {
 }
 
 /** Acceptance detail 1: one card at the R3 step, `card next` giving `review`; the fixture is removed after the test. */
-function atReview(t: TestContext, opts: { answer?: () => PublishResult; plain?: boolean; allowShip?: boolean; changed?: string; verdicts?: string[] } = {}) {
-  const fx = makeFixture({ config: { gateRequired: true, formalReview: { command: ['fake-p', '--schema', '{schema}', '{instructions}'], reviewer: 'primary', timeoutMs: 1000, shell: false } } });
+function atReview(t: TestContext, opts: { publishAtReview?: boolean; answer?: () => PublishResult; plain?: boolean; allowShip?: boolean; changed?: string; verdicts?: string[] } = {}) {
+  const fx = makeFixture({ config: { ...(opts.publishAtReview === undefined ? {} : { github: ProjectConfig.parse({ github: { publishAtReview: opts.publishAtReview, secretScan: { command: ['scan'] } } }).github }), gateRequired: true, formalReview: { command: ['fake-p', '--schema', '{schema}', '{instructions}'], reviewer: 'primary', timeoutMs: 1000, shell: false } } });
   t.after(() => fx.cleanup());
   const changed = opts.changed ?? 'src/t1-pw.ts';
   const reviewed = { n: 0 };
@@ -165,4 +168,13 @@ test('T1-SHIP-PUBLISH-WIRE acceptance 6 - a run stored without publish parses, a
   for (const publish of [{ at, head: SHA, prNumber: 0 }, { at, prNumber: 42 }, { at, head: SHA, error: 'boom', scan: { head: SHA } }]) {
     assert.equal(CardRun.safeParse({ ...run, publish }).success, false, JSON.stringify(publish));
   }
+});
+
+test('T0-SHIP-GITLEAKS acceptance 2 - with github.publishAtReview false an R3 request publishes nothing and the review runs, and this repository sets it [R2] [R3] [R4]', async (t) => {
+  for (const publishAtReview of [false, true]) {
+    const s = atReview(t, { publishAtReview });
+    await s.review();
+    assert.deepEqual([s.calls.length, s.reviewed.n, s.stored().publish?.prNumber], publishAtReview ? [1, 1, 42] : [0, 1, undefined], String(publishAtReview));
+  }
+  assert.equal(ProjectConfig.parse(JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'aidlc.config.json'), 'utf8'))).github.publishAtReview, false);
 });

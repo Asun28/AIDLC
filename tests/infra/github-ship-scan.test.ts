@@ -1,7 +1,7 @@
 // Card T1-SHIP-SCAN: github.secretScan runs after the base sync and before the push; a finding or an unavailable scanner pushes nothing.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ProjectConfig } from '../../src/config.ts';
 import { GitHubShipPath, type GitHubShipOptions } from '../../src/delivery/github-ship.ts';
@@ -129,4 +129,17 @@ test('T1-SHIP-SCAN acceptance 6 - without a scan command a ship runs the command
   const [without, empty] = [shipWith(), shipWith({ command: [], timeoutMs: 1000, findingExitCode: 2 })];
   assert.deepEqual([empty.lines(), empty.out], [without.lines(), without.out]);
   assert.ok(!empty.out.some((l) => l.includes('secret scan')), empty.out.join('\n'));
+});
+
+test('T0-SHIP-GITLEAKS acceptance 1 - the scan of this repository gives gitleaks the range of the candidate, and only exit code 3 is a finding [R1] [R4]', () => {
+  const githubOf = (file: string) => ProjectConfig.parse(JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', file), 'utf8'))).github;
+  const scan = githubOf('aidlc.config.json').secretScan;
+  assert.deepEqual(scan?.command, ['gitleaks', 'git', '--redact', '--no-banner', '--exit-code', '3', '--log-opts={base}..{head}', '.']);
+  for (const [exitCode, status] of [[0, 'clean'], [3, 'finding'], [1, 'unavailable'], [-4058, 'unavailable']] as const) {
+    const rec = recording({ gitleaks: { exitCode } });
+    assert.equal(pathWith(rec.runner, scan).path.scanCandidate('T1-A', 'main', HEAD).status, status, `exit ${exitCode}`);
+    assert.deepEqual(rec.lines(), [RESOLVE_REMOTE, `gitleaks git --redact --no-banner --exit-code 3 --log-opts=${RANGE} .`]);
+  }
+  const template = githubOf('templates/aidlc.config.json');
+  assert.deepEqual([template.secretScan, template.publishAtReview], [undefined, undefined], 'a new repository names its own scanner');
 });

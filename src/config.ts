@@ -124,6 +124,8 @@ export const GitHubShipConfig = z.object({
   ciPollMs: z.number().int().positive().optional(),
   /** The local secret scan of a remote-mode ship (card T1-SHIP-SCAN): an argv with `{base}` and `{head}`, its bound and the exit code of a finding; absent or an empty command = no scan. */
   secretScan: z.object({ command: z.array(nonBlank).default([]), timeoutMs: z.number().int().min(1).max(2147483647).default(120000), findingExitCode: z.number().int().min(1).max(255).default(1) }).optional(),
+  /** False: `aidlc review r3` pushes nothing and opens no draft pull request, also with a `secretScan`. */
+  publishAtReview: z.boolean().optional(),
 });
 export type GitHubShipConfig = z.infer<typeof GitHubShipConfig>;
 export const ProjectConfig = z.object({

@@ -70,3 +70,30 @@ On the base, the assertion of acceptance 1 on the argv array fails, and the asse
 
 ## Order
 This card shares `aidlc.config.json`, `src/config.ts` and `docs/OPERATIONS.md` with T0-PROD-GATE-LONG-LINE. Run the two one after the other. It shares only `docs/OPERATIONS.md`, in other paragraphs, with T0-AUDIT-LOST-RECORDS, T0-WEB-LISTED-RELEASES and T0-SHIP-VERDICT-SHA.
+
+## Attempt evidence
+RED commit b6f02d80 (tests alone): 12 of 14 tests pass. Acceptance 1 fails on the argv array (`undefined`), acceptance 2 on the row with the key false (`[1, 1, 42]`, expected `[0, 1, undefined]`).
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/infra/github-ship-scan.test.ts, `T0-SHIP-GITLEAKS acceptance 1` | fails at RED, passes now |
+| 2 | tests/scenarios/ship-publish-wire.test.ts, `T0-SHIP-GITLEAKS acceptance 2` | fails at RED, passes now |
+| 3 | the DoD: the other tests of both files, tests/core/config.test.ts, tests/surface/config.test.ts, tests/surface/changelog-fragments.test.ts | pass; no expectation of an existing test changed |
+| 4 | the 13 mutants of the item, each alone on a copy outside the worktree, with the two test files of items 1 and 2 | control: 14 pass; 13 of 13 fail a test (table below) |
+| 5 | tests/surface/changelog-fragments.test.ts; the texts of R5 and R6 in the diff | pass; for the reviewer to read |
+| 6 | `node --test tests/scenarios/fault-points.test.ts` on the candidate | passes, exit 0 |
+
+| Mutant | Fails |
+|---|---|
+| no `--redact`; `findingExitCode` 1; `--exit-code` 1; the range from the head; the range of the whole history; no command; the key set in the template; two arguments joined in one | acceptance 1 of this card, each |
+| the key left out of `aidlc.config.json`; the key not read; the key overridden by a scan command; the key read the other way round | acceptance 2 of this card, each |
+| an absent key read as false | T1-SHIP-PUBLISH-WIRE acceptance 1, 2, 4 and 5 |
+
+Guard sweep: the change adds one guard, `deps.config.github.publishAtReview !== false`. Its loosened forms are the four mutants of the key that change `src/loop/card-formal-review.ts`; each fails a test.
+
+Facts of the card on 1817ae59, checked again on the base b49e37b4: `git grep -n 'shipPath.publish' -- src` gives the same one place, with the same condition and the same call. `secretScan` stands in the same three files, and `ship` and `publish` both call `scanCandidate`. So R2, R3 and the sweep line hold.
+
+The configured command with gitleaks 8.30.1, run by hand:
+- the range b49e37b4..0ca84ab3 of this candidate: exit 0, 2 commits scanned, no leaks.
+- a throwaway repository with a made-up token in its last commit: exit 3, `leaks found: 1`, and the output does not hold the token.
+- a range whose base commit does not exist: exit 0, although git refuses the range. `scanCandidate` resolves the base before the scan, and the head is the HEAD of the worktree, so a ship passes no such range. docs/OPERATIONS.md states the limit. The card fixes the command and adds no scan code, so a stricter reading of the output is a follow-up.
