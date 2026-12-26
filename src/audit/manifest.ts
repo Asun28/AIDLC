@@ -97,10 +97,16 @@ export class EvidenceStore {
     return path.join(this.dir, 'manifest.json');
   }
 
-  /** The stored manifest, parsed, or undefined when no file exists; creates nothing, and a read or parse error propagates. */
+  /** The stored manifest, parsed, or undefined when no file exists; creates nothing, and a read or parse error propagates, also that of a folder that cannot be opened. */
   read(): Manifest | undefined {
-    const f = this.manifestFile();
-    return existsSync(f) ? Manifest.parse(JSON.parse(readFileSync(f, 'utf8'))) : undefined;
+    let text: string;
+    try {
+      text = readFileSync(this.manifestFile(), 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw err;
+    }
+    return Manifest.parse(JSON.parse(text));
   }
 
   load(goalId: string, generation: number, revision: number, now: string): Manifest {

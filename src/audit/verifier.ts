@@ -105,7 +105,7 @@ export function verifyAudit(input: VerifierInput): AuditReport {
       if (typeof id !== 'string' || recorded.has(id)) continue;
       const status = events.findLast((e) => (e.type === 'OPERATION_RESULT' || e.type === 'OPERATION_RECONCILED') && operationIdOf(e.data) === id)?.data['status'];
       if (status === 'UNKNOWN') findings.push({ severity: 'warn', code: 'OP_UNKNOWN', detail: `operation ${id} outcome remains UNKNOWN (explicit), and its record is missing` });
-      else if (!['succeeded', 'failed', 'cancelled'].includes(status as string)) findings.push({ severity: 'block', code: 'OP_RECORD_MISSING', detail: `operation ${id} has no record, and its last status in the journal is ${status ?? 'absent'}` });
+      else if (!['succeeded', 'failed', 'cancelled'].includes(status as string)) findings.push({ severity: 'block', code: 'OP_RECORD_MISSING', detail: `operation ${id} has no record, and its last status in the journal is ${status == null ? 'absent' : typeof status === 'string' && status ? status : 'no text'}` });
     }
   }
 
@@ -197,7 +197,7 @@ export function verifyAudit(input: VerifierInput): AuditReport {
   const retained = [...new Set(events.filter((e) => e.type === 'EVIDENCE_RETAINED').map((e) => e.data['id']))].filter((id) => typeof id === 'string');
   if (input.evidence && (retained.length || events.some((e) => e.type === 'MANIFEST_SEALED'))) {
     const stored = input.evidence.read();
-    const lost = retained.filter((id) => !stored?.entries.some((e) => e.id === id)).join(', ');
+    const lost = retained.filter((id) => !stored?.entries.some((e) => e.id === id)).map((id) => id || '""').join(', ');
     if (!stored) findings.push({ severity: 'block', code: 'MANIFEST_MISSING', detail: `the journal records ${lost ? `the retained evidence ${lost}` : 'a seal'}, and the goal has no manifest.json` });
     else if (lost) findings.push({ severity: 'block', code: 'MANIFEST_ENTRY_MISSING', detail: `the journal records retained evidence that the manifest does not list: ${lost}` });
   }

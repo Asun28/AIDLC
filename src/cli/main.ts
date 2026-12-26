@@ -1546,6 +1546,7 @@ function reviewCommands({ program, g, fileArg }: Cli): void {
       try {
         r = await runRepro({ root: c.root, store: c.store, cardId, findingId, goalId: o.goal, argv: o.argv, files: o.files });
       } catch (err) {
+        if (err instanceof StoreError) throw err; // its class and its file go into the error line
         return fail(oneLine((err as Error).message));
       }
       const exit = (x: { exitCode: number | null; timedOut: boolean }) => (x.timedOut ? 'timed out' : x.exitCode === null ? 'no exit code' : `exit ${x.exitCode}`);
