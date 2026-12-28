@@ -1,7 +1,7 @@
 ---
 id: T0-RUN-WITHOUT-LOGIN
 title: "`aidlc run` starts its implementer without a login for GitHub, and `AIDLC_READ_TOKEN` can give it read access (issue 1635)"
-status: todo
+status: merged
 allow_paths:
   - src/cli/main.ts
   - src/core/env-name.ts
@@ -62,21 +62,6 @@ The whole change exists, tests and texts in. Checked on Windows 11 with the logi
 
 ## Not proven
 macOS, and a real run of `aidlc run` in a private repository.
-
-## Attempt evidence
-RED commit 0eb8de6c: the four tests of `implementer-env.test.ts` and the `ENV_NAMES` test fail on an assertion.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `implementer-env.test.ts`, first test | pass |
-| 2 | `implementer-env.test.ts`, second test, with the address of the helper and the count | pass |
-| 3 | `implementer-env.test.ts`, third test, with a made-up process environment and an empty `AIDLC_READ_TOKEN` | pass |
-| 4 | `implementer-env.test.ts`, fourth test, with the real git, which must refuse for want of a login; also a helper given with `git -c` (`GIT_CONFIG_PARAMETERS`), and a host that sets no count of git settings | pass |
-| 5 | `env-name.test.ts`, `providers.test.ts`, `run-driver.test.ts` | pass |
-| 6 | `mut-1635.mjs`: 11 mutants, and six more: `GIT_CONFIG_PARAMETERS` stays, an absent count gives no number, the count is not raised, the count is one too low, another address for the `gh` helper, a setting that git refuses | 17 of 17 fail a test |
-| 7 | `changelog-fragments.test.ts`; the texts of R5 are for the reviewer | pass |
-
-Guard sweep: `token ?` of the `gh` helper (mutant "gh helper always"), `?? 0` (mutant "an absent count"): each fails a test. `token ?` of `GH_TOKEN` is equivalent: always on, it gives the value undefined, and Node starts a process without such a variable.
 
 ## PR text
 Closes #1635
