@@ -69,28 +69,28 @@ On the base, both acceptance tests fail in their first assertion of a refusal.
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `T0-GUARD-FILE-FORMS acceptance 1` in tests/surface/guard-files.test.ts | Fails on the base in its first assertion of a refusal (8700f9b5), passes on the candidate. |
-| 2 | `T0-GUARD-FILE-FORMS acceptance 2` | The same. The rows of the two repairs of R3 decision 2, loop state outside the checkout and a second colon, fail on the source of 4facecf2. The part with the share ran on the build computer, with `\\localhost\` only. |
+| 2 | `T0-GUARD-FILE-FORMS acceptance 2` | The same. The rows for each finding of R3 decisions 2 and 3 failed before their repair. The part with the share ran on the build computer, with `\\localhost\` only. |
 | 3 | The four tests of T0-HOOK-GUARD-FILES and the other tests of the DoD, with no line changed | All pass. |
 | 4 | `npm run build && npm run bench -- --check` | Exit 0; every count is within its ceiling. |
-| 5 | 50 mutants, each alone on a copy of 6d940c13, one run of guard-files.test.ts for each | 48 fail a test, 2 are equivalent (table below). The control passes. Later commits change only this evidence. |
+| 5 | 56 mutants, each alone on a copy of 8ca9792d, one run of guard-files.test.ts for each | 54 fail a test, 2 are equivalent (table below). The control passes. Later commits change only texts. |
 | 6 | tests/surface/changelog-fragments.test.ts; the texts read against R3 | Passes. Both texts state the three names. |
 
-Comparison with main for R2, on 6d940c13: 20,000 generated edits in four seeds, each from a working directory on the disk or in the share, half of them with loop state outside the checkout. The names hold a NUL, a colon in the middle or at the end, a trailing dot, blank or separator, both letter cases, both separators, relative and absolute paths, links, a linked worktree and files that do not exist. They also name the outside loop state through the share, a stream of it, a file beside it, and a hard link of a guard file inside it. 2,038 edits get another answer than on main; each names a guard file under a name of the list. All others get the answer of main, byte for byte, and no edit that main refuses passes. The script reported one more edit, with a NUL and loop state outside the checkout: the candidate gives the text of main there, and the script expected another one. The check with main in place of the first candidate reported 151 of 1,500 edits, so it sees a missing refusal.
+Comparison with main for R2, on fc56cdbe (later commits change only tests and texts): 20,000 generated edits in four seeds, 19,966 of them different, each from a working directory on the disk or in the share. The loop state lies in the checkout, behind a junction, outside, in the target of `node_modules/aidlc`, in the folder above the checkout, or is named through the share. The names hold a NUL, a colon in the middle or at the end, a trailing dot, blank or separator, both letter cases, both separators, relative and absolute paths, links, a linked worktree and files that do not exist. They also name outside loop state through the share, a stream of it, a file beside it, and a hard link of a guard file inside it. The expected answer comes from answers of main alone. The candidate gives it for every edit. 2,460 edits get another answer than on main, and no edit that main refuses passes. The random numbers of the earlier comparisons repeated, so this run replaces them. The check with main in place of the first candidate reported 151 of 1,500 edits, so it sees a missing refusal.
 
 A hard link of a guard file inside the outside loop state is refused under its own path with the text of main, and through the share with the name of the guard file. From a working directory where git names no main checkout, such as `.git/` or a linked worktree in the share, the guard takes that directory as the checkout, as on main.
 
 The draft was changed in these points. A path through a share is put on the local disk before links are resolved, so a guard file outside the checkout and a link are found there too. Only the six single guard files are searched for a hard link, and only for a file that has more than one. Only a stream name that Windows accepts is removed, and not from a directory. The name as it is gets a test too, so what main refuses stays refused.
 
-A mounted guard file (amended R2): it is refused when the file has more than one link, and gets the answer of main when it has one. Loop state outside the checkout is matched under the name as it is alone, as on main.
+A mounted guard file (amended R2): it is refused when the file has more than one link, and gets the answer of main when it has one. Loop state outside the checkout is matched on the edit's own volume alone, so another name of its volume gets the answer of main. It hides no other guard file.
 
-Rows of this card's own tests that changed after R3 decision 1: the row of a mounted file with a second link was never added, and the row with one link now has the text "a mounted file with one link", because the amendment of R2 leaves the answer for more links open. `.git/MERGE_MSG` moved to an earlier row, where it has two links. Rows were added for a regular file at `src/hooks`, for the outside loop state and for a second colon. No test of main changed.
+Rows of this card's own tests that changed after R3 decision 1: the row of a mounted file with a second link was never added, and the row with one link now has the text "a mounted file with one link", because the amendment of R2 leaves the answer for more links open. `.git/MERGE_MSG` moved to an earlier row, where it has two links. Rows were added for a regular file at `src/hooks`, for the outside loop state, for a second colon, for a device name and for a hard link in a guarded place. No test of main changed.
 
 | Guard | Loosened forms | Failing test |
 |---|---|---|
 | `statOf`: a file that cannot be read | the error thrown | acceptance 1 and 2, and the older tests |
 | `sameFile`: missing file, device, file number | each dropped | acceptance 1 |
 | `localPath`: Windows only | dropped | acceptance 1 |
-| `localPath`: the long form of a share | not read; `?` only; `.` only; one letter case | acceptance 2 |
+| `localPath`: the long forms of a path | not read; `?` only; `.` only; one letter case; the drive form or the share form alone; a drive not checked; a share read as a drive | acceptance 2 |
 | `localPath`: a share on one side, the same disk | condition dropped; the root ignored; the file ignored; the disk not compared | acceptance 2 |
 | the stream name: the file name in front | empty; with a colon; with a separator; its start not checked | acceptance 2 |
 | the stream name: its text | empty; with a separator; with a colon; with a NUL | acceptance 2 |
@@ -98,7 +98,7 @@ Rows of this card's own tests that changed after R3 decision 1: the row of a mou
 | the stream name: the end of the path | not anchored | acceptance 2 |
 | `localPath`: a directory; the three names and their order | not checked; each name dropped; the order changed | acceptance 2 |
 | `guardFiles`: more than one hard link | dropped; from 1; from 3 | acceptance 1 |
-| `guardFiles`: loop state outside the checkout | not left out; left out under the name as it is too; left out inside the checkout too; every other name left out | acceptance 1 and 2 |
+| `guardFiles`: loop state outside the checkout | known through a share too; the edit's own volume dropped, without streams, or last; state in the checkout not known through a share; other guard files hidden | acceptance 2 |
 | `guardFiles`: the search | directories too; the config and settings only; links not resolved; every guard file; none; the first only; before the own name; without the own name | acceptance 1 |
-| `^` of the long form of a share | dropped | equivalent: `path.resolve` leaves two separators together only at the start of a path |
+| `^` of the long forms | dropped | equivalent: `path.resolve` leaves two separators together only at the start of a path |
 | `Set` in `localPath` | dropped | equivalent: the same name is then tested twice with the same answer; it only saves time |
