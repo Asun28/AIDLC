@@ -1,7 +1,7 @@
 ---
 id: T0-APPROVAL-NEEDS-GOAL
 title: "`production-gate` admits no approval in a repository without a goal (issue 1555)"
-status: todo
+status: merged
 branch: T0-APPROVAL-NEEDS-GOAL
 worktree: D:\wt\AIDLC\T0-APPROVAL-NEEDS-GOAL
 allow_paths:
