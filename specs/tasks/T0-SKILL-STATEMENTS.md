@@ -1,7 +1,7 @@
 ---
 id: T0-SKILL-STATEMENTS
 title: "Twelve statements in the text that `aidlc init` installs say what the code does (issue 1631)"
-status: todo
+status: merged
 allow_paths:
   - .claude/skills/aidlc-loop/SKILL.md
   - .claude/skills/aidlc-loop/arc.md
