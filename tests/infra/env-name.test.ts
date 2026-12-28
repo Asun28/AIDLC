@@ -93,6 +93,6 @@ describe('the change is recorded in changelog.d (card T0-ENV-CASE-2) [R3]', () =
 test('T0-ENV-NAMES-ONE acceptance 1: ENV_NAMES maps each key to the variable it names [R1]', () => {
   assert.deepEqual(envNames.ENV_NAMES, {
     session: 'AIDLC_SESSION', claudeSession: 'CLAUDE_CODE_SESSION_ID', stateDir: 'AIDLC_STATE_DIR', fixTask: 'AIDLC_FIX_TASK',
-    releaseApproval: 'RELEASE_APPROVAL', releaseApprovalAlias: 'AIDLC_RELEASE_APPROVAL', targetEnv: 'AIDLC_TARGET_ENV', runNoShip: 'AIDLC_RUN_NO_SHIP',
+    releaseApproval: 'RELEASE_APPROVAL', releaseApprovalAlias: 'AIDLC_RELEASE_APPROVAL', targetEnv: 'AIDLC_TARGET_ENV', runNoShip: 'AIDLC_RUN_NO_SHIP', readToken: 'AIDLC_READ_TOKEN',
   });
 });

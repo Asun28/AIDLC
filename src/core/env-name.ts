@@ -60,3 +60,8 @@ export function withoutSecrets(base: NodeJS.ProcessEnv = process.env, platform: 
   const gitWhole = Object.keys(base).every((k) => !/^GIT_CONFIG_VALUE_\d+$/i.test(k) || kept.some(([name]) => name === k));
   return Object.fromEntries(kept.filter(([k]) => gitWhole || !/^GIT_CONFIG_(?:COUNT|(?:KEY|VALUE)_\d+)$/i.test(k)));
 }
+
+/** The environment of the implementer that `aidlc run` starts. */
+export function implementerEnv(_emptyDir: string, base: NodeJS.ProcessEnv = process.env, _platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+  return { ...base };
+}
