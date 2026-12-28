@@ -365,6 +365,56 @@ function irreversible(words: string[]): boolean {
   }
 }
 
+/** The `gh` subcommands that change the repository, a secret, a variable or the state of a workflow. */
+const GH_CHANGES = new Set(['repo archive', 'repo delete', 'repo edit', 'repo rename', 'repo unarchive', 'secret delete', 'secret remove', 'secret set', 'variable delete', 'variable remove', 'variable set', 'workflow disable', 'workflow enable']);
+/** The options of `gh api` and of `gh pr merge` that take a value; a field or an input makes a request without a method a POST. */
+const GH_API_VALUES = new Set(['-X', '--method', '-f', '--raw-field', '-F', '--field', '--input', '-H', '--header', '-q', '--jq', '-t', '--template', '-p', '--preview', '--cache', '--hostname']);
+const GH_MERGE_VALUES = new Set(['-R', '--repo', '-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit']);
+/** The repository itself, or its rulesets, branch protection, environments, or Actions permissions, secrets, variables and workflow states. */
+const GH_ENDPOINT = /^(?:https:\/\/api\.github\.com\/|\/?)repos\/(?:(?:[^/$][^/]*\/[^/]+|\$[^/]*(?:\/\$[^/]*)?)$|(?:\$[^/]*|[^/]+\/[^/]+)\/(?:rulesets|branches\/[^/]+(?:\/[^/]+)*\/protection|environments|actions\/(?:permissions|secrets|variables|workflows\/[^/]+\/(?:enable|disable)))(?:\/|$))/;
+const GH_MUTATION = /\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset|Environment)|updateRepository|(?:un)?archiveRepository)\b/;
+
+/** The options, each with its value, and the operands, as `gh` reads them; `takes` names the options with a value. */
+function ghArguments(args: string[], takes: Set<string>): { options: Array<[string, string?]>; operands: string[] } {
+  const options: Array<[string, string?]> = [];
+  const operands: string[] = [];
+  for (let k = 0; k < args.length; k += 1) {
+    const word = args[k]!;
+    if (word === '--') return { options, operands: [...operands, ...args.slice(k + 1)] };
+    if (!/^-./.test(word)) {
+      operands.push(word);
+      continue;
+    }
+    // A cluster of short options ends at `=` or at the first one that takes a value, attached or as the next word.
+    const names = word.startsWith('--') ? [word.replace(/=.*$/s, '')] : [...word.slice(1).replace(/=.*$/s, '')].map((c) => `-${c}`);
+    const last = names.findIndex((n) => takes.has(n));
+    const rest = word.startsWith('--') ? /=(.*)$/s.exec(word)?.[1] : word.slice(last + 2).replace(/^=(?=.)/s, '') || undefined;
+    names.slice(0, last < 0 ? undefined : last).forEach((n) => options.push([n, rest]));
+    if (last >= 0) options.push([names[last]!, rest ?? args[(k += 1)]]);
+  }
+  return { options, operands };
+}
+
+/** The `gh` command, without its values, when it passes over or changes what GitHub holds for the repository, or undefined. */
+function guardedGh(words: string[]): string | undefined {
+  // Before a subcommand, `gh` takes the next word as the value of each `--<name>` and `-<letter>` without `=`.
+  const path: number[] = [];
+  for (let k = 1; k < words.length && words[k] !== '--' && path.length < (words[path[0] ?? 0] === 'api' ? 1 : 2); k += 1) {
+    if (/^[^-]/.test(words[k]!)) path.push(k);
+    else if (/^(?:--[^=]+|-[^=])$/.test(words[k]!)) k += 1;
+  }
+  const name = path.length === 2 || words[path[0] ?? 0] === 'api' ? path.map((k) => words[k]).join(' ') : '';
+  const args = words.filter((_, k) => k > 0 && !path.includes(k));
+  if (GH_CHANGES.has(name)) return `gh ${name}`;
+  if (name === 'pr merge') return ghArguments(args, GH_MERGE_VALUES).options.some(([n, v]) => n === '--admin' && /^(?:1|t|true)$/i.test(v ?? 'true')) ? 'gh pr merge --admin' : undefined;
+  if (name !== 'api') return undefined;
+  const { options, operands: [endpoint = ''] } = ghArguments(args, GH_API_VALUES);
+  const fields = options.filter(([n]) => /^(?:-[fF]|--(?:raw-)?field|--input)$/.test(n));
+  if (endpoint === 'graphql') return fields.some(([n, v = '']) => n !== '--input' && /^query=(?!@)[^]*\bmutation\b/.test(v) && GH_MUTATION.test(v)) ? 'gh api graphql' : undefined;
+  const method = options.filter(([n]) => n === '-X' || n === '--method').at(-1)?.[1] ?? (fields.length ? 'POST' : 'GET');
+  return method.toUpperCase() !== 'GET' && GH_ENDPOINT.test(endpoint.replace(/[?#].*$/s, '')) ? 'gh api' : undefined;
+}
+
 /** The command text a shell runs from its arguments (`bash -c`, `pwsh -Command`, `cmd /c`), or undefined when it runs a script. */
 function innerCommand(name: string, words: string[]): { text: string; powershell: boolean } | undefined {
   if (BASH_SHELLS.has(name)) {
@@ -404,11 +454,14 @@ function innerCommand(name: string, words: string[]): { text: string; powershell
 }
 
 /**
- * The first command of `text` that is refused: git that cannot be taken back, as its words, or, with `settings`, the
- * guarded setting or variable that it sets, read without the redirections; a shell's own command is read again, at any depth.
+ * A command of `text` that is refused, the outer ones before the texts in them: git that cannot be taken back, as its words, or, with `settings`, the
+ * guarded setting or variable that it sets, read without the redirections, and after these a guarded `gh` command;
+ * a shell's own command is read again, at any depth.
  */
 function refusedGit(text: string, powershell: boolean, settings: boolean): string | undefined {
   const work = [{ text, powershell }];
+  // A git command later in the text keeps its refusal, so this one waits.
+  let gh: string | undefined;
   for (let item = work.shift(); item; item = work.shift()) {
     for (const all of scan(item.text, item.powershell, !settings)) {
       let at = 0;
@@ -419,6 +472,7 @@ function refusedGit(text: string, powershell: boolean, settings: boolean): strin
       if (settings) {
         const setting = name === 'git' && guardedSetting(words);
         if (setting) return `git ... ${setting} ...`;
+        if (name === 'gh') gh ??= guardedGh(words);
         // The value of `$env:<variable> =` of PowerShell can look like the path of a program, so it is read before the name.
         const env = /^\$env:(.*)/is.exec(words[1]?.startsWith('=') ? `${words[0]}=` : (words[0] ?? ''))?.[1];
         const set = item.powershell && env ? [env] : name === 'git' ? all.slice(0, at) : words[0] === 'export' ? words : [];
@@ -430,7 +484,7 @@ function refusedGit(text: string, powershell: boolean, settings: boolean): strin
       if (inner && inner.text.length < item.text.length) work.push(inner);
     }
   }
-  return undefined;
+  return gh && `${gh} ...`;
 }
 
 /** Decides on the `command` of a Bash or PowerShell event, from the dispatcher and from `aidlc hook protect-git`; reads no config. */
@@ -441,6 +495,7 @@ export function protectGit(event: HookEvent): HookResult {
   const lost = refusedGit(command, powershell, false);
   const git = lost ?? refusedGit(command, powershell, true);
   if (!git) return { exitCode: 0 };
+  if (!lost && git.startsWith('gh ')) return { exitCode: 2, stderr: `Blocked: the command ${JSON.stringify(git)} passes over or changes the rules, the secrets, the workflows or the settings of the repository on GitHub. The owner runs it by hand if it is needed.` };
   const reason = lost ? 'discards work or history that cannot be taken back (CLAUDE.md, Hard limits)' : 'sets what can turn the git hooks off, or give a refused command another form';
   return { exitCode: 2, stderr: `Blocked: the git command ${JSON.stringify(git)} ${reason}. The owner runs it by hand if it is needed.` };
 }
