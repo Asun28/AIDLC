@@ -619,10 +619,9 @@ function guardFiles(event: HookEvent, cwd: string, env: NodeJS.ProcessEnv): Hook
   const guards = [...GUARD_FILES, ...(existsSync(path.join(root, GUARD_SOURCES[0]!)) ? GUARD_SOURCES : [])];
   const places = [...guards, resolveStatePaths(cwd, env).root].map(at);
   const within = (dir: string, file: string) => { const rel = path.relative(dir, file); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
-  // The file by its own name first, then by the name of each single guard file that is a hard link to it: a hard link stays on its disk.
-  const linked = (file: string) => (statOf(file)?.nlink ?? 0n) > 1n && path.parse(file).root === path.parse(root).root;
-  const names = (file: string) => [file, ...(linked(file) ? guards.filter((guard) => guard.includes('.js')).map(at).filter((guard) => sameFile(guard, file)) : [])];
-  const hit = editPaths(event).flatMap((file) => localPath(path.resolve(cwd, file), root)).flatMap((file) => names(realPath(file))).find((file) =>
+  // The file by its own name first, then by the name of each single guard file that is a hard link to it.
+  const names = (file: string) => [realPath(file), ...((statOf(file)?.nlink ?? 0n) > 1n ? guards.filter((guard) => guard.includes('.js')).map(at).filter((guard) => sameFile(guard, file)) : [])];
+  const hit = editPaths(event).flatMap((file) => localPath(path.resolve(cwd, file), root)).flatMap(names).find((file) =>
     places.some((place) => within(place, file)) && !GIT_MESSAGE.test(path.relative(at('.git'), file)) && (file !== at(CONFIG_FILE) || gitOut(['ls-files', '--', CONFIG_FILE], root) !== ''));
   return hit === undefined ? undefined : deny('PreToolUse', `GUARD: ${JSON.stringify(hit)} wires or holds the hook guards of the main checkout, or is git data or loop state there, so a session does not edit it. Change it on a card branch in its worktree, or ask the owner to make the edit. Loop state changes through \`aidlc\` commands.`);
 }
