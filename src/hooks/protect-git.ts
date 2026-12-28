@@ -46,14 +46,17 @@ function ansiC(raw: string): string {
   return nul < 0 ? decoded : decoded.slice(0, nul);
 }
 
+/** The commands that hold a process substitution, or a redirection that takes its `&` or `|` from a continued line. Their refusal names no argument, which can hold a secret. */
+const JOINED = new WeakSet<string[]>();
+
 /** A reader of `scan` that yields the reader of each command list in it, which runs to its end before this one goes on. */
 type Reader<T = void> = Generator<Reader, T, void>;
 
 /**
  * The words of each command of `text`, in order: one reader from left to right that keeps quotes, comments, heredocs and
  * brackets in step, so a substitution ends at its own closing parenthesis. The commands of a substitution, of a Bash backtick
- * span, both also inside double quotes, and of a bracketed group are listed as commands of their own. The text of `cmd` is read as Bash,
- * without process substitutions, which `cmd` does not have.
+ * span, both also inside double quotes, and of a bracketed group are listed as commands of their own. The text of `cmd` is read as Bash
+ * without process substitutions and continued operators, which `cmd` does not have.
  */
 function scan(text: string, powershell: boolean, redirections = true, cmd = false): string[][] {
   const commands: string[][] = [];
@@ -92,7 +95,7 @@ function scan(text: string, powershell: boolean, redirections = true, cmd = fals
   const backticks = (escaped: RegExp): string => {
     let j = i + 1;
     while (j < text.length && text[j] !== '`') j += text[j] === '\\' ? 2 : 1;
-    for (const words of scan(text.slice(i + 1, j).replace(escaped, '$1'), false, redirections)) commands.push(words);
+    for (const words of scan(text.slice(i + 1, j).replace(escaped, '$1'), false, redirections, cmd)) commands.push(words);
     i = j + 1;
     return '``';
   };
@@ -210,6 +213,7 @@ function scan(text: string, powershell: boolean, redirections = true, cmd = fals
         // A process substitution is part of the word that it touches. A NUL, which no command can hold, marks one that starts its word.
         i += 2;
         yield list(')');
+        JOINED.add(words);
         add(word === undefined ? `\0${c}()` : `${c}()`);
       } else if (!powershell && c === '`') add(backticks(/\\([`\\$])/g));
       else if (!powershell && (at('<<-') || (at('<<') && !at('<<<')))) {
@@ -246,18 +250,20 @@ function scan(text: string, powershell: boolean, redirections = true, cmd = fals
         }
         heredocs.push({ delimiter, tabs, quoted: /['"\\]/.test(text.slice(start, i)) });
       } else if (c === '>' || c === '<' || (c === '&' && text[i + 1] === '>')) {
-        if (c === '&') endWord(); else endOperand();
+        const file = cmd && c !== '&' && text[i + 1] === '('; // read as on main: `2>(...)` is two words
+        if (c === '&' || file) endWord(); else endOperand();
         // Bash drops a continued line inside the operator and before the `-` of `>&-`.
-        const operator = powershell ? /[<>&|]+/y : /(?:(?:\\\r?\n)*[<>&|](?!\())+/y;
+        const operator = powershell || cmd ? /[<>&|]+/y : /(?:(?:\\\r?\n)*[<>&|](?!\())+/y;
         operator.lastIndex = i;
-        const read = operator.exec(text)?.[0] ?? c;
+        const read = operator.exec(text)![0];
+        if (/\n[&|]/.test(read)) JOINED.add(words);
         i += read.length;
         // `>&-` of Bash and `>&1` of PowerShell are whole: text directly after them is a word.
-        const whole = powershell ? /1/y : /(?:[ \t]|\\\r?\n)*-/y;
+        const whole = powershell ? /1/y : cmd ? /[ \t]{0,63}-/y : /(?:[ \t]|\\\r?\n)*-/y;
         whole.lastIndex = i;
         const closed = !redirections && read.endsWith('&') ? whole.exec(text) : null;
         i += closed?.[0].length ?? 0;
-        redirected ||= !closed;
+        redirected ||= !file && !closed;
       } else if (c === '(' || (powershell && c === '{')) {
         // A bracketed group: its commands are listed on their own, and the command around it goes on after it.
         const outer = words;
@@ -444,15 +450,13 @@ function findCommands(words: string[]): string[][] {
   return commands;
 }
 
-/**
- * The text that `eval` or `trap` of Bash runs, or undefined. A chain of `eval` is read at once, so that a long one costs no more, unless
- * its text holds a quote or a backslash: a second reading of any other text gives the same words.
- */
+/** The text that `eval` or `trap` of Bash runs, or undefined. A chain of `eval` with plain words only is read at once, and one of more than 65 `eval` without a double quote or a backslash up to its last `eval`, so that a long one costs no more. */
 function builtinText(words: string[]): string | undefined {
   if (words[0] === 'trap') return words.slice(1).find((w) => !w.startsWith('-'));
   if (words[0] !== 'eval') return undefined;
   const text = words.slice(words[1] === '--' ? 2 : 1).join(' ');
-  return /['"\\]/.test(text) ? text : text.replace(/^(?:eval +(?:-- +)?)+/, '');
+  if (/[^\w ./:=+-]/.test(text)) return /["\\]/.test(text) ? text : text.replace(/^(?:eval +(?:-- +)?){64,}(?=eval )/, '');
+  return text.replace(/^(?:eval +(?:-- +)?)+/, '');
 }
 
 /** The command text a shell runs from its arguments (`bash -c`, `pwsh -Command`, `cmd /c`), or undefined when it runs a script. */
@@ -500,7 +504,7 @@ function innerCommand(name: string, words: string[]): { text: string; powershell
  * a shell's own command is read again, at any depth.
  */
 function refusedGit(text: string, powershell: boolean, settings: boolean): { git: string; lost: boolean } | undefined {
-  const work: Array<{ text: string; powershell: boolean; cmd?: boolean }> = [{ text, powershell }];
+  const work: Array<{ text: string; powershell: boolean; cmd?: boolean; joined?: boolean }> = [{ text, powershell }];
   // A git command later in the text keeps its refusal, so this one waits.
   let gh: string | undefined;
   for (const item of work) {
@@ -521,13 +525,14 @@ function refusedGit(text: string, powershell: boolean, settings: boolean): { git
         if (variable) return { git: item.powershell && env ? `$env:${variable}=...` : name === 'git' ? `${variable}=... git ...` : `export ${variable}=...`, lost: false };
         if (name === 'find') for (const command of findCommands(words)) commands.push(command);
       }
-      // A setting comes first, as on its own. The second pass, and a command with a process substitution, name no other word, which can hold a secret; `--no-verify` refuses any subcommand.
-      const short = settings || (!item.powershell && words.some((w) => /[<>]\(\)/.test(w)));
+      // A setting comes first, as on its own. The second pass, a joined command, one in its text, and one that holds `<()` name no other word, which can hold a secret; `--no-verify` refuses any subcommand.
+      const joined = item.joined || JOINED.has(all);
+      const short = settings || joined || (!item.powershell && !item.cmd && words.some((w) => /[<>]\(\)/.test(w)));
       if (name === 'git' && irreversible(words, item.powershell)) return { git: short ? `git ... ${/^(?:reset|push|clean|checkout|switch|commit)$/.exec(words[subcommandAt(words, item.powershell)]!)?.[0] ?? '--no-verify'} ...` : words.join(' '), lost: true };
       const own = settings && !item.powershell ? builtinText(words) : undefined;
-      const inner = own === undefined ? innerCommand(name, words) : { text: own, powershell: false };
+      const inner = own === undefined ? innerCommand(name, words) : { text: own, powershell: false, cmd: item.cmd };
       // Each inner text is shorter than the text it came from, so the work list ends.
-      if (inner && inner.text.length < item.text.length) work.push(inner);
+      if (inner && inner.text.length < item.text.length) work.push({ ...inner, joined });
     }
   }
   return gh ? { git: `${gh} ...`, lost: false } : undefined;
