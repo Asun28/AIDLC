@@ -129,7 +129,7 @@ Skill: `.claude/skills/aidlc-loop/SKILL.md`. Review policy: `REVIEW.md`.
 - `aidlc evals run --threshold 0.9`    continuous evals over `evals/*.json`
 - `aidlc audit verify --goal <id>`     journal chain, operations, manifest, level
 - `aidlc release start --goal <id>`     release attempt for the target set by `aidlc goal new --target`
-- `aidlc monitor check --bands bands.yaml --data <file>`  control bands -> intent
+- `aidlc monitor check --bands bands.yaml --data <file> --file-intent`  control bands -> intent
 - `aidlc orch`                         orchestrator directive: lanes, items, holds (skill `orch`)
 - No `aidlc` on PATH: run `node <aidlc checkout>/bin/aidlc.js` in its place, or `npm link` in that checkout; `aidlc init` prints the path.
 

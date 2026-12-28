@@ -24,8 +24,8 @@ step.
    A `baseSync` that names a git command => run it. No `aidlc` on PATH =>
    `node <aidlc checkout>/bin/aidlc.js` instead. Red => STOP/tool.
 2. Identity: canonical repository, base, goal generation, card revision. A
-   window path or session id is not ownership; `aidlc goal status` shows the
-   lease. Stale generation => `aidlc goal reconcile` before any mutation.
+   window path or session id is not ownership; `aidlc card status <id>` shows
+   a card's lease. An expired goal lease => `aidlc goal takeover <id>`.
 3. Reconcile first: unresolved operations (review, CI rerun, merge, deploy)
    are queried before new work. UNKNOWN stays UNKNOWN; grace is 5 min.
 4. Deadlines: 3h per card, 12h per arc, fixed at intake. Retries, revisions,
@@ -61,7 +61,7 @@ step.
 - `card-loop.md`: one card PREPARE..DONE/STOP.
 - `arc.md`: multi-card dispatch, amendments, integrated acceptance.
 - `release.md`: package/staging/production/recovery.
-- `migrate.md`: data impact, phase graph, recovery. Data impact only.
+- `migrate.md`: phase graph, recovery. Data impact or migration target.
 - Companion skills, read by path when needed: `tdd` before any test,
   `diagnose` on T0-bugfix, `grilling` at T1/T2 intake and the T2
   checkpoint, `merge-conflicts` when the base moved. T0 never grills.
