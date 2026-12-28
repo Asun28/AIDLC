@@ -12,13 +12,13 @@ extension is explicit and recorded (`aidlc goal extend`).
 ## Ready set and dispatch
 - Select from the accepted dependency graph plus integrated prerequisite
   evidence: a `depends_on` is closed when merged on the base, not "green".
-- Freeze/interface cards run alone before dependents. A contraction
-  (`migration_phase: contract`) is a later compatibility step, never first.
+- Freeze/interface cards run alone before dependents. With none ready, a
+  contraction (`migration_phase: contract`) goes last among the ready cards.
 - Workers: at most two, only with disjoint allow_paths AND disjoint declared
-  resources (ports, databases, builds) AND verified ownership controls. One
-  reviewer slot or uncertain locking => one worker. The lead reads and
-  verifies; it is never an uncounted third writer. The host-wide writer cap
-  counts every window; child claims are admission, not extra capacity.
+  resources (ports, databases, builds). The limit is `maxWorkers` of one
+  goal, over all its windows; workers of other goals do not count. The lead
+  reads and verifies; it is never an uncounted third writer. Child claims are
+  admission, not extra capacity.
 - Children receive card + revision, project/base/mode, goal authority,
   deadline, the elapsed time against it (`elapsed <s> / <s>`), owner
   generation, role/effort profile, review pool and evidence location;

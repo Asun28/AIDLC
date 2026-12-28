@@ -1,0 +1,1 @@
+- T0-SKILL-STATEMENTS: Twelve statements in the text that `aidlc init` installs now say what the code does. They are in the skills `aidlc-loop`, `tdd` and `grilling` and in the aidlc section of `CLAUDE.md`. No rule changes. An existing repository keeps its old copies.

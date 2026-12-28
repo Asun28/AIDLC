@@ -29,8 +29,8 @@ ask the next round.
     <question body, with options when there are some>
 
 At most three rounds. Anything still open becomes a `[TBD: <closed
-question>]` line in the spec (the existing convention), and the plan
-check reports it as `needs-clarification`.
+question>]` line in the spec. The spec and plan checks accept that form;
+any other open marker they recognize fails the check.
 
 ## Facts versus decisions
 Facts live in files, git, config and tools: look them up, never ask for

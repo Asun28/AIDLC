@@ -9,7 +9,7 @@ description: >-
 # tdd: tests worth keeping
 
 Delta to `card-loop.md` BUILD (RED first, the RED receipt, the diff
-budget, never weaken a test). This file says what a test must be.
+budget). This file says what a test must be.
 
 ## A good test
 - Observes behaviour through a public interface; a refactor that keeps
@@ -59,8 +59,9 @@ each external operation its own function so a mock returns one shape
 
 ## The loop
 1. RED: the test fails for the right reason (the assertion, not a typo
-   or a missing import). Receipt: `aidlc card attempt <id> --red-receipt
-   "<sha>:<test>"` (scaffold ship path: `aidlc card red <id>`).
+   or a missing import). Receipt: `--red-receipt "<sha>:<test>"` on the
+   `aidlc card attempt <id> --outcome success` that ends the attempt (scaffold
+   ship path: `aidlc card red <id>`).
 2. GREEN: the least code inside `allow_paths` that passes; nothing
    speculative for a later test.
 3. One slice per cycle. Refactoring is review work (R2/R3 findings), not
