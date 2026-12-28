@@ -344,3 +344,26 @@ test('T0-GUARD-GIT-FIND-EVAL acceptance 2: seven lines of 100 KB pass in under 5
   for (const c of ['eval '.repeat(20_000), `eval '${'eval '.repeat(20_000)}'`, `find . ${'-exec git status \\; '.repeat(5_000)}`, "trap 'git status' EXIT; ".repeat(4_000), `git >log checkout "${'b'.repeat(100_000)}\nx"`, `git >log switch "${'c'.repeat(100_000)}\nx"`, `eval 'cat <<E\n${'\\'.repeat(100_000)}x\nE'`]) assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), PASSED);
   assert.ok(performance.now() - start < 5_000);
 });
+
+// Card T0-GUARD-BASH-WORDS, issue 1643: a word goes on over a process substitution, and a redirection over a continued line.
+test('T0-GUARD-BASH-WORDS acceptance 1: protect-git divides a Bash command into words as Bash does [R1] [R2]', async (t) => {
+  const far = ' '.repeat(80);
+  const sets = ['git -c foo.bar=a<(echo)b config core.hooksPath x', 'git -c foo.bar=a>(cat)b config core.hooksPath x', 'git -c foo.bar=2<(echo) config core.hooksPath x', 'git --namespace <(echo) config core.hooksPath x', 'git <<<a<(echo)b config core.hooksPath x',
+    `git >&${far}-config core.hooksPath x`, 'git >&\\\n-config core.hooksPath x', 'git >& \\\n \\\n-config core.hooksPath x', 'git >\\\n&-config core.hooksPath x', 'git >\\\n\\\n>f config core.hooksPath x'];
+  const lost: Array<[string, string]> = [['git -c foo.bar=SAMPLE<(echo)b reset --hard', 'git ... reset ...'], ['git --namespace <(echo) reset --hard', 'git ... reset ...'], ['git -C <(echo) push --force -oSAMPLE', 'git ... push ...'], ['git -c > >(cat) x=SAMPLE push --no-verify', 'git ... --no-verify ...'], ['echo a<(git reset --hard)b', 'git reset --hard'], ['git <(echo) reset --hard', 'git ... reset ...']];
+  const reads = ['git config core.hooksPath <<<a<(echo)b', `git config core.hooksPath >&${far}-`, 'git config core.hooksPath 2>&\\\n-', 'git config core.hooksPath 2>\\\n&1', 'git config core.hooksPath >\\\n\\\n>f', 'git log a<(echo reset) --hard', 'git reset --hard<(echo)', "git '<()' reset --hard"];
+  for (const c of sets) await t.test(JSON.stringify(c), () => assert.match(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }).stderr ?? 'passed', /^Blocked: the git command "git \.\.\. core\.hooksPath \.\.\."/));
+  for (const [c, git] of lost) await t.test(c, () => assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), refused(git)));
+  for (const c of reads) await t.test(JSON.stringify(c), () => assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), PASSED));
+  for (const c of ["git '<()' reset --hard", 'git "`0<()" reset --hard']) assert.deepEqual(runHook(GUARD, shell('PowerShell', c), { cwd: '.', env: {} }), PASSED, c);
+  // `cmd` has no process substitution: `>(x)` writes to a file with that name.
+  assert.deepEqual(runHook(GUARD, shell('Bash', 'cmd /c "git reset --hard>(x)"'), { cwd: '.', env: {} }), refused('git reset --hard'));
+  assert.match(runHook(GUARD, shell('PowerShell', 'git reset --hard "a`0b"'), { cwd: '.', env: {} }).stderr ?? '', /reset --hard a\\u0000b/);
+});
+
+test('T0-GUARD-BASH-WORDS acceptance 2: protect-git decides on eleven long lines with these spellings in under 5 s together [R4]', () => {
+  const lines = [...['<(true)', 'a<(true)', 'a$(true)', 'a`true`', 'a<(true)#x', '{a,b}*~@%!^,?[c]$x'].map((end) => `${'eval '.repeat(20000)}${end}`), `git log ${'a<(echo)'.repeat(12000)}`, `git log ${'>&\\\n'.repeat(25000)}`, `git log ${'>&  \\\n'.repeat(16000)}-`, `git log >&${' '.repeat(100000)}x`, `git log ${'>\\\n>'.repeat(20000)}f`];
+  const start = performance.now();
+  for (const c of lines) assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), PASSED, c.slice(0, 40));
+  assert.ok(performance.now() - start < 5000, `${Math.round(performance.now() - start)} ms`);
+});
