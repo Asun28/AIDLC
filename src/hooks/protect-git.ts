@@ -52,9 +52,10 @@ type Reader<T = void> = Generator<Reader, T, void>;
 /**
  * The words of each command of `text`, in order: one reader from left to right that keeps quotes, comments, heredocs and
  * brackets in step, so a substitution ends at its own closing parenthesis. The commands of a substitution, of a Bash backtick
- * span, both also inside double quotes, and of a bracketed group are listed as commands of their own.
+ * span, both also inside double quotes, and of a bracketed group are listed as commands of their own. The text of `cmd` is read as Bash,
+ * without process substitutions, which `cmd` does not have.
  */
-function scan(text: string, powershell: boolean, redirections = true): string[][] {
+function scan(text: string, powershell: boolean, redirections = true, cmd = false): string[][] {
   const commands: string[][] = [];
   const escape = powershell ? '`' : '\\';
   let i = 0;
@@ -205,10 +206,11 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
       } else if (c === '"') {
         i += 1;
         add(yield* doubleQuoted());
-      } else if (!powershell && at('$(')) {
+      } else if (!powershell && !cmd && /^[<>]\(/.test(text.slice(i, i + 2))) {
+        // A process substitution is part of the word that it touches. A NUL, which no command can hold, marks one that starts its word.
         i += 2;
         yield list(')');
-        add('$()');
+        add(word === undefined ? `\0${c}()` : `${c}()`);
       } else if (!powershell && c === '`') add(backticks(/\\([`\\$])/g));
       else if (!powershell && (at('<<-') || (at('<<') && !at('<<<')))) {
         endOperand();
@@ -244,14 +246,18 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
         }
         heredocs.push({ delimiter, tabs, quoted: /['"\\]/.test(text.slice(start, i)) });
       } else if (c === '>' || c === '<' || (c === '&' && text[i + 1] === '>')) {
-        const substitution = !powershell && c !== '&' && text[i + 1] === '('; // `2<(...)` is two words
-        if (c === '&' || substitution) endWord(); else endOperand();
-        i += 1;
-        while (i < text.length && /[<>&|]/.test(text[i]!)) i += 1;
+        if (c === '&') endWord(); else endOperand();
+        // Bash drops a continued line inside the operator and before the `-` of `>&-`.
+        const operator = powershell ? /[<>&|]+/y : /(?:(?:\\\r?\n)*[<>&|](?!\())+/y;
+        operator.lastIndex = i;
+        const read = operator.exec(text)?.[0] ?? c;
+        i += read.length;
         // `>&-` of Bash and `>&1` of PowerShell are whole: text directly after them is a word.
-        const closed = !redirections && text[i - 1] === '&' ? (powershell ? /^1/ : /^[ \t]*-/).exec(text.slice(i, i + 64)) : null;
+        const whole = powershell ? /1/y : /(?:[ \t]|\\\r?\n)*-/y;
+        whole.lastIndex = i;
+        const closed = !redirections && read.endsWith('&') ? whole.exec(text) : null;
         i += closed?.[0].length ?? 0;
-        redirected ||= !substitution && !closed;
+        redirected ||= !closed;
       } else if (c === '(' || (powershell && c === '{')) {
         // A bracketed group: its commands are listed on their own, and the command around it goes on after it.
         const outer = words;
@@ -308,9 +314,10 @@ function cluster(arg: string, letter: string): boolean {
 }
 
 /** The place of the subcommand of a git command, after the options of git itself. */
-function subcommandAt(words: string[]): number {
+function subcommandAt(words: string[], powershell: boolean): number {
   let at = 1;
-  while (at < words.length && words[at]!.startsWith('-')) at += GIT_VALUES.has(words[at]!) ? 2 : 1;
+  // A process substitution is no subcommand, so the word after it is read as one.
+  while (at < words.length && (words[at]!.startsWith('-') || (!powershell && /^\0[<>]\(\)$/.test(words[at]!)))) at += GIT_VALUES.has(words[at]!) ? 2 : 1;
   return at;
 }
 
@@ -324,8 +331,8 @@ const SETTING_VARIABLE = /^(GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+))=/i;
 const CONFIG_VALUES = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value', '--url']);
 
 /** The guarded setting that a git command sets, for itself with `-c` or `--config-env`, or for later commands with `git config`. */
-function guardedSetting(words: string[]): string | undefined {
-  const at = subcommandAt(words);
+function guardedSetting(words: string[], powershell: boolean): string | undefined {
+  const at = subcommandAt(words, powershell);
   for (let k = 1; k < at; k += GIT_VALUES.has(words[k]!) ? 2 : 1) {
     const next = words[k + 1] ?? '';
     // git ends the name at the first `=` of `-c`, and at the last one of `--config-env`.
@@ -349,8 +356,8 @@ function guardedSetting(words: string[]): string | undefined {
 }
 
 /** Whether the words of a git command (`words[0]` is its name) run an operation that cannot be taken back. */
-function irreversible(words: string[]): boolean {
-  const at = subcommandAt(words);
+function irreversible(words: string[], powershell: boolean): boolean {
+  const at = subcommandAt(words, powershell);
   const sub = words[at];
   const args = words.slice(at + 1);
   if (sub === undefined) return false;
@@ -437,16 +444,19 @@ function findCommands(words: string[]): string[][] {
   return commands;
 }
 
-/** The text that `eval` or `trap` of Bash runs, or undefined. A chain of `eval` with plain words only is read at once, so that a long one costs no more. */
+/**
+ * The text that `eval` or `trap` of Bash runs, or undefined. A chain of `eval` is read at once, so that a long one costs no more, unless
+ * its text holds a quote or a backslash: a second reading of any other text gives the same words.
+ */
 function builtinText(words: string[]): string | undefined {
   if (words[0] === 'trap') return words.slice(1).find((w) => !w.startsWith('-'));
   if (words[0] !== 'eval') return undefined;
   const text = words.slice(words[1] === '--' ? 2 : 1).join(' ');
-  return /[^\w ./:=+-]/.test(text) ? text : text.replace(/^(?:eval +(?:-- +)?)+/, '');
+  return /['"\\]/.test(text) ? text : text.replace(/^(?:eval +(?:-- +)?)+/, '');
 }
 
 /** The command text a shell runs from its arguments (`bash -c`, `pwsh -Command`, `cmd /c`), or undefined when it runs a script. */
-function innerCommand(name: string, words: string[]): { text: string; powershell: boolean } | undefined {
+function innerCommand(name: string, words: string[]): { text: string; powershell: boolean; cmd?: boolean } | undefined {
   if (BASH_SHELLS.has(name)) {
     // The command string is the first operand when an option cluster before it holds `c`; a script operand ends the options.
     let command = false;
@@ -476,7 +486,7 @@ function innerCommand(name: string, words: string[]): { text: string; powershell
   if (name === 'cmd') {
     for (let k = 1; k < words.length; k += 1) {
       const w = words[k]!;
-      if (/^\/[ck]$/i.test(w)) return { text: words.slice(k + 1).join(' '), powershell: false };
+      if (/^\/[ck]$/i.test(w)) return { text: words.slice(k + 1).join(' '), powershell: false, cmd: true };
       if (!w.startsWith('/')) return undefined;
     }
   }
@@ -490,18 +500,18 @@ function innerCommand(name: string, words: string[]): { text: string; powershell
  * a shell's own command is read again, at any depth.
  */
 function refusedGit(text: string, powershell: boolean, settings: boolean): { git: string; lost: boolean } | undefined {
-  const work = [{ text, powershell }];
+  const work: Array<{ text: string; powershell: boolean; cmd?: boolean }> = [{ text, powershell }];
   // A git command later in the text keeps its refusal, so this one waits.
   let gh: string | undefined;
   for (const item of work) {
-    const commands = scan(item.text, item.powershell, !settings);
+    const commands = scan(item.text, item.powershell, !settings, item.cmd);
     for (const all of commands) {
       let at = 0;
       while (at < all.length && (WRAPPERS.has(all[at]!) || /^[A-Za-z_]\w*=/.test(all[at]!))) at += 1;
       const words = all.slice(at);
       const name = (words[0] ?? '').toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, '');
       if (settings) {
-        const setting = name === 'git' && guardedSetting(words);
+        const setting = name === 'git' && guardedSetting(words, item.powershell);
         if (setting) return { git: `git ... ${setting} ...`, lost: false };
         if (name === 'gh') gh ??= guardedGh(words);
         // The value of `$env:<variable> =` of PowerShell can look like the path of a program, so it is read before the name.
@@ -511,8 +521,9 @@ function refusedGit(text: string, powershell: boolean, settings: boolean): { git
         if (variable) return { git: item.powershell && env ? `$env:${variable}=...` : name === 'git' ? `${variable}=... git ...` : `export ${variable}=...`, lost: false };
         if (name === 'find') for (const command of findCommands(words)) commands.push(command);
       }
-      // A setting comes first, as on its own. The second pass names no other word, which can hold a secret; `--no-verify` refuses any subcommand.
-      if (name === 'git' && irreversible(words)) return { git: settings ? `git ... ${/^(?:reset|push|clean|checkout|switch|commit)$/.exec(words[subcommandAt(words)]!)?.[0] ?? '--no-verify'} ...` : words.join(' '), lost: true };
+      // A setting comes first, as on its own. The second pass, and a command with a process substitution, name no other word, which can hold a secret; `--no-verify` refuses any subcommand.
+      const short = settings || (!item.powershell && words.some((w) => /[<>]\(\)/.test(w)));
+      if (name === 'git' && irreversible(words, item.powershell)) return { git: short ? `git ... ${/^(?:reset|push|clean|checkout|switch|commit)$/.exec(words[subcommandAt(words, item.powershell)]!)?.[0] ?? '--no-verify'} ...` : words.join(' '), lost: true };
       const own = settings && !item.powershell ? builtinText(words) : undefined;
       const inner = own === undefined ? innerCommand(name, words) : { text: own, powershell: false };
       // Each inner text is shorter than the text it came from, so the work list ends.
