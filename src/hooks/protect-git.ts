@@ -241,17 +241,20 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
         }
         heredocs.push({ delimiter, tabs, quoted: /['"\\]/.test(text.slice(start, i)) });
       } else if (c === '>' || c === '<' || (c === '&' && text[i + 1] === '>')) {
-        if (c === '&' || (!powershell && text[i + 1] === '(')) endWord(); else endOperand(); // `2<(...)` is two words
-        redirected = true;
+        const substitution = !powershell && c !== '&' && text[i + 1] === '('; // `2<(...)` is two words
+        if (c === '&' || substitution) endWord(); else endOperand();
         i += 1;
         while (i < text.length && /[<>&|]/.test(text[i]!)) i += 1;
+        // `>&-` of Bash and `>&1` of PowerShell are whole: text directly after them is a word.
+        const closed = !redirections && text[i - 1] === '&' ? (powershell ? /^1/ : /^[ \t]*-/).exec(text.slice(i, i + 64)) : null;
+        i += closed?.[0].length ?? 0;
+        redirected ||= !substitution && !closed;
       } else if (c === '(' || (powershell && c === '{')) {
         // A bracketed group: its commands are listed on their own, and the command around it goes on after it.
         const outer = words;
-        const pending: string | undefined = word ?? (powershell && redirected && !redirections ? '' : undefined);
+        const pending: string | undefined = word ?? (redirected && !redirections ? '' : undefined);
         words = [];
         word = undefined;
-        redirected &&= pending !== undefined; // `> ${f}` goes on after its brackets
         i += 1;
         list(c === '(' ? ')' : '}');
         words = outer;
