@@ -502,8 +502,8 @@ function refusedGit(text: string, powershell: boolean, settings: boolean): { git
         if (variable) return { git: item.powershell && env ? `$env:${variable}=...` : name === 'git' ? `${variable}=... git ...` : `export ${variable}=...`, lost: false };
         if (name === 'find') for (const command of findCommands(words)) commands.push(command);
       }
-      // A setting comes first, as on its own. The second pass names no argument, which can hold a secret.
-      if (name === 'git' && irreversible(words)) return { git: settings ? `git ... ${words[subcommandAt(words)]} ...` : words.join(' '), lost: true };
+      // A setting comes first, as on its own. The second pass names no other word, which can hold a secret; `--no-verify` refuses any subcommand.
+      if (name === 'git' && irreversible(words)) return { git: settings ? `git ... ${/^(?:reset|push|clean|checkout|switch|commit)$/.exec(words[subcommandAt(words)]!)?.[0] ?? '--no-verify'} ...` : words.join(' '), lost: true };
       const own = settings && !item.powershell ? builtinText(words) : undefined;
       const inner = own === undefined ? innerCommand(name, words) : { text: own, powershell: false };
       // Each inner text is shorter than the text it came from, so the work list ends.
