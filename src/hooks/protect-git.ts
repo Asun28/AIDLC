@@ -46,7 +46,7 @@ function ansiC(raw: string): string {
   return nul < 0 ? decoded : decoded.slice(0, nul);
 }
 
-/** The commands that hold a process substitution, or a redirection that takes its `&` or `|` from a continued line. Their refusal names no argument, which can hold a secret. */
+/** The commands that hold a process substitution, or a redirection that takes its `&` or `|` from a continued line, and those from a `#` on that touches a substitution and so starts no comment. Their refusal names no argument, which can hold a secret. */
 const JOINED = new WeakSet<string[]>();
 
 /** A reader of `scan` that yields the reader of each command list in it, which runs to its end before this one goes on. */
@@ -60,6 +60,7 @@ type Reader<T = void> = Generator<Reader, T, void>;
  */
 function scan(text: string, powershell: boolean, redirections = true, cmd = false): string[][] {
   const commands: string[][] = [];
+  let shown = Infinity; // the number of commands before such a `#`
   const escape = powershell ? '`' : '\\';
   let i = 0;
   const at = (s: string): boolean => text.startsWith(s, i);
@@ -214,6 +215,9 @@ function scan(text: string, powershell: boolean, redirections = true, cmd = fals
         i += 2;
         yield list(')');
         JOINED.add(words);
+        const mark = /(?:\\\r?\n)*#/y;
+        mark.lastIndex = i;
+        if (mark.test(text)) shown = Math.min(shown, commands.length);
         add(word === undefined ? `\0${c}()` : `${c}()`);
       } else if (!powershell && c === '`') add(backticks(/\\([`\\$])/g));
       else if (!powershell && (at('<<-') || (at('<<') && !at('<<<')))) {
@@ -292,6 +296,7 @@ function scan(text: string, powershell: boolean, redirections = true, cmd = fals
     if (done) open.pop();
     else open.push(value);
   }
+  for (const words of commands.slice(shown)) JOINED.add(words);
   return commands;
 }
 
@@ -450,12 +455,12 @@ function findCommands(words: string[]): string[][] {
   return commands;
 }
 
-/** The text that `eval` or `trap` of Bash runs, or undefined. A chain of `eval` with plain words only is read at once, and one of more than 65 `eval` without a double quote or a backslash up to its last `eval`, so that a long one costs no more. */
+/** The text that `eval` or `trap` of Bash runs, or undefined. A chain of `eval` with plain words only is read at once, and one of more than 65 `eval` without a quote or a backslash up to its last `eval`, so that a long one costs no more. */
 function builtinText(words: string[]): string | undefined {
   if (words[0] === 'trap') return words.slice(1).find((w) => !w.startsWith('-'));
   if (words[0] !== 'eval') return undefined;
   const text = words.slice(words[1] === '--' ? 2 : 1).join(' ');
-  if (/[^\w ./:=+-]/.test(text)) return /["\\]/.test(text) ? text : text.replace(/^(?:eval +(?:-- +)?){64,}(?=eval )/, '');
+  if (/[^\w ./:=+-]/.test(text)) return /['"\\]/.test(text) ? text : text.replace(/^(?:eval +(?:-- +)?){64,}(?=eval )/, '');
   return text.replace(/^(?:eval +(?:-- +)?)+/, '');
 }
 
