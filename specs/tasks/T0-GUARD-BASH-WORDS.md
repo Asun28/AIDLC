@@ -57,3 +57,33 @@ On the base, 15 of the 24 Bash commands of acceptance 1 fail.
 
 ## PR text
 `Closes #1643`.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-GUARD-BASH-WORDS acceptance 1` in tests/surface/protect-git.test.ts | On the source of main, 15 of the 24 Bash commands fail. On the candidate all pass. A table of eleven more commands holds answers that stay as on main; each gives the same answer on main. |
+| 2 | `T0-GUARD-BASH-WORDS acceptance 2` | The eleven lines pass in about 1 s together. Every new expression was also timed on 100 KB and 400 KB of one repeated character or spelling: at most 0.3 s and 0.7 s, in proportion to the length, and close to main. |
+| 3 | The other tests of the DoD, with no line changed | All pass. |
+| 4 | `fuzz.mjs` of the draft folder, seeds 7 and 11 | Main misses 6 of 75 and 7 of 74 commands that Bash reads as refused. The candidate misses none. The script first shows that no git program can be found. Its random numbers repeat, so only 419 and 380 of the 1,500 commands are different ones. The same script with a better generator (seed 21) gives 294 commands to refuse: main misses 70, the candidate none. |
+| 5 | `corpus.mjs` of the draft folder on 146,449 recorded commands, 223 of them refused | No command gets another decision or another text than on main, so there is none to name. |
+| 6 | tests/surface/changelog-fragments.test.ts; the texts read against R1 to R3 | Passes. Both texts name the word, the redirection, and the short refusal for `<()` or `>()`, also as quoted text. |
+
+The candidate refuses 16 and 18 commands of the two seeds without need, and main 10 and 13. In the ones that were read, a substitution without output stands where Bash gives git no word. The guard does not know the output of a command, so it counts such a substitution as a word (non-goal).
+
+Two parts of the draft were changed. The text of `cmd` keeps the reading of main, because there `>(x)` names a file and the git command runs. A chain of `eval` with a variable is now read at once, because it took a time that grew with the square of its length.
+
+Guard sweep: 45 mutants of the change, each alone on a copy, fail a test of the file; the control passes. They cover these guards.
+
+| Guard | Loosened forms | Failing test |
+|---|---|---|
+| a process substitution in a word: `<`, `>`, not in PowerShell, not in `cmd` | each part dropped | acceptance 1; for PowerShell a row of main |
+| the mark of one that starts its word | never, or always | acceptance 1 |
+| the operator: continued lines with LF and CR LF, more than one, more than one character, not before a bracket, sticky, its fallback, PowerShell apart | each part dropped | acceptance 1 |
+| the `-` of `>&-`: blank, tab, continued lines with LF and CR LF, sticky, only after `&`, only in the second reading, PowerShell apart | each part dropped | acceptance 1 and 2; rows of main |
+| a substitution alone is no subcommand: `<`, `>`, marked, whole word, not in PowerShell | each part dropped | acceptance 1 |
+| the short refusal: `<`, `>`, not in PowerShell, not for other words | each part dropped, or always | acceptance 1 |
+| `eval` read at once: quote, double quote, backslash | each dropped; `$`, a backtick or the class of main added | acceptance 1 and 2; a row of main |
+| the `cmd` flag | not set, or not passed | acceptance 1 |
+| `^` of the substitution test in `scan` | none | equivalent: it reads two characters, so the match can only start at the first |
+| `^` of the subcommand test | none | equivalent: `scan` sets the mark only where a word starts |
