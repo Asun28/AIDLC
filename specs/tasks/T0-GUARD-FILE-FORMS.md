@@ -15,7 +15,7 @@ dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
   - R1. WHEN an edit event names a guard file of the main checkout under a name of the list "The names" below, `protect-paths` shall refuse the edit with the text that main gives for the file under its own name.
-  - R2. Every other edit event shall get the answer of main.
+  - R2. Every other edit event shall get the answer of main. A mounted name of a guard file may get the refusal of R1 instead.
   - R3. `docs/OPERATIONS.md` (Hooks) and `changelog.d/T0-GUARD-FILE-FORMS.md` shall state the names.
 acceptance:
   - "1. tests/surface/guard-files.test.ts :: `T0-GUARD-FILE-FORMS acceptance 1`, on every system: a hard link to each of the six single guard files is refused from the main checkout and from a linked worktree. A hard link to another file passes, and a hard link inside `.git/` stays refused. A guard file that shares its data with another one keeps its own name in the refusal. A config that git does not track and a message file of git are refused when they are a hard link to a guard file. A name with a NUL passes. [R1] [R2] [dod arm 2]"
@@ -56,6 +56,7 @@ This list is complete. The files are the guard files of T0-HOOK-GUARD-FILES.
 - The owner approved a new, smaller card on 2026-12-26. Codex advised the closed list on 2026-12-28. The guard is a reminder of a written rule and no security boundary, so a name that nobody writes by accident may stay out.
 - The code does not come from the branch of T0-GUARD-FILE-IDENTITY. That code needs about 80 lines for its open rule; the closed list needs about 20.
 - An ordinary edit that names no guard file costs one identity check for each place of the list, at most 22 more `stat` calls. The benchmark does not count them.
+- Amended on 2026-12-28 (R2): a mount has the device, the file number and the link count of its file, as a hard link has. So the guard may refuse a mounted guard file too. That does no harm, because the edit would change the guard file. The guard needs no code that tells the two apart.
 
 ## RED
 On the base, both acceptance tests fail in their first assertion of a refusal.
