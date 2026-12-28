@@ -36,8 +36,8 @@ test('T0-DOC-TABLE-CELLS acceptance 1: every table row of the docs has as many c
   const rule = '|---|---|', table = ['| a | b |', rule];
   for (const [name, text, rows] of [
     ['spaces and tabs at the ends of a line', ['\t | a | b | \t', ' \t|---|---|', ' \t| 1 | 2 | \t', ' | 1 |', '\u00a0', ' \t# h', '| 1 |'], [4, 5]],
-    ['1: a fence of backticks', ['````', '| a |', rule, '~~~', '```', '> `````js', ...table, '| 1 |'], [9]],
-    ['1: a fence of tildes', ['>\t ~~~~', '| a |', rule, '~~~', '````', '| a |', rule, '~~~~~', ...table, '| 1 |'], [11]],
+    ['1: a fence of backticks', ['````', '~~~', '| a |', rule, '```', '> `````js', ...table, '| 1 |'], [9]],
+    ['1: a fence of tildes', ['>\t ~~~~', '~~~', '| a |', rule, '````', '| a |', rule, '~~~~~', ...table, '| 1 |'], [11]],
     ['1: a fence ends a table and is no header', [...table, '```', '```', '| 1 |', '', 'a', '~~~', '~~~', rule, '| 1 |'], []],
     ['1: a fence without a closing marker', [...table, '| 1 |', '```', '| a |', rule, ''], [3]],
     ['1: no fence', ['``', rule, '', '~~', rule, '', 'x ```', rule], [1, 4, 7]],
