@@ -77,12 +77,13 @@ test('T0-HOOK-GUARD-FILES acceptance 4: a guard file behind a link is refused un
   for (const file of ['.claude/settings.json', 'shared/settings.json', '.claude/settings.local.json', 'src/hooks/index.ts', 'shared/index.ts']) assert.deepEqual(edit(root, file), refused(path.join(root, 'shared', path.basename(file))), file);
 });
 
-/** `edit(cwd, file)` while the directory `mount`, which does not exist, holds the files of `target`, as a mount or a network drive does. */
-function mounted(mount: string, target: string, cwd: string, file: string): ReturnType<typeof edit> {
+/** `edit(cwd, file)` while the directory `mount`, which does not exist, holds the files of `target`, as a mount or a network drive does; `stat` changes what the disk says about them. */
+function mounted(mount: string, target: string, cwd: string, file: string, stat = {}): ReturnType<typeof edit> {
+  const mod = fs as { statSync: unknown };
   const real = fs.statSync;
-  fs.statSync = ((name: string, ...rest: []) => real(name.startsWith(mount) ? target + name.slice(mount.length) : name, ...rest)) as typeof real;
+  mod.statSync = (name: string, ...rest: []) => (name.startsWith(mount) ? Object.assign(real(target + name.slice(mount.length), ...rest), stat) : real(name, ...rest));
   syncBuiltinESMExports();
-  try { return edit(cwd, file); } finally { fs.statSync = real; syncBuiltinESMExports(); }
+  try { return edit(cwd, file); } finally { mod.statSync = real; syncBuiltinESMExports(); }
 }
 
 test('T0-GUARD-FILE-FORMS acceptance 1: a hard link to a guard file is refused under the name of that file, and one to another file passes [R1] [R2]', () => {
@@ -90,11 +91,13 @@ test('T0-GUARD-FILE-FORMS acceptance 1: a hard link to a guard file is refused u
   const { root, worktree } = checkout(...guards);
   const mount = path.join(root, '..', 'mount');
   assert.deepEqual(mounted(mount, root, root, path.join(mount, 'aidlc.config.json')), PASS, 'a mount is no name of the card');
+  if (process.platform !== 'win32') assert.deepEqual(edit(root, 'aidlc.config.json:a'), PASS, 'another file there');
   for (const file of [...guards, 'src/app.ts']) {
     const link = path.join(root, '..', path.basename(file) + '.md');
     linkSync(path.join(root, file), link);
     for (const cwd of [root, worktree]) assert.deepEqual(edit(cwd, link), file === 'src/app.ts' ? PASS : refused(path.join(root, file)), file);
   }
+  assert.deepEqual(mounted(mount, root, root, path.join(mount, 'aidlc.config.json'), { dev: 0n }), PASS, 'the number of a guard file on another disk');
   linkSync(path.join(root, 'src/app.ts'), path.join(root, '.git/info/app.ts'));
   assert.deepEqual(edit(root, '.git/info/app.ts'), refused(path.join(root, '.git/info/app.ts')), 'a place of the list stays refused');
   const { root: fresh } = checkout('bin/aidlc-hook.js');
@@ -107,14 +110,15 @@ test('T0-GUARD-FILE-FORMS acceptance 1: a hard link to a guard file is refused u
 });
 
 test('T0-GUARD-FILE-FORMS acceptance 2: on Windows a guard file is refused through a share of its disk and by the name of a stream [R1] [R2]', (t) => {
-  if (process.platform !== 'win32') return t.skip('Windows alone has these names');
   const { root, worktree } = checkout('aidlc.config.json');
+  if (process.platform !== 'win32') return t.skip('Windows alone has these names');
   const share = (file: string, host = '\\\\localhost\\') => host + file.replace(':', '$');
   const [config, local] = [path.join(root, 'aidlc.config.json'), path.join(root, '.claude', 'settings.local.json')];
   for (const name of ['aidlc.config.json::$DATA', 'aidlc.config.json:a', 'aidlc.config.json:a:$DATA']) assert.deepEqual(edit(root, name), refused(config), name);
   assert.deepEqual(edit(root, local + '::$DATA'), refused(local), 'the file does not exist yet');
-  for (const file of ['.git/hooks:a', '.git/COMMIT_EDITMSG:a']) assert.deepEqual(edit(root, file), refused(path.join(root, file)), file + ' is git data, as before');
-  for (const file of ['src/app.ts:a', '.git:a']) assert.deepEqual(edit(root, file), PASS, file);
+  assert.deepEqual(edit(root, '.git/config:a'), refused(path.join(root, '.git/config')));
+  for (const file of ['.git/hooks:a', '.git/COMMIT_EDITMSG:a', '.git/config/::a']) assert.deepEqual(edit(root, file), refused(path.join(root, file)), file + ' is git data, as before');
+  for (const file of ['src/app.ts:a', '.git:a', share(config).replace('$', 'x$')]) assert.deepEqual(edit(root, file), PASS, file);
   const disk = path.parse(root).root;
   assert.deepEqual(mounted('Q:\\', disk, root, config.replace(disk, 'Q:\\')), PASS, 'a network drive is no name of the card');
   if (!existsSync(share(root))) return t.skip('this computer does not share its disk');

@@ -1,0 +1,1 @@
+- T0-GUARD-FILE-FORMS: `protect-paths` refuses an edit of a guard file of the main checkout under three more names: a hard link to a single guard file and, on Windows, a path through a share of the disk of the checkout or the name of a stream at the end of the path (issue 1551).

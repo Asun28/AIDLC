@@ -31,7 +31,7 @@
  *
  * `./entry.ts` runs every guard for an event in one process (`bin/aidlc-hook.js`, `aidlc hook auto`).
  */
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, type BigIntStats } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { droppedCards } from '../core/amendments.ts';
@@ -587,6 +587,31 @@ function realPath(file: string): string {
   }
 }
 
+/** What the disk holds at `file`, or nothing when it cannot be read. */
+function statOf(file: string): BigIntStats | undefined {
+  try {
+    return statSync(file, { bigint: true });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether two names reach one file or directory of the disk. */
+function sameFile(a: string, b: string): boolean {
+  const [one, other] = [statOf(a), statOf(b)];
+  return one !== undefined && one.dev === other?.dev && one.ino === other.ino;
+}
+
+/** `file` on the disk of `root` when one of the two names a share of that disk, first without the name of a stream at its end. Windows alone has both. */
+function localPath(file: string, root: string): string[] {
+  if (process.platform !== 'win32') return [file];
+  const named = file.replace(/^\\\\[?.]\\UNC\\/i, '\\\\');
+  const [top, disk] = [path.parse(named).root, path.parse(root).root];
+  const local = [top, disk].some((name) => name.startsWith('\\\\')) && sameFile(top, disk) ? path.join(disk, named.slice(top.length)) : named;
+  const plain = local.replace(/([^\\:]):[^\\]*$/, '$1');
+  return plain === local || statOf(plain)?.isDirectory() ? [local] : [plain, local];
+}
+
 /**
  * The refusal of an edit of a guard file, of git's own data or of the loop state in the main checkout (issue 1551).
  * The same file of a linked worktree is free, and so is the config until git tracks it: a first setup has no base to
@@ -597,7 +622,9 @@ function guardFiles(event: HookEvent, cwd: string, env: NodeJS.ProcessEnv): Hook
   const at = (place: string) => realPath(path.resolve(root, place));
   const places = [...GUARD_FILES, ...(existsSync(path.join(root, GUARD_SOURCES[0]!)) ? GUARD_SOURCES : []), resolveStatePaths(cwd, env).root].map(at);
   const within = (dir: string, file: string) => { const rel = path.relative(dir, file); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
-  const hit = editPaths(event).map((file) => realPath(path.resolve(cwd, file))).find((file) =>
+  // The file by its own name first, then by the name of each guard file that is a hard link to it.
+  const names = (file: string) => [file, ...((statOf(file)?.nlink ?? 0n) > 1n ? places.filter((place) => sameFile(place, file)) : [])];
+  const hit = editPaths(event).flatMap((file) => localPath(path.resolve(cwd, file), root)).flatMap((file) => names(realPath(file))).find((file) =>
     places.some((place) => within(place, file)) && !GIT_MESSAGE.test(path.relative(at('.git'), file)) && (file !== at(CONFIG_FILE) || gitOut(['ls-files', '--', CONFIG_FILE], root) !== ''));
   return hit === undefined ? undefined : deny('PreToolUse', `GUARD: ${JSON.stringify(hit)} wires or holds the hook guards of the main checkout, or is git data or loop state there, so a session does not edit it. Change it on a card branch in its worktree, or ask the owner to make the edit. Loop state changes through \`aidlc\` commands.`);
 }
