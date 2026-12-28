@@ -77,10 +77,10 @@ On the base, the commands that acceptance 1 refuses pass, so acceptance 1 fails.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `T0-GUARD-GIT-FIND-EVAL acceptance 1` in tests/surface/protect-git.test.ts | 59 commands are refused, 3 of them in PowerShell, with git operations, settings of git and a `gh` command among them. 43 pass, 3 of them with 130,000 commands in one line. At the RED commit 47eeda1ff34a the test had 89 rows: 49 of its 52 refused commands passed, and the 3 that section RED names were refused. The rows for R3 decision 1 failed before the repair. |
+| 1 | `T0-GUARD-GIT-FIND-EVAL acceptance 1` in tests/surface/protect-git.test.ts | 65 commands are refused, 3 of them in PowerShell, with git operations, settings of git and a `gh` command among them. 43 pass, 3 of them with 130,000 commands in one line. At the RED commit 47eeda1ff34a the test had 89 rows: 49 of its 52 refused commands passed, and the 3 that section RED names were refused. The rows for R3 decisions 1 and 2 failed before their repairs, except one that main refuses with its own text and that was put behind `eval`. |
 | 2 | `T0-GUARD-GIT-FIND-EVAL acceptance 2` | The seven lines pass in about 0.2 s together. |
 | 3 | The other tests of the DoD, with no line changed | All pass. |
-| 4 | `mut-fe.mjs` of the draft folder | Run on the repaired guard, with the texts of three mutants adapted to its lines. The control passes. Each of the 33 mutants alone fails the file: 31 fail a row of an `acceptance 1` test. Two, of the end of a `find` command, exhaust the process on the row with 130,000 commands; before that row existed they failed other rows of `acceptance 1`. |
+| 4 | `mut-fe.mjs` of the draft folder | Run on the repaired guard, with the texts of three mutants adapted to its lines. The control passes. Each of the 33 mutants alone fails a row of an `acceptance 1` test. The mutants `one -exec only` and `the end is no end` exhaust the process on the row with 130,000 commands, so they ran without the three rows of that kind. Each of the two fails the row of `find` with two `-exec`. |
 | 5 | `corpus-fe.mjs` of the draft folder, with the paths of main and of the candidate, on 146,449 recorded commands | No decision and no text differs. Main refuses 223 of the commands. |
 | 6 | tests/surface/changelog-fragments.test.ts; the texts read against "The forms" | Passes. Both texts state the forms A to D. |
 
@@ -99,11 +99,11 @@ Guard sweep: the mutants of item 4 loosen most guards. The table holds the guard
 | only the second pass reads `find` | both | acceptance 1 |
 | `from &&` of `findCommands` | none | equivalent: the added commands start with `find` and hold only the commands that it already gives |
 | blanks behind `--` in a chain | one | equivalent: the rest is read again and gives the same command |
-| the second pass names the subcommand alone | the words, or the second word | acceptance 1, the rows with a sample secret |
+| the second pass names a known subcommand alone, or `--no-verify` | the words, the second word, any subcommand, no `^`, no `$`, one name less | acceptance 1, the rows with a sample secret |
 | lists are appended one by one, at `find` and at a backtick span; the work list is read in order | a spread; `shift` | acceptance 1, the rows with 130,000 commands |
 | the text of `eval` and `trap` before that of a shell | after it | equivalent: neither name is a shell |
 | an inner text is shorter than its text (guard of main) | or as long | equivalent: it leaves out the name of its program |
 
 The three rewritten expressions give the result of main on all 1,111,111 strings of up to 6 characters from an alphabet of 10.
 
-The Decisions say that a git operation which only the second pass finds is named without the words of a redirection. Since R3 decision 1 it is named by its subcommand, as `git ... push ...`, with no argument, because an argument can hold a secret.
+The Decisions say that a git operation which only the second pass finds is named without the words of a redirection. Since R3 decisions 1 and 2 it is named by its subcommand, as `git ... push ...`, because another word can hold a secret. A subcommand that only `--no-verify` refuses can be any text, so it is named `git ... --no-verify ...`.
