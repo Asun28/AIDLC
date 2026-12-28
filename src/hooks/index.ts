@@ -598,14 +598,14 @@ function sameFile(a: string, b: string): boolean {
   return one !== undefined && one.dev === other?.dev && one.ino === other.ino;
 }
 
-/** `file` on the disk of `root` when one of the two names a share of that disk, first without the name of a stream at its end. Windows alone has both. */
+/** `file` without the name of a stream at its end, on the disk of `root` when one of the two names a share of that disk, and as it is. Windows alone has both. */
 function localPath(file: string, root: string): string[] {
   if (process.platform !== 'win32') return [file];
   const named = file.replace(/^\\\\[?.]\\UNC\\/i, '\\\\');
   const [top, disk] = [path.parse(named).root, path.parse(root).root];
   const local = [top, disk].some((name) => name.startsWith('\\\\')) && sameFile(top, disk) ? path.join(disk, named.slice(top.length)) : named;
   const plain = local.replace(/([^\\:])(?::[^\\:\0]+(?::\$DATA)?|::\$DATA)$/i, '$1');
-  return plain === local || statOf(plain)?.isDirectory() ? [local] : [plain, local];
+  return [...new Set([statOf(plain)?.isDirectory() ? local : plain, local, file])];
 }
 
 /**
