@@ -72,3 +72,34 @@ On the base, the commands that acceptance 1 refuses pass, so acceptance 1 fails.
 
 ## PR text
 `Refs #1550`: the other launchers and the script files stay open there.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-GUARD-GIT-FIND-EVAL acceptance 1` in tests/surface/protect-git.test.ts | 52 commands are refused, 3 of them in PowerShell, with git operations, settings of git and a `gh` command among them. 40 pass. On the source of the base 49 of the 52 pass, and the 3 that section RED names are refused. |
+| 2 | `T0-GUARD-GIT-FIND-EVAL acceptance 2` | The seven lines pass in about 0.2 s together. |
+| 3 | The other tests of the DoD, with no line changed | All pass. |
+| 4 | `mut-fe.mjs` of the draft folder | The control passes. Each of the 33 mutants alone fails an `acceptance 1` test of the file. |
+| 5 | `corpus-fe.mjs` of the draft folder, with the paths of main and of the candidate, on 146,449 recorded commands | No decision and no text differs. Main refuses 223 of the commands. |
+| 6 | tests/surface/changelog-fragments.test.ts; the texts read against "The forms" | Passes. Both texts state the forms A to D. |
+
+Guard sweep: the mutants of item 4 loosen most guards. The table holds the guards that they leave out. Each loosened form alone was run against the whole test file.
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| the option of `find`, `^` and `$` | none | acceptance 1, the rows with `x-exec` and `-execute` |
+| the start of a chain of `eval`, `^` | none | acceptance 1, the row where `eval` is a word of git |
+| a word of `trap` that starts with `-` | a word that holds `-` | acceptance 1 |
+| `--` in a chain of `eval` | not read | acceptance 1 |
+| a chain of `eval` is read at once | one level, or never | acceptance 2 |
+| the start of the cluster of `checkout` and of `switch`; the backslashes at the end of a here-document line | the form of main | acceptance 2 |
+| the letters `b`, `B`, `c`, `C` | one of each pair | the rows of `checkout` and `switch` that main has |
+| a variable, or `gh`, is no lost work | it is | the tests of the settings and of `gh` |
+| only the second pass reads `find` | both | acceptance 1 |
+| `from &&` of `findCommands` | none | equivalent: the added commands start with `find` and hold only the commands that it already gives |
+| blanks behind `--` in a chain | one | equivalent: the rest is read again and gives the same command |
+| the text of `eval` and `trap` before that of a shell | after it | equivalent: neither name is a shell |
+| an inner text is shorter than its text (guard of main) | or as long | equivalent: it leaves out the name of its program |
+
+The three rewritten expressions give the result of main on all 1,111,111 strings of up to 6 characters from an alphabet of 10.
