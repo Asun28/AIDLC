@@ -120,7 +120,7 @@ test('T0-GUARD-FILE-FORMS acceptance 2: on Windows a guard file is refused throu
   for (const name of ['aidlc.config.json::$DATA', 'aidlc.config.json:$DATA', 'aidlc.config.json:a:$data']) assert.deepEqual(edit(root, name), refused(config), name);
   for (const [file, tail] of [[local, '::$DATA'], [path.join(root, '.git/config'), ':a']] as const) assert.deepEqual(edit(root, file + tail), refused(file), 'a file that does not exist yet, and git data');
   for (const file of ['.git/hooks:a', '.git/COMMIT_EDITMSG:a', '.git/config:a:m', '.git/config:a/b', '.git/config/:a', '.git/config/::a']) assert.deepEqual(edit(root, file), refused(path.join(root, file)), file + ' is git data, as before');
-  for (const file of ['src/app.ts:a', '.git:a', '.git:a/config', ...[':', ':a:', '::$FOO', ':a\0b'].map((tail) => config + tail), share(config).replace('$', 'x$')]) assert.deepEqual(edit(root, file), PASS, file);
+  for (const file of ['src/app.ts:a', '.git:a', '.git:a/config', '\\\\.\\' + config + '.:a', ...[':', ':a:', '::$FOO', ':a\0b'].map((tail) => config + tail), share(config).replace('$', 'x$')]) assert.deepEqual(edit(root, file), PASS, file);
   assert.deepEqual(mounted('Q:\\', path.parse(root).root, root, config.replace(/^.:/, 'Q:')), PASS, 'a network drive is no name of the card');
   if (!existsSync(share(root))) return t.skip('this computer does not share its disk');
   for (const file of ['aidlc.config.json', '.claude/settings.local.json', '.git/config', '.git/new/file', '.git/COMMIT_EDITMSG:a', '.aidlc/fix-task']) for (const cwd of [root, worktree]) assert.deepEqual(edit(cwd, share(path.join(root, file))), refused(path.join(root, file)), file);
