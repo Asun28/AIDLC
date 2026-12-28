@@ -22,7 +22,7 @@ import { strayProcessesReport } from '../probes/processes.ts';
 import { toolchainReport } from '../probes/toolchain.ts';
 import { GhProbe } from '../probes/gh.ts';
 import { run, runSync, type Runner } from '../probes/exec.ts';
-import { ENV_NAMES, envValue, withoutSecrets } from '../core/env-name.ts';
+import { ENV_NAMES, envValue, implementerEnv, withoutSecrets } from '../core/env-name.ts';
 import { Journal, currentActor, resolveSessionId } from '../state/journal.ts';
 import { StoreError, createExclusive, interruptedWritesReport, readErrorCode } from '../state/store.ts';
 import { GoalController } from '../loop/controller.ts';
@@ -321,10 +321,10 @@ export function providerFor(name: string | undefined, config: ProjectConfig, run
   return new ClaudeApiProvider();
 }
 
-/** Bind the worker to the resolved state root and disable native shipping commands. */
+/** Bind the worker to the resolved state root, disable native shipping commands and start it without a login for GitHub. */
 export function runProviderFor(stateRoot: string, runner: Runner = run, forwardEffort = false): ClaudeCodeProvider {
   const session = currentActor().session;
-  return new ClaudeCodeProvider({ forwardEffort, runner: (command, args, options) => runner(command, args, { ...options, env: { ...process.env, ...options?.env, [ENV_NAMES.stateDir]: path.resolve(stateRoot), [ENV_NAMES.runNoShip]: '1', [ENV_NAMES.session]: session } }) });
+  return new ClaudeCodeProvider({ forwardEffort, runner: (command, args, options) => runner(command, args, { ...options, env: { ...implementerEnv(path.join(path.resolve(stateRoot), 'no-gh-login'), { ...process.env, ...options?.env }), [ENV_NAMES.stateDir]: path.resolve(stateRoot), [ENV_NAMES.runNoShip]: '1', [ENV_NAMES.session]: session } }) });
 }
 
 /** The acceptance coverage line of a pre-review round: what the angles accounted for, and the items left over. Absent when the round asked for no coverage. */
