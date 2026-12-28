@@ -75,7 +75,7 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
           const end = text.indexOf('\n', i);
           line += text.slice(i, end < 0 ? text.length : end).replace(/\r$/, '');
           i = end < 0 ? text.length : end + 1;
-          join = !quoted && /\\*$/.exec(line)![0].length % 2 === 1;
+          join = !quoted && /(?<!\\)\\*$/.exec(line)![0].length % 2 === 1;
           if (join) line = line.slice(0, -1);
         }
         if (tabs) line = line.replace(/^\t+/, '');
@@ -355,9 +355,9 @@ function irreversible(words: string[]): boolean {
       return args.some((a) => a === '--force' || cluster(a, 'f'));
     // The branch name may be attached to `-b` or `-B` of checkout and to `-c` or `-C` of switch, so a cluster is read up to that letter.
     case 'checkout':
-      return args.some((a) => a === '--force' || cluster(a.replace(/[bB].*$/, ''), 'f')) || (args[0] === '--' && args.length > 1) || (args.length === 1 && args[0] === '.');
+      return args.some((a) => a === '--force' || cluster(a.replace(/^(-[^bB]*)[bB].*$/, '$1'), 'f')) || (args[0] === '--' && args.length > 1) || (args.length === 1 && args[0] === '.');
     case 'switch':
-      return args.some((a) => a === '--force' || a === '--discard-changes' || cluster(a.replace(/[cC].*$/, ''), 'f'));
+      return args.some((a) => a === '--force' || a === '--discard-changes' || cluster(a.replace(/^(-[^cC]*)[cC].*$/, '$1'), 'f'));
     case 'commit':
       return commitSkipsHooks(args);
     default:
@@ -415,6 +415,27 @@ function guardedGh(words: string[]): string | undefined {
   return method.toUpperCase() !== 'GET' && GH_ENDPOINT.test(endpoint.replace(/[?#].*$/s, '')) ? 'gh api' : undefined;
 }
 
+/** The commands that `find` runs: the words from `-exec`, `-execdir`, `-ok` or `-okdir` to the next `;` or `{} +`, and none without that end. */
+function findCommands(words: string[]): string[][] {
+  const commands: string[][] = [];
+  let from = 0;
+  words.forEach((word, k) => {
+    if (from && (word === ';' || (word === '+' && words[k - 1] === '{}'))) {
+      commands.push(words.slice(from, k));
+      from = 0;
+    } else if (!from && /^-(?:exec|ok)(?:dir)?$/.test(word)) from = k + 1;
+  });
+  return commands;
+}
+
+/** The text that `eval` or `trap` of Bash runs, or undefined. A chain of `eval` with plain words only is read at once, so that a long one costs no more. */
+function builtinText(words: string[]): string | undefined {
+  if (words[0] === 'trap') return words.slice(1).find((w) => !w.startsWith('-'));
+  if (words[0] !== 'eval') return undefined;
+  const text = words.slice(words[1] === '--' ? 2 : 1).join(' ');
+  return /[^\w ./:=+-]/.test(text) ? text : text.replace(/^(?:eval +(?:-- +)?)+/, '');
+}
+
 /** The command text a shell runs from its arguments (`bash -c`, `pwsh -Command`, `cmd /c`), or undefined when it runs a script. */
 function innerCommand(name: string, words: string[]): { text: string; powershell: boolean } | undefined {
   if (BASH_SHELLS.has(name)) {
@@ -454,37 +475,42 @@ function innerCommand(name: string, words: string[]): { text: string; powershell
 }
 
 /**
- * A command of `text` that is refused, the outer ones before the texts in them: git that cannot be taken back, as its words, or, with `settings`, the
- * guarded setting or variable that it sets, read without the redirections, and after these a guarded `gh` command;
+ * A command of `text` that is refused, the outer ones before the texts in them: git that cannot be taken back, as its words, or, with `settings`,
+ * the same read without the redirections, and so also a guarded setting or variable that it sets, the commands of `find`,
+ * `eval` and `trap`, and after these a guarded `gh` command;
  * a shell's own command is read again, at any depth.
  */
-function refusedGit(text: string, powershell: boolean, settings: boolean): string | undefined {
+function refusedGit(text: string, powershell: boolean, settings: boolean): { git: string; lost: boolean } | undefined {
   const work = [{ text, powershell }];
   // A git command later in the text keeps its refusal, so this one waits.
   let gh: string | undefined;
   for (let item = work.shift(); item; item = work.shift()) {
-    for (const all of scan(item.text, item.powershell, !settings)) {
+    const commands = scan(item.text, item.powershell, !settings);
+    for (const all of commands) {
       let at = 0;
       while (at < all.length && (WRAPPERS.has(all[at]!) || /^[A-Za-z_]\w*=/.test(all[at]!))) at += 1;
       const words = all.slice(at);
       const name = (words[0] ?? '').toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, '');
-      if (!settings && name === 'git' && irreversible(words)) return words.join(' ');
       if (settings) {
         const setting = name === 'git' && guardedSetting(words);
-        if (setting) return `git ... ${setting} ...`;
+        if (setting) return { git: `git ... ${setting} ...`, lost: false };
         if (name === 'gh') gh ??= guardedGh(words);
         // The value of `$env:<variable> =` of PowerShell can look like the path of a program, so it is read before the name.
         const env = /^\$env:(.*)/is.exec(words[1]?.startsWith('=') ? `${words[0]}=` : (words[0] ?? ''))?.[1];
         const set = item.powershell && env ? [env] : name === 'git' ? all.slice(0, at) : words[0] === 'export' ? words : [];
         const variable = set.map((w) => SETTING_VARIABLE.exec(w)?.[1]?.toUpperCase().replace(/\d+/, '<n>')).find(Boolean);
-        if (variable) return item.powershell && env ? `$env:${variable}=...` : name === 'git' ? `${variable}=... git ...` : `export ${variable}=...`;
+        if (variable) return { git: item.powershell && env ? `$env:${variable}=...` : name === 'git' ? `${variable}=... git ...` : `export ${variable}=...`, lost: false };
+        if (name === 'find') commands.push(...findCommands(words));
       }
-      const inner = innerCommand(name, words);
+      // A setting comes first, because its refusal prints no value.
+      if (name === 'git' && irreversible(words)) return { git: words.join(' '), lost: true };
+      const own = settings && !item.powershell ? builtinText(words) : undefined;
+      const inner = own === undefined ? innerCommand(name, words) : { text: own, powershell: false };
       // Each inner text is shorter than the text it came from, so the work list ends.
       if (inner && inner.text.length < item.text.length) work.push(inner);
     }
   }
-  return gh && `${gh} ...`;
+  return gh ? { git: `${gh} ...`, lost: false } : undefined;
 }
 
 /** Decides on the `command` of a Bash or PowerShell event, from the dispatcher and from `aidlc hook protect-git`; reads no config. */
@@ -492,9 +518,9 @@ export function protectGit(event: HookEvent): HookResult {
   const command = event.tool_input?.['command'];
   if ((event.tool_name !== 'Bash' && event.tool_name !== 'PowerShell') || typeof command !== 'string') return { exitCode: 0 };
   const powershell = event.tool_name === 'PowerShell';
-  const lost = refusedGit(command, powershell, false);
-  const git = lost ?? refusedGit(command, powershell, true);
-  if (!git) return { exitCode: 0 };
+  const refused = refusedGit(command, powershell, false) ?? refusedGit(command, powershell, true);
+  if (!refused) return { exitCode: 0 };
+  const { git, lost } = refused;
   if (!lost && git.startsWith('gh ')) return { exitCode: 2, stderr: `Blocked: the command ${JSON.stringify(git)} passes over or changes the rules, the secrets, the workflows or the settings of the repository on GitHub. The owner runs it by hand if it is needed.` };
   const reason = lost ? 'discards work or history that cannot be taken back (CLAUDE.md, Hard limits)' : 'sets what can turn the git hooks off, or give a refused command another form';
   return { exitCode: 2, stderr: `Blocked: the git command ${JSON.stringify(git)} ${reason}. The owner runs it by hand if it is needed.` };
