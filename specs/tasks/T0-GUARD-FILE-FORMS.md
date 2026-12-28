@@ -15,7 +15,7 @@ dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
   - R1. WHEN an edit event names a guard file of the main checkout under a name of the list "The names" below, `protect-paths` shall refuse the edit with the text that main gives for the file under its own name.
-  - R2. Every other edit event shall get the answer of main. A mounted name of a guard file may get the refusal of R1 instead.
+  - R2. Every other edit event shall get the answer of main. A mounted name of a guard file may get the refusal of R1 instead. An edit of loop state may also get the refusal of R1 when the edit or the configured state directory names a share of the disk that holds the main checkout, or the edit names a file stream.
   - R3. `docs/OPERATIONS.md` (Hooks) and `changelog.d/T0-GUARD-FILE-FORMS.md` shall state the names.
 acceptance:
   - "1. tests/surface/guard-files.test.ts :: `T0-GUARD-FILE-FORMS acceptance 1`, on every system: a hard link to each of the six single guard files is refused from the main checkout and from a linked worktree. A hard link to another file passes, and a hard link inside `.git/` stays refused. A guard file that shares its data with another one keeps its own name in the refusal. A config that git does not track and a message file of git are refused when they are a hard link to a guard file. A name with a NUL passes. [R1] [R2] [dod arm 2]"
@@ -33,7 +33,7 @@ forbid:
   - "a change of an existing test"
 non_goals:
   - "every name that the list does not hold: a mount, a volume that is mounted in a directory, a drive letter of `subst` or of the network, a link whose target does not exist yet, a hard link to a file in `.git/`, `node_modules/aidlc/`, `src/hooks/`, `dist/hooks/` or the state directory, and a stream of a directory"
-  - "a state directory outside the checkout under another name of its volume"
+  - "one fixed answer for a state directory outside the checkout under another name of its volume (R2 admits both)"
   - "an edit through a shell command (issue 1552)"
 doc_sync: "docs/OPERATIONS.md (R3)."
 ---
@@ -57,6 +57,7 @@ This list is complete. The files are the guard files of T0-HOOK-GUARD-FILES.
 - The code does not come from the branch of T0-GUARD-FILE-IDENTITY. That code needs about 80 lines for its open rule; the closed list needs about 20.
 - An ordinary edit that names no guard file costs one identity check for each place of the list, at most 22 more `stat` calls. The benchmark does not count them.
 - Amended on 2026-12-28 (R2): a mount has the device, the file number and the link count of its file, as a hard link has. So the guard may refuse a mounted guard file too. That does no harm, because the edit would change the guard file. The guard needs no code that tells the two apart.
+- Amended on 2026-12-28 (R2, non_goals), second time: the guard brings the edit and the configured state directory to the disk of the checkout in the same way. So it may refuse an edit of loop state outside the checkout that main admits. This includes an ordinary edit with a drive letter when only `AIDLC_STATE_DIR` names a share. Loop state changes through `aidlc` commands alone, so no needed edit is lost.
 
 ## RED
 On the base, both acceptance tests fail in their first assertion of a refusal.
