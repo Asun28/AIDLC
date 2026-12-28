@@ -1,4 +1,4 @@
-// The implementer that `aidlc run` starts holds nothing that can push or merge.
+// The implementer that `aidlc run` starts gets no login for an ordinary push or merge.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -14,7 +14,7 @@ const HOST = { PATH: '/bin', GH_TOKEN: 'admin', GITHUB_TOKEN: 'admin', ANTHROPIC
 test('the tokens go, the model login and the git settings of the host stay, and gh finds no login', () => {
   const env = implementerEnv('/empty', HOST, 'linux');
   assert.deepEqual([env.GH_TOKEN, env.GITHUB_TOKEN, env.ANTHROPIC_API_KEY, env.GH_CONFIG_DIR], [undefined, undefined, 'model', '/empty']);
-  assert.deepEqual([env.GIT_CONFIG_COUNT, env.GIT_CONFIG_VALUE_0, env.GIT_CONFIG_KEY_1, env.GIT_CONFIG_VALUE_1], ['2', 'n', 'credential.helper', '']);
+  assert.deepEqual([env.GIT_CONFIG_COUNT, env.GIT_CONFIG_KEY_0, env.GIT_CONFIG_VALUE_0, env.GIT_CONFIG_KEY_1, env.GIT_CONFIG_VALUE_1], ['2', 'user.name', 'n', 'credential.helper', '']);
   assert.deepEqual([env.GIT_SSH_COMMAND, env.GIT_TERMINAL_PROMPT], ['false', '0']);
 });
 
@@ -33,7 +33,7 @@ test('aidlc run starts the implementer in this environment, also when a request 
     env = options?.env ?? {};
     return { exitCode: 0, stdout: '{"result":"done"}', stderr: '' } as ExecReceipt;
   });
-  await provider.complete({ role: 'planner', prompt: 'p', system: '', effort: 'medium', cwd: dir, env: { GH_TOKEN: 'admin', KEPT: 'yes' } });
+  await provider.complete({ role: 'planner', prompt: 'p', system: '', effort: 'medium', cwd: dir, env: { GH_TOKEN: 'admin', KEPT: 'yes', AIDLC_READ_TOKEN: '' } });
   assert.deepEqual([env.GH_TOKEN, env.GITHUB_TOKEN, env.ANTHROPIC_API_KEY, env.KEPT, env.GH_CONFIG_DIR, env.AIDLC_STATE_DIR, env.AIDLC_RUN_NO_SHIP, env.AIDLC_SESSION], [undefined, undefined, 'model', 'yes', path.join(dir, 'no-gh-login'), dir, '1', 's']);
 });
 
@@ -42,8 +42,8 @@ test('git finds the login of the host for the host, and none for the implementer
   const program = path.join(dir, 'askpass.sh');
   writeFileSync(program, '#!/bin/sh\necho p\n', { mode: 0o755 });
   const helper = '\thelper = "!f() { echo username=u; echo password=p; }; f"\n';
-  // Nothing of git or of a token on this computer, and no repository above the folder: the test meets only the fixed texts.
-  const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:GIT_|AIDLC_READ_TOKEN$)/i.test(k)));
+  // From this computer only what starts git: no token, no setting, no home folder and no repository above the folder.
+  const own = { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, HOME: dir };
   for (const [name, config] of Object.entries({ helper: `[credential]\n${helper}`, address: `[credential "https://github.com"]\n${helper}`, askpass: '', parameters: '' })) {
     writeFileSync(path.join(dir, name), config);
     const parameters = name === 'parameters' ? { GIT_CONFIG_PARAMETERS: "'credential.helper=!f() { echo username=u; echo password=p; }; f'" } : {};
