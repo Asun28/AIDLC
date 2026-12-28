@@ -82,7 +82,7 @@ On the base, the commands that acceptance 1 refuses pass, so acceptance 1 fails.
 | 3 | The other tests of the DoD, with no line changed | All pass. |
 | 4 | `mut-fe.mjs` of the draft folder | Run on the repaired guard, with the texts of three mutants adapted to its lines. The control passes. Each of the 33 mutants alone fails a row of an `acceptance 1` test. The mutants `one -exec only` and `the end is no end` exhaust the process on the row with 130,000 commands, so they ran without the three rows of that kind. Each of the two fails the row of `find` with two `-exec`. |
 | 5 | `corpus-fe.mjs` of the draft folder, with the paths of main and of the candidate, on 146,449 recorded commands | No decision and no text differs. Main refuses 223 of the commands. |
-| 6 | tests/surface/changelog-fragments.test.ts; the texts read against "The forms" | Passes. Both texts state the forms A to D. |
+| 6 | tests/surface/changelog-fragments.test.ts; the texts read against "The forms" | Passes. Both texts state the forms A to D and how a new refusal is named. Each of their examples was run through the guard. |
 
 Guard sweep: the mutants of item 4 loosen most guards. The table holds the guards that they leave out. Each loosened form alone was run against the whole test file.
 
@@ -106,4 +106,4 @@ Guard sweep: the mutants of item 4 loosen most guards. The table holds the guard
 
 The three rewritten expressions give the result of main on all 1,111,111 strings of up to 6 characters from an alphabet of 10.
 
-The Decisions say that a git operation which only the second pass finds is named without the words of a redirection. Since R3 decisions 1 and 2 it is named by its subcommand, as `git ... push ...`, because another word can hold a secret. A subcommand that only `--no-verify` refuses can be any text, so it is named `git ... --no-verify ...`.
+The Decisions say that a git operation which only the second pass finds is named without the words of a redirection. Since R3 decisions 1 and 2 it is named by its subcommand, as `git ... push ...`, because another word can hold a secret. The six known subcommands are printed. `--no-verify` refuses any other text in that place too, and such a command is named `git ... --no-verify ...`.
