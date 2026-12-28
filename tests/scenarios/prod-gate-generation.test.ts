@@ -151,7 +151,7 @@ describe('production gate generation', () => {
         const { dir, env } = seed(t, []);
         const goals = resolveStatePaths(dir, env).goals;
         assert.equal(existsSync(goals), false);
-        assert.deepEqual(gate(dir, env, 'rel-1'), { exitCode: 0 }, 'no aidlc state');
+        assertRefused(gate(dir, env, 'rel-1'), 'rel-1', 'no aidlc state');
         const denied = Object.assign(new Error('EACCES: permission denied, scandir'), { code: 'EACCES' });
         assertRefused(failingList(goals, denied, () => gate(dir, env, 'rel-1')), 'rel-1', 'a goals directory that cannot be listed');
       });
@@ -339,6 +339,18 @@ describe('production gate generation', () => {
       }
     });
 
+    test('T0-APPROVAL-NEEDS-GOAL acceptance 3: without a goals directory the gate refuses in the first pass ahead of a frozen-path or config denial; a second-pass phrase leaves both', (t) => {
+      const { dir, env } = seed(t, []);
+      const withRef = { ...env, RELEASE_APPROVAL: 'rel-1' };
+      writeFileSync(path.join(dir, 'aidlc.config.json'), JSON.stringify({ hooks: { frozenPaths: ['contracts/'] } }));
+      assertRefused(dispatch(dir, event(`${PASS1} > contracts/log.txt`, 'Bash'), withRef), 'rel-1', 'frozen path');
+      frozenDenial(dispatch(dir, event(`${PASS2} > contracts/log.txt`, 'Bash'), withRef), 'frozen path, second-pass phrase');
+      assertRefused(dispatch(dir, event(`${PASS2} && git worktree add contracts/x`, 'Bash'), withRef), 'rel-1', 'two guards in the second pass');
+      writeFileSync(path.join(dir, 'aidlc.config.json'), '{ not json');
+      assertRefused(dispatch(dir, event(PASS1, 'Bash'), withRef), 'rel-1', 'broken config');
+      configDenial(dispatch(dir, event(PASS2, 'Bash'), withRef), 'broken config, second-pass phrase');
+    });
+
     test('goalGeneration is absent or a non-negative integer; any other value fails the goal schema and the gate denies', (t) => {
       const absent = AuthorizationRecord.safeParse(BASE);
       assert.ok(absent.success);
@@ -455,7 +467,7 @@ describe('production gate generation', () => {
       assert.equal(at3('CHG-10'), 0, 'a new ref');
     });
 
-    test('the approval precedence and the no-goals admission are unchanged', (t) => {
+    test('the approval precedence is unchanged, and a state without goals admits nothing', (t) => {
       const { dir, env } = seed(t, [makeGoal('g1', { authorizations: [record()] })]);
       const run = (vars: Record<string, string>) => {
         isolateGit(dir);
@@ -464,7 +476,7 @@ describe('production gate generation', () => {
       assert.deepEqual(run({ RELEASE_APPROVAL: 'rel-1', AIDLC_RELEASE_APPROVAL: 'other' }), { exitCode: 0 });
       assert.equal(run({ RELEASE_APPROVAL: 'other', AIDLC_RELEASE_APPROVAL: 'rel-1' }).exitCode, 2);
       const empty = seed(t, []);
-      assert.deepEqual(gate(empty.dir, empty.env, 'anything'), { exitCode: 0 });
+      assertRefused(gate(empty.dir, empty.env, 'anything'), 'anything', 'no goals');
     });
   });
 
