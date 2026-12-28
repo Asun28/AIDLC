@@ -51,7 +51,7 @@ function ansiC(raw: string): string {
  * brackets in step, so a substitution ends at its own closing parenthesis. The commands of a substitution, of a Bash backtick
  * span, both also inside double quotes, and of a bracketed group are listed as commands of their own.
  */
-function scan(text: string, powershell: boolean): string[][] {
+function scan(text: string, powershell: boolean, redirections = true): string[][] {
   const commands: string[][] = [];
   const escape = powershell ? '`' : '\\';
   let i = 0;
@@ -88,7 +88,7 @@ function scan(text: string, powershell: boolean): string[][] {
   const backticks = (escaped: RegExp): string => {
     let j = i + 1;
     while (j < text.length && text[j] !== '`') j += text[j] === '\\' ? 2 : 1;
-    commands.push(...scan(text.slice(i + 1, j).replace(escaped, '$1'), false));
+    commands.push(...scan(text.slice(i + 1, j).replace(escaped, '$1'), false, redirections));
     i = j + 1;
     return '``';
   };
@@ -123,12 +123,22 @@ function scan(text: string, powershell: boolean): string[][] {
     const heredocs: Heredoc[] = [];
     let words: string[] = [];
     let word: string | undefined;
-    const add = (s: string): void => {
+    let redirected = false; // the word belongs to a redirection
+    let bare = true; // no quote, escape or substitution is in the word
+    const add = (s: string, plain = false): void => {
+      bare = plain && (word === undefined || bare);
       word = (word ?? '') + s;
     };
     const endWord = (): void => {
-      if (word !== undefined) words.push(word);
+      if (word === undefined) return;
+      if (redirections || !redirected) words.push(word);
       word = undefined;
+      redirected = false;
+    };
+    /** Ends the word before a redirection; an unquoted number (or `*` of PowerShell) that touches the operator belongs to it. */
+    const endOperand = (): void => {
+      redirected ||= bare && (powershell ? /^(?:\d+|\*)$/ : /^\d+$/).test(word ?? '');
+      endWord();
     };
     const endCommand = (): void => {
       endWord();
@@ -198,7 +208,7 @@ function scan(text: string, powershell: boolean): string[][] {
         add('$()');
       } else if (!powershell && c === '`') add(backticks(/\\([`\\$])/g));
       else if (!powershell && (at('<<-') || (at('<<') && !at('<<<')))) {
-        endWord();
+        endOperand();
         const tabs = at('<<-');
         i += tabs ? 3 : 2;
         while (text[i] === ' ' || text[i] === '\t') i += 1;
@@ -231,13 +241,18 @@ function scan(text: string, powershell: boolean): string[][] {
         }
         heredocs.push({ delimiter, tabs, quoted: /['"\\]/.test(text.slice(start, i)) });
       } else if (c === '>' || c === '<' || (c === '&' && text[i + 1] === '>')) {
-        endWord();
+        const substitution = !powershell && c !== '&' && text[i + 1] === '('; // `2<(...)` is two words
+        if (c === '&' || substitution) endWord(); else endOperand();
         i += 1;
         while (i < text.length && /[<>&|]/.test(text[i]!)) i += 1;
+        // `>&-` of Bash and `>&1` of PowerShell are whole: text directly after them is a word.
+        const closed = !redirections && text[i - 1] === '&' ? (powershell ? /^1/ : /^[ \t]*-/).exec(text.slice(i, i + 64)) : null;
+        i += closed?.[0].length ?? 0;
+        redirected ||= !substitution && !closed;
       } else if (c === '(' || (powershell && c === '{')) {
         // A bracketed group: its commands are listed on their own, and the command around it goes on after it.
         const outer = words;
-        const pending = word;
+        const pending: string | undefined = word ?? (redirected && !redirections ? '' : undefined);
         words = [];
         word = undefined;
         i += 1;
@@ -248,7 +263,7 @@ function scan(text: string, powershell: boolean): string[][] {
         endCommand();
         i += 1;
       } else {
-        add(c);
+        add(c, true);
         i += 1;
       }
     }
@@ -283,10 +298,50 @@ function cluster(arg: string, letter: string): boolean {
   return /^-[A-Za-z]+$/.test(arg) && arg.includes(letter);
 }
 
-/** Whether the words of a git command (`words[0]` is its name) run an operation that cannot be taken back. */
-function irreversible(words: string[]): boolean {
+/** The place of the subcommand of a git command, after the options of git itself. */
+function subcommandAt(words: string[]): number {
   let at = 1;
   while (at < words.length && words[at]!.startsWith('-')) at += GIT_VALUES.has(words[at]!) ? 2 : 1;
+  return at;
+}
+
+/** Settings that turn the git hooks off, give a command another name, read another file of settings, or add to a push. A refusal names one in this form, without the text of the command, which can hold a secret. */
+const GUARDED_SETTINGS = ['core.hooksPath', 'alias.<name>', 'include.path', 'includeIf.<condition>.path', 'remote.<name>.push', 'remote.<name>.mirror']
+  .map((name) => ({ name, pattern: new RegExp(`^${name.replace(/\./g, '\\.').replace(/<\w+>/, '.+')}$`, 'is') }));
+const guardedName = (setting: string): string | undefined => GUARDED_SETTINGS.find(({ pattern }) => pattern.test(setting))?.name;
+/** The assignment of a variable that holds settings of git. */
+const SETTING_VARIABLE = /^(GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+))=/i;
+/** The options of `git config` whose value is the next word. */
+const CONFIG_VALUES = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value', '--url']);
+
+/** The guarded setting that a git command sets, for itself with `-c` or `--config-env`, or for later commands with `git config`. */
+function guardedSetting(words: string[]): string | undefined {
+  const at = subcommandAt(words);
+  for (let k = 1; k < at; k += GIT_VALUES.has(words[k]!) ? 2 : 1) {
+    const next = words[k + 1] ?? '';
+    // git ends the name at the first `=` of `-c`, and at the last one of `--config-env`.
+    const name = words[k] === '-c' ? next.replace(/=.*$/s, '') : /^--config-env=(.*)=/s.exec(words[k] === '--config-env' ? `--config-env=${next}` : words[k]!)?.[1];
+    if (name && guardedName(name)) return guardedName(name);
+  }
+  let unset = false;
+  let verb = false;
+  for (let k = at + 1; words[at] === 'config' && k < words.length; k += 1) {
+    const word = words[k]!;
+    // The first word that is no option is the name, or the name follows `set` or `unset`. Any other subcommand reads.
+    if (word.startsWith('--get')) return undefined;
+    if (word === '--unset' || word === '--unset-all') unset = true;
+    else if (CONFIG_VALUES.has(word)) k += 1;
+    else if (!verb && (word === 'set' || word === 'unset')) {
+      verb = true;
+      unset ||= word === 'unset';
+    } else if (!word.startsWith('-')) return unset || k < words.length - 1 ? guardedName(word) : undefined;
+  }
+  return undefined;
+}
+
+/** Whether the words of a git command (`words[0]` is its name) run an operation that cannot be taken back. */
+function irreversible(words: string[]): boolean {
+  const at = subcommandAt(words);
   const sub = words[at];
   const args = words.slice(at + 1);
   if (sub === undefined) return false;
@@ -348,16 +403,28 @@ function innerCommand(name: string, words: string[]): { text: string; powershell
   return undefined;
 }
 
-/** The first git command of `text` that cannot be taken back, as its words; a shell's own command is read again, at any depth. */
-function refusedGit(text: string, powershell: boolean): string[] | undefined {
+/**
+ * The first command of `text` that is refused: git that cannot be taken back, as its words, or, with `settings`, the
+ * guarded setting or variable that it sets, read without the redirections; a shell's own command is read again, at any depth.
+ */
+function refusedGit(text: string, powershell: boolean, settings: boolean): string | undefined {
   const work = [{ text, powershell }];
   for (let item = work.shift(); item; item = work.shift()) {
-    for (const all of scan(item.text, item.powershell)) {
+    for (const all of scan(item.text, item.powershell, !settings)) {
       let at = 0;
       while (at < all.length && (WRAPPERS.has(all[at]!) || /^[A-Za-z_]\w*=/.test(all[at]!))) at += 1;
       const words = all.slice(at);
       const name = (words[0] ?? '').toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, '');
-      if (name === 'git' && irreversible(words)) return words;
+      if (!settings && name === 'git' && irreversible(words)) return words.join(' ');
+      if (settings) {
+        const setting = name === 'git' && guardedSetting(words);
+        if (setting) return `git ... ${setting} ...`;
+        // The value of `$env:<variable> =` of PowerShell can look like the path of a program, so it is read before the name.
+        const env = /^\$env:(.*)/is.exec(words[1]?.startsWith('=') ? `${words[0]}=` : (words[0] ?? ''))?.[1];
+        const set = item.powershell && env ? [env] : name === 'git' ? all.slice(0, at) : words[0] === 'export' ? words : [];
+        const variable = set.map((w) => SETTING_VARIABLE.exec(w)?.[1]?.toUpperCase().replace(/\d+/, '<n>')).find(Boolean);
+        if (variable) return item.powershell && env ? `$env:${variable}=...` : name === 'git' ? `${variable}=... git ...` : `export ${variable}=...`;
+      }
       const inner = innerCommand(name, words);
       // Each inner text is shorter than the text it came from, so the work list ends.
       if (inner && inner.text.length < item.text.length) work.push(inner);
@@ -370,10 +437,10 @@ function refusedGit(text: string, powershell: boolean): string[] | undefined {
 export function protectGit(event: HookEvent): HookResult {
   const command = event.tool_input?.['command'];
   if ((event.tool_name !== 'Bash' && event.tool_name !== 'PowerShell') || typeof command !== 'string') return { exitCode: 0 };
-  const git = refusedGit(command, event.tool_name === 'PowerShell');
+  const powershell = event.tool_name === 'PowerShell';
+  const lost = refusedGit(command, powershell, false);
+  const git = lost ?? refusedGit(command, powershell, true);
   if (!git) return { exitCode: 0 };
-  return {
-    exitCode: 2,
-    stderr: `Blocked: the git command ${JSON.stringify(git.join(' '))} discards work or history that cannot be taken back (CLAUDE.md, Hard limits). The owner runs it by hand if it is needed.`,
-  };
+  const reason = lost ? 'discards work or history that cannot be taken back (CLAUDE.md, Hard limits)' : 'sets what can turn the git hooks off, or give a refused command another form';
+  return { exitCode: 2, stderr: `Blocked: the git command ${JSON.stringify(git)} ${reason}. The owner runs it by hand if it is needed.` };
 }
