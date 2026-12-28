@@ -250,8 +250,8 @@ function scan(text: string, powershell: boolean, redirections = true, cmd = fals
         }
         heredocs.push({ delimiter, tabs, quoted: /['"\\]/.test(text.slice(start, i)) });
       } else if (c === '>' || c === '<' || (c === '&' && text[i + 1] === '>')) {
-        const file = cmd && c !== '&' && text[i + 1] === '('; // read as on main: `2>(...)` is two words
-        if (c === '&' || file) endWord(); else endOperand();
+        const substitution = !powershell && c !== '&' && text[i + 1] === '('; // `2<(...)` is two words
+        if (c === '&' || substitution) endWord(); else endOperand();
         // Bash drops a continued line inside the operator and before the `-` of `>&-`.
         const operator = powershell || cmd ? /[<>&|]+/y : /(?:(?:\\\r?\n)*[<>&|](?!\())+/y;
         operator.lastIndex = i;
@@ -263,7 +263,7 @@ function scan(text: string, powershell: boolean, redirections = true, cmd = fals
         whole.lastIndex = i;
         const closed = !redirections && read.endsWith('&') ? whole.exec(text) : null;
         i += closed?.[0].length ?? 0;
-        redirected ||= !file && !closed;
+        redirected ||= !substitution && !closed;
       } else if (c === '(' || (powershell && c === '{')) {
         // A bracketed group: its commands are listed on their own, and the command around it goes on after it.
         const outer = words;
