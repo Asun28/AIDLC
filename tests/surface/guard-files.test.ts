@@ -116,7 +116,7 @@ test('T0-GUARD-FILE-FORMS acceptance 2: on Windows a guard file is refused throu
   if (process.platform !== 'win32') return t.skip('Windows alone has these names');
   const share = (file: string, host = '\\\\localhost\\') => host + file.replace(':', '$');
   const [config, local, state, disk, second] = [path.join(root, 'aidlc.config.json'), path.join(root, '.claude', 'settings.local.json'), path.join(root, '.aidlc'), path.parse(root).root, '\\\\localhost\\second$\\'];
-  for (const name of ['aidlc.config.json::$DATA', 'aidlc.config.json:$DATA', 'aidlc.config.json:a:$data']) assert.deepEqual(edit(root, name), refused(config), name);
+  for (const name of ['aidlc.config.json::$DATA', 'aidlc.config.json:$DATA', 'aidlc.config.json:a:$data', '\\\\.\\' + config + ' ']) assert.deepEqual(edit(root, name, { AIDLC_STATE_DIR: root }), refused(config), name);
   for (const [file, tail] of [[local, '::$DATA'], [path.join(root, '.git/config'), ':a']] as const) assert.deepEqual(edit(root, file + tail), refused(file), 'a file that does not exist yet, and git data');
   for (const file of ['.git/hooks:a', '.git/COMMIT_EDITMSG:a', '.git/config:a:m', '.git/config:a/b', '.git/config/:a', '.git/config/::a']) assert.deepEqual(edit(root, file), refused(path.join(root, file)), file + ' is git data, as before');
   for (const file of ['src/app.ts:a', '.git:a', '.git:a/config', '\\\\.\\' + config + '.:a', ...[':', ':a:', '::$FOO', ':a\0b'].map((tail) => config + tail), share(config).replace('$', 'x$')]) assert.deepEqual(edit(root, file), PASS, file);

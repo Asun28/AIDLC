@@ -598,14 +598,14 @@ function sameFile(a: string, b: string): boolean {
   return one !== undefined && one.dev === other?.dev && one.ino === other.ino;
 }
 
-/** `file` without the name of a stream at its end, on the disk of `root` when one of the two names a share of that disk, and as it is. Windows alone has both. */
+/** The names of `file` to compare: without the name of a stream at its end, as it is, and on the disk of `root` when one of the two names a share of that disk. Windows alone has streams and shares. */
 function localPath(file: string, root: string): string[] {
   if (process.platform !== 'win32') return [file];
   const named = file.replace(/^\\\\[?.]\\(?:(UNC\\)|(?=[a-z]:))/i, (_, unc) => (unc ? '\\\\' : ''));
   const [top, disk] = [path.parse(named).root, path.parse(root).root];
   const local = [top, disk].some((name) => name.startsWith('\\\\')) && sameFile(top, disk) ? path.join(disk, named.slice(top.length)) : named;
   const plain = local.replace(/(\\[^\\:]+)(?::[^\\:\0]+(?::\$DATA)?|::\$DATA)$/i, '$1');
-  return [...new Set([statOf(plain)?.isDirectory() ? local : plain, local, file])];
+  return [...(plain === local || statOf(plain)?.isDirectory() ? [] : [plain]), file, ...(local === named ? [] : [local])];
 }
 
 /**
@@ -619,9 +619,9 @@ function guardFiles(event: HookEvent, cwd: string, env: NodeJS.ProcessEnv): Hook
   const guards = [...GUARD_FILES, ...(existsSync(path.join(root, GUARD_SOURCES[0]!)) ? GUARD_SOURCES : [])];
   const places = [...guards, ...localPath(path.join(resolveStatePaths(cwd, env).root, 'x'), root).map(path.dirname)].map(at);
   const within = (dir: string, file: string) => { const rel = path.relative(dir, file); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
-  // The file by its own name first, then by the name of each single guard file that is a hard link to it.
-  const names = (file: string) => [realPath(file), ...((statOf(file)?.nlink ?? 0n) > 1n ? guards.filter((guard) => guard.includes('.js')).map(at).filter((guard) => sameFile(guard, file)) : [])];
-  const hit = editPaths(event).map((file) => path.resolve(cwd, file)).flatMap((file) => [...localPath(file, path.parse(file).root).map(realPath), ...localPath(file, root).flatMap(names)]).find((file) =>
+  // The single guard files that `file` is a hard link to. Its own names come before them.
+  const links = (file: string) => ((statOf(file)?.nlink ?? 0n) > 1n ? guards.filter((guard) => guard.includes('.js')).map(at).filter((guard) => sameFile(guard, file)) : []);
+  const hit = editPaths(event).map((file) => localPath(path.resolve(cwd, file), root)).flatMap((names) => [...names.map(realPath), ...names.flatMap(links)]).find((file) =>
     places.some((place) => within(place, file)) && !GIT_MESSAGE.test(path.relative(at('.git'), file)) && (file !== at(CONFIG_FILE) || gitOut(['ls-files', '--', CONFIG_FILE], root) !== ''));
   return hit === undefined ? undefined : deny('PreToolUse', `GUARD: ${JSON.stringify(hit)} wires or holds the hook guards of the main checkout, or is git data or loop state there, so a session does not edit it. Change it on a card branch in its worktree, or ask the owner to make the edit. Loop state changes through \`aidlc\` commands.`);
 }
