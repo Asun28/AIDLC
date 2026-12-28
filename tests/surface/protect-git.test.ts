@@ -313,6 +313,8 @@ test('T0-GUARD-GIT-FIND-EVAL acceptance 1: a refused command that find, eval or 
     assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), PASSED);
     assert.ok(performance.now() - start < 10_000);
   });
+  const deep = (inner: string): string => `${'('.repeat(20_000)}${inner}${')'.repeat(20_000)}`;
+  for (const [name, c, git] of [['trap', `trap '${deep(':')}' EXIT`], ['trap, then a refused eval', `trap '${deep(':')}' EXIT; eval 'git push --force'`, 'git ... push ...'], ['eval around a refused command', `eval '${deep('git reset --hard')}'`, 'git ... reset ...']] as Array<[string, string, string?]>) await t.test(`20,000 groups in ${name}`, () => assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), git ? refused(git) : PASSED));
   for (const [c, git] of [["find . -exec git reset --hard ';'", 'git ... reset ...'], ["find . -exec git clean -fd '{}' +", 'git ... clean ...'], ['git >log reset --hard', 'git ... reset ...'], ["eval 'git reset --hard'"], ["trap 'git reset --hard'"]] as Array<[string, string?]>) await t.test(`PowerShell ${c}`, () => assert.deepEqual(runHook(GUARD, shell('PowerShell', c), { cwd: '.', env: {} }), git ? refused(git) : PASSED));
 });
 
