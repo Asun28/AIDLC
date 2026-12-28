@@ -46,6 +46,9 @@ function ansiC(raw: string): string {
   return nul < 0 ? decoded : decoded.slice(0, nul);
 }
 
+/** A reader of `scan` that yields the reader of each command list in it, which runs to its end before this one goes on. */
+type Reader<T = void> = Generator<Reader, T, void>;
+
 /**
  * The words of each command of `text`, in order: one reader from left to right that keeps quotes, comments, heredocs and
  * brackets in step, so a substitution ends at its own closing parenthesis. The commands of a substitution, of a Bash backtick
@@ -88,13 +91,13 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
   const backticks = (escaped: RegExp): string => {
     let j = i + 1;
     while (j < text.length && text[j] !== '`') j += text[j] === '\\' ? 2 : 1;
-    commands.push(...scan(text.slice(i + 1, j).replace(escaped, '$1'), false, redirections));
+    for (const words of scan(text.slice(i + 1, j).replace(escaped, '$1'), false, redirections)) commands.push(words);
     i = j + 1;
     return '``';
   };
 
   /** A double-quoted text from after its opening quote; the commands of its substitutions are listed. */
-  const doubleQuoted = (): string => {
+  const doubleQuoted = function* (): Reader<string> {
     let raw = '';
     while (i < text.length) {
       if (powershell && at('""')) {
@@ -108,7 +111,7 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
         i += 2;
       } else if (at('$(')) {
         i += 2;
-        list(')');
+        yield list(')');
         raw += '$()';
       } else if (!powershell && text[i] === '`') raw += backticks(/\\([`\\$"])/g);
       else raw += text[i++];
@@ -118,7 +121,7 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
   };
 
   /** Reads commands up to an unquoted `close` (the end of the text when it is empty) and moves past it. */
-  const list = (close: string): void => {
+  const list = function* (close: string): Reader {
     // The heredocs of this list: a substitution reads its own at its own line ends, and the outer list reads its own after.
     const heredocs: Heredoc[] = [];
     let words: string[] = [];
@@ -201,10 +204,10 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
         i = j + 1;
       } else if (c === '"') {
         i += 1;
-        add(doubleQuoted());
+        add(yield* doubleQuoted());
       } else if (!powershell && at('$(')) {
         i += 2;
-        list(')');
+        yield list(')');
         add('$()');
       } else if (!powershell && c === '`') add(backticks(/\\([`\\$])/g));
       else if (!powershell && (at('<<-') || (at('<<') && !at('<<<')))) {
@@ -256,7 +259,7 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
         words = [];
         word = undefined;
         i += 1;
-        list(c === '(' ? ')' : '}');
+        yield list(c === '(' ? ')' : '}');
         words = outer;
         word = pending === undefined ? undefined : `${pending}()`;
       } else if (c === ';' || c === '&' || c === '|' || c === ')' || (powershell && c === '}')) {
@@ -270,7 +273,13 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
     endCommand();
   };
 
-  while (i < text.length) list('');
+  // The open readers are kept here and not on the call stack, so brackets of any depth can be read.
+  const open = [list('')];
+  while (open.length) {
+    const { done, value } = open.at(-1)!.next();
+    if (done) open.pop();
+    else open.push(value);
+  }
   return commands;
 }
 
@@ -462,7 +471,7 @@ function refusedGit(text: string, powershell: boolean, settings: boolean): strin
   const work = [{ text, powershell }];
   // A git command later in the text keeps its refusal, so this one waits.
   let gh: string | undefined;
-  for (let item = work.shift(); item; item = work.shift()) {
+  for (const item of work) {
     for (const all of scan(item.text, item.powershell, !settings)) {
       let at = 0;
       while (at < all.length && (WRAPPERS.has(all[at]!) || /^[A-Za-z_]\w*=/.test(all[at]!))) at += 1;

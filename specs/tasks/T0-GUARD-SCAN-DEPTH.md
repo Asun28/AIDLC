@@ -49,3 +49,24 @@ On the base, the 20 subtests of the brackets and of the backtick span fail, beca
 
 ## PR text
 `Refs #1659`.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-GUARD-SCAN-DEPTH acceptance 1` in tests/surface/protect-git.test.ts | On the source of the base (commit c202eb3c), 21 of 24 subtests fail: the 20 of the brackets and the backtick span with `Maximum call stack size exceeded`, and the one of the 20 seconds with 65.6 s. On the candidate all 24 pass in 8.3 s. |
+| 2 | The other tests of the DoD, with no line changed | All pass. |
+| 3 | `mut-depth.mjs` of the draft folder | The control passes. Each of the 12 mutants alone fails a test of the file. |
+| 4 | `corpus.mjs` of the draft folder on 146,449 recorded commands, 223 of them refused | No command gets another decision or another text than on main. |
+| 5 | tests/surface/changelog-fragments.test.ts; the text read against R3 | Passes. The text states the change. |
+
+Also compared with main: 200,000 generated short texts of brackets, quotes, heredocs and git commands, of which main refuses 61,605. No answer differs.
+
+Guard sweep: the change adds two conditions, both in the loop of `scan`.
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| `if (done)` | the outer reader does not go on (mutant 5 of item 3) | 14 fail, such as `T0-PROTECT-GIT acceptance 1` |
+| `while (open.length)` | `while (true)` | 465 of the 466 fail, such as `T0-PROTECT-GIT acceptance 1` |
+
+The old `while (i < text.length)` around the first list is gone: a list with an empty `close` always reads to the end of the text, so it never ran twice.
