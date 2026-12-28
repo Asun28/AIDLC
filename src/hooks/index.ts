@@ -608,7 +608,7 @@ function localPath(file: string, root: string): string[] {
   const named = file.replace(/^\\\\[?.]\\UNC\\/i, '\\\\');
   const [top, disk] = [path.parse(named).root, path.parse(root).root];
   const local = [top, disk].some((name) => name.startsWith('\\\\')) && sameFile(top, disk) ? path.join(disk, named.slice(top.length)) : named;
-  const plain = local.replace(/([^\\:]):[^\\]*$/, '$1');
+  const plain = local.replace(/([^\\:])(?::[^\\:\0]+(?::\$DATA)?|::\$DATA)$/i, '$1');
   return plain === local || statOf(plain)?.isDirectory() ? [local] : [plain, local];
 }
 
