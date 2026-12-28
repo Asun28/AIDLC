@@ -78,11 +78,11 @@ test('T0-HOOK-GUARD-FILES acceptance 4: a guard file behind a link is refused un
 });
 
 /** `edit(cwd, file)` while the directory `mount`, which does not exist, holds the files of `target`, as a mount or a network drive does; `stat` changes what the disk says about them. */
-function mounted(mount: string, target: string, cwd: string, file: string, stat = {}): ReturnType<typeof edit> {
+function mounted(mount: string, target: string, cwd: string, file: string, stat = {}, env = {}): ReturnType<typeof edit> {
   const [mod, real] = [fs as { statSync: unknown }, fs.statSync];
   mod.statSync = (name: string, ...rest: []) => (name.startsWith(mount) ? Object.assign(real(target + name.slice(mount.length), ...rest), stat) : real(name, ...rest));
   syncBuiltinESMExports();
-  try { return edit(cwd, file); } finally { mod.statSync = real; syncBuiltinESMExports(); }
+  try { return edit(cwd, file, env); } finally { mod.statSync = real; syncBuiltinESMExports(); }
 }
 
 test('T0-GUARD-FILE-FORMS acceptance 1: a hard link to a guard file is refused under the name of that file, and one to another file passes [R1] [R2]', () => {
@@ -102,10 +102,9 @@ test('T0-GUARD-FILE-FORMS acceptance 1: a hard link to a guard file is refused u
   assert.deepEqual(mounted(mount, root, root, path.join(mount, 'aidlc.config.json'), { dev: 0n }), PASS, 'the number of a guard file on another disk');
   linkSync(path.join(root, 'src/app.ts'), path.join(root, '.git/info/app.ts'));
   assert.deepEqual(edit(root, '.git/info/app.ts'), refused(path.join(root, '.git/info/app.ts')), 'a place of the list stays refused');
-  const { root: fresh } = checkout('bin/aidlc-hook.js');
+  const { root: fresh } = checkout('bin/aidlc-hook.js', '.claude/a.md');
   const source = path.join(fresh, 'bin/aidlc-hook.js');
   for (const file of ['aidlc.config.json', '.git/MERGE_MSG']) { linkSync(source, path.join(fresh, file)); assert.deepEqual(edit(fresh, file), refused(source), file); }
-  mkdirSync(path.join(fresh, '.claude'));
   for (const name of ['.claude/settings.json', '.claude/settings.local.json']) linkSync(source, path.join(fresh, name));
   for (const file of ['bin/aidlc-hook.js', '.claude/settings.json', '.claude/settings.local.json']) assert.deepEqual(edit(fresh, file), refused(path.join(fresh, file)), file + ' keeps its own name');
   for (const file of ['aidlc.config.json', '.git/MERGE_MSG']) assert.deepEqual(edit(fresh, file), refused(path.join(fresh, '.claude/settings.json')), file + ' may be edited, the file that it is linked to may not');
@@ -125,12 +124,14 @@ test('T0-GUARD-FILE-FORMS acceptance 2: on Windows a guard file is refused throu
   const start = process.cwd(); process.chdir(root); try { assert.deepEqual(edit(root, '\\\\.\\aidlc.config.json'), PASS, 'a device name, no file of the checkout'); } finally { process.chdir(start); }
   if (!existsSync(share(root))) return t.skip('this computer does not share its disk');
   for (const file of ['aidlc.config.json', '.claude/settings.local.json', '.git/config', '.git/new/file', '.git/COMMIT_EDITMSG:a', '.aidlc/fix-task']) for (const cwd of [root, worktree]) assert.deepEqual(edit(cwd, share(path.join(root, file))), refused(path.join(root, file)), file);
+  const [disk, state, second] = [path.parse(root).root, path.join(root, '.aidlc'), '\\\\localhost\\second$\\'];
+  for (const [dir, edited] of [[state.replace(disk, second), share(state)], [share(state), state], [state, share(state)]] as const) assert.deepEqual(mounted(second, disk, root, path.join(edited, 'fix-task'), {}, { AIDLC_STATE_DIR: dir }), refused(path.join(state, 'fix-task')), `${edited} with the state directory ${dir}`);
   const outside = path.join(root, '..', 'modules');
   mkdirSync(path.join(outside, 'aidlc'), { recursive: true });
   for (const link of ['node_modules', '.aidlc']) symlinkSync(outside, path.join(root, link), 'junction');
   for (const file of [path.join(root, 'node_modules/aidlc/a.js'), path.join(outside, 'aidlc/a.js')]) for (const env of [{}, { AIDLC_STATE_DIR: outside }]) assert.deepEqual(edit(root, share(file), env), refused(path.join(outside, 'aidlc/a.js')), file);
   for (const host of ['\\\\?\\UNC\\localhost\\', '\\\\.\\unc\\localhost\\']) assert.deepEqual(edit(root, share(local, host), { AIDLC_STATE_DIR: outside }), refused(local), host);
-  for (const file of ['fix-task', 'fix-task:a']) for (const env of [{}, { AIDLC_STATE_DIR: outside }]) assert.deepEqual(edit(root, share(path.join(outside, file)), env), PASS, file + ' of loop state outside the checkout');
+  for (const [cwd, file, env] of [[root, share(outside), {}], [root, share(outside), { AIDLC_STATE_DIR: outside }], [share(root), outside, { AIDLC_STATE_DIR: outside }]] as const) assert.deepEqual(edit(cwd, path.join(file, 'fix-task'), env), refused(path.join(outside, 'fix-task')), 'loop state outside the checkout: through a share, R2 admits this answer and that of main');
   for (const [file, name] of [[path.join(outside, 'fix-task'), path.join(outside, 'fix-task:a')], [path.join(root, '.git/a.md'), share(path.join(root, '.git/a.md'))]] as const) { linkSync(config, file); assert.deepEqual(edit(root, name, { AIDLC_STATE_DIR: outside }), refused(file), name); }
   for (const file of ['aidlc.config.json', local, share(config, '\\\\.\\UNC\\localhost\\') + '.']) assert.match(edit(share(root), file).stdout ?? '', /GUARD: /, file + ' from a session that works in the share');
   for (const file of [path.join(root, 'src/app.ts'), path.join(root, 'new/a.md'), path.join(root, '.git/COMMIT_EDITMSG'), path.join(worktree, 'aidlc.config.json')]) assert.deepEqual(edit(root, share(file)), PASS, file);
