@@ -1,7 +1,7 @@
 ---
 id: T0-GUARD-BASH-WORDS
 title: "`protect-git` divides a Bash command into words where Bash does (issue 1643)"
-status: todo
+status: merged
 branch: T0-GUARD-BASH-WORDS
 worktree: D:\wt\AIDLC\T0-GUARD-BASH-WORDS
 allow_paths:
@@ -59,43 +59,3 @@ On the base, 15 of the 24 Bash commands of acceptance 1 fail.
 
 ## PR text
 `Closes #1643`.
-
-## Attempt evidence
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-GUARD-BASH-WORDS acceptance 1` in tests/surface/protect-git.test.ts | On the source of main, 15 of the 24 Bash commands fail. On the candidate all pass. The same test holds 69 more commands: 17 whose refusal shows no argument, and 52 that give the same answer on main. |
-| 2 | `T0-GUARD-BASH-WORDS acceptance 2` | The nine lines pass in about 0.5 s together. |
-| 3 | The other tests of the DoD, with no line changed | All pass. |
-| 4 | `fuzz.mjs` of the draft folder, seeds 7 and 11 | Main misses 6 of 75 and 7 of 74 commands that Bash reads as refused. The candidate misses none. The script first shows that no git program can be found. Its random numbers repeat, so only 419 and 380 of the 1,500 commands are different ones. The same script with a better generator and quoted marks (seed 21) gives 307 commands to refuse: main misses 69, the candidate none. |
-| 5 | `corpus.mjs` of the draft folder on 146,449 recorded commands, 223 of them refused | No command gets another decision. One gets another text: record 28768, a Bash command of 1,981 characters. It holds a process substitution in front of a `git checkout`, so its refusal names the subcommand alone. |
-| 6 | tests/surface/changelog-fragments.test.ts; the texts read against R1 to R3 | Passes. Both texts name the word, the redirection, `cmd`, and each case of the short refusal. |
-
-All these results are from one run on the final source. The candidate refuses some commands of the seeds without need, and so does main. In the ones that were read, a substitution without output stands where Bash gives git no word. The guard does not know the output of a command, so it counts such a substitution as a word (non-goal).
-
-The amendment moved three long `eval` chains out of acceptance 2 to issue 1668. The test held them on this branch only: a backtick span, a text of pattern characters, and `eval --` with `$()`. No test of main changed.
-
-Properties against main, checked without running a command:
-
-1. Secret: a refusal that shows an argument has exactly the text of main for the same input.
-2. Same answer: an input without a process substitution and without a continued line in an operator gets the decision and the text of main. So does every input for PowerShell or `cmd` that holds no Bash text.
-3. Quoted marks: `<()`, `-<()`, `#()` or a no-break space as quoted text in the words of `cmd`, `git`, `bash`, `sh`, `find`, `trap` or `eval` change no decision of main.
-
-- Generated inputs, seeds 1 and 2: 148,060 inputs, of which main refuses 53,834, and 160,000 more with quoted marks. They combine line ends, blanks, control characters, quoted texts, nested shells, and chains of 1 to 70 `eval` with several refused commands. No input breaks a property. The same generator finds the first fault of R3 decision 4 in the source of that decision.
-- All 1,508,597 sequences of one to five of 16 characters and marks in front of two git commands: no sequence breaks a property.
-
-R3 decisions 1 to 4 had twelve findings, and all were real. The guard now marks a process substitution apart from its text, so no typed word is taken for one. It reads a chain of `eval` as main does, and only plain words and process substitutions are read at once. From the first place on where the guard divides the input in another way than main did, no refusal shows an argument.
-
-Guard sweep: 73 mutants of the change, each alone on a copy, fail a test of the file; the control passes. 6 of them, all of a chain of `eval`, run past the limit of 45 s in place of the 5 s of acceptance 2. They cover these guards.
-
-| Guard | Loosened forms | Failing test |
-|---|---|---|
-| a process substitution in a word: `<`, `>`, not in PowerShell, not in `cmd` | each part dropped | acceptance 1; for PowerShell a row of main |
-| the mark of a substitution alone: made by `scan` only, compared by identity, for the subcommand, `trap` and `cmd` | never, for a longer word, for any word of three characters, by its text, for none of the three | acceptance 1 |
-| the operator: continued lines with LF and CR LF, more than one, more than one character, not before a substitution, PowerShell and `cmd` apart | each part dropped | acceptance 1 |
-| the `-` of `>&-`: blank, tab, continued lines with LF and CR LF, sticky, only after `&`, only in the second reading, PowerShell and `cmd` apart, the 63 blanks of main in `cmd` | each part dropped | acceptance 1 and 2; rows of main |
-| the short refusal: after a substitution, after a joined operator, from a backtick span, for the later texts, for `<()` as text, not in PowerShell or `cmd`, not for other words | each part dropped, or always | acceptance 1; rows of main |
-| a chain of `eval` read at once: plain words, each substitution with a `#` behind it, `--`, `cmd` apart | each dropped or widened | acceptance 1 and 2 |
-| the `cmd` flag: set, passed on, in a backtick span, in `eval` | each dropped | acceptance 1 |
-
-One more mutant passes every test, and no input can tell it apart: the operator expression with a global flag, since the character at its start always matches.
