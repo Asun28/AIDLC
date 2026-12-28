@@ -308,7 +308,11 @@ test('T0-GUARD-GIT-FIND-EVAL acceptance 1: a refused command that find, eval or 
   for (const [c, git] of STARTED) await t.test(c, () => assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), refused(git)));
   for (const [c, text] of [['find . -exec git config core.hooksPath x \\;', /^Blocked: the git command "git \.\.\. core\.hooksPath \.\.\."/], ["trap 'GIT_CONFIG_COUNT=1 git status' EXIT", /^Blocked: the git command "GIT_CONFIG_COUNT=/], ['git >log -c alias.x=secret reset --hard', /"git \.\.\. alias\.<name> \.\.\." sets /], ["eval 'gh repo edit'", /^Blocked: the command "gh repo edit \.\.\."/], ["eval 'git reset --hard'; git config core.hooksPath x", /"git \.\.\. core\.hooksPath \.\.\." sets /]] as const) await t.test(c, () => assert.match(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }).stderr ?? '', text));
   for (const c of STARTED_PASSED) await t.test(c, () => assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), PASSED));
-  for (const [name, c] of [['find', `find . ${'-ok x \\; '.repeat(130_000)}`], ['eval with a backtick span', `eval 'echo \`${'x;'.repeat(130_000)}\`'`]] as const) await t.test(`130,000 commands of ${name} pass`, () => assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), PASSED));
+  for (const [name, c] of [['find', `find . ${'-ok x \\; '.repeat(130_000)}`], ['trap', 'trap x EXIT;'.repeat(130_000)], ['eval with a backtick span', `eval 'echo \`${'x;'.repeat(130_000)}\`'`]] as const) await t.test(`130,000 commands of ${name} pass in under 10 seconds`, () => {
+    const start = performance.now();
+    assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), PASSED);
+    assert.ok(performance.now() - start < 10_000);
+  });
   for (const [c, git] of [["find . -exec git reset --hard ';'", 'git ... reset ...'], ["find . -exec git clean -fd '{}' +", 'git ... clean ...'], ['git >log reset --hard', 'git ... reset ...'], ["eval 'git reset --hard'"], ["trap 'git reset --hard'"]] as Array<[string, string?]>) await t.test(`PowerShell ${c}`, () => assert.deepEqual(runHook(GUARD, shell('PowerShell', c), { cwd: '.', env: {} }), git ? refused(git) : PASSED));
 });
 

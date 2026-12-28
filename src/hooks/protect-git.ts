@@ -88,7 +88,7 @@ function scan(text: string, powershell: boolean, redirections = true): string[][
   const backticks = (escaped: RegExp): string => {
     let j = i + 1;
     while (j < text.length && text[j] !== '`') j += text[j] === '\\' ? 2 : 1;
-    commands.push(...scan(text.slice(i + 1, j).replace(escaped, '$1'), false, redirections));
+    for (const words of scan(text.slice(i + 1, j).replace(escaped, '$1'), false, redirections)) commands.push(words);
     i = j + 1;
     return '``';
   };
@@ -476,7 +476,7 @@ function innerCommand(name: string, words: string[]): { text: string; powershell
 
 /**
  * A command of `text` that is refused, the outer ones before the texts in them: git that cannot be taken back, as its words, or, with `settings`,
- * the same read without the redirections, and so also a guarded setting or variable that it sets, the commands of `find`,
+ * the same read without the redirections, named by its subcommand, and so also a guarded setting or variable that it sets, the commands of `find`,
  * `eval` and `trap`, and after these a guarded `gh` command;
  * a shell's own command is read again, at any depth.
  */
@@ -484,7 +484,7 @@ function refusedGit(text: string, powershell: boolean, settings: boolean): { git
   const work = [{ text, powershell }];
   // A git command later in the text keeps its refusal, so this one waits.
   let gh: string | undefined;
-  for (let item = work.shift(); item; item = work.shift()) {
+  for (const item of work) {
     const commands = scan(item.text, item.powershell, !settings);
     for (const all of commands) {
       let at = 0;
@@ -500,10 +500,10 @@ function refusedGit(text: string, powershell: boolean, settings: boolean): { git
         const set = item.powershell && env ? [env] : name === 'git' ? all.slice(0, at) : words[0] === 'export' ? words : [];
         const variable = set.map((w) => SETTING_VARIABLE.exec(w)?.[1]?.toUpperCase().replace(/\d+/, '<n>')).find(Boolean);
         if (variable) return { git: item.powershell && env ? `$env:${variable}=...` : name === 'git' ? `${variable}=... git ...` : `export ${variable}=...`, lost: false };
-        if (name === 'find') commands.push(...findCommands(words));
+        if (name === 'find') for (const command of findCommands(words)) commands.push(command);
       }
-      // A setting comes first, because its refusal prints no value.
-      if (name === 'git' && irreversible(words)) return { git: words.join(' '), lost: true };
+      // A setting comes first, as on its own. The second pass names no argument, which can hold a secret.
+      if (name === 'git' && irreversible(words)) return { git: settings ? `git ... ${words[subcommandAt(words)]} ...` : words.join(' '), lost: true };
       const own = settings && !item.powershell ? builtinText(words) : undefined;
       const inner = own === undefined ? innerCommand(name, words) : { text: own, powershell: false };
       // Each inner text is shorter than the text it came from, so the work list ends.
