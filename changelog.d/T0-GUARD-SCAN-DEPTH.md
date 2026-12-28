@@ -1,0 +1,1 @@
+- T0-GUARD-SCAN-DEPTH: `protect-git` decides a command with brackets or substitutions of any depth. Before, a few thousand levels overflowed its stack, and the hook blocked the command without a decision. A command with 130,000 shells such as `sh -c` now takes a few seconds instead of about a minute (issue 1659).

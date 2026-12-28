@@ -16,18 +16,18 @@ review_gate: codex {verdict:pass}
 requirements:
   - R1. `scan` shall end a word of a Bash command only where Bash ends it, in the spellings that the tests of acceptance 1 hold. A command inside such a word stays read on its own.
   - R2. `scan` shall end a redirection of a Bash command only where Bash ends it, in the spellings that the tests of acceptance 1 hold.
-  - R3. The reading of PowerShell commands, and every refusal of main, shall stay.
+  - R3. A command that `scan` divides as on main, and each text that PowerShell itself reads, shall get the answer of main. A Bash text in a PowerShell command, such as the one of `bash -c`, is read as R1 says. The refusal of a git operation whose words hold `<()` or `>()` in Bash names the subcommand or `--no-verify` alone, as T0-GUARD-GIT-FIND-EVAL does for its second reading, because an argument can hold a secret.
   - R4. The time to read a command shall stay in proportion to its length.
   - R5. `docs/OPERATIONS.md` (the paragraphs of `protect-git`) and `changelog.d/T0-GUARD-BASH-WORDS.md` shall state the change.
 acceptance:
-  - "1. tests/surface/protect-git.test.ts :: `T0-GUARD-BASH-WORDS acceptance 1`: ten commands that set a guarded setting and four that discard work are refused. Six commands that only read pass. [R1] [R2] [dod arm 2]"
-  - "2. Every other test of the DoD passes with no line changed. [R3] [dod arm 2]"
-  - "3. Attempt evidence: `fuzz.mjs` of the draft folder compares the guard with the real Bash on 1,500 generated commands for each of two seeds, on main and on the candidate. The candidate misses none that Bash reads as a refused command, and main misses some. In that run no git program can be found: the script shows it before the first command. [R1] [R2]"
-  - "4. Attempt evidence: `corpus.mjs` of the draft folder counts the recorded commands with another answer than on main, and names each of them. [R3]"
-  - "5. Attempt evidence: the time for a command of 100,000 characters that repeats an operator, a continued line or an open substitution, on main and on the candidate. [R4]"
+  - "1. tests/surface/protect-git.test.ts :: `T0-GUARD-BASH-WORDS acceptance 1`: ten commands that set a guarded setting and six that discard work are refused, and no refusal shows an argument. Eight commands that do neither pass, one of them in PowerShell too. [R1] [R2] [dod arm 2]"
+  - "2. Same file :: `T0-GUARD-BASH-WORDS acceptance 2`: eleven long lines with these spellings pass in under 5 seconds together. [R4] [dod arm 2]"
+  - "3. Every other test of the DoD passes with no line changed. [R3] [dod arm 2]"
+  - "4. Attempt evidence: `fuzz.mjs` of the draft folder compares the guard with the real Bash on 1,500 generated commands for each of two seeds, on main and on the candidate. The candidate misses none that Bash reads as a refused command, and main misses some. In that run no git program can be found: the script shows it before the first command. [R1] [R2]"
+  - "5. Attempt evidence: `corpus.mjs` of the draft folder counts the recorded commands with another answer than on main, and names each of them. [R3]"
   - "6. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the texts of R5. [R5] [dod arm 2]"
 depends_on: [T0-GUARD-GIT-FIND-EVAL]
-budget: 60
+budget: 100
 tdd: true
 sweep: "`scan` in src/hooks/protect-git.ts is the only reader of words of this guard, and `refusedGit` its only caller outside the function. `subcommandAt` has two callers, `guardedSetting` and `irreversible`."
 forbid:
@@ -48,11 +48,12 @@ The guard reads a few rare spellings of a Bash command as Bash does. Until now i
 ## Decisions
 - The issue names the causes in general words, and so does this card: the guard passes these spellings until the merge. The tests of the pull request show them together with the repair.
 - The first choice of the issue: `scan` divides the commands as Bash does. The second choice, a refusal of what cannot be divided with certainty, would refuse normal commands.
+- A refusal of main goes where Bash gives git another word than the one that main read. Such a command does nothing that the guard refuses.
 - Main refuses a command with a word that git cannot take as its subcommand, and a test holds it. The search for the subcommand passes over such a word, so the refusal stays.
 - The reader looked at a fixed length of text for the end of a redirection. Now two sticky expressions read from the operator on, so nothing is copied and no length is fixed.
 
 ## RED
-On the base, 12 of the 20 commands of acceptance 1 fail.
+On the base, 15 of the 24 Bash commands of acceptance 1 fail.
 
 ## PR text
 `Closes #1643`.

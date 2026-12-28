@@ -259,6 +259,27 @@ test('T0-GUARD-GIT-SETTINGS acceptance 1: a command that sets a guarded setting 
   await t.test('the refusals of main read the word after >& as before', () => assert.deepEqual(runHook(GUARD, shell('Bash', 'git switch main >&--force'), { cwd: '.', env: {} }), refused('git switch main --force')));
 });
 
+/** Each form in which `protect-git` reads a command inside another one, 20,000 levels deep around a command. */
+const DEEP: Array<[string, string, (inner: string) => string]> = [
+  ...([['( ', ')'], ['echo $(', ')'], ['echo "$(', ')"'], ['cat <(', ')'], ['(', '']] as const).map(([open, close]): (typeof DEEP)[number] => ['Bash', `${open}${close}`, (inner) => open.repeat(20_000) + inner + close.repeat(20_000)]),
+  ...([['(', ')'], ['{', '}'], ['echo "$(', ')"']] as const).map(([open, close]): (typeof DEEP)[number] => ['PowerShell', `${open}${close}`, (inner) => open.repeat(20_000) + inner + close.repeat(20_000)]),
+  ['Bash', 'groups in bash -c', (inner) => `bash -c '${'('.repeat(20_000)}${inner}${')'.repeat(20_000)}'`],
+  ['Bash', '130,000 commands in backticks', (inner) => `echo \`${'a;'.repeat(130_000)}${inner}\``],
+  ['Bash', '130,000 shells', (inner) => `${'sh -c :;'.repeat(130_000)}${inner}`],
+];
+
+test('T0-GUARD-SCAN-DEPTH acceptance 1: a command in 20,000 levels of brackets gets the decision that it gets alone [R1]', async (t) => {
+  const started = performance.now();
+  for (const [tool, form, wrap] of DEEP) {
+    await t.test(`${tool} ${form}: refused`, () => assert.deepEqual(runHook(GUARD, shell(tool, wrap('git reset --hard')), { cwd: '.', env: {} }), refused('git reset --hard')));
+    await t.test(`${tool} ${form}: passed`, () => assert.deepEqual(runHook(GUARD, shell(tool, wrap('git status')), { cwd: '.', env: {} }), PASSED));
+  }
+  // One list of 130,000 shells that is read from its front takes longer than this alone.
+  const seconds = (performance.now() - started) / 1000;
+  await t.test('the rows above end in 20 s', () => assert.ok(seconds < 20, `${seconds} s`));
+  await t.test('the first of two commands in backticks is named', () => assert.deepEqual(runHook(GUARD, shell('Bash', 'echo `git reset --hard; git push -f`'), { cwd: '.', env: {} }), refused('git reset --hard')));
+});
+
 /** Commands that change the rules, the secrets, the workflows or the settings of the repository, with the name in the refusal. */
 const GH_REFUSED: Array<[string, string]> = [
   ['gh pr merge 1 --admin --squash', 'gh pr merge --admin'], ['gh -R o/r pr merge --admin=true 1', 'gh pr merge --admin'], ['gh pr --repo o/r merge 1 --admin', 'gh pr merge --admin'], ['gh pr --subject title merge 1 -dt x --admin=1', 'gh pr merge --admin'], ['gh pr merge 1 -bx --admin', 'gh pr merge --admin'], ['gh pr merge 1 -d=t --admin', 'gh pr merge --admin'], ['gh pr merge 1 --admin --admin=false', 'gh pr merge --admin'], ['gh pr --admin=T merge 1', 'gh pr merge --admin'], ['gh pr merge 1 -b= --admin', 'gh pr merge --admin'], ['gh pr --squash --admin merge 1', 'gh pr merge --admin'], ['gh pr --body -- merge 1 --admin', 'gh pr merge --admin'],
