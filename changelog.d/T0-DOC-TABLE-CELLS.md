@@ -1,0 +1,1 @@
+- T0-DOC-TABLE-CELLS: GitHub shows the whole row of `production-gate` in `docs/OPERATIONS.md`, and in the skill file `release.md` the text below the table stands outside it. A test checks that each table row in `README.md`, `CLAUDE.md`, `REVIEW.md` and the Markdown files under `docs/`, `templates/` and `.claude/` has as many cells as its header (issue 1654).
