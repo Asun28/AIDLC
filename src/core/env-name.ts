@@ -14,6 +14,7 @@ export const ENV_NAMES = {
   releaseApprovalAlias: 'AIDLC_RELEASE_APPROVAL',
   targetEnv: 'AIDLC_TARGET_ENV',
   runNoShip: 'AIDLC_RUN_NO_SHIP',
+  readToken: 'AIDLC_READ_TOKEN',
 } as const;
 
 /**
@@ -61,7 +62,17 @@ export function withoutSecrets(base: NodeJS.ProcessEnv = process.env, platform: 
   return Object.fromEntries(kept.filter(([k]) => gitWhole || !/^GIT_CONFIG_(?:COUNT|(?:KEY|VALUE)_\d+)$/i.test(k)));
 }
 
-/** The environment of the implementer that `aidlc run` starts. */
-export function implementerEnv(_emptyDir: string, base: NodeJS.ProcessEnv = process.env, _platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
-  return { ...base };
+/**
+ * The environment of the implementer that `aidlc run` starts. `withoutSecrets` takes out the tokens, git gets no credential helper, askpass
+ * program, prompt or SSH, and `gh` reads `emptyDir`. With a value in `AIDLC_READ_TOKEN`, a token with read access alone, `gh` and git over
+ * HTTPS use that one. Without it git gets no `gh` helper: with an empty directory that helper still finds the login in the key ring of the
+ * system. `GIT_CONFIG_PARAMETERS` (`git -c`) outranks the numbered settings, so it is emptied. No sandbox: docs/OPERATIONS.md names the limits.
+ */
+export function implementerEnv(emptyDir: string, base: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+  const env = withoutSecrets(base, platform);
+  const token = envValue(base, ENV_NAMES.readToken, platform);
+  const first = Number(envValue(env, 'GIT_CONFIG_COUNT', platform) ?? 0);
+  const settings = [['credential.helper', ''], ...(token ? [['credential.https://github.com.helper', '!gh auth git-credential']] : [])];
+  settings.forEach(([key, value], i) => Object.assign(env, { [`GIT_CONFIG_KEY_${first + i}`]: key, [`GIT_CONFIG_VALUE_${first + i}`]: value }));
+  return { ...env, GIT_CONFIG_COUNT: String(first + settings.length), GIT_CONFIG_PARAMETERS: '', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'false', GIT_SSH_COMMAND: 'false', GH_CONFIG_DIR: emptyDir, ...(token ? { GH_TOKEN: token } : {}) };
 }

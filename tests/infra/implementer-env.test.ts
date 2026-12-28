@@ -30,8 +30,8 @@ test('aidlc run starts the implementer in this environment, also when a request 
     env = options?.env ?? {};
     return { exitCode: 0, stdout: '{"result":"done"}', stderr: '' } as ExecReceipt;
   });
-  await provider.complete({ role: 'planner', prompt: 'p', system: '', effort: 'medium', cwd: dir, env: { GH_TOKEN: 'admin', KEPT: 'yes', AIDLC_READ_TOKEN: '' } });
-  assert.deepEqual([env.GH_TOKEN, env.KEPT, env.GH_CONFIG_DIR, env.AIDLC_STATE_DIR, env.AIDLC_RUN_NO_SHIP], [undefined, 'yes', path.join(dir, 'no-gh-login'), dir, '1']);
+  await provider.complete({ role: 'planner', prompt: 'p', system: '', effort: 'medium', cwd: dir, env: { GH_TOKEN: 'admin', KEPT: 'yes', AIDLC_READ_TOKEN: '', GIT_CONFIG_COUNT: '' } });
+  assert.deepEqual([env.GH_TOKEN, env.KEPT, env.GIT_CONFIG_COUNT, env.GH_CONFIG_DIR, env.AIDLC_STATE_DIR, env.AIDLC_RUN_NO_SHIP], [undefined, 'yes', '1', path.join(dir, 'no-gh-login'), dir, '1']);
 });
 
 test('git finds the login of the host for the host, and none for the implementer: helper, helper of one address, askpass program', () => {
