@@ -539,7 +539,6 @@ export function productionGate(event: HookEvent, env: NodeJS.ProcessEnv, config:
           if (matched) break;
         }
       }
-      if (!matched && !existsSync(paths.goals)) matched = true; // no aidlc state: honour the plain env approval like the playbook hook
     } catch (err) {
       lazy.rethrowLoadError(err);
       matched = false;
