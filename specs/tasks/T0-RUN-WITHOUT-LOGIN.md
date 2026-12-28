@@ -70,8 +70,8 @@ RED commit 0eb8de6c: the four tests of `implementer-env.test.ts` and the `ENV_NA
 |---|---|---|
 | 1 | `implementer-env.test.ts`, first test | pass |
 | 2 | `implementer-env.test.ts`, second test, with the address of the helper and the count | pass |
-| 3 | `implementer-env.test.ts`, third test; also the count of the git settings when the host sets none | pass |
-| 4 | `implementer-env.test.ts`, fourth test, with the real git, which must refuse for want of a login; also a helper given with `git -c` (`GIT_CONFIG_PARAMETERS`) | pass |
+| 3 | `implementer-env.test.ts`, third test, with a made-up process environment | pass |
+| 4 | `implementer-env.test.ts`, fourth test, with the real git, which must refuse for want of a login; also a helper given with `git -c` (`GIT_CONFIG_PARAMETERS`), and a host that sets no count of git settings | pass |
 | 5 | `env-name.test.ts`, `providers.test.ts`, `run-driver.test.ts` | pass |
 | 6 | `mut-1635.mjs`: 11 mutants, and six more: `GIT_CONFIG_PARAMETERS` stays, an absent count gives no number, the count is not raised, the count is one too low, another address for the `gh` helper, a setting that git refuses | 17 of 17 fail a test |
 | 7 | `changelog-fragments.test.ts`; the texts of R5 are for the reviewer | pass |

@@ -23,15 +23,18 @@ test('AIDLC_READ_TOKEN is the one GitHub token the implementer gets', () => {
   assert.deepEqual([env.GH_TOKEN, env.AIDLC_READ_TOKEN, env.GIT_CONFIG_COUNT, env.GIT_CONFIG_KEY_2, env.GIT_CONFIG_VALUE_2], ['read-only', undefined, '3', 'credential.https://github.com.helper', '!gh auth git-credential']);
 });
 
-test('aidlc run starts the implementer in this environment, also when a request brings variables of its own', async () => {
+test('aidlc run starts the implementer in this environment, also when a request brings variables of its own', async (t) => {
   const dir = tmpDir('aidlc-implementer-run-');
+  const saved = process.env;
+  t.after(() => { process.env = saved; });
+  process.env = { ...HOST, AIDLC_SESSION: 's' }; // no variable of this computer
   let env: NodeJS.ProcessEnv = {};
   const provider = runProviderFor(dir, async (_command, _args, options) => {
     env = options?.env ?? {};
     return { exitCode: 0, stdout: '{"result":"done"}', stderr: '' } as ExecReceipt;
   });
-  await provider.complete({ role: 'planner', prompt: 'p', system: '', effort: 'medium', cwd: dir, env: { GH_TOKEN: 'admin', KEPT: 'yes', AIDLC_READ_TOKEN: '', GIT_CONFIG_COUNT: '' } });
-  assert.deepEqual([env.GH_TOKEN === undefined, env.KEPT, env.GIT_CONFIG_COUNT, env.GH_CONFIG_DIR, env.AIDLC_STATE_DIR, env.AIDLC_RUN_NO_SHIP], [true, 'yes', '1', path.join(dir, 'no-gh-login'), dir, '1']);
+  await provider.complete({ role: 'planner', prompt: 'p', system: '', effort: 'medium', cwd: dir, env: { GH_TOKEN: 'admin', KEPT: 'yes' } });
+  assert.deepEqual([env.GH_TOKEN, env.GITHUB_TOKEN, env.ANTHROPIC_API_KEY, env.KEPT, env.GH_CONFIG_DIR, env.AIDLC_STATE_DIR, env.AIDLC_RUN_NO_SHIP, env.AIDLC_SESSION], [undefined, undefined, 'model', 'yes', path.join(dir, 'no-gh-login'), dir, '1', 's']);
 });
 
 test('git finds the login of the host for the host, and none for the implementer: helper, helper of one address, askpass program', () => {
