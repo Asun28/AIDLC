@@ -62,3 +62,35 @@ On the base, both acceptance tests fail in their first assertion of a refusal.
 
 ## PR text
 "After issue 1551", which is closed. No closing word.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-GUARD-FILE-FORMS acceptance 1` in tests/surface/guard-files.test.ts | Fails on the base in its first assertion of a refusal, passes on the candidate. |
+| 2 | `T0-GUARD-FILE-FORMS acceptance 2` | The same. The part with the share ran on the build computer, with `\\localhost\` only. |
+| 3 | The four tests of T0-HOOK-GUARD-FILES and the other tests of the DoD, with no line changed | All pass. |
+| 4 | `npm run build && npm run bench -- --check` | Exit 0; every count is within its ceiling. |
+| 5 | 41 mutants, each alone on a copy of a9228a9d, one run of guard-files.test.ts for each | 39 fail a test, 2 are equivalent (table below). The control passes. |
+| 6 | tests/surface/changelog-fragments.test.ts; the texts read against R3 | Passes. Both texts state the three names. |
+
+Comparison with main for R2: 9,000 generated edits in three seeds, each from a working directory on the disk or in the share. The names hold a NUL, a colon in the middle or at the end, a trailing dot, blank or separator, both letter cases, both separators, relative and absolute paths, links, a linked worktree and files that do not exist. 980 edits are refused now that main passes or answers with another path; each names a guard file under a name of the list. All others get the answer of main, byte for byte. The same check run with main in place of the candidate reports 151 of 1,500 edits, so it sees a missing refusal.
+
+The draft was changed in four points. A path through a share is put on the local disk before links are resolved, so a guard file outside the checkout and a link are found there too. A file counts as a hard link only when the disk reports more than one name, so a mount and a network drive keep the answer of main. Only a stream name that Windows accepts is removed, and not from a directory. The name with the stream is tested too, so git data that main refuses stays refused.
+
+| Guard | Loosened forms | Failing test |
+|---|---|---|
+| `statOf`: a file that cannot be read | the error thrown | acceptance 1 and 2, and the four older tests |
+| `sameFile`: missing file, device, file number | each dropped | acceptance 1 |
+| `localPath`: Windows only | dropped | acceptance 1 |
+| `localPath`: the long form of a share | not read; `?` only; `.` only; one letter case | acceptance 2 |
+| `localPath`: a share on one side, the same disk | condition dropped; the root ignored; the file ignored; the disk not compared | acceptance 2 |
+| the stream name: the character in front | dropped; a colon allowed; a separator allowed | acceptance 2 |
+| the stream name: its text | empty; with a separator; with a colon; with a NUL | acceptance 2 |
+| the stream name: its type | none or any after a name; always needed; none or any without a name; one letter case | acceptance 2 |
+| the stream name: the end of the path | not anchored | acceptance 2 |
+| `localPath`: a directory; both names, the one without the stream first | not checked; each name dropped; the order changed | acceptance 2 |
+| `guardFiles`: more than one hard link | dropped; from 1; from 3 | acceptance 1 |
+| `guardFiles`: the search | every place; none; the first only; before the own name; without the own name | acceptance 1 |
+| `^` of the long form of a share | dropped | equivalent: `path.resolve` leaves two separators together only at the start of a path |
+| `plain === local` | dropped | equivalent: the same name is then tested twice with the same answer; it only saves time |
