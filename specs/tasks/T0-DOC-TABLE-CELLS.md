@@ -1,7 +1,7 @@
 ---
 id: T0-DOC-TABLE-CELLS
 title: "GitHub shows each table row of the docs in full (issue 1654)"
-status: todo
+status: merged
 branch: T0-DOC-TABLE-CELLS
 worktree: D:\wt\AIDLC\T0-DOC-TABLE-CELLS
 allow_paths:
