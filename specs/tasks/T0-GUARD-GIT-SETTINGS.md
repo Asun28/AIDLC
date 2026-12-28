@@ -26,7 +26,7 @@ acceptance:
   - "4. Attempt evidence: `corpus-run.mjs` of the draft folder gives the decision of main and of the candidate on each recorded shell command of the local sessions. Only commands of the forms A to D differ. [R4]"
   - "5. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the texts of R5. [R5] [dod arm 2]"
 depends_on: []
-budget: 140
+budget: 150
 tdd: true
 sweep: "`irreversible` has one caller, `refusedGit`, and `refusedGit` has one, `protectGit`, which calls it twice. The loop over the options of git moves into `subcommandAt`, which both readers use. `scan` is called by `refusedGit` and, for a backtick span, by itself."
 forbid:
@@ -62,6 +62,7 @@ An option of `git config` that takes a value, `-f`, `--file`, `--blob`, `--type`
 - Eight recorded commands get another decision. Each sets `core.hooksPath`.
 - The operations that main refuses are read with the words of a redirection, as before: an accepted test refuses `git switch main < '--force'`. So `scan` gets a parameter, and `refusedGit` runs a second time for the settings, without the words of a redirection, also in the command of a shell. A refusal of main comes first and keeps its text.
 - `scan` lists no word for a process substitution such as `<(echo)`, or for a bare bracket of PowerShell such as `(Get-Location)`. This card does not change that.
+- Quoted text of PowerShell is read as before: a word of the forms is the word that `scan` lists on main, also where PowerShell itself divides the text in another way.
 - `unset` and `set` count once, as the first word of `git config` that is no option.
 - `git config <guarded>` with one word after it can be a read of git with a pattern only behind an option that starts `--get`. So a word after the name is a value.
 
