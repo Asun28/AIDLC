@@ -1,7 +1,7 @@
 ---
 id: T0-GUARD-GH-RULES
 title: "`protect-git` refuses a `gh` command that changes the rules, secrets, workflows or settings of the repository (issue 1549, second part)"
-status: todo
+status: merged
 branch: T0-GUARD-GH-RULES
 worktree: D:\wt\AIDLC\T0-GUARD-GH-RULES
 allow_paths:
@@ -72,30 +72,3 @@ On the base, the commands that acceptance 1 refuses pass, so acceptance 1 fails.
 
 ## PR text
 `Refs #1549`: refs stay open there until the owner decides.
-
-## Attempt evidence
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T0-GUARD-GH-RULES acceptance 1` in tests/surface/protect-git.test.ts | On the source of the base, 172 of 284 subtests fail: each command that must be refused passes there. On the candidate all pass: 88 commands refused in Bash, 84 of them also in PowerShell, each with the whole text; 110 commands pass; 2 texts keep the refusal of git. |
-| 2 | The other tests of the DoD, with no line changed | All pass. |
-| 3 | `mut-gh.mjs` of the draft folder | The control passes. Each of the 123 mutants alone fails acceptance 1. |
-| 4 | `corpus-gh.mjs` of the draft folder on 146,449 recorded commands | Two decisions differ from main. Both commands create a ruleset (form C). |
-| 5 | tests/surface/changelog-fragments.test.ts; the texts read against "The forms" | Passes. Both texts state the forms A to D. |
-
-Guard sweep: the 123 mutants of item 3 loosen the lists, the endpoint, the option reader, the subcommand search and the order of the refusals. The table holds the guards that they leave out. Each loosened form alone was run against acceptance 1.
-
-| Guard | Loosened form | Failing subtest |
-|---|---|---|
-| `\bmutation\b` | no first, no last `\b` | `query{xmutation updateRepository}`, `query{mutations updateRepository}` |
-| `GH_MUTATION`, first `\b` | none | `mutation{xupdateRepository}` |
-| `^query=` | no `^` | `xquery=mutation{updateRepository}` |
-| `GH_ENDPOINT`, `^` | none | `https://api.github.comrepos/o/r` |
-| value of `--admin` | no `^`, no `$` | `--admin=xtrue`, `--admin=truex` |
-| names of a field | no `^`, no `$` | `--no--input`, `--fields` |
-| `/^-./` | `/^-/` | `gh api - -X PATCH repos/o/r` |
-| option before the subcommand | no `^` | `gh -R=a-b secret set A` |
-| `??` of the method | `\|\|` | `gh api -X "" repos/o/r` |
-| return of `pr merge`, return of a name other than `api` | none | `gh pr merge 1 -R --admin`, `gh issue list repos/o/r -X PATCH` |
-| text over lines, five places | `.` stops at a line feed | the rows with a line feed in a query, `--field=`, `-i=` and the endpoint |
-| `/^=(?=.)/s` | without `s` | equivalent: only a value that starts with a line feed differs, and such a value is neither GET nor a `query=`, with or without the `=` |
