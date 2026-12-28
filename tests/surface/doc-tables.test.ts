@@ -3,56 +3,53 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { markdownContainers } from '../../src/artifacts/markdown-containers.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
-const cells = (line: string): number => line.replace(/^ *\|?|\|$/g, '').split(/(?<!\\)\|/).length;
+const cells = (line: string): number => line.replace(/^\||\|$/g, '').split(/(?<!\\)\|/).length;
 
-/** The starts of fenced code and of the seven HTML blocks (CommonMark 0.31.2, 4.5 and 4.6), each HTML block with its end. The last one cannot end a paragraph. */
-const LITERAL: [RegExp, RegExp?][] = [
-  [/^(?:`{3,}[^`]*$|~{3})/], [/^<(?:pre|script|style|textarea)(?: |>|$)/i, /<\/(?:pre|script|style|textarea)>/i],
-  [/^<!--/, /-->/], [/^<\?/, /\?>/], [/^<![a-z]/i, />/], [/^<!\[CDATA\[/, /\]\]>/],
-  [/^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?: |\/?>|$)/i, /^$/],
-  [/^<(?:[a-z][a-z\d-]*(?: +[a-z_:][\w.:-]*(?: *= *(?:[^ "'=<>`]+|'[^']*'|"[^"]*"))?)* *\/?|\/[a-z][a-z\d-]* *)>$/i, /^$/],
-];
-/** The rows of the tables of a Markdown text, also in quotes and list items, with another number of cells than the line below their header. The pipes at the ends of a row are optional. */
+/** The headers and rows with another number of cells than their delimiter line, read by "The rule" of the card: a rule on the text alone, not a Markdown parser. */
 function cutRows(text: string): string[] {
-  const read = markdownContainers();
   const found: string[] = [];
-  let [want, header, end]: [number, string, RegExp?] = [0, ''];
+  let [fence, want, before] = ['', 0, ''];
   const check = (row: string, n: number): void => { if (cells(row) !== want) found.push(`line ${n}, ${cells(row)} cells for ${want} columns: ${row.slice(0, 60)}`); };
-  text.split(/\r\n?|\n/).forEach((bare, k) => {
-    const { content, continued } = read(bare, true);
-    if (!continued) end = undefined;
-    const inner = continued && !end && !(header && /^ {0,3}(?:[-+*]|\d{1,9}[.)]) *$|^ {0,3}(?!0*1[.)])\d{1,9}[.)] /.test(content)) ? read(bare, false).content : content; // An empty item or a number other than 1 ends no paragraph.
-    if (!continued || inner !== content) [want, header] = [0, ''];
-    const line = inner.replace(/^ {1,3}| +$/g, '');
-    if (end) return void (end.test(line) && (end = undefined));
-    const literal = LITERAL.slice(0, header ? -1 : undefined).find(([start]) => start.test(line));
-    if (literal) end = literal[1] ? (literal[1].test(line) ? undefined : literal[1]) : new RegExp(`^${/^(.)\1*/.exec(line)![0]}+$`);
-    if (literal || !line || (line.startsWith(' ') && !header) || /^(?:#{1,6}(?: |$)|([-*_])(?: *\1){2,}$)/.test(line) || (header && /^(?:=+|-+)$/.test(line))) [want, header] = [0, ''];
-    else if (want) check(line, k + 1);
-    else if (header && /^(?! )(?=.*-)\|?(?: *:?-+:? *\|)*(?: *:?-+:?)?$/.test(line)) { want = cells(line); check(header, k); header = ''; }
-    else header = line;
+  text.split(/\r\n?|\n/).forEach((raw, k) => {
+    const line = raw.replace(/^[ \t]+|[ \t]+$/g, '');
+    const mark = /^[> \t]*(`{3,}|~{3,})/.exec(line)?.[1] ?? '';
+    if (fence || mark) {
+      if (!fence) fence = mark;
+      else if (mark.startsWith(fence)) fence = '';
+      [want, before] = [0, ''];
+      return;
+    }
+    if (!line || /^(?:- |#|<!--)/.test(line)) want = 0;
+    if (want) check(line, k + 1);
+    else if (before && /^[|:> \t-]+$/.test(line) && line.includes('-') && line.includes('|')) {
+      want = cells(line);
+      check(before, k);
+    }
+    before = line;
   });
   return found;
 }
 
 test('T0-DOC-TABLE-CELLS acceptance 1: every table row of the docs has as many cells as its header [R1] [R2]', () => {
-  const rule = '|---|---|';
+  const rule = '|---|---|', table = ['| a | b |', rule];
   for (const [name, text, rows] of [
-    ['a pipe in a cell', ['| a | b |', rule, '| `x|y` | 1 |', '| `x\\|y` | 2 |', '  | 1 | 2 |  ', '', 'text', '     | a | b |', rule, '| 1 |'], [3, 10]],
-    ['a row with too few cells', ['| a | b |', rule, '   | 1 |'], [3]],
-    ['no pipes at the ends', ['a | b', '--- | :-:', '1 | 2', '1 | 2 | 3', '', '1 | 2 | 3', '> text', '> a | b', '> --- | ---', '> 1 | 2 | 3', '1 | 2 | 3', '- a | b', '  --- | ---', '  1 | 2 | 3', '1 | 2 | 3', '', '10) i', '', '    a | b', '    --- | ---', '    1 | 2 | 3', '', 'text', '2. a | b', '--- | ---', '1 | 2 | 3', '', 'text', '1. a | b', '   --- | ---', '   1 | 2 | 3', '', 'text', '*', '1.', '       a | b', '--- | ---', '1 | 2 | 3'], [4, 10, 14, 21, 26, 31, 38]],
-    ['a row without the first pipe', ['| a | b |', rule, '1 | 2 | 3', '| 1 | 2 |', '|---|---|---|'], [3, 5]],
-    ['a header with another number of cells', ['| a | b |', '|---|:-:|---|', '| 1 | 2 | 3 |'], [1]],
-    ['fences and other text that is no table', ['````', '```', '| a |', rule, '~~~', '`````', '| a | b |', rule, '| 1 |', '~~~', '~~~x', '| a |', rule, '~~~', '', '    | a |', `    ${rule}`, '<!--', '', '| a |', rule, '-->', '<?', '', '- x', '| a |', rule, '?>', '<!X', '', '| a |', rule, '>', '<![CDATA[', '', '| a |', rule, ']]>', '<PRE>', '', '| a |', rule, '</PRE>', '<div>', '| a |', rule, '', '<x-y a="1" b>', '| a |', rule, '', '> ```', '| a |', rule, 'text', '<b>', '| a |', rule, '', '<!-- c -->', '| a |', rule, '', '````', '| a |', rule, '````', '| a |', rule], [9, 53, 55, 61, 68]],
-    ['text right below a table, which GitHub shows as a row', ['| a | b |', rule, '| 1 | 2 |', 'text'], [4]],
-    ['a cell that starts as a tag or another block does', ['a | b', '--- | ---', '<5 | b | c', '<id> | b | c', '<p@example.org> | b | c', '<p/foo | b | c', '```x``` | b | c', '~~ | b | c', '#x | b | c', '####### x | b | c', '1234567890. x | b | c', '--', '<pre\u00a0x | b | c', '<p\u00a0x | b | c', '<x\u00a0a="1|b|c">', '#\u00a0x | b | c', '\u00a0', '-\u00a0-\u00a0-'], [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]],
-    ['blocks that end a table', ['# h', '  ### h', '#', '  > q', '- i', '* i', '+ i', '1. i', '10) i', '---', '***  ', '_ _ _', '<!-- c -->\n', '</details\n', '<DIV> text\n', '<section/> text\n', '<summary> text\n', '<table> text\n', '<p x\n', '<x-y>\n', '<p\n', '    code', ''].flatMap((end) => ['| a | b |', rule, '| 1 | 2 |', end, 'text']), []],
-    ['no table', ['a | b', 'c | d | e', '', '# a | b', '---', rule, '| 1 | 2 | 3 |', '', 'a | b', '--', '', 'a | b', '|', 'text', '', 'a | b', '    --- | ---', 'text', '', 'Title', '===', '    a | b', '--- | ---', 'text', '', 'Title', '--', '<x-y>', 'a | b', '--- | ---', '1 | 2 | 3', '', 'a | b', '-', '    --- | ---', 'text', '', 'text', '01. # a | b', '--- | ---', '1 | 2 | 3'], []],
-  ] as [string, string[], number[]][]) assert.deepEqual(cutRows(text.join('\r\n')).map((row) => Number(/^line (\d+),/.exec(row)![1])), rows, name);
-  for (const eol of ['\n', '\r']) assert.deepEqual(cutRows(['| a | b |', rule, '| 1 |'].join(eol)), ['line 3, 1 cells for 2 columns: | 1 |']);
+    ['spaces and tabs at the ends of a line', ['\t | a | b | \t', ' \t|---|---|', ' \t| 1 | 2 | \t', ' | 1 |', '\u00a0', ' \t# h', '| 1 |'], [4, 5]],
+    ['1: a fence of backticks', ['````', '| a |', rule, '~~~', '```', '> `````js', ...table, '| 1 |'], [9]],
+    ['1: a fence of tildes', ['>\t ~~~~', '| a |', rule, '~~~', '````', '| a |', rule, '~~~~~', ...table, '| 1 |'], [11]],
+    ['1: a fence ends a table and is no header', [...table, '```', '```', '| 1 |', '', 'a', '~~~', '~~~', rule, '| 1 |'], []],
+    ['1: a fence without a closing marker', [...table, '| 1 |', '```', '| a |', rule, ''], [3]],
+    ['1: no fence', ['``', rule, '', '~~', rule, '', 'x ```', rule], [1, 4, 7]],
+    ['2: an empty line', [...table, '| 1 |', '', '| 1 |', ' ', rule, '| 1 |'], [3]],
+    ['3: lines that end a table', ['- i', '#h', '<!-- c -->'].flatMap((end) => [...table, end, 'text', '']), []],
+    ['3: lines that are rows', [...table, '-i', '* i', '> q', '1. i', '<p>', 'a - # <!--'], [3, 4, 5, 6, 7, 8]],
+    ['4: a header', ['| a |', rule, '| 1 | 2 |', '# h', rule, '', '- a | b', rule, '1 | 2 | 3'], [1, 4, 9]],
+    ['4: a delimiter line', ['> a | b', '>\t:-: | ---', '> 1 | 2', '> 1', '|---|'], [4, 5]],
+    ['4: no delimiter line', ['a | b', '--- | x', '', 'a | b', '---', '', 'a | b', '| : |', '|', 'text'], []],
+    ['cells', [...table, '1 | 2', '| `x\\|y` | 2 |', '| `x|y` | 1 |', '| 1 | 2\\|', '\\| 1 | 2', '|| 1 | 2 |', '| 1 | 2 ||'], [5, 8, 9]],
+  ] as [string, string[], number[]][]) for (const eol of ['\r\n', '\n', '\r']) assert.deepEqual(cutRows(text.join(eol)).map((row) => Number(/^line (\d+),/.exec(row)![1])), rows, name);
+  assert.deepEqual(cutRows([...table, '| 1 |'].join('\n')), ['line 3, 1 cells for 2 columns: | 1 |']);
   const files = ['README.md', 'CLAUDE.md', 'REVIEW.md', ...['docs', 'templates', '.claude'].flatMap((dir) => readdirSync(path.join(root, dir), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.md')).map((f) => path.join(dir, f)))];
   assert.deepEqual(files.flatMap((f) => cutRows(readFileSync(path.join(root, f), 'utf8')).map((row) => `${f}: ${row}`)), []);
 });

@@ -12,7 +12,6 @@ files never activate deployment.
 | package | PREPARE | package identity, config notes, install/run proof |
 | staging | STAGE | candidate deployed there, agreed checks + health PASS |
 | production | OBSERVE -> CLOSE | matching artifact/config, data state, health |
-
 No automatic promotion: staging success never enters CHECKPOINT or APPLY.
 A later request attaches a new delivery goal to the verified candidate;
 it never reopens or extends the old goal.
