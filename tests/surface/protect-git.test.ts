@@ -287,3 +287,30 @@ test('T0-GUARD-GH-RULES acceptance 1: a gh command that changes the rules, secre
   for (const c of ['gh repo edit; git config core.hooksPath x', '"gh tools/git" push --force']) await t.test(`${c} keeps the refusal of git`, () => assert.match(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }).stderr ?? '', /^Blocked: the git command /));
   for (const c of GH_PASSED) await t.test(c, () => assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), PASSED));
 });
+
+// Card T0-GUARD-GIT-FIND-EVAL, issue 1550: a refused command that `find`, `eval` or `trap` runs.
+/** [command, the command the refusal names], in Bash. */
+const STARTED: Array<[string, string]> = [
+  ...['find . -exec git reset --hard \\;', "find . -ok git reset --hard ';'", 'find . -okdir git reset --hard \\;', '>log find . -exec git reset --hard \\;', 'find . >log -exec git reset --hard 2>&1 \\;', 'find . -exec git status \\; -exec git reset --hard \\;', 'find . -exec echo {} + -exec git reset --hard \\;', "find . -ok bash -c 'git reset --hard' \\;", '/usr/bin/find.exe . -exec sudo git reset --hard \\;', 'sudo find . -exec git reset --hard \\;',
+    "eval 'git reset --hard'", 'eval git reset --hard', 'eval git "reset --hard"', "eval -- 'git reset --hard'", 'eval eval -- eval git reset --hard', "eval 'x=1; git reset --hard; :' y", "eval 'eval  -- git reset --hard'", 'cmd /c eval git reset --hard', 'cmd /k eval git reset --hard', `eval eval '"git reset --hard"'`, ">log eval 'git reset --hard'", "eval 2>log 'git reset --hard'", "eval 'eval >log git reset --hard'", "command eval 'git reset --hard'", "bash -c \"eval 'git reset --hard'\"", "eval \"bash -c 'git reset --hard'\"", "eval 'find . -exec git reset --hard \\;'", "eval 'echo $(git reset --hard)'",
+    "trap 'git reset --hard' EXIT", "trap -- 'git reset --hard' EXIT", ">log trap 'git reset --hard' EXIT INT", "trap 'eval git reset --hard' EXIT"].map((c): [string, string] => [c, 'git reset --hard']),
+  ['git >log reset --hard', 'git reset --hard'], ['git 2>/dev/null clean -fd', 'git clean -fd'], ["bash -c >log 'git reset --hard'", 'git reset --hard'], ['git checkout . >log', 'git checkout .'], ["eval 'git checkout . >log'", 'git checkout .'], ['find . -name -exec git reset --hard \\;', 'git reset --hard'], ["trap -p -- 'git reset --hard' EXIT", 'git reset --hard'], ['find . -exec git push + --force \\;', 'git push + --force'], ['git push 2>log --force', 'git push 2 log --force'], ['eval eval "x=1; git push" --force', 'git push --force'], ['find . -exec git clean -fd {} \\;', 'git clean -fd {}'], ['find . -execdir git reset --hard {} 2>log +', 'git reset --hard {}'],
+];
+const STARTED_PASSED = [
+  'find . -exec git reset --hard', 'find . -exec git reset --hard +', "find . -name 'git reset --hard'", 'find . -exec git clean -n \\; -name -f', 'find . -exec echo git reset --hard \\;', 'find . -exec git status {} +', 'find . -exec echo -exec git reset --hard \\;', 'find . -exec find x -exec git reset --hard \\;', `eval eval 'git reset "#" --hard'`, '>find echo -exec git reset --hard \\;', 'echo find . -exec git reset --hard \\;', 'finder . -exec git reset --hard \\;', 'find . exec git reset --hard \\;',
+  "eval 'git status'", 'eval "$(ssh-agent)"', 'eval', 'eval --', "echo eval 'git reset --hard'", "eval 'echo git reset --hard'", '>eval echo git reset --hard', "eval 'eval git push >--force'", "bash -c >'eval git reset --hard' 'echo ok'", ">bash -c 'eval git reset --hard'", "pwsh -c 'eval git reset --hard'", 'git commit -m "eval \'git reset --hard\'"', "/bin/eval 'git reset --hard'", 'EVAL git reset --hard', "trap.exe 'git reset --hard' EXIT", 'find . -name -exec -exec git reset --hard \\;',
+  'trap', 'trap - EXIT', 'trap -p EXIT', "trap 'rm -rf x' EXIT", "trap '' 'git reset --hard'", ">trap echo 'git reset --hard' EXIT",
+];
+
+test('T0-GUARD-GIT-FIND-EVAL acceptance 1: a refused command that find, eval or trap runs is refused and named, and its neighbours pass [R1] [R2] [R3]', async (t) => {
+  for (const [c, git] of STARTED) await t.test(c, () => assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), refused(git)));
+  for (const [c, text] of [['find . -exec git config core.hooksPath x \\;', /^Blocked: the git command "git \.\.\. core\.hooksPath \.\.\."/], ["trap 'GIT_CONFIG_COUNT=1 git status' EXIT", /^Blocked: the git command "GIT_CONFIG_COUNT=/], ['git >log -c alias.x=secret reset --hard', /"git \.\.\. alias\.<name> \.\.\." sets /], ["eval 'gh repo edit'", /^Blocked: the command "gh repo edit \.\.\."/], ["eval 'git reset --hard'; git config core.hooksPath x", /"git \.\.\. core\.hooksPath \.\.\." sets /]] as const) await t.test(c, () => assert.match(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }).stderr ?? '', text));
+  for (const c of STARTED_PASSED) await t.test(c, () => assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), PASSED));
+  for (const [c, git] of [["find . -exec git reset --hard ';'", 'git reset --hard'], ["find . -exec git clean -fd '{}' +", 'git clean -fd {}'], ['git >log reset --hard', 'git reset --hard'], ["eval 'git reset --hard'"], ["trap 'git reset --hard'"]] as Array<[string, string?]>) await t.test(`PowerShell ${c}`, () => assert.deepEqual(runHook(GUARD, shell('PowerShell', c), { cwd: '.', env: {} }), git ? refused(git) : PASSED));
+});
+
+test('T0-GUARD-GIT-FIND-EVAL acceptance 2: seven lines of 100 KB pass in under 5 seconds [R2]', () => {
+  const start = performance.now();
+  for (const c of ['eval '.repeat(20_000), `eval '${'eval '.repeat(20_000)}'`, `find . ${'-exec git status \\; '.repeat(5_000)}`, "trap 'git status' EXIT; ".repeat(4_000), `git >log checkout "${'b'.repeat(100_000)}\nx"`, `git >log switch "${'c'.repeat(100_000)}\nx"`, `eval 'cat <<E\n${'\\'.repeat(100_000)}x\nE'`]) assert.deepEqual(runHook(GUARD, shell('Bash', c), { cwd: '.', env: {} }), PASSED);
+  assert.ok(performance.now() - start < 5_000);
+});
