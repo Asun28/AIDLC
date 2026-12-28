@@ -77,7 +77,7 @@ On the base, the commands that acceptance 1 refuses pass, so acceptance 1 fails.
 
 | Item | Proof | Result |
 |---|---|---|
-| 1 | `T0-GUARD-GIT-FIND-EVAL acceptance 1` in tests/surface/protect-git.test.ts | 52 commands are refused, 3 of them in PowerShell, with git operations, settings of git and a `gh` command among them. 40 pass. On the source of the base 49 of the 52 pass, and the 3 that section RED names are refused. |
+| 1 | `T0-GUARD-GIT-FIND-EVAL acceptance 1` in tests/surface/protect-git.test.ts | 52 commands are refused, 3 of them in PowerShell, with git operations, settings of git and a `gh` command among them. 40 pass. On the source of the base (RED commit 47eeda1ff34a) 49 of the 52 pass, and the 3 that section RED names are refused. |
 | 2 | `T0-GUARD-GIT-FIND-EVAL acceptance 2` | The seven lines pass in about 0.2 s together. |
 | 3 | The other tests of the DoD, with no line changed | All pass. |
 | 4 | `mut-fe.mjs` of the draft folder | The control passes. Each of the 33 mutants alone fails an `acceptance 1` test of the file. |
