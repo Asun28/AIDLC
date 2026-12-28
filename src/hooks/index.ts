@@ -617,11 +617,11 @@ function guardFiles(event: HookEvent, cwd: string, env: NodeJS.ProcessEnv): Hook
   const root = resolveRepoIdentity(cwd).mainRoot;
   const at = (place: string) => realPath(path.resolve(root, place));
   const guards = [...GUARD_FILES, ...(existsSync(path.join(root, GUARD_SOURCES[0]!)) ? GUARD_SOURCES : [])];
-  const places = [...guards, resolveStatePaths(cwd, env).root].map(at);
+  const places = [...guards, ...localPath(path.join(resolveStatePaths(cwd, env).root, 'x'), root).map(path.dirname)].map(at);
   const within = (dir: string, file: string) => { const rel = path.relative(dir, file); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
-  // The file by its own name first, then by the name of each single guard file that is a hard link to it. Loop state outside the checkout is known on the edit's own volume alone.
+  // The file by its own name first, then by the name of each single guard file that is a hard link to it.
   const names = (file: string) => [realPath(file), ...((statOf(file)?.nlink ?? 0n) > 1n ? guards.filter((guard) => guard.includes('.js')).map(at).filter((guard) => sameFile(guard, file)) : [])];
-  const hit = editPaths(event).map((file) => path.resolve(cwd, file)).flatMap((file) => [...localPath(file, path.parse(file).root).map(realPath), ...localPath(file, root).flatMap(names).filter((name) => within(root, places.at(-1)!) || places.slice(0, -1).some((place) => within(place, name)))]).find((file) =>
+  const hit = editPaths(event).map((file) => path.resolve(cwd, file)).flatMap((file) => [...localPath(file, path.parse(file).root).map(realPath), ...localPath(file, root).flatMap(names)]).find((file) =>
     places.some((place) => within(place, file)) && !GIT_MESSAGE.test(path.relative(at('.git'), file)) && (file !== at(CONFIG_FILE) || gitOut(['ls-files', '--', CONFIG_FILE], root) !== ''));
   return hit === undefined ? undefined : deny('PreToolUse', `GUARD: ${JSON.stringify(hit)} wires or holds the hook guards of the main checkout, or is git data or loop state there, so a session does not edit it. Change it on a card branch in its worktree, or ask the owner to make the edit. Loop state changes through \`aidlc\` commands.`);
 }
