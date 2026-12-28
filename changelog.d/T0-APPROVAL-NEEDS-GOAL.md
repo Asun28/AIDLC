@@ -1,0 +1,1 @@
+- T0-APPROVAL-NEEDS-GOAL: `production-gate` refuses each production command in a repository without a goal; before, each non-empty value of `RELEASE_APPROVAL` passed where the state directory has no `goals/` directory. A repository that deploys with a plain approval opens a goal and records `aidlc authorize production` first (issue 1555).
