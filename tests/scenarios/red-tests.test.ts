@@ -11,6 +11,8 @@ import { GitProbe } from '../../src/probes/git.ts';
 import { buildReviewPrompt, type RedTests } from '../../src/review/pre-review.ts';
 import { git, makeCard, tmpDir } from '../infra/helpers.ts';
 
+// The git settings of the user, such as a signature or a hook, reach no repository of this file.
+process.env.HOME = process.env.XDG_CONFIG_HOME = tmpDir();
 const CUT = 'tests/n\u00e4me one.test.ts';
 
 /** Writes and commits `files` in `dir`, and returns the commit. */
@@ -24,7 +26,7 @@ function commit(dir: string, files: Record<string, string>): string {
 
 /** A card branch off a `main` that moves on: two commits up to RED, and a candidate that cuts one of its tests, extends one, renames one and changes two other files. */
 function branch(dir: string): { base: string; red: string; head: string } {
-  git(dir, ['init', '-q', '-b', 'main']);
+  git(dir, ['init', '-q', '-b', 'main', '--object-format=sha1']);
   const base = commit(dir, { 'tests/of-main.test.ts': 'one\ntwo\n', 'src/a.ts': '1\n' });
   git(dir, ['branch', 'card']);
   commit(dir, { 'tests/of-main.test.ts': 'main moved\n' });
@@ -85,20 +87,20 @@ test('T0-RED-TESTS-KEPT acceptance 3: a success whose candidate lacks a test of 
 });
 
 /** A run of T0-RT in `mode` on real git, and a reviewer that keeps its prompt. */
-function real(t: TestContext, mode: 'local' | 'remote', base = 'main') {
+function real(t: TestContext, mode: 'local' | 'remote', base = 'main', tdd = true) {
   const fx = makeFixture({ config: { mode, base, formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false } } });
   t.after(fx.cleanup);
-  writeCard(fx, { id: 'T0-RT', title: 'red tests', allowPaths: ['src/a.ts', 'tests/**'] });
+  writeCard(fx, { id: 'T0-RT', title: 'red tests', allowPaths: ['src/a.ts', 'tests/**'], tdd });
   const goal = goalForCards(fx, ['T0-RT']), card = fx.card('T0-RT'), run = () => fx.store.getCardRun(goal.id, card.id)!;
   fx.runner().next(goal, card, fx.controller.ensureCardRun(goal, card.id));
   const dir = fx.runner().next(goal, card, run()).run.worktree!;
   mkdirSync(dir, { recursive: true });
-  git(dir, ['init', '-q', '-b', 'main']);
+  git(dir, ['init', '-q', '-b', 'main', '--object-format=sha1']);
   let prompt = '';
   const script = scriptedRunner({ 'fake-r3': (args) => ({ stdout: (prompt = args[0]!) && '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n' }), node: {}, pwsh: {} });
   const runner = new CardRunner({ ...fx.deps, config: { ...fx.config, shipPath: 'github', repository: 'o/r' }, runner: (command, args, options) => (command === 'git' ? runSync : script)(command, args, options) });
-  const record = (red: string) => runner.recordAttempt(goal, card, run(), { outcome: 'success', dodReceipt: 'dod:1', redReceipt: `${red}:1` });
-  return { dir, record, review: async () => (await runner.formalReview(goal, card, runner.next(goal, card, run()).run), prompt) };
+  const record = (red?: string, o: { outcome: 'success' } | { outcome: 'not-counted'; notCountedReason: 'expected-red' } = { outcome: 'success' }) => runner.recordAttempt(goal, card, run(), { ...o, dodReceipt: 'dod:1', redReceipt: red && `${red}:1` });
+  return { dir, run, record, review: async () => (await runner.formalReview(goal, card, runner.next(goal, card, run()).run), prompt) };
 }
 
 test('T0-RED-TESTS-BASE acceptance 1: the refusal compares with the local base branch in mode local, and with that of origin in mode remote [R1]', async (t) => {
@@ -132,4 +134,35 @@ test('T0-RED-TESTS-BASE acceptance 2: in mode remote R3 is told of the lost line
   commit(dir, { 'tests/x.test.ts': 'one\n', 'src/a.ts': '2\n' });
   record(red);
   assert.match(await review(), /\n- "tests\/x\.test\.ts": 1 lines removed, 0 added; /);
+});
+
+test('T0-RED-RECEIPT-COMMIT acceptance 1: a success is refused when its RED receipt starts like a commit and the candidate holds no such commit; other text is kept [R1] [R2]', (t) => {
+  const { dir, run, record } = real(t, 'local');
+  commit(dir, { 'src/a.ts': '1\n' });
+  git(dir, ['checkout', '-q', '-b', 'card']);
+  const red = commit(dir, { 'tests/own.test.ts': 'one\n' }), head = commit(dir, { 'src/a.ts': '2\n' });
+  git(dir, ['checkout', '-q', '-b', 'other']);
+  const later = commit(dir, { 'src/a.ts': '3\n' }), blob = git(dir, ['rev-parse', 'HEAD:src/a.ts']);
+  git(dir, ['checkout', '-q', 'card']);
+  const held = later.slice(0, 12).toUpperCase();
+  git(dir, ['tag', '--no-sign', '-a', 'v1', '-m', 'v1', red]);
+  git(dir, ['branch', 'deadbee', red]);
+  record(` ${held}`, { outcome: 'not-counted', notCountedReason: 'expected-red' });
+  const before = run();
+  // One digit is wrong, only a branch has the name, a commit of another branch, two objects that are no commit, and the receipt that the run holds.
+  for (const [word, given] of [[(red[0] === 'a' ? 'b' : 'a') + red.slice(1), true], ['deadbee', true], [later, true], [blob, true], [git(dir, ['rev-parse', 'v1']), true], [held, false]] as const) {
+    assert.throws(() => record(given ? word : undefined), { message: `the RED receipt starts with ${word}, which git does not find as a commit of the candidate ${head.slice(0, 12)}; nothing was recorded: record the success again with --red-receipt "<sha>:<test>"` });
+    assert.deepEqual(run(), before);
+  }
+  assert.equal(record(red.slice(0, 7).toUpperCase()).redReceipt, `${red.slice(0, 7).toUpperCase()}:1`);
+  // A text, a word that is too short or too long for a commit, and a card without `tdd` are recorded as before.
+  for (const [word, tdd] of [['RED at deadbeef', true], ['deadbe', true], ['deadbeefx', true], ['a'.repeat(41), true], ['deadbeef', false]] as const) {
+    const other = real(t, 'local', 'main', tdd);
+    commit(other.dir, { 'src/a.ts': '1\n' });
+    assert.equal(other.record(word).redReceipt, `${word}:1`);
+  }
+  // Of a worktree that git cannot read nothing is checked: the answer is the one for a missing candidate.
+  const unread = real(t, 'local');
+  writeFileSync(path.join(unread.dir, '.git/config'), '[');
+  assert.throws(() => unread.record('deadbeef'), /binds no candidate/);
 });
