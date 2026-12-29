@@ -146,7 +146,7 @@ test('T0-RED-RECEIPT-COMMIT acceptance 1: a success is refused when its RED rece
   record(` ${held}`, { outcome: 'not-counted', notCountedReason: 'expected-red' });
   const before = run();
   // One digit is wrong, no such object, a commit of another branch, an object that is no commit, and the receipt that the run holds.
-  for (const [word, given] of [[(red[0] === 'a' ? 'b' : 'a') + red.slice(1), true], ['deadbeef', true], [later, true], [blob, true], [held, false]] as const) {
+  for (const [word, given] of [[(red[0] === 'a' ? 'b' : 'a') + red.slice(1), true], ['deadbee', true], [later, true], [blob, true], [held, false]] as const) {
     assert.throws(() => record(given ? word : undefined), { message: `the RED receipt starts with ${word}, which git does not find as a commit of the candidate ${head.slice(0, 12)}; nothing was recorded: record the success again with --red-receipt "<sha>:<test>"` });
     assert.deepEqual(run(), before);
   }
@@ -157,4 +157,8 @@ test('T0-RED-RECEIPT-COMMIT acceptance 1: a success is refused when its RED rece
     commit(other.dir, { 'src/a.ts': '1\n' });
     assert.equal(other.record(word).redReceipt, `${word}:1`);
   }
+  // Of a worktree that git cannot read nothing is checked: the answer is the one for a missing candidate.
+  const unread = real(t, 'local');
+  writeFileSync(path.join(unread.dir, '.git/HEAD'), '');
+  assert.throws(() => unread.record('deadbeef'), /binds no candidate/);
 });
