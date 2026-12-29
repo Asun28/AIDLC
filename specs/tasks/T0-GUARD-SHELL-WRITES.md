@@ -31,7 +31,7 @@ acceptance:
 depends_on: [T0-GUARD-FILE-FORMS, T0-GUARD-BASH-WORDS]
 budget: 150
 tdd: true
-sweep: "`scan` in src/hooks/protect-git.ts divides the words. Its new last parameter collects the file of each output redirection; without it the result is the one of main. `guardFiles` keeps its rules and gets the written paths beside the edited ones. Because a command can name thousands of files, it now asks the disk for the identity of each file once: `fileId` takes the place of `sameFile`, which is removed."
+sweep: "`scan` in src/hooks/protect-git.ts divides the words. Its new last parameter collects the file of each output redirection; without it the result is the one of main. `guardFiles` keeps its rules, also the names of T0-GUARD-FILE-FORMS, and gets the written paths beside the edited ones. It looks for a hard link only when a file has more than one name, so a command with thousands of files stays fast."
 forbid:
   - "a change of the list of guard files, or of an answer of `protect-git`"
   - "a change of an existing test"
