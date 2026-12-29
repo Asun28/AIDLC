@@ -151,8 +151,8 @@ test('T0-RED-RECEIPT-COMMIT acceptance 1: a success is refused when its RED rece
     assert.deepEqual(run(), before);
   }
   assert.equal(record(red.slice(0, 7).toUpperCase()).redReceipt, `${red.slice(0, 7).toUpperCase()}:1`);
-  // A text, a word that is too short for a commit, and a card without `tdd` are recorded as before.
-  for (const [word, tdd] of [['CI run of the test', true], ['deadbe', true], ['deadbeefx', true], ['deadbeef', false]] as const) {
+  // A text, a word that is too short or too long for a commit, and a card without `tdd` are recorded as before.
+  for (const [word, tdd] of [['RED at deadbeef', true], ['deadbe', true], ['deadbeefx', true], ['a'.repeat(41), true], ['deadbeef', false]] as const) {
     const other = real(t, 'local', 'main', tdd);
     commit(other.dir, { 'src/a.ts': '1\n' });
     assert.equal(other.record(word).redReceipt, `${word}:1`);
