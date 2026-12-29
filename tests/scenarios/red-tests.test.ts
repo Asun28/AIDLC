@@ -143,10 +143,12 @@ test('T0-RED-RECEIPT-COMMIT acceptance 1: a success is refused when its RED rece
   const later = commit(dir, { 'src/a.ts': '3\n' }), blob = git(dir, ['rev-parse', 'HEAD:src/a.ts']);
   git(dir, ['checkout', '-q', 'card']);
   const held = later.slice(0, 12).toUpperCase();
+  git(dir, ['tag', '-a', 'v1', '-m', 'v1', red]);
+  git(dir, ['branch', 'deadbee', red]);
   record(` ${held}`, { outcome: 'not-counted', notCountedReason: 'expected-red' });
   const before = run();
-  // One digit is wrong, no such object, a commit of another branch, an object that is no commit, and the receipt that the run holds.
-  for (const [word, given] of [[(red[0] === 'a' ? 'b' : 'a') + red.slice(1), true], ['deadbee', true], [later, true], [blob, true], [held, false]] as const) {
+  // One digit is wrong, only a branch has the name, a commit of another branch, two objects that are no commit, and the receipt that the run holds.
+  for (const [word, given] of [[(red[0] === 'a' ? 'b' : 'a') + red.slice(1), true], ['deadbee', true], [later, true], [blob, true], [git(dir, ['rev-parse', 'v1']), true], [held, false]] as const) {
     assert.throws(() => record(given ? word : undefined), { message: `the RED receipt starts with ${word}, which git does not find as a commit of the candidate ${head.slice(0, 12)}; nothing was recorded: record the success again with --red-receipt "<sha>:<test>"` });
     assert.deepEqual(run(), before);
   }
