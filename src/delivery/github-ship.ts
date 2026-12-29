@@ -16,6 +16,7 @@
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { runSync, type ExecReceipt, type SyncRunner } from '../probes/exec.ts';
 import { GitProbe } from '../probes/git.ts';
 import { GhProbe, GhProbeError, type CheckRun, type JobStep } from '../probes/gh.ts';
@@ -61,7 +62,7 @@ export interface GitHubShipOptions {
   /** The writer of the base-sync CHANGELOG.md merge (card T0-BASE-SYNC-CHANGELOG-EDGES); injectable for tests. */
   writeFile?: (file: string, text: string) => void;
   /** The local secret scan before the push (card T1-SHIP-SCAN); absent or an empty command runs none. */
-  secretScan?: { command: string[]; timeoutMs: number; findingExitCode: number };
+  secretScan?: { command: string[]; timeoutMs: number; findingExitCode: number; failurePattern?: string | undefined };
 }
 
 /** What `scanCandidate` found: no scan configured, a clean scan with its range, a finding, or no answer. */
@@ -373,7 +374,7 @@ export class GitHubShipPath implements ShipPath {
     return this.run(req);
   }
 
-  /** The secret scan of `origin/<base>..<head>` in the card worktree (card T1-SHIP-SCAN): exit 0, not timed out, is clean, the finding exit code a finding, every other end unavailable. No detail carries the scanner's output but the rest of a `[spawn error] ` line. */
+  /** The secret scan of `origin/<base>..<head>` in the card worktree (card T1-SHIP-SCAN): exit 0, not timed out and with no line that `failurePattern` matches, is clean, the finding exit code a finding, every other end unavailable. No detail carries the scanner's output but the rest of a `[spawn error] ` line. */
   scanCandidate(cardId: string, base: string, head: string): ScanResult {
     const scan = this.options.secretScan;
     if (!scan || scan.command.length === 0) return { status: 'none' };
@@ -385,8 +386,12 @@ export class GitHubShipPath implements ShipPath {
       if (resolved.exitCode !== 0 || from === '') return unavailable(`${ref} does not resolve to a commit`);
       const [command, ...args] = scan.command.map((a) => a.replaceAll('{base}', from).replaceAll('{head}', head));
       const r = this.runner(command!, args, { cwd: wt, timeoutMs: scan.timeoutMs, killTree: true });
-      if (!r.timedOut && r.exitCode === 0) return { status: 'clean', receipt: { base: from, head } };
       const range = `${from}..${head}`;
+      if (!r.timedOut && r.exitCode === 0) {
+        const failed = scan.failurePattern === undefined ? undefined : new RegExp(scan.failurePattern);
+        if (failed && [r.stdout, r.stderr].some((text) => text.split(/\r?\n/).some((l) => failed.test(stripVTControlCharacters(l))))) return unavailable(`exit 0 on ${range}, but a line of its output matches github.secretScan.failurePattern`);
+        return { status: 'clean', receipt: { base: from, head } };
+      }
       const spawn = r.stderr.split(/\r?\n/).find((l) => l.startsWith('[spawn error] '));
       const tail = spawn === undefined ? '' : `; ${spawn.slice('[spawn error] '.length)}`;
       if (r.timedOut) return unavailable(`timed out after ${scan.timeoutMs} ms on ${range}${tail}`);

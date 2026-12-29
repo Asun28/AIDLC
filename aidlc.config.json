@@ -27,7 +27,8 @@
     "publishAtReview": false,
     "secretScan": {
       "command": ["gitleaks", "git", "--redact", "--no-banner", "--exit-code", "3", "--log-opts={base}..{head}", "."],
-      "findingExitCode": 3
+      "findingExitCode": 3,
+      "failurePattern": "^\\S+ ERR "
     }
   },
   "ci": {

@@ -1,0 +1,1 @@
+- T0-SHIP-SCAN-FAILURE: `github.secretScan.failurePattern`, a regular expression without a default, names a line that a failed scanner prints although it exits 0. The ship then pushes nothing. This repository sets it for gitleaks, which exits 0 when git fails inside it (issue 1628).

@@ -10,6 +10,13 @@ import { DEFAULT_SCAN_SETUP_STEPS, DEFAULT_TRANSIENT_STEPS } from './core/ci-pol
 import { envValue } from './core/env-name.ts';
 
 const nonBlank = z.string().regex(/\S/, 'must not be blank');
+const pattern = nonBlank.refine((p) => {
+  try {
+    return !new RegExp(p).test('');
+  } catch {
+    return false;
+  }
+}, 'must be a regular expression that does not match an empty line');
 
 /** The card registry directory when the configuration names none: the schema, `aidlc init` and the GitHub ship read it. */
 export const DEFAULT_CARDS_DIR = 'specs/tasks';
@@ -122,8 +129,8 @@ export const GitHubShipConfig = z.object({
   /** Defaults in the ship path: 30 minutes, polled every 20 seconds. */
   ciTimeoutMs: z.number().int().positive().optional(),
   ciPollMs: z.number().int().positive().optional(),
-  /** The local secret scan of a remote-mode ship (card T1-SHIP-SCAN): an argv with `{base}` and `{head}`, its bound and the exit code of a finding; absent or an empty command = no scan. */
-  secretScan: z.object({ command: z.array(nonBlank).default([]), timeoutMs: z.number().int().min(1).max(2147483647).default(120000), findingExitCode: z.number().int().min(1).max(255).default(1) }).optional(),
+  /** The local secret scan of a remote-mode ship (card T1-SHIP-SCAN): an argv with `{base}` and `{head}`, its bound, the exit code of a finding, and a pattern for a line that a failed scan prints although it exits 0; absent or an empty command = no scan. */
+  secretScan: z.object({ command: z.array(nonBlank).default([]), timeoutMs: z.number().int().min(1).max(2147483647).default(120000), findingExitCode: z.number().int().min(1).max(255).default(1), failurePattern: pattern.optional() }).optional(),
   /** False: `aidlc review r3` pushes nothing and opens no draft pull request, also with a `secretScan`. */
   publishAtReview: z.boolean().optional(),
 });
