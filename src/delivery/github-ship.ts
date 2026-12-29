@@ -374,7 +374,7 @@ export class GitHubShipPath implements ShipPath {
     return this.run(req);
   }
 
-  /** The secret scan of `origin/<base>..<head>` in the card worktree (card T1-SHIP-SCAN): exit 0, not timed out and with no line that `failurePattern` matches, is clean, the finding exit code a finding, every other end unavailable. No detail carries the scanner's output but the rest of a `[spawn error] ` line. */
+  /** The secret scan of `origin/<base>..<head>` in the card worktree: exit 0, not timed out and with no line that `failurePattern` matches, is clean, the finding exit code a finding, every other end unavailable. No detail carries the scanner's output but the rest of a `[spawn error] ` line. */
   scanCandidate(cardId: string, base: string, head: string): ScanResult {
     const scan = this.options.secretScan;
     if (!scan || scan.command.length === 0) return { status: 'none' };

@@ -129,7 +129,7 @@ export const GitHubShipConfig = z.object({
   /** Defaults in the ship path: 30 minutes, polled every 20 seconds. */
   ciTimeoutMs: z.number().int().positive().optional(),
   ciPollMs: z.number().int().positive().optional(),
-  /** The local secret scan of a remote-mode ship (card T1-SHIP-SCAN): an argv with `{base}` and `{head}`, its bound, the exit code of a finding, and a pattern for a line that a failed scan prints although it exits 0; absent or an empty command = no scan. */
+  /** The local secret scan of a remote-mode ship: an argv with `{base}` and `{head}`, its bound, the exit code of a finding, and a pattern for a line that a failed scan prints although it exits 0; absent or an empty command = no scan. */
   secretScan: z.object({ command: z.array(nonBlank).default([]), timeoutMs: z.number().int().min(1).max(2147483647).default(120000), findingExitCode: z.number().int().min(1).max(255).default(1), failurePattern: pattern.optional() }).optional(),
   /** False: `aidlc review r3` pushes nothing and opens no draft pull request, also with a `secretScan`. */
   publishAtReview: z.boolean().optional(),

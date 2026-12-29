@@ -70,6 +70,8 @@ On the base, acceptance 1 fails, because the schema drops the key. Acceptance 2 
 
 The same scan with the real gitleaks on this repository: the range of this card, 5, 100 and 401 commits of main and an empty range are `clean`; an unknown head is `unavailable`.
 
+CI refused the candidate before this one, because two changed comments in `src/` named a card. The two names are removed and no code changed. `scripts/card-id-comment-ci.ts` exits 0 on the branch as one commit.
+
 Guard sweep. Each guard was loosened on a copy, and tests/infra/github-ship-scan.test.ts and tests/infra/github-ship-publish.test.ts ran:
 
 | Guard | Loosened form | Failing test |
