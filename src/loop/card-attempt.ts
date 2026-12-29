@@ -101,8 +101,10 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
       // never be reviewed or shipped, and recording it would end the episode. A probe that threw keeps the prior candidate.
       if (entries.length) throw new Error(`the worktree ${run.worktree} has uncommitted or untracked changes (${entries.slice(0, 5).join(', ')}${entries.length > 5 ? ', ...' : ''}); nothing was recorded: commit, remove or ignore (for example in .gitignore) each entry, then record the attempt again`);
       // A receipt that starts like a commit has to name one that the candidate holds; without it no test of RED is compared. Other text is kept as given.
+      // `--disambiguate` reads object ids alone: elsewhere git takes a branch or a tag with such a name, and a tag object for its commit.
       const named = card.tdd && probed ? /^\s*([0-9a-f]{7,40})\b/i.exec(red ?? '')?.[1] : undefined;
-      if (named && !deps.git.contains(run.worktree, probed!.sha, named)) throw new Error(`the RED receipt starts with ${named}, which git does not find as a commit of the candidate ${probed!.sha.slice(0, 12)}; nothing was recorded: record the success again with --red-receipt "<sha>:<test>"`);
+      const ids = named ? deps.git.runner('git', ['rev-parse', `--disambiguate=${named}`], { cwd: run.worktree, timeoutMs: 60_000 }).stdout.split(/\s+/) : [];
+      if (named && !ids.some((id) => deps.git.objectType(run.worktree!, id) === 'commit' && deps.git.contains(run.worktree!, probed!.sha, id))) throw new Error(`the RED receipt starts with ${named}, which git does not find as a commit of the candidate ${probed!.sha.slice(0, 12)}; nothing was recorded: record the success again with --red-receipt "<sha>:<test>"`);
       // R3 is shown the lines that a test lost after RED; of a test that is gone nothing is left to compare.
       const gone = (probed && redTests(deps, run.worktree, run.mode, card, red, probed.sha)?.files.filter((f) => f.gone)) || [];
       if (gone.length) throw new Error(`the candidate lacks ${gone.map((f) => JSON.stringify(f.path)).join(', ')}, a test of its RED commit; nothing was recorded: restore it, or prove RED on a commit that lacks it too and record the success again with --red-receipt "<sha>:<test>"`);
