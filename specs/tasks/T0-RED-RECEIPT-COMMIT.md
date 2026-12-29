@@ -1,7 +1,7 @@
 ---
 id: T0-RED-RECEIPT-COMMIT
 title: "A successful attempt is refused when its RED receipt starts with a sha that is no commit of the candidate (issue 1667)"
-status: todo
+status: merged
 branch: T0-RED-RECEIPT-COMMIT
 worktree: D:\wt\AIDLC\T0-RED-RECEIPT-COMMIT
 allow_paths:
@@ -58,24 +58,3 @@ On main, the first refused row is recorded.
 
 ## PR text
 `Closes #1667`.
-
-## Attempt evidence
-RED: commit `a8d80383c2104303bb71843799c8239e4a32bdda`. On it `red-tests.test.ts` gives 5 pass and 1 fail: acceptance 1, `Missing expected exception.` at the first refused row.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `red-tests.test.ts`, the new test | pass |
-| 2 | the DoD on ae2263e5; no assertion of an older test is changed | exit 0; 485 and 239 tests, 0 fail, 1 skipped |
-| 3 | `mut5.mjs` of the lane folder: the nine mutants of the item, each alone on ae2263e5 | control passes, each mutant fails acceptance 1 |
-| 4 | `fault-points.test.ts` in the DoD, and the diff of `recordAttempt` | pass; in sync: one save, no added write or journal append |
-| 5 | `changelog-fragments.test.ts`, and the texts in the diff | pass |
-
-Guards beyond item 3, each loosened alone on ae2263e5: no start anchor, 41 digits, at least 8 digits, no condition on the probe, no object type, and the digits read as a name. Each fails acceptance 1.
-
-R3 decision 1 found that git takes a branch or a tag named like the digits, and a tag object for its commit. Two rows show both; the row of the branch failed before the repair, and the mutant without the object type fails on the row of the tag object. The check now reads the digits as an object id.
-
-R3 decision 2 found that the tag of the test takes `tag.gpgSign` of the user. With that setting and a missing signing program the test failed; with `--no-sign` it passes.
-
-R3 decision 3 found the same for `init.defaultObjectFormat`. The test file now gives git an empty home folder and makes its repositories with sha1. The whole file passes with a user file that sets sha256 objects, reftable, signatures, colours, `autocrlf` and an external diff, and with a temp folder inside another repository.
-
-A git that fails or times out during the check refuses too: git then names no commit, as for an unknown sha. The refusal records nothing and can be repeated, and a wrong sha that is recorded takes no correction without a withdrawal. A short sha that fits two objects is recorded when one of them is a commit of the candidate; no test shows this.
