@@ -56,8 +56,8 @@ test('git finds the login of the host for the host, and none for the implementer
 });
 
 test('GH_HOST goes in any letter case, because gh then finds the login in the key ring of the system', () => {
-  const env = implementerEnv('/empty', { ...HOST, GH_HOST: 'github.com', Gh_Host: 'github.com', GH_HOSTS: 'kept' }, 'win32');
-  assert.deepEqual([env.GH_HOST, env.Gh_Host, env.GH_HOSTS], [undefined, undefined, 'kept']);
+  const env = implementerEnv('/empty', { ...HOST, GH_HOST: 'github.com', Gh_Host: 'github.com', GH_HOSTS: 'kept', OLD_GH_HOST: 'kept' }, 'win32');
+  assert.deepEqual([env.GH_HOST, env.Gh_Host, env.GH_HOSTS, env.OLD_GH_HOST], [undefined, undefined, 'kept', 'kept']);
 });
 
 test('git reads the authorization header of the host for the host, and an empty one for the implementer: for every address, for github.com, of the repository', () => {

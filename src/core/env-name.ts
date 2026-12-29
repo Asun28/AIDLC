@@ -66,13 +66,15 @@ export function withoutSecrets(base: NodeJS.ProcessEnv = process.env, platform: 
  * The environment of the implementer that `aidlc run` starts. `withoutSecrets` takes out the tokens, git gets no credential helper, askpass
  * program, prompt or SSH, and `gh` reads `emptyDir`. With a value in `AIDLC_READ_TOKEN`, a token with read access alone, `gh` and git over
  * HTTPS use that one. Without it git gets no `gh` helper: with an empty directory that helper still finds the login in the key ring of the
- * system. `GIT_CONFIG_PARAMETERS` (`git -c`) outranks the numbered settings, so it is emptied. No sandbox: docs/OPERATIONS.md names the limits.
+ * system, and so does `gh` when `GH_HOST` is set, so that variable goes. The empty `extraHeader` takes away each header that a setting gives for
+ * every address or for https://github.com. `GIT_CONFIG_PARAMETERS` (`git -c`) outranks the numbered settings, so it is emptied. No sandbox:
+ * docs/OPERATIONS.md names the limits.
  */
 export function implementerEnv(emptyDir: string, base: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
-  const env = withoutSecrets(base, platform);
+  const env = Object.fromEntries(Object.entries(withoutSecrets(base, platform)).filter(([k]) => !/^GH_HOST$/i.test(k)));
   const token = envValue(base, ENV_NAMES.readToken, platform);
-  const first = Number(envValue(env, 'GIT_CONFIG_COUNT', platform) ?? 0);
-  const settings = [['credential.helper', ''], ...(token ? [['credential.https://github.com.helper', '!gh auth git-credential']] : [])];
+  const first = Math.max(0, Number(envValue(env, 'GIT_CONFIG_COUNT', platform) ?? 0)); // from a count below 0, git would miss settings added here
+  const settings = [['credential.helper', ''], ...(token ? [['credential.https://github.com.helper', '!gh auth git-credential']] : []), ['http.https://github.com/.extraHeader', '']];
   settings.forEach(([key, value], i) => Object.assign(env, { [`GIT_CONFIG_KEY_${first + i}`]: key, [`GIT_CONFIG_VALUE_${first + i}`]: value }));
   return { ...env, GIT_CONFIG_COUNT: String(first + settings.length), GIT_CONFIG_PARAMETERS: '', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'false', GIT_SSH_COMMAND: 'false', GH_CONFIG_DIR: emptyDir, ...(token ? { GH_TOKEN: token } : {}) };
 }
