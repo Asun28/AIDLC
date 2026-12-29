@@ -143,3 +143,35 @@ test('T0-SHIP-GITLEAKS acceptance 1 - the scan of this repository gives gitleaks
   const template = githubOf('templates/aidlc.config.json');
   assert.deepEqual([template.secretScan, template.publishAtReview], [undefined, undefined], 'a new repository names its own scanner');
 });
+
+test('T0-SHIP-SCAN-FAILURE acceptance 1 - github.secretScan.failurePattern is absent by default, parses as a regular expression, and refuses a blank one, a broken one and one that matches an empty line [R1]', () => {
+  const parse = (failurePattern?: string) => ProjectConfig.safeParse({ github: { secretScan: { command: ['scan'], ...(failurePattern === undefined ? {} : { failurePattern }) } } });
+  assert.equal(parse().data?.github.secretScan?.failurePattern, undefined);
+  assert.equal(parse('^ERR ').data?.github.secretScan?.failurePattern, '^ERR ');
+  for (const bad of ['', '  ', '(', '^$', 'ERR|']) assert.equal(parse(bad).success, false, JSON.stringify(bad));
+});
+
+test('T0-SHIP-SCAN-FAILURE acceptance 2 - a scan that exits 0 and prints a line of the pattern is unavailable and pushes nothing; every other end stays [R2] [R3]', () => {
+  const scan = ProjectConfig.parse(JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'aidlc.config.json'), 'utf8'))).github.secretScan!;
+  // Recorded from gitleaks 8.30.1 on 2026-12-28: a range from an unknown commit, and a range that git reads.
+  const failed = '\u001b[90m7:20PM\u001b[0m \u001b[31mERR\u001b[0m \u001b[1m[git] fatal: Invalid revision range 0123456789012345678901234567890123456789..HEAD\u001b[0m\n\u001b[90m7:20PM\u001b[0m \u001b[31mERR\u001b[0m \u001b[36merror=\u001b[0m\u001b[31m\u001b[1m"stderr is not empty"\u001b[0m\u001b[0m\n\u001b[90m7:20PM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m0 commits scanned.\u001b[0m\n\u001b[90m7:20PM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mno leaks found\u001b[0m\n';
+  const read = '\u001b[90m7:20PM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m2 commits scanned.\u001b[0m\n\u001b[90m7:20PM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mno leaks found\u001b[0m\n';
+  const clean = read + '7:20PM WRN path ERR here\n';
+  const unavailable = { status: 'unavailable', detail: `${U}exit 0 on ${RANGE}, but a line of its output matches github.secretScan.failurePattern` };
+  const receipt = { status: 'clean', receipt: { base: BASE_OID, head: HEAD } };
+  const run = (receipt: Partial<ExecReceipt>, options = scan) => pathWith(recording({ gitleaks: receipt }).runner, options).path.scanCandidate('T1-A', 'main', HEAD);
+  assert.deepEqual(run({ exitCode: 0, stderr: failed }), unavailable);
+  assert.deepEqual(run({ exitCode: 0, stdout: failed }), unavailable);
+  assert.deepEqual(run({ exitCode: 0, stderr: read + failed.replaceAll('\n', '\r\n') }), unavailable, 'a later line, ended by CRLF');
+  for (const stream of ['stdout', 'stderr']) {
+    const ends = (text: string) => run({ exitCode: 0, [stream]: text }, { ...scan, failurePattern: '^ERR$' });
+    assert.deepEqual([ends('ERR'), ends('ERR\r\nok'), ends('ERR\r')], [unavailable, unavailable, receipt], stream);
+  }
+  assert.deepEqual(run({ exitCode: 0, stderr: clean }), receipt);
+  assert.deepEqual(run({ exitCode: 0, stderr: failed }, { ...scan, failurePattern: undefined }), receipt, 'without a pattern the exit code decides');
+  assert.deepEqual(run({ exitCode: 3, stderr: failed }).status, 'finding');
+  const rec = recording({ gitleaks: { exitCode: 0, stderr: failed } });
+  const shipped = pathWith(rec.runner, scan).path.ship({ cardId: 'T1-A', base: 'main', mode: 'remote' });
+  assert.equal(shipped.outcome, 'push-failed');
+  assert.ok(!rec.lines().some((l) => l.startsWith('git push')), 'nothing pushed');
+});
