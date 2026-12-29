@@ -1,0 +1,1 @@
+- T0-RED-RECEIPT-COMMIT: `aidlc card attempt --outcome success` refuses a `--red-receipt` that starts with a sha that is no commit of the candidate, and names the sha. A receipt that starts with other text is stored as before.
