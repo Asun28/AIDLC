@@ -58,3 +58,29 @@ On the base, acceptance 1 fails, because the schema drops the key. Acceptance 2 
 
 ## PR text
 `Closes #1628`.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-SHIP-SCAN-FAILURE acceptance 1` in tests/infra/github-ship-scan.test.ts | fails on the RED commit, passes on the candidate |
+| 2 | `T0-SHIP-SCAN-FAILURE acceptance 2` in the same file, with the recorded failure on each stream, as a later line and without a line end, and the row `scan failure line` of `T1-SHIP-PUBLISH acceptance 3` | both fail on the RED commit and pass on the candidate |
+| 3 | `real.mjs` with the installed gitleaks 8.30.1 on the scratch repository | base: good range `clean`, unknown commit `clean`. Candidate: good range `clean`, unknown commit `unavailable` |
+| 4 | the DoD, and `git diff` of the two test files | the DoD passes; the diff of the tests only adds lines |
+| 5 | tests/surface/changelog-fragments.test.ts, and the diff of the two documents | passes; the key is in both documents and in the changelog line |
+
+The same scan with the real gitleaks on this repository: the range of this card, 5, 100 and 401 commits of main and an empty range are `clean`; an unknown head is `unavailable`.
+
+CI refused the candidate before this one, because two changed comments in `src/` named a card. The two names are removed and no code changed. `scripts/card-id-comment-ci.ts` exits 0 on the branch as one commit.
+
+Guard sweep. Each guard was loosened on a copy, and tests/infra/github-ship-scan.test.ts and tests/infra/github-ship-publish.test.ts ran:
+
+| Guard | Loosened form | Failing test |
+|---|---|---|
+| the key refuses a blank text, a broken expression, a match of an empty line | each check removed in turn | acceptance 1 |
+| no key, no check | an absent key read as an empty expression | acceptance 2 |
+| both streams, each on its own | standard output unread; error output unread; the two joined | acceptance 2 |
+| the end of a line | LF only; CR alone also ends a line; the first line only; the last line dropped | acceptance 2 |
+| the control codes | not removed; not removed on the last line only | acceptance 2 |
+| exit 0 in time | the timeout ignored; every exit code | `T1-SHIP-SCAN acceptance 4` |
+| the pattern `^\S+ ERR ` | no `^`; `.+` for `\S+`; any level; no key | acceptance 2 |
+| the last space of the pattern | removed | equivalent: each level name of gitleaks has three letters and a space after it |

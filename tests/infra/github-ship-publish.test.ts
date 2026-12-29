@@ -89,6 +89,7 @@ test('T1-SHIP-PUBLISH acceptance 3 - each refusal before the push returns ok fal
     ['closed', listing(entry(7, 'CLOSED')), {}],
     ['open entry without a number', listing({ state: 'OPEN', headRefOid: HEAD, baseRefName: 'main' }), {}],
     ['scan finding', { scan: { exitCode: 2 } }, { detail: `secret scan exit 2, the finding exit code, on ${RANGE}; nothing pushed` }],
+    ['scan failure line', { scan: { stderr: 'ok\nERR git\n' } }, { scan: { ...SCAN, failurePattern: '^ERR ' }, detail: `secret scan unavailable: exit 0 on ${RANGE}, but a line of its output matches github.secretScan.failurePattern; nothing pushed` }],
     ['scan timeout', { scan: { timedOut: true } }, { detail: `secret scan unavailable: timed out after 1000 ms on ${RANGE}; nothing pushed` }],
   ];
   for (const [name, script, o] of rows) {
