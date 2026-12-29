@@ -73,6 +73,6 @@ test('git reads the authorization header of the host for the host, and an empty 
     if (name === 'repository') for (const args of [['init', '-q'], ['config', 'http.https://github.com/.extraheader', 'Authorization: Basic SAMPLE']]) assert.equal(git(args, host).status, 0);
     const read = (env: NodeJS.ProcessEnv) => { const r = git(['config', '--get-urlmatch', 'http.extraHeader', 'https://github.com/o/r.git'], env); return [r.status, r.stdout.trim()]; };
     const below = implementerEnv(dir, { ...host, GIT_CONFIG_COUNT: '-2' }); // a count that git refuses
-    assert.deepEqual([read(host), read(implementerEnv(dir, host)), read(below)], [[0, 'Authorization: Basic SAMPLE'], [0, ''], [0, '']], name);
+    assert.deepEqual([read(host), read(implementerEnv(dir, host)), read(below), below.GIT_CONFIG_KEY_0], [[0, 'Authorization: Basic SAMPLE'], [0, ''], [0, ''], 'credential.helper'], name);
   }
 });

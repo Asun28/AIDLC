@@ -54,3 +54,21 @@ On the base, tests 1 and 2 fail: `GH_HOST` stays, and git reads the header.
 
 ## PR text
 `Closes #1650`, with one sentence that names the ways that stay open: `.netrc`, a login in an address, and a header for a longer address or another host.
+
+## Attempt evidence
+Measured on Windows 11 with git 2.56.1.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `GH_HOST goes in any letter case` of tests/infra/implementer-env.test.ts | fails on the base, passes on the candidate |
+| 2 | `git reads the authorization header of the host for the host, and an empty one for the implementer` of the same file | fails on the base, passes on the candidate: the three places, and each with a `GIT_CONFIG_COUNT` of -2 |
+| 3 | the two older tests of the file | one number changes in each: 2 to 3, and 3 to 4 |
+| 4 | each mutant alone on its own copy, with a green control | the five mutants of the item fail test 1, 2 or 3 (list below) |
+| 5 | `node header.mjs` in the lane folder, with a fake login and a server on the same computer | after an empty setting of the same host git sends no header of a setting for every address or for the host; it still sends one that is set for one repository |
+| 6 | tests/surface/changelog-fragments.test.ts, and the texts in docs/OPERATIONS.md and changelog.d/ | passes; the texts are for the reviewer |
+
+Guard sweep, each form alone:
+- the filter of `GH_HOST`: left out, one letter case, without `$` (takes `GH_HOSTS`), without `^` (takes `OLD_GH_HOST`): test 1 fails.
+- the header setting: left out: test 2 and both tests of item 3 fail; set for every address: test 2 fails.
+- the lower bound of the first number, 0: left out, or -1: test 2 fails. Without it a `GIT_CONFIG_COUNT` of -2 gave a count of 0, and git read the header of the host. Git refuses a count that is no number, before and after the change.
+- the count: without the settings of the user, or one less: test 3 fails.
