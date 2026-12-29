@@ -11,6 +11,8 @@ import { GitProbe } from '../../src/probes/git.ts';
 import { buildReviewPrompt, type RedTests } from '../../src/review/pre-review.ts';
 import { git, makeCard, tmpDir } from '../infra/helpers.ts';
 
+// The git settings of the user, such as a signature or a hook, reach no repository of this file.
+process.env.HOME = process.env.XDG_CONFIG_HOME = tmpDir();
 const CUT = 'tests/n\u00e4me one.test.ts';
 
 /** Writes and commits `files` in `dir`, and returns the commit. */
@@ -24,7 +26,7 @@ function commit(dir: string, files: Record<string, string>): string {
 
 /** A card branch off a `main` that moves on: two commits up to RED, and a candidate that cuts one of its tests, extends one, renames one and changes two other files. */
 function branch(dir: string): { base: string; red: string; head: string } {
-  git(dir, ['init', '-q', '-b', 'main']);
+  git(dir, ['init', '-q', '-b', 'main', '--object-format=sha1']);
   const base = commit(dir, { 'tests/of-main.test.ts': 'one\ntwo\n', 'src/a.ts': '1\n' });
   git(dir, ['branch', 'card']);
   commit(dir, { 'tests/of-main.test.ts': 'main moved\n' });
@@ -93,7 +95,7 @@ function real(t: TestContext, mode: 'local' | 'remote', base = 'main', tdd = tru
   fx.runner().next(goal, card, fx.controller.ensureCardRun(goal, card.id));
   const dir = fx.runner().next(goal, card, run()).run.worktree!;
   mkdirSync(dir, { recursive: true });
-  git(dir, ['init', '-q', '-b', 'main']);
+  git(dir, ['init', '-q', '-b', 'main', '--object-format=sha1']);
   let prompt = '';
   const script = scriptedRunner({ 'fake-r3': (args) => ({ stdout: (prompt = args[0]!) && '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n' }), node: {}, pwsh: {} });
   const runner = new CardRunner({ ...fx.deps, config: { ...fx.config, shipPath: 'github', repository: 'o/r' }, runner: (command, args, options) => (command === 'git' ? runSync : script)(command, args, options) });
@@ -161,6 +163,6 @@ test('T0-RED-RECEIPT-COMMIT acceptance 1: a success is refused when its RED rece
   }
   // Of a worktree that git cannot read nothing is checked: the answer is the one for a missing candidate.
   const unread = real(t, 'local');
-  writeFileSync(path.join(unread.dir, '.git/HEAD'), '');
+  writeFileSync(path.join(unread.dir, '.git/config'), '[');
   assert.throws(() => unread.record('deadbeef'), /binds no candidate/);
 });
