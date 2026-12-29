@@ -167,6 +167,7 @@ test('T0-SHIP-SCAN-FAILURE acceptance 2 - a scan that exits 0 and prints a line 
     const ends = (text: string) => run({ exitCode: 0, [stream]: text }, { ...scan, failurePattern: '^ERR$' });
     assert.deepEqual([ends('ERR'), ends('ERR\r\nok'), ends('ERR\r')], [unavailable, unavailable, receipt], stream);
   }
+  assert.deepEqual(run({ exitCode: 0, stdout: 'ok', stderr: 'ERR' }, { ...scan, failurePattern: '^ERR$' }), unavailable, 'each stream on its own');
   assert.deepEqual(run({ exitCode: 0, stderr: clean }), receipt);
   assert.deepEqual(run({ exitCode: 0, stderr: failed }, { ...scan, failurePattern: undefined }), receipt, 'without a pattern the exit code decides');
   assert.deepEqual(run({ exitCode: 3, stderr: failed }).status, 'finding');
