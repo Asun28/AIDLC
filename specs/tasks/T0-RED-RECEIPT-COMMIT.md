@@ -65,7 +65,7 @@ RED: commit `a8d80383c2104303bb71843799c8239e4a32bdda`. On it `red-tests.test.ts
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `red-tests.test.ts`, the new test | pass |
-| 2 | the DoD on dba4322b; no assertion of an older test is changed | exit 0; 485 and 239 tests, 0 fail, 1 skipped |
+| 2 | the DoD on 4f2370c7; no assertion of an older test is changed | exit 0; 485 and 239 tests, 0 fail, 1 skipped |
 | 3 | `mut5.mjs` of the lane folder: the nine mutants of the item, each alone on dba4322b | control passes, each mutant fails acceptance 1 |
 | 4 | `fault-points.test.ts` in the DoD, and the diff of `recordAttempt` | pass; in sync: one save, no added write or journal append |
 | 5 | `changelog-fragments.test.ts`, and the texts in the diff | pass |
@@ -73,5 +73,7 @@ RED: commit `a8d80383c2104303bb71843799c8239e4a32bdda`. On it `red-tests.test.ts
 Guards beyond item 3, each loosened alone on dba4322b: no start anchor, 41 digits, at least 8 digits, no condition on the probe, no object type, and the digits read as a name. Each fails acceptance 1.
 
 R3 decision 1 found that git takes a branch or a tag named like the digits, and a tag object for its commit. Two rows show both; the row of the branch failed before the repair, and the mutant without the object type fails on the row of the tag object. The check now reads the digits as an object id.
+
+R3 decision 2 found that the tag of the test takes `tag.gpgSign` of the user. With that setting and a missing signing program the test failed; with `--no-sign` it passes. The mutants ran before this change of the fixture.
 
 A git that fails or times out during the check refuses too: git then names no commit, as for an unknown sha. The refusal records nothing and can be repeated, and a wrong sha that is recorded takes no correction without a withdrawal. A short sha that fits two objects is recorded when one of them is a commit of the candidate; no test shows this.
