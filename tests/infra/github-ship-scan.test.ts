@@ -163,7 +163,9 @@ test('T0-SHIP-SCAN-FAILURE acceptance 2 - a scan that exits 0 and prints a line 
   assert.deepEqual(run({ exitCode: 0, stderr: failed }), unavailable);
   assert.deepEqual(run({ exitCode: 0, stdout: failed }), unavailable);
   assert.deepEqual(run({ exitCode: 0, stderr: read + failed.replaceAll('\n', '\r\n') }), unavailable, 'a later line, ended by CRLF');
+  const cut = failed.slice(0, failed.indexOf('\n'));
   for (const stream of ['stdout', 'stderr']) {
+    for (const text of [cut, read + cut]) assert.deepEqual(run({ exitCode: 0, [stream]: text }), unavailable, `${stream}: a recorded line without a line end`);
     const ends = (text: string) => run({ exitCode: 0, [stream]: text }, { ...scan, failurePattern: '^ERR$' });
     assert.deepEqual([ends('ERR'), ends('ERR\r\nok'), ends('ERR\r')], [unavailable, unavailable, receipt], stream);
   }
