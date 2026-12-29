@@ -58,3 +58,18 @@ On main, the first refused row is recorded.
 
 ## PR text
 `Closes #1667`.
+
+## Attempt evidence
+RED: commit `a8d80383c2104303bb71843799c8239e4a32bdda`. On it `red-tests.test.ts` gives 5 pass and 1 fail: acceptance 1, `Missing expected exception.` at the first refused row.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `red-tests.test.ts`, the new test | pass |
+| 2 | the DoD on 665ccd48; no assertion of an older test is changed | exit 0; 485 and 239 tests, 0 fail, 1 skipped |
+| 3 | `mut.mjs` of the lane folder: the nine mutants of the item, each alone on 665ccd48 | control passes, each mutant fails acceptance 1 |
+| 4 | `fault-points.test.ts` in the DoD, and the diff of `recordAttempt` | pass; in sync: one save, no added write or journal append |
+| 5 | `changelog-fragments.test.ts`, and the texts in the diff | pass |
+
+Guards beyond item 3, each loosened alone: no start anchor, 41 digits, at least 8 digits, and no condition on the probe. Each fails acceptance 1. The last ran on the working copy that became 665ccd48.
+
+A git that fails or times out during the check refuses too. `contains` gives the same answer for it as for an unknown sha. The refusal records nothing and can be repeated, and a wrong sha that is recorded takes no correction without a withdrawal.
