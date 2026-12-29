@@ -143,7 +143,7 @@ test('T0-RED-RECEIPT-COMMIT acceptance 1: a success is refused when its RED rece
   const later = commit(dir, { 'src/a.ts': '3\n' }), blob = git(dir, ['rev-parse', 'HEAD:src/a.ts']);
   git(dir, ['checkout', '-q', 'card']);
   const held = later.slice(0, 12).toUpperCase();
-  git(dir, ['tag', '-a', 'v1', '-m', 'v1', red]);
+  git(dir, ['tag', '--no-sign', '-a', 'v1', '-m', 'v1', red]);
   git(dir, ['branch', 'deadbee', red]);
   record(` ${held}`, { outcome: 'not-counted', notCountedReason: 'expected-red' });
   const before = run();
