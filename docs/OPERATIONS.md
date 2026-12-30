@@ -1219,7 +1219,24 @@ The ledger. `STATE/orch/ledger.json` holds the claims, holds, verdicts and unhol
 
 Processes. Only `aidlc orch agree` starts a process, the configured agreement command. `aidlc orch` and the other subcommands start no process and call no model.
 
+## Releases
+
+`.github/workflows/release.yml` (card T0-RELEASE-WEEKLY) prepares a release each Monday at 06:17 in New Zealand. When a card is new since the last release, it runs `node scripts/release.ts prepare <date>` and opens a pull request `release: v<version>`. When no card is new, or a release pull request is open, it does nothing. A manual start shows the digest in the run summary and opens no pull request unless `dry_run` is off.
+
+The release pull request holds the new version in its five places and the digest `docs/releases/<version>.md`. On its branch, before the merge:
+
+1. Correct README.md and the guides. The digest ends with a box for each README section and guide whose sources changed. Tick a box when its text is right. CI fails while a box is open.
+2. Edit the digest. It is the text of the GitHub release. A change counts as a bug fix when its card has a `diagnosis`, or when its changelog fragment has a qualifier with the word `fix` or `bugfix`.
+3. Set the kind. The script writes `Kind: pre-release` when the R3 command, its effort, its prompt or REVIEW.md changed since the last full release. No downstream repository is told of a pre-release. Write `Kind: release` to make it a full one.
+4. Approve the workflow runs, and merge when the checks pass.
+
+The merge starts the job `publish`. It waits for the checks of `github.requiredChecks` on the merge commit, then creates the tag `v<version>` and the GitHub release on that commit. When a check fails or is cancelled, the job fails: run the check again, then the job. A card merged after the last commit that the digest names is in the release, and the next digest lists it. To make a pre-release a full release later, clear its pre-release mark on GitHub.
+
+The owner turns on two settings once: "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General), and, to be told of each release, Watch, Custom, Releases.
+
 ## Upgrading a downstream repository
+
+A downstream repository that pins an AIDLC commit can compare its pin with the last full release each week and open an issue in itself, as `.github/workflows/aidlc-version.yml` of MyInspection does. The issue holds the digest and changes no file.
 
 `aidlc init` adds files that are missing and never overwrites an existing one, so a re-run on an existing repository installs new skills, agents, docs and workflows and leaves everything else as it is. `--force` overwrites ordinary files (including `aidlc.config.json` and `docs/LESSONS.md`) but never refreshes a CLAUDE.md section that is already present. To take a new `REVIEW.md` or CLAUDE.md section into an existing repository, copy the changed sections by hand and bump `reviewPolicyVersion` in `aidlc.config.json`: the version is part of the review admission key, so a pass already recorded for a candidate stays valid and only a changed candidate is reviewed under the new text.
 

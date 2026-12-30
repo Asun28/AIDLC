@@ -1,0 +1,116 @@
+name: release
+
+# Each Monday at 06:17 in New Zealand, `prepare` opens a release pull request when a card is new since the last release.
+# The owner corrects README.md and the digest there and merges it. The push of that merge starts `publish`, which waits
+# for the required checks of the commit and creates the tag and the GitHub release (docs/OPERATIONS.md, Releases).
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+      timezone: Pacific/Auckland
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Show the digest in the run summary and open no pull request
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths: [package.json]
+
+permissions:
+  contents: read
+
+# With this shell a failed command ends the step, also inside a pipe: a failed read of the checks releases nothing.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    if: github.event_name != 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: release-prepare
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Write the version and the digest
+        id: prepare
+        run: |
+          version="$(node scripts/release.ts prepare "$(TZ=Pacific/Auckland date +%F)")"
+          if [ -z "$version" ]; then echo 'No new card since the last release.' >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          cat "docs/releases/$version.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Open the release pull request
+        if: steps.prepare.outputs.version != '' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          open="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --jq '[.[] | select(.head.repo.full_name == env.GITHUB_REPOSITORY and (.head.ref | startswith("release/v"))) | .html_url][0] // ""')"
+          if [ -n "$open" ]; then echo "::notice::A release pull request is open: $open"; exit 0; fi
+          branch="release/v$VERSION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -q -c "$branch"
+          git add -- package.json package-lock.json README.md src/cli/main.ts docs/releases
+          git commit -q -m "release: v$VERSION"
+          gh auth setup-git
+          git push -q origin "$branch"
+          {
+            echo "Merging this pull request releases v$VERSION. Before that, on this branch:"
+            echo
+            echo "1. Correct README.md and the guides, then tick each box at the end of \`docs/releases/$VERSION.md\`. CI fails while a box is open."
+            echo '2. Edit the digest. It is the text of the GitHub release.'
+            echo '3. `Kind: pre-release` tells no downstream repository. Write `Kind: release` to tell them.'
+            echo '4. Approve the workflow runs of this pull request, and merge it when the checks pass.'
+            echo
+            sed '/^<details>/,$d' "docs/releases/$VERSION.md"
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --base main --head "$branch" --title "release: v$VERSION" --body-file "$RUNNER_TEMP/body.md"
+
+  publish:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    concurrency: release-publish
+    permissions:
+      contents: write
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Read the digest
+        id: digest
+        run: |
+          version="$(jq -r .version package.json)"
+          if [ ! -f "docs/releases/$version.md" ]; then echo "Version $version has no digest."; exit 0; fi
+          node scripts/release.ts notes > "$RUNNER_TEMP/notes.md"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Create the release after the required checks
+        if: steps.digest.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.digest.outputs.version }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --silent 2> /dev/null; then echo "v$VERSION is released."; exit 0; fi
+          while :; do
+            left="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100&app_id=15368" | jq -r --slurpfile config aidlc.config.json '(.check_runs | map({(.name): (.conclusion // "pending")}) | add // {}) as $got | $config[0].github.requiredChecks[] | select($got[.] != "success") | "\($got[.] // "pending"): \(.)"')"
+            if [ -z "$left" ]; then break; fi
+            if grep -v '^pending: ' <<< "$left"; then echo '::error::A required check did not pass. Run it again, then this job.'; exit 1; fi
+            sleep 60
+          done
+          if grep -qx 'Kind: pre-release' "docs/releases/$VERSION.md"; then set -- --prerelease; fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" "$@"
