@@ -1,5 +1,5 @@
 // Card T0-RELEASE-0-2-0: CHANGELOG.md holds the release section 0.2.0 between Unreleased and 0.1.0, and the version of package.json
-// stands in every place that carries it.
+// stands in every place that carries it. The digest of a later release is a file of docs/releases/ (card T0-RELEASE-DIGEST).
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -34,7 +34,6 @@ test('CHANGELOG.md holds the release section between Unreleased and 0.1.0', () =
 
 test('the version of package.json stands in every place that carries it', () => {
   const pkg = JSON.parse(read('package.json')) as { version: string };
-  assert.equal(pkg.version, VERSION);
   const lock = JSON.parse(read('package-lock.json')) as { version: string; packages: Record<string, { version?: string }> };
   assert.equal(lock.version, pkg.version, 'package-lock.json: version');
   assert.equal(lock.packages['']?.version, pkg.version, 'package-lock.json: packages[""].version');
@@ -65,5 +64,5 @@ test('aidlc --version prints the version', () => {
   env.AIDLC_SESSION = 'release-version-test';
   const r = spawnSync(process.execPath, [path.join(ROOT, 'src', 'cli', 'main.ts'), '--version'], { cwd: real, env, encoding: 'utf8', windowsHide: true, timeout: 60_000 });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, `${VERSION}\n`);
+  assert.equal(r.stdout, `${(JSON.parse(read('package.json')) as { version: string }).version}\n`);
 });

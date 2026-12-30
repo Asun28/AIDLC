@@ -1,0 +1,1 @@
+- T0-RELEASE-DIGEST: `node scripts/release.ts prepare <date>` sets the next version in its five places and writes `docs/releases/<version>.md`: the changes since the last release, recorded bug fixes apart, the changed review setup and installed files, and a box for each README section and guide to check. CI fails while a box is open.
