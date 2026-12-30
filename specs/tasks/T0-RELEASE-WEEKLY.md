@@ -9,9 +9,10 @@ allow_paths:
   - tests/surface/release-workflow.test.ts
   - tests/surface/workflow-permissions.test.ts
   - docs/OPERATIONS.md
+  - docs/archive/operations-inventory.md
   - changelog.d/T0-RELEASE-WEEKLY.md
   - specs/tasks/T0-RELEASE-WEEKLY.md
-dod_command: npm run typecheck && node --test tests/surface/release-workflow.test.ts tests/surface/workflow-permissions.test.ts tests/surface/workflow-action-commits.test.ts tests/surface/time-limits.test.ts tests/surface/ci-node24.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && node --test tests/surface/release-workflow.test.ts tests/surface/workflow-permissions.test.ts tests/surface/workflow-action-commits.test.ts tests/surface/time-limits.test.ts tests/surface/ci-node24.test.ts tests/surface/changelog-fragments.test.ts tests/surface/ops-archive-inventory.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
