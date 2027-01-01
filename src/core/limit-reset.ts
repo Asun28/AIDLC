@@ -71,3 +71,7 @@ function gapEnd(lo: number, hi: number, offset: (t: number) => number): number {
   }
   return b;
 }
+
+export function githubRetry(_seen: { limit?: string; http?: { status: number; headers: Record<string, string> } }, _at: { now: string; deadline: string; count: number }): { until: string; deadline: string } | undefined {
+  return undefined;
+}
