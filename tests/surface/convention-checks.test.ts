@@ -111,8 +111,7 @@ function realTimeReads(file: string, text: string): string[] {
 
 /** The value of `key` in the object literal `e`; none when a later spread or computed name can replace it. */
 function valueIn(e: ts.Expression | undefined, key: string): ts.Expression | undefined {
-  const o = e && bare(e);
-  const last = o && ts.isObjectLiteralExpression(o) ? o.properties.findLast((p) => ts.isSpreadAssignment(p) || [key, undefined].includes(keyText(p.name))) : undefined;
+  const last = e && ts.isObjectLiteralExpression(e) ? e.properties.findLast((p) => ts.isSpreadAssignment(p) || [key, undefined].includes(keyText(p.name))) : undefined;
   return last && ts.isPropertyAssignment(last) && keyText(last.name) === key ? bare(last.initializer) : undefined;
 }
 
@@ -202,7 +201,7 @@ test('acceptance 2: each refused form of section Forms reports <fixture>:<line>,
     [directGit, "runner('git', args, ({ ...opts, 'env': ({ 'GIT_NO_LAZY_FETCH': '1' as const, ['GIT_ALLOW_PROTOCOL']: (``) }) }));", false],
     [directGit, "spawnSync.call({ env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }, 'git', args);", true],
     [directGit, "spawnSync.call(null, 'git');", true],
-    [directGit, "spawnSync.apply(null, ['git', args]);", true],
+    [directGit, "spawnSync.apply(null, [('git' as string), args]);", true],
     [directGit, "execFile('git', args, { env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }, done);", false],
     [directGit, "line('git', args, receipt); install('git', () => spec);", false],
     [directGit, "runner('gh', ['git']); check(fact, 'git'); // spawnSync('git', args)", false],
