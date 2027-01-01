@@ -7,6 +7,7 @@ worktree: D:\wt\AIDLC\T0-RELEASE-AUTH-RECHECK
 allow_paths:
   - src/loop/release-runner.ts
   - docs/DELIVERY-OPS.md
+  - templates/docs/DELIVERY-OPS.md
   - tests/scenarios/release-publication.test.ts
   - tests/scenarios/release-reissue.test.ts
   - tests/scenarios/release-lease.test.ts
@@ -15,7 +16,7 @@ allow_paths:
 sweep: Searched release-runner.ts for production decisions and found checkpoint at L153–157 and the environment-only publication test at L490 feeding admit at L506.
 resources:
   - release-admission
-dod_command: npm run typecheck && node --test tests/scenarios/release-publication.test.ts tests/scenarios/release-reissue.test.ts tests/scenarios/release-lease.test.ts tests/scenarios/ops-cwd.test.ts tests/scenarios/release.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && node --test tests/scenarios/release-publication.test.ts tests/scenarios/release-reissue.test.ts tests/scenarios/release-lease.test.ts tests/scenarios/ops-cwd.test.ts tests/scenarios/release.test.ts tests/infra/ops.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:

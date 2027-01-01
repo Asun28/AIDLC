@@ -7,6 +7,7 @@ worktree: D:\wt\AIDLC\T0-STAGE-ENVIRONMENT
 allow_paths:
   - src/loop/release-runner.ts
   - docs/DELIVERY-OPS.md
+  - templates/docs/DELIVERY-OPS.md
   - tests/scenarios/release-lease.test.ts
   - tests/scenarios/release.test.ts
   - changelog.d/T0-STAGE-ENVIRONMENT.md
@@ -14,7 +15,7 @@ allow_paths:
 sweep: Searched release-runner.ts for stage-deploy dispatch and found one issue call at L345 and one shared admission at L502–506.
 resources:
   - release-admission
-dod_command: npm run typecheck && node --test tests/scenarios/release-lease.test.ts tests/scenarios/release.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && node --test tests/scenarios/release-lease.test.ts tests/scenarios/release.test.ts tests/infra/ops.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
