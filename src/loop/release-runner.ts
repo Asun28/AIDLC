@@ -255,7 +255,7 @@ export class ReleaseRunner {
           this.leases.update(key, (lease) => {
             if (!this.ownLease(lease, attempt)) return lease;
             try {
-              open = this.ops.listStrict().filter((o) => OPEN_OPERATION_STATUSES.includes(o.status) && (releaseOperationOf(o, attempt) || leaseOf(resourceKeys.environment(o.target)) === leaseOf(key)));
+              open = this.ops.listStrict().filter((o) => OPEN_OPERATION_STATUSES.includes(o.status) && ((!ended && releaseOperationOf(o, attempt)) || leaseOf(resourceKeys.environment(o.target)) === leaseOf(key)));
             } catch (err) {
               ledgerError = err;
               return lease;
@@ -289,9 +289,10 @@ export class ReleaseRunner {
     if (attempt.state === 'DONE') return { attempt, directive: { kind: 'done', attemptId: attempt.id, disposition: attempt.disposition, narration: `Release attempt ${attempt.disposition}.` } };
 
     // Reconcile first.
-    const unresolved = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && OPEN_PAST_INTENT_STATUSES.includes(o.status));
-    // A copy that is not the stored attempt runs no status lookup; `issue` compares again under the locks.
-    const refusal = unresolved.length && ['STAGE', 'APPLY'].includes(attempt.state) ? this.deployRefusal(goal, this.store.getGoal(goal.id), attempt) : undefined;
+    const ledger = this.ops.list({ goalId: goal.id });
+    const unresolved = ledger.filter((o) => o.releaseAttempt === attempt.id && OPEN_PAST_INTENT_STATUSES.includes(o.status));
+    // A copy that is not the stored attempt looks up and settles no operation of it; `issue` compares again under the locks.
+    const refusal = ledger.some((o) => releaseOperationOf(o, attempt)) && ['STAGE', 'APPLY'].includes(attempt.state) ? this.deployRefusal(goal, this.store.getGoal(goal.id), attempt) : undefined;
     if (refusal?.reload) return this.refuseDeploy(goal, attempt, refusal);
     for (const op of unresolved) {
       const binding = this.binding(op.kind === 'deploy' ? 'deploy' : op.kind === 'rollback' ? 'recover' : op.kind === 'migrate' ? 'migration-apply' : 'status');
@@ -497,7 +498,7 @@ export class ReleaseRunner {
   /**
    * Why the stored goal and attempt admit no new deploy from this copy of `attempt`; undefined when they do. `reload`: the copy
    * is not the stored attempt, so it settles nothing. `ended`: the leases of the attempt go back, that of its stored environment
-   * included; a later call claims them again.
+   * included, except where an operation is open; a later call claims them again.
    */
   private deployRefusal(goal: Goal, owner: Goal | undefined, attempt: ReleaseAttempt): { detail: string; reload?: boolean; ended?: { environment?: string } } | undefined {
     const bound = (a: ReleaseAttempt) => JSON.stringify([a.id, a.goalId, a.generation, a.target, a.state, a.environment, a.candidateDigest, a.sourceSha, a.configDigest, a.deadline, a.ownerGeneration, a.steps]);
