@@ -64,7 +64,7 @@ Windows 11, Node 22.23.1. Harness: `slow-listing.mjs` above, SHA-256 `56c9ff4c33
 | Item | Proof | Result |
 |---|---|---|
 | 1 | RED: the command of the harness section on 2e7339b7 | exit 1, tests 1, fail 1: `the process listing after the tool call failed or could not be read` |
-| 1 | GREEN: the same without the pattern on 97755834 | exit 0, tests 70, pass 70; the real listing test took 26.4 s |
+| 1 | GREEN: the same without the pattern on 97755834 | exit 0, tests 70, pass 70; the real listing test took 25.8 s |
 | 1 | a preload that logs each `spawn` of the whole file on c815b2d6 | 72 node, 2 powershell.exe (both of `the real process listing`), no git |
 | 2 | `the real process listing` with `2 * PROCESS_LIST_TIMEOUT_MS` at the call in src/probes/processes.ts, then with `[]` for the rows in `callTool` | each fails this test and no other |
 | 3 | DoD arm 2 on the candidate | exit 0, tests 70, pass 70 |
@@ -79,7 +79,7 @@ Inherited git settings (finding F1 of R3 decision 1). Three tests of the file ra
 
 The RED receipt names `acceptance 5` on main. It fails only with the harness: without it a fast PC passes on main and on the candidate.
 
-Guard sweep, each form alone:
+Guard sweep, each form alone; the forms of the wrapper ran on c815b2d6, and the later change does not touch it:
 | Guard | Loosened form | Result |
 |---|---|---|
 | `c === process.execPath` in the wrapper | removed | 23 tests through the CLI fail |
