@@ -1722,18 +1722,22 @@ function reviewCommands({ program, g, fileArg }: Cli): void {
       const registry = loadCardRegistry(path.join(c.root, c.config.cardsDir), path.join(c.root, c.config.archiveDir)).cards;
       const [files, cards] = [new Map(registry.map((p) => [p.card.id, p.file])), new Map(registry.map((p) => [p.card.id, p.card]))];
       const bound = new Set(input.claims.flatMap((x) => Object.values(x.goals)));
-      const unbound = input.goals.filter((x) => !bound.has(x.id));
-      const running = [...input.claims.filter((x) => x.item !== item).flatMap((x) => m.runningMembers(x, input.status)), ...unbound.flatMap((x) => x.cards)];
+      // No member is a running card, and an open goal with only members is the lane of this item, as after a re-admission.
+      const other = (id: string) => !claim.cards.includes(id);
+      const unbound = input.goals.filter((x) => !bound.has(x.id) && (x.cards.length === 0 || x.cards.some(other)));
+      const others = input.claims.filter((x) => x.item !== item);
+      const running = [...others.flatMap((x) => m.runningMembers(x, input.status)), ...unbound.flatMap((x) => x.cards)].filter(other);
+      const otherLanes = others.length + unbound.length; // as selectOrch counts them, without the lanes of this item
       // An unbound open goal that lists no card is a running lane of unknown scope (issue 1139).
       const empty = unbound.filter((x) => x.cards.length === 0).flatMap((x) => [`== running goal ${x.id} ==`, `Goal ${x.id} lists no card, so its scope is unknown.`]);
       // A running card with no card file is named with an unknown scope (issue 1013).
       const texts = (kind: string, ids: string[]) => ids.flatMap((id) => ((f) => (f !== undefined ? [`== ${kind} ${id} ==`, readFileSync(f, 'utf8')] : kind === 'running' ? [`== running ${id} ==`, `${id} has no card file in the card registry, so its scope is unknown.`] : []))(files.get(id)));
       const deps = claim.cards.flatMap((id) => (cards.get(id)?.depends_on ?? []).map((dep) => `${id} depends_on ${dep}: ${cards.get(dep)?.status ?? 'not in the card registry'}`)); // readiness was checked at claim admission (readyItems)
       const readiness = deps.length === 0 ? [] : ['Claim admission checked dependency readiness, so readiness is not part of this question; each depends_on card of a member follows with its current card registry status.', ...deps];
-      const prompt = ['Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.', ...readiness, ...texts('member', claim.cards), ...(running.length + empty.length === 0 ? ['No other lane is running, so no running card follows.'] : [...texts('running', running), ...empty]), '{"verdict":"agree"|"disagree","reason":TEXT}'];
+      const prompt = ['Can this work item start now beside the running lanes without a conflict of intent or design? Reply on the last line only.', ...readiness, ...texts('member', claim.cards), ...(otherLanes === 0 ? ['No other lane is running, so no running card follows.'] : [...texts('running', running), ...empty]), '{"verdict":"agree"|"disagree","reason":TEXT}'];
       const text = prompt.join('\n');
-      // Counts only (issue 1145): the other lanes as selectOrch counts them, without this claim, and the UTF-8 bytes of the text the runner gets.
-      if (o.metrics && command !== undefined) process.stderr.write(`${JSON.stringify({ otherLanes: input.claims.filter((x) => x.item !== item).length + unbound.length, memberCards: claim.cards.length, promptBytes: Buffer.byteLength(text) })}\n`);
+      // Counts only (issue 1145): the other lanes, the members and the UTF-8 bytes of the text the runner gets.
+      if (o.metrics && command !== undefined) process.stderr.write(`${JSON.stringify({ otherLanes, memberCards: claim.cards.length, promptBytes: Buffer.byteLength(text) })}\n`);
       const r = command === undefined ? undefined : await run(command, args, { cwd: c.root, env: withoutSecrets(), input: text, timeoutMs: c.config.orch.agree.timeoutMs }); // outside every ledger section
       if (r?.timedOut) fail('agreement timed out'); // spec R34
       if (r && r.exitCode !== 0) fail(`agreement command exited ${r.exitCode}`);
