@@ -110,7 +110,7 @@ describe('hook', () => { after(() => { throw new Error('message of hook'); }); t
 `);
   writeFileSync(path.join(cwd, 'b.test.mjs'), "import './absent.mjs';\n");
   // The flags of the script itself, with a path of the repository made absolute for the temporary directory.
-  const flags = scripts()['check:tree']!.split(' tests/')[0]!.split(' ').slice(1).map((flag) => flag.replace('=./', `=${pathToFileURL(root).href}/`));
+  const flags = scripts()['check:tree']!.split(' tests/')[0]!.split(' ').slice(1).map((flag) => flag.replace('=./', () => `=${pathToFileURL(root).href}/`));
   const r = spawnSync(process.execPath, [...flags, 'a.test.mjs', 'b.test.mjs'], { cwd, env: { ...process.env, NODE_TEST_CONTEXT: undefined }, encoding: 'utf8', timeout: 120_000 });
   assert.equal(r.status, 1, r.stderr);
   assert.deepEqual(r.stdout.match(/^ *(?:not )?ok .*$/gm), ['not ok 2 - bad', 'ok 3 - left out # SKIP no tool', 'ok 4 - later # TODO', 'not ok 5 - later bad # TODO issue', '    not ok 2 - inner bad', 'not ok 6 - group', 'not ok 8 - hook', 'not ok 2 - b.test.mjs']);
