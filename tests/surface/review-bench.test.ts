@@ -17,6 +17,9 @@ import { collectCandidateDiff } from '../../src/review/pre-review.ts';
 import { tmpDir } from '../infra/helpers.ts';
 import { changelogSince010, fragmentEntry } from '../infra/changelog.ts';
 
+for (const name of Object.keys(process.env).filter((n) => /^GIT_/i.test(n))) delete process.env[name]; // such a name can set an option or move git off the fixture
+process.env['HOME'] = process.env['XDG_CONFIG_HOME'] = path.join(import.meta.dirname, 'no-git-settings'); // absent: git reads no settings of the user
+
 const repoRoot = path.resolve(import.meta.dirname, '..', '..');
 const read = (rel: string) => readFileSync(path.join(repoRoot, rel), 'utf8');
 const SHA = (c: string) => c.repeat(40);
