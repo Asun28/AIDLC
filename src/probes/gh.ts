@@ -80,7 +80,7 @@ export interface IssueEntry {
 /** The fields of a `PrListEntry` that both listing calls ask for. */
 const PR_LIST_FIELDS = 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft,isCrossRepository';
 
-const isHttpDate = (v: string): boolean => !Number.isNaN(Date.parse(v)) && new Date(v).toUTCString() === v;
+const isHttpDate = (v: string): boolean => / \d{4} /.test(v) && new Date(v).toUTCString() === v;
 const isCount = (v: string): boolean => /^\d{1,15}$/.test(v);
 /** The response headers `account` may return, by lower-case name, each with the check of its value. */
 const ACCOUNT_HEADERS = new Map([['date', isHttpDate], ['retry-after', (v: string) => isCount(v) || isHttpDate(v)], ['x-ratelimit-remaining', isCount], ['x-ratelimit-reset', isCount]]);
@@ -88,15 +88,15 @@ const ACCOUNT_HEADERS = new Map([['date', isHttpDate], ['retry-after', (v: strin
 type AccountHttp = { status: number; headers: Record<string, string> };
 /**
  * Reads the output of `gh api user -q .login -i`, in which gh ends the status line with LF and each header with CRLF. The first
- * line of the body is the login only when gh exited 0 (`answered`). Undefined for a second response block, a malformed or
- * contradicting header of `ACCOUNT_HEADERS`, any other form, and an answered call without a login.
+ * line of the body is the login only when gh exited 0 (`answered`). Undefined for a second response block (it starts a line or
+ * follows a JSON body directly), a malformed or contradicting header of `ACCOUNT_HEADERS`, any other form, and an answered call without a login.
  */
 function readAccountResponse(stdout: string, answered: boolean): { login?: string; http: AccountHttp } | undefined {
   const [, status, block = '', body = ''] = /^HTTP\/\d\.\d ([2-5]\d\d)(?: [^\r\n]*)?\r?\n((?:[^\r\n]+\r?\n)*)\r?\n([^]*)$/.exec(stdout) ?? [];
-  if (status === undefined || /HTTP\/\d/.test(body)) return undefined;
+  if (status === undefined || /(?:^|\})HTTP\/[\d.]+ \d{3}/m.test(body)) return undefined;
   const headers: Record<string, string> = {};
   for (const line of block.split(/\r?\n/).slice(0, -1)) {
-    const [, name = '', value = ''] = /^([\w!#$%&'*+.^`|~-]+): *(.*)$/.exec(line) ?? [];
+    const [, name = '', value = ''] = /^([\w!#$%&'*+.^`|~-]+):[ \t]*(.*?)[ \t]*$/.exec(line) ?? [];
     const key = name.toLowerCase();
     const valid = ACCOUNT_HEADERS.get(key);
     if (!key || (valid && (!valid(value) || (headers[key] ?? value) !== value))) return undefined;
