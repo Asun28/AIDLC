@@ -18,6 +18,7 @@ import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.
 import { formatReviewStats, summarizeReviews } from '../../src/review/stats.ts';
 
 type Invocation = CardRun['review']['invocations'][number];
+process.env['HOME'] = process.env['XDG_CONFIG_HOME'] = path.join(import.meta.dirname, 'no-git-settings'); // absent: git reads no settings of the user
 const CARD = 'T0-TWO';
 const FILE = 'src/t0-two.ts';
 const PASS = '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n';
@@ -51,7 +52,7 @@ function gitRepo(fx: Fixture): void {
   mkdirSync(path.join(fx.tmp, 'src'), { recursive: true });
   writeFileSync(path.join(fx.tmp, FILE), 'export const v = 0;\n');
   writeFileSync(path.join(fx.tmp, '.gitignore'), '.aidlc/\n.review/\nwt/\n');
-  git(fx.tmp, ['init', '-q', '-b', 'main']);
+  git(fx.tmp, ['init', '-q', '--object-format=sha1', '-b', 'main']);
   git(fx.tmp, ['add', '-A']);
   git(fx.tmp, ['commit', '-q', '-m', 'base']);
   git(fx.tmp, ['checkout', '-q', '-b', CARD]);
