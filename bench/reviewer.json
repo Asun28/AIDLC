@@ -1,0 +1,7 @@
+{
+  "fingerprint": "1e38d6aa614e84c3b5b52556ee2c432d34ca953638e46ef7e2931571d1e0a89a",
+  "verdict": "not measured",
+  "reason": "The owner decided on 2026-12-28 to keep gpt-6.3-astra and not to retest the previous model.",
+  "owner": "Asun28",
+  "decisionRef": "https://github.com/Asun28/AIDLC/issues/1649"
+}
