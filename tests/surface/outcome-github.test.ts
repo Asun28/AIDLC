@@ -790,7 +790,9 @@ test('T0-OUTCOME-LINKS-README acceptance 2: the README command prints the rows a
     prs: [merge(1, 5, sha40('1')), merge(3, 7, sha40('3'))],
   });
   const { args } = linksEntry();
-  assert.notDeepEqual(args, [], 'the README gives a duckdb command');
+  const views = `${root.replaceAll('\\', '/')}/bench/outcome/views`;
+  // The whole list is compared before the start: the README text must not choose what DuckDB runs here.
+  assert.deepEqual(args, ['-json', '-bail', '-c', `.read '${views}/10-cards.sql'`, '-c', `.read '${views}/30-github.sql'`, '-c', 'SELECT * FROM outcome_links']);
   const r = spawnSync(duckdb!, args, { cwd: out, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(links.length, 1);
