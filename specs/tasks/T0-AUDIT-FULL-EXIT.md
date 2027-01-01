@@ -1,7 +1,7 @@
 ---
 id: T0-AUDIT-FULL-EXIT
 title: "Return an inconclusive status for unsupported full-audit claims"
-status: todo
+status: merged
 branch: T0-AUDIT-FULL-EXIT
 worktree: D:\wt\AIDLC\T0-AUDIT-FULL-EXIT
 allow_paths:
