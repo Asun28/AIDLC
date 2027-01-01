@@ -1125,7 +1125,7 @@ test('rejected deployment preserves outstanding work', (t) => {
     ['the stored attempt is done', (fx, a) => fx.store.saveRelease({ ...a, state: 'DONE' }), 'wait', true],
     ['the stored attempt is stopped', (fx, a) => fx.store.saveRelease({ ...a, state: 'STOP' }), 'wait', true],
     ['the stored attempt stopped in APPLY with its other lease', (fx, a) => (fx.store.saveRelease({ ...a, state: 'STOP', environment: 'production' }), hold(fx, 'production', `release:${a.id}`)), 'wait', true],
-    ['the stored attempt stopped with an operation open on its other environment', (fx, a) => (fx.store.saveRelease({ ...a, state: 'STOP', environment: 'production' }), hold(fx, 'production', `release:${a.id}`), record(fx, 1, { goalId: a.goalId, releaseAttempt: a.id, target: 'production', status: 'running' })), 'wait', true, true],
+    ['the stored attempt stopped with an operation open on its other environment', (fx, a) => (fx.store.saveRelease({ ...a, state: 'STOP', environment: 'production' }), hold(fx, 'staging', `release:${a.id}`), hold(fx, 'production', `release:${a.id}`), record(fx, 1, { goalId: a.goalId, releaseAttempt: a.id, target: 'production', status: 'running' })), 'wait', true, true],
     ['the stored attempt is missing', (fx, a) => rmSync(fx.store.releaseFile(a.id)), 'wait', true],
     ['the goal has ended', finish, 'wait', true],
     ['the goal of a stored attempt that goes on has ended', (fx, a) => (finish(fx, a), fx.store.saveRelease({ ...a, state: 'CHECKPOINT' })), 'wait', true],
