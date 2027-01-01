@@ -535,8 +535,15 @@ export class GoalController {
   private nextInDeliver(goal: Goal, now: string): Directive {
     const base = this.baseOf(goal);
     // Delivery evidence is bound to the generation: a resumed or revised continuation never reuses an earlier generation's release.
-    let attempt = this.store.listReleases(goal.id).find((a) => a.generation === goal.generation && !['DONE', 'STOP'].includes(a.state));
-    const done = this.store.listReleases(goal.id).find((a) => a.generation === goal.generation && a.state === 'DONE' && a.disposition === 'delivered');
+    const releases = this.store.listReleases(goal.id);
+    const current = releases.filter((a) => a.generation === goal.generation);
+    const conflict = current.find((a) => a.target !== goal.target);
+    if (conflict) {
+      const g = this.persistStop(goal, makeStop('audit', `release attempt ${conflict.id} has target ${conflict.target}, and its goal has target ${goal.target}: aidlc credits, reports and opens no attempt`, `check by hand what the attempt ran (aidlc ops list); then aidlc goal resume ${goal.id} --reason "..." continues in a new generation with a new attempt`, { at: now, global: false }));
+      return Directive.parse({ kind: 'stop', ...this.baseOf(g), stop: g.stop, narration: g.stop!.detail });
+    }
+    let attempt = current.find((a) => !['DONE', 'STOP'].includes(a.state));
+    const done = current.find((a) => a.state === 'DONE' && a.disposition === 'delivered');
     if (done) {
       // aidlc holds no migration evidence (card T0-MIGRATION-CREDIT-WITHHELD): the goal stops, and the attempt and the stages stay as stored.
       if (goal.target === 'migration') {
@@ -553,19 +560,19 @@ export class GoalController {
       // A terminal attempt that `aidlc release next` saved and did not report is applied as its `release-result` before another is
       // allocated: only a report journals a keyed RELEASE_STATE, and a goal written since this read is refused (card T0-RELEASE-TERMINAL-REPLAY).
       const events = this.journal(goal.id).readAll();
-      const unapplied = this.store.listReleases(goal.id).find((a) => a.generation === goal.generation && !events.some((e) => e.type === 'RELEASE_STATE' && eventKeyOf(e.data) !== undefined && e.data['attemptId'] === a.id && e.data['state'] === a.state));
+      const unapplied = current.find((a) => !events.some((e) => e.type === 'RELEASE_STATE' && eventKeyOf(e.data) !== undefined && e.data['attemptId'] === a.id && e.data['state'] === a.state));
       if (unapplied) {
         const decided = this.decideReport(goal, { goalId: goal.id, generation: goal.generation, result: 'release-result', attemptId: unapplied.id, data: {} }, now);
         this.writeStopBoard(this.store.saveGoal(decided.goal, (write) => [...decided.steps, write, () => this.appendOwed(decided.goal)].forEach((step) => step())));
         return this.nextInScope(goal.id);
       }
-      attempt = ReleaseAttempt.parse({ id: `rel-${goal.id}-${this.store.listReleases(goal.id).length + 1}`, goalId: goal.id, generation: goal.generation, target: goal.target, state: 'PREPARE', startedAt: now, deadline: effectiveGoalDeadline(goal.deadlines), updatedAt: now });
+      attempt = ReleaseAttempt.parse({ id: `rel-${goal.id}-${releases.length + 1}`, goalId: goal.id, generation: goal.generation, target: goal.target, state: 'PREPARE', startedAt: now, deadline: effectiveGoalDeadline(goal.deadlines), updatedAt: now });
       this.store.saveRelease(attempt);
       this.journal(goal.id).append({ type: 'RELEASE_STATE', goalId: goal.id, generation: goal.generation, data: { attemptId: attempt.id, state: 'PREPARE', target: goal.target } });
     }
     // The packet is the release runner's, so an authority recorded from it matches what `release next` checks. The builder is
     // consulted only at CHECKPOINT, and only for a production or migration attempt: it throws for any other target, which a
-    // release-result patch can store. Without an injected runner one is built per such read, so the ops configuration is read
+    // staging or package attempt has. Without an injected runner one is built per such read, so the ops configuration is read
     // afresh (as `aidlc release packet` does).
     const hasPacket = attempt.state === 'CHECKPOINT' && (attempt.target === 'production' || attempt.target === 'migration');
     const runner = hasPacket ? this.releaseRunner ?? new ReleaseRunner({ paths: this.paths, repo: this.repo, store: this.store, ops: this.ops, leases: this.leases, now: this.clock }) : undefined;
@@ -887,9 +894,13 @@ export class GoalController {
         if (!input.attemptId) throw new Error('release-result requires attemptId');
         const attempt = this.store.getRelease(input.attemptId);
         if (!attempt) throw new Error(`unknown release attempt ${input.attemptId}`);
+        if (attempt.id !== input.attemptId || attempt.goalId !== goal.id || attempt.generation !== goal.generation || attempt.target !== goal.target) throw new Error(`release attempt ${input.attemptId} is not owned by goal ${goal.id}, generation ${goal.generation}, target ${goal.target}: it is stored as ${attempt.id} of goal ${attempt.goalId}, generation ${attempt.generation}, target ${attempt.target}`);
         const patch = d['attempt'] && typeof d['attempt'] === 'object' ? (d['attempt'] as Record<string, unknown>) : d;
-        for (const owned of ['state', 'disposition', 'steps', 'operations']) {
-          if (Object.prototype.hasOwnProperty.call(patch, owned)) throw new Error(`${owned} is release-runner evidence (aidlc release next and aidlc release report change it), never set by a raw release-result patch`);
+        for (const owned of ['id', 'goalId', 'generation', 'target', 'state', 'disposition', 'steps', 'operations']) {
+          if (Object.hasOwn(d, owned) || Object.hasOwn(patch, owned)) throw new Error(`${owned} is set only by aidlc (aidlc next opens the attempt, aidlc release next and aidlc release report run it), never by a raw release-result patch`);
+        }
+        for (const bound of attempt.state === 'PREPARE' ? [] : (['candidateDigest', 'sourceSha', 'configDigest', 'environment'] as const)) {
+          if ([d, patch].some((p) => Object.hasOwn(p, bound) && p[bound] !== attempt[bound])) throw new Error(`${bound} is fixed after PREPARE, and attempt ${attempt.id} is in ${attempt.state}: a raw release-result patch cannot change it`);
         }
         const next = ReleaseAttempt.parse({ ...attempt, ...patch, id: attempt.id, goalId: goal.id, updatedAt: now });
         steps.push(() => void this.store.saveRelease(next));
