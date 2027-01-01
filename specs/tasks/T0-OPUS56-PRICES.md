@@ -44,3 +44,24 @@ Decision D34 of 2027-01-01, under the owner's delegation of 2027-01-01T08:57Z. F
 - The page was read on 2027-01-01 at 16:16Z. Its table gives both models the rates of their 5.5 version. The lane reads it again and uses what the page says. IF a value differs from R1, THEN stop and report.
 - Issue 786 decided one price for each model and no dated prices. This card keeps that.
 - Both ids stand in the session logs of this PC.
+
+## Attempt evidence
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `node --test tests/surface/outcome-usage.test.ts` | RED at 8216d268: `acceptance 7` failed because both ids were missing from the list. Passes with the two rows. |
+| 2 | Read of https://platform.claude.com/docs/en/about-claude/pricing.md (the text form of the page) in BUILD, 2027-01-01T16:30:22Z, HTTP 200 | The two rows are below. Their values equal R1. |
+| 3 | `git diff origin/main -- bench/outcome` | `prices.json`: two added lines, no other line changed. README: one added sentence that names both models and 2027-01-01. |
+| 4 | `npm run typecheck` | Exit 0. |
+| 5 | `node --test tests/surface/changelog-fragments.test.ts` | Passes. The fragment names both models, the page and the date in one line. |
+
+Table "Model pricing" of the page, its header and the two rows:
+
+| Model | Base input tokens | 5m cache writes | 1h cache writes | Cache hits and refreshes | Output tokens |
+| :---- | :---- | :---- | :---- | :---- | :---- |
+| Claude Opus 5.6 | $4 / MTok | $5 / MTok | $8 / MTok | $0.20 / MTok<sup>2</sup> | $20 / MTok |
+| Claude Sonnet 5.6 | $2 / MTok | $2.50 / MTok | $4 / MTok | $0.10 / MTok<sup>2</sup> | $10 / MTok |
+
+Footnote 2 of the page: cache hits and refreshes on these models "are priced at 0.05x the base input price".
+
+Guard sweep: the change adds data and no guard.
