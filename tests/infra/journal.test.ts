@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { GENESIS_HASH, Journal, currentActor, resolveSessionId, setActorForTests, sha256 } from '../../src/state/journal.ts';
-import { StoreError } from '../../src/state/store.ts';
+import { StoreError, setLockObserverForTests } from '../../src/state/store.ts';
+import type { JournalEvent } from '../../src/core/types.ts';
 import { verifyAudit } from '../../src/audit/verifier.ts';
 import { actor, cleanup, failingFs, fsError, skipHostContract, tmpDir } from './helpers.ts';
 
@@ -222,5 +223,74 @@ describe('state/journal reads a journal as empty only on ENOENT (T0-JOURNAL-READ
       chmodSync(journalDir, 0o755);
     }
     assert.equal(j.readAll().length, 2);
+  });
+});
+
+describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)', () => {
+  const dir = tmpDir();
+  const a = actor('session-seal', 31);
+  after(() => cleanup(dir));
+  /** The bytes of `j`, and whether its append lock is there. */
+  const stored = (j: Journal): [string | undefined, boolean] => [j.exists() ? readFileSync(j.file, 'utf8') : undefined, existsSync(`${j.file}.append.lock`)];
+  /** A new journal with a valid chain of one event for each of `goals`, its lines then passed through `edit`. */
+  const history = (name: string, goals: Array<string | undefined>, edit?: (lines: string[]) => string[]): Journal => {
+    const j = Journal.forGoal(dir, name);
+    for (const goalId of goals) j.append({ type: 'NOTE', goalId, actor: a });
+    if (edit) writeFileSync(j.file, edit(readFileSync(j.file, 'utf8').trimEnd().split('\n')).map((l) => `${l}\n`).join(''), 'utf8');
+    return j;
+  };
+
+  it('acceptance 1 - only a verified history for one goal reaches the predicate [R1]', () => {
+    const ggg = ['g', 'g', 'g'];
+    const rows: Array<[string, Array<string | undefined>, ((lines: string[]) => string[])?, string?, string?]> = [
+      ['an empty goal id', ['', ''], undefined, '', ''],
+      ['a blank goal id', [' ', ' '], undefined, ' ', ' '],
+      ['an event of another goal', ggg, undefined, 'g', 'h'],
+      ['a missing journal', []],
+      ['an empty journal', ggg, () => []],
+      ['blank lines only', ggg, () => ['', ' ']],
+      ['a malformed earlier line', ggg, ([, ...rest]) => ['not json', ...rest]],
+      ['an earlier edit under an unchanged tail', ggg, ([x, ...rest]) => [x!.replace('"data":{}', '"data":{"i":9}'), ...rest]],
+      ['a removed earlier line', ggg, ([x, , z]) => [x!, z!]],
+      ['a history of another goal', ['h', 'h']],
+      ['one earlier event of another goal', ['g', 'h', 'g']],
+      ['one earlier event with no goal', ['g', undefined, 'g']],
+    ];
+    for (const [name, goals, edit, goalId = 'g', eventGoal = 'g'] of rows) {
+      const j = history(name.replaceAll(' ', '-'), goals, edit);
+      const before = stored(j);
+      let calls = 0;
+      assert.throws(() => j.seal(goalId, { goalId: eventGoal, actor: a }, () => ++calls > 0), { code: 'SEAL_REFUSED', file: j.file }, name);
+      assert.deepEqual([calls, stored(j)], [0, before], name);
+    }
+  });
+
+  it('acceptance 2 - seal decisions use one locked snapshot [R2]', () => {
+    const fail = () => { throw new Error('refused by the caller'); };
+    for (const [name, verdict] of Object.entries<() => unknown>({ true: () => true, false: () => false, throw: fail, promise: () => Promise.resolve(true), truthy: () => 1 })) {
+      const j = history(name, ['g', 'g']);
+      // One more event lands after the call of the seal and before its lock.
+      setLockObserverForTests(() => {
+        setLockObserverForTests(undefined);
+        j.append({ type: 'GOAL_STATE', goalId: 'g', actor: a });
+      });
+      let between: JournalEvent[] = [];
+      let bytes: string | undefined;
+      const seal = () => j.seal('g', { goalId: 'g', actor: a, data: { entries: 1 } }, (events) => {
+        [between, bytes] = [j.readAll(), stored(j)[0]];
+        assert.deepEqual([events, events[2]?.type, stored(j)[1]], [between, 'GOAL_STATE', true], name);
+        events.length = 0;
+        return verdict() as boolean;
+      });
+      if (name === 'true') {
+        const event = seal();
+        assert.deepEqual([event.type, event.goalId, event.seq, event.prevHash], ['MANIFEST_SEALED', 'g', 3, between[2]!.hash]);
+        assert.deepEqual(stored(j), [`${bytes}${JSON.stringify(event)}\n`, false]);
+        assert.equal(j.verify().ok, true);
+      } else {
+        assert.throws(seal, name === 'throw' ? /^Error: refused by the caller$/ : { code: 'SEAL_REFUSED' }, name);
+        assert.deepEqual(stored(j), [bytes, false], name);
+      }
+    }
   });
 });
