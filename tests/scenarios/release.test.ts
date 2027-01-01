@@ -741,8 +741,7 @@ test('aidlc next keeps an attempt that another call opened after its read', (t) 
     fx.store.saveRelease({ ...own, candidateDigest: 'c1' });
     return [];
   };
-  const d = fx.controller.next(goalId);
-  assert.deepEqual([d.kind === 'release' && d.attemptId, locked[0], list(goalId).map((a) => a.candidateDigest)], [attemptId, true, ['c1']]);
+  assert.deepEqual([(fx.controller.next(goalId) as { attemptId?: string }).attemptId, locked[0], list(goalId).map((a) => a.candidateDigest)], [attemptId, true, ['c1']]);
 });
 
 test('raw patches cannot supply owned fields', (t) => {
