@@ -104,7 +104,7 @@ test('a block-list item of allow_paths or resources that is one quoted string is
   }
   assert.deepEqual(both('"src/foo.ts"', { status: 'merged' }), texts('warn', '"src/foo.ts"'), 'merged');
   assert.deepEqual(both('"src/foo.ts"', {}, 'superseded_by: T1-BAR'), texts('warn', '"src/foo.ts"'), 'superseded');
-  for (const item of ['src/foo.ts', '"src/a b".ts', 'src/"a b"', "'src/a b'.ts", "src/'a b'"]) assert.deepEqual(both(item), [], item);
+  for (const item of ['src/foo.ts', '"src/a b".ts', 'src/"a b"', "'src/a b'.ts", "src/'a b'", '"src/a" "src/b"', "'src/a' 'src/b'"]) assert.deepEqual(both(item), [], item);
   for (const list of ['["src/foo.ts"]', `['"src/foo.ts"']`]) assert.deepEqual(found({ allow_paths: list, resources: list }), [], `inline ${list}`);
 });
 
