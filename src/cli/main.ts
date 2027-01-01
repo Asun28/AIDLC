@@ -1236,9 +1236,7 @@ function cardCommands({ program, g, fileArg }: Cli): void {
       const entries = o.all ? named : countWide(named);
       const testFiles = files.filter((f) => f.endsWith('.ts')).length;
       // Card T0-CARD-DRIFT-REPORT: the base of R3 from the local refs (no fetch), every git read in `root`.
-      // No lazy fetch and no transport (R3 decision 1): a missing object of a partial clone is `unknown`, never a remote read.
-      // `GitProbe` passes the process environment in `opts.env` on every call; main reads no `process.env` (cli-cwd-paths rule c).
-      const git = new GitProbe((cmd, args, opts) => runSync(cmd, args, { ...opts, env: { ...opts?.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }));
+      const git = new GitProbe();
       const base = git.resolveBase(root, c.config.base, c.config.mode === 'local')?.oid;
       const drift = cardDrift(`${c.config.cardsDir}/${id}.md`, card.allow_paths, base, { lastCommitOf: (tip, f) => git.lastCommitOf(root, tip, f), changedBetween: (from, to, fs) => git.changedBetween(root, from, to, fs) });
       // Only on request: a git error (no merge base, a missing object) throws before any output.

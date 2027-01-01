@@ -238,14 +238,22 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
   it('cleanMergeParent fetches no blob that a partial clone lacks (T0-BASE-SYNC-CLEAN-MERGE R3 decision 3)', (t) => {
     const src = tmpDir('aidlc-partial-'), clone = `${src}-clone`, probe = new GitProbe();
     t.after(() => [src, clone].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+    // The fetch below reads the process environment: no GIT_ name and no user config of the machine reaches it.
+    const held = Object.entries(process.env).filter(([name]) => /^(GIT_.*|HOME|XDG_CONFIG_HOME)$/i.test(name));
+    t.after(() => { delete process.env['HOME']; delete process.env['XDG_CONFIG_HOME']; Object.assign(process.env, Object.fromEntries(held)); });
+    for (const [name] of held) delete process.env[name];
+    Object.assign(process.env, { HOME: src, XDG_CONFIG_HOME: src });
     const commit = (text: string) => (writeFileSync(path.join(src, 'a.txt'), text, 'utf8'), git(src, ['commit', '-qam', text]), git(src, ['rev-parse', 'HEAD']));
     writeFileSync(path.join(src, 'a.txt'), '1\n2\n3\n', 'utf8');
-    for (const args of [['init', '-q', '-b', 'main'], ['config', 'uploadpack.allowFilter', 'true'], ['add', 'a.txt'], ['commit', '-qm', 'base'], ['checkout', '-qb', 'card']]) git(src, args);
+    for (const args of [['init', '-q', '--object-format=sha1', '-b', 'main'], ['config', 'uploadpack.allowFilter', 'true'], ['add', 'a.txt'], ['commit', '-qm', 'base'], ['checkout', '-qb', 'card']]) git(src, args);
     const card = commit('card\n2\n3\n'), tip = (git(src, ['checkout', '-q', 'main']), commit('1\n2\nbase\n'));
     const merge = (git(src, ['checkout', '-q', 'card']), git(src, ['merge', '-q', '--no-edit', 'main']), git(src, ['rev-parse', 'HEAD']));
-    git(path.dirname(src), ['clone', '-q', '--no-local', '--filter=blob:none', '--no-checkout', src, clone]);
+    git(path.dirname(src), ['clone', '-q', '-o', 'origin', '--no-local', '--filter=blob:none', '--no-checkout', src, clone]);
     const missing = () => spawnSync('git', ['cat-file', '-e', `${tip}:a.txt`], { cwd: clone, windowsHide: true, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } }).status !== 0;
     assert.deepEqual([missing(), probe.cleanMergeParent(clone, merge, card), missing()], [true, undefined, true], 'the base blob is missing, gives no parent, and stays missing');
+    // T0-GIT-OFFLINE-DEFAULT acceptance 2 [R2]: two reads that had no wrapper; the explicit sync still reaches the remote.
+    assert.throws(() => probe.numstat(clone, card), GitProbeError);
+    assert.deepEqual([probe.changedSince(clone, `${card}^`, card, merge), missing(), probe.fetchBase(clone, 'main').exitCode], [undefined, true, 0]);
   });
 });
 

@@ -117,6 +117,9 @@ function rootedRules(base: string, text: string): string[] {
   }).map((rule) => rule.replace(/\r$/, '\r\r'));
 }
 
+/** No lazy fetch and no transport: a read of an object that a partial clone lacks fails and never reaches a remote. */
+const OFFLINE = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };
+
 export class GitProbe {
   readonly runner: SyncRunner;
 
@@ -127,9 +130,10 @@ export class GitProbe {
   /**
    * GIT_OPTIONAL_LOCKS=0: a read such as `git status` does not write refreshed stat data back to the index, so it takes no
    * `index.lock` that a `git add` beside it would be refused on (issue 616). A lock a command needs is taken as before.
+   * Every call is offline; only `fetchBase` passes `{}`.
    */
-  private git(cwd: string, args: string[]): ExecReceipt {
-    return this.runner('git', args, { cwd, timeoutMs: 60_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
+  private git(cwd: string, args: string[], reach: object = OFFLINE): ExecReceipt {
+    return this.runner('git', args, { cwd, timeoutMs: 60_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', ...reach } });
   }
 
   private must(cwd: string, args: string[]): string {
@@ -303,7 +307,7 @@ export class GitProbe {
 
   fetchBase(cwd: string, baseName: string): ExecReceipt {
     const name = baseName.replace(/^origin\//, '');
-    return this.git(cwd, ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${name}:refs/remotes/origin/${name}`]);
+    return this.git(cwd, ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${name}:refs/remotes/origin/${name}`], {});
   }
 
   /** The commit a fully-qualified ref names: its oid, undefined when the ref is absent (exit 1), a GitProbeError for any other answer. */
@@ -359,11 +363,10 @@ export class GitProbe {
    * Its reads take no lazy fetch and no transport (R3 decision 1): a blob a partial clone lacks fails the merge, never a remote read.
    */
   cleanMergeParent(cwd: string, sha: string, first: string): string | undefined {
-    const offline = new GitProbe((cmd, args, opts) => this.runner(cmd, args, { ...opts, env: { ...opts?.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }));
-    const [, one, two] = offline.answer(cwd, ['rev-list', '--parents', '-n', '1', sha])?.split(/\s+/) ?? [];
+    const [, one, two] = this.answer(cwd, ['rev-list', '--parents', '-n', '1', sha])?.split(/\s+/) ?? [];
     if (one !== first || !two) return undefined;
-    const merged = offline.answer(cwd, ['merge-tree', '--write-tree', one, two])?.split(/\r?\n/)[0];
-    return merged && merged === offline.treeOf(cwd, sha) ? two : undefined;
+    const merged = this.answer(cwd, ['merge-tree', '--write-tree', one, two])?.split(/\r?\n/)[0];
+    return merged && merged === this.treeOf(cwd, sha) ? two : undefined;
   }
 
   /**
@@ -372,23 +375,22 @@ export class GitProbe {
    * git fails, undefined. Its reads take no lazy fetch and no transport, as those of `cleanMergeParent`.
    */
   firstAfter(cwd: string, first: string, sha: string, file: string): string | undefined {
-    const offline = new GitProbe((cmd, args, opts) => this.runner(cmd, args, { ...opts, env: { ...opts?.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }));
-    const oldest = offline.answer(cwd, ['rev-list', '--first-parent', `${first}..${sha}`])?.split(/\s+/).at(-1);
+    const oldest = this.answer(cwd, ['rev-list', '--first-parent', `${first}..${sha}`])?.split(/\s+/).at(-1);
     if (!oldest) return undefined;
-    const r = offline.git(cwd, ['log', '--first-parent', '--diff-merges=first-parent', '--no-renames', '--format=', '--name-only', '-z', `${oldest}..${sha}`]);
+    const r = this.git(cwd, ['log', '--first-parent', '--diff-merges=first-parent', '--no-renames', '--format=', '--name-only', '-z', `${oldest}..${sha}`]);
     return ok(r) && nulList(r.stdout).every((name) => name === file) ? oldest : undefined;
   }
 
   /** `git cat-file blob <ref>:<file>`: every byte git prints, or undefined when git fails or the commit holds no such file (card T0-CLOSE-RUN-RECORDS); no lazy fetch and no transport (R3 decision 1). */
   fileAt(cwd: string, ref: string, file: string): string | undefined {
-    const r = this.runner('git', ['cat-file', 'blob', `${ref}:${file}`], { cwd, timeoutMs: 60_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } });
+    const r = this.git(cwd, ['cat-file', 'blob', `${ref}:${file}`]);
     return ok(r) ? r.stdout : undefined;
   }
 
   /** The text of `file` at the root of `git merge-base <base> <head>` (card T1-REVIEW-POLICY-PIN); undefined when that commit holds no blob there, a GitProbeError when git fails; no lazy fetch and no transport. */
   fileAtMergeBase(cwd: string, base: string, head: string, file: string): string | undefined {
     const read = (args: string[]): string => {
-      const r = this.runner('git', args, { cwd, timeoutMs: 60_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } });
+      const r = this.git(cwd, args);
       if (!ok(r)) throw new GitProbeError(args, r);
       return r.stdout;
     };

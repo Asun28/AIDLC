@@ -1,0 +1,1 @@
+- T0-GIT-OFFLINE-DEFAULT: A read through `GitProbe` no longer fetches an object that a partial clone lacks: it fails as any failed read does, and only `fetchBase` reaches the remote.
