@@ -1,7 +1,7 @@
 ---
 id: T0-CHECK-TREE-QUIET
 title: "`npm run check:tree` prints the failed, skipped and todo tests and the totals, not each passed test (follow-up of issue 1657)"
-status: todo
+status: merged
 branch: T0-CHECK-TREE-QUIET
 worktree: D:\wt\AIDLC\T0-CHECK-TREE-QUIET
 allow_paths:

@@ -1,7 +1,7 @@
 ---
 id: T0-JOURNAL-STORED-HASH
 title: "A journal event is hashed as its line stores it, so an append of a date keeps the chain valid"
-status: todo
+status: merged
 branch: T0-JOURNAL-STORED-HASH
 worktree: D:\wt\AIDLC\T0-JOURNAL-STORED-HASH
 allow_paths:
