@@ -225,7 +225,8 @@ export class CardRunner {
 
   /** Whether no R3 decision is left for a new candidate of this run, so that the gate stops it for review unless it gets the base-sync decision. A reviewer inside the ship script has no such gate. */
   stopsNewCandidate(run: CardRun, card: Card): boolean {
-    const candidate = { sha: 'new', digest: 'new', dirty: false, untracked: [] };
+    // No stored record can match: an invocation never holds an empty digest, and the sha differs from the last verdict's.
+    const candidate = { sha: `not ${run.review.lastVerdict?.sha}`, digest: '', dirty: false, untracked: [] };
     return this.config.formalReview.command.length > 0 && run.review.substantiveDecisions >= formalAllowance(this.host, { ...run, candidate }, card);
   }
 
