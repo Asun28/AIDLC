@@ -894,7 +894,7 @@ export class GoalController {
         if (!input.attemptId) throw new Error('release-result requires attemptId');
         const attempt = this.store.getRelease(input.attemptId);
         if (!attempt) throw new Error(`unknown release attempt ${input.attemptId}`);
-        if (attempt.id !== input.attemptId || attempt.goalId !== goal.id || attempt.generation !== goal.generation || attempt.target !== goal.target) throw new Error(`release attempt ${input.attemptId} is not owned by goal ${goal.id}, generation ${goal.generation}, target ${goal.target}: it is stored as ${attempt.id} of goal ${attempt.goalId}, generation ${attempt.generation}, target ${attempt.target}`);
+        if (goal.id !== input.goalId || attempt.id !== input.attemptId || attempt.goalId !== goal.id || attempt.generation !== goal.generation || attempt.target !== goal.target) throw new Error(`release attempt ${input.attemptId} is not owned by goal ${input.goalId} (stored as ${goal.id}), generation ${goal.generation}, target ${goal.target}: it is stored as ${attempt.id} of goal ${attempt.goalId}, generation ${attempt.generation}, target ${attempt.target}`);
         const patch = d['attempt'] && typeof d['attempt'] === 'object' ? (d['attempt'] as Record<string, unknown>) : d;
         for (const owned of ['id', 'goalId', 'generation', 'target', 'state', 'disposition', 'steps', 'operations']) {
           if (Object.hasOwn(d, owned) || Object.hasOwn(patch, owned)) throw new Error(`${owned} is set only by aidlc (aidlc next opens the attempt, aidlc release next and aidlc release report run it), never by a raw release-result patch`);

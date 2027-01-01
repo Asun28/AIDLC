@@ -702,19 +702,25 @@ const shapes = (key: string, value: unknown) => [{ [key]: value }, { attempt: { 
 
 test('foreign ownership and stale locked reads preserve records', (t) => {
   const { fx, goalId, attemptId, own, report, records } = reporting(t);
-  fx.store.saveGoal({ ...fx.goal(goalId), id: 'g-other' });
-  const write = (attempt: object) => writeFileSync(path.join(fx.paths.releases, `${attemptId}.json`), JSON.stringify(attempt));
+  const goal = fx.goal(goalId);
+  fx.store.saveGoal({ ...goal, id: 'g-other' });
+  const write = (attempt: object, id = goalId) => {
+    writeFileSync(path.join(fx.paths.releases, `${attemptId}.json`), JSON.stringify({ ...own, ...attempt }));
+    writeFileSync(fx.store.goalFile(goalId), JSON.stringify({ ...goal, id }));
+  };
   const update = fx.store.updateGoal.bind(fx.store);
-  for (const wrong of [{ id: 'rel-other' }, { goalId: 'g-other' }, { generation: 1 }, { target: 'production' }]) {
-    const foreign = { ...own, state: 'DONE', disposition: 'delivered', ...wrong };
-    write(foreign);
+  // In the last row the goal file holds the record of the other goal, which owns the attempt.
+  for (const [wrong, id] of [[{ id: 'rel-other' }], [{ goalId: 'g-other' }], [{ generation: 1 }], [{ target: 'production' }], [{ goalId: 'g-other' }, 'g-other']] as [object, string?][]) {
+    const foreign = () => write({ state: 'DONE', disposition: 'delivered', ...wrong }, id);
+    foreign();
     const before = records();
-    // The second row replaces the attempt between the first read of the report and its read under the goal lock.
-    fx.store.updateGoal = (...args) => (write(foreign), update(...args));
-    for (const first of [foreign, own]) {
-      write(first);
-      assert.throws(() => report({}), /is not owned by goal/, JSON.stringify([wrong, first.state]));
-      assert.deepEqual(records(), before);
+    // The second pass is foreign only from the read under the goal lock on; the first pass never gets there.
+    for (const late of [false, true]) {
+      let locked = false;
+      fx.store.updateGoal = (...args) => ((locked = true), foreign(), update(...args));
+      if (late) write({});
+      assert.throws(() => report({}), /is not owned by goal/, JSON.stringify([wrong, id, late]));
+      assert.deepEqual([locked, records()], [late, before], JSON.stringify([wrong, id, late]));
     }
   }
 });
