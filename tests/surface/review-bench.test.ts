@@ -968,6 +968,25 @@ test('T1-REVIEW-SEVERITY acceptance 5: a bench hit carries the severity of its m
   }
 });
 
+/** Settings a test process can inherit: a repository that is not the fixture, and an ignore file for every path, which leaves the base commit empty. */
+const inherited: Array<[name: string, setting: (dir: string) => NodeJS.ProcessEnv]> = [
+  ['GIT_DIR', (dir) => ({ GIT_DIR: path.join(dir, 'other') })],
+  ['git_dir, which git reads on Windows', (dir) => ({ git_dir: path.join(dir, 'other') })],
+  ['GIT_CONFIG_COUNT', (dir) => ({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.excludesFile', GIT_CONFIG_VALUE_0: path.join(dir, 'git', 'ignore') })],
+  ['HOME with a .gitconfig', (dir) => ({ HOME: dir })],
+  ['XDG_CONFIG_HOME with git/ignore', (dir) => ({ XDG_CONFIG_HOME: dir })],
+];
+for (const [name, setting] of inherited) {
+  test(`T0-TEST-BENCH-GIT-ENV acceptance 1: a process of this file that inherits ${name} passes T1-REVIEW-SEVERITY acceptance 5, a bench run on a fixture [R1] [R2]`, () => {
+    const dir = tmpDir('aidlc-rbench-env-');
+    mkdirSync(path.join(dir, 'git'));
+    writeFileSync(path.join(dir, 'git', 'ignore'), '*\n');
+    writeFileSync(path.join(dir, '.gitconfig'), '[core]\n\texcludesFile = ~/git/ignore\n');
+    const r = spawnSync(process.execPath, ['--test-reporter=tap', '--test-name-pattern=^T1-REVIEW-SEVERITY acceptance 5:', import.meta.filename], { env: { ...process.env, NODE_TEST_CONTEXT: undefined, ...setting(dir) }, encoding: 'utf8', windowsHide: true });
+    assert.deepEqual([r.status, /^# pass (\d+)$/m.exec(r.stdout)?.[1]], [0, '1'], r.stdout + r.stderr);
+  });
+}
+
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 type Report = Awaited<ReturnType<typeof runReviewBench>>;
 /** The `inputs` of a report; a report without them fails here. */
