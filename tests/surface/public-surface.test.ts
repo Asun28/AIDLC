@@ -29,14 +29,14 @@ function difference(exported: readonly string[], names: readonly string[]): { la
   return { lacks: exported.filter((n) => !inList.has(n)), notExported: names.filter((n) => !inExports.has(n)) };
 }
 
-/** Refuses exported names that are not the listed names in the same order; the error holds neither array, so a report stays short. */
+/** Refuses exported names that are not the listed names in the same order; the error holds neither array, and the line feed keeps the TAP reporter from cutting a long message. */
 function checkNames(exported: readonly string[], names: readonly string[]): void {
   let at = 0;
   while (at < exported.length && exported[at] === names[at]) at++;
   if (at === exported.length && at === names.length) return;
   const { lacks, notExported } = difference(exported, names);
   const message = `update ${LIST} and list it in the allow_paths of the card; names the list lacks: ${lacks.join(', ') || 'none'}; listed names not exported: ${notExported.join(', ') || 'none'}`;
-  assert.fail(`${message}; exported ${exported.length}, listed ${names.length}, first mismatch at index ${at}`);
+  assert.fail(`${message}\nexported ${exported.length}, listed ${names.length}, first mismatch at index ${at}`);
 }
 
 test('acceptance 1: the sorted runtime export names of src/index.ts equal the names of the list [R1] [R4]', () => {
@@ -46,15 +46,14 @@ test('acceptance 1: the sorted runtime export names of src/index.ts equal the na
 const thousand = Array.from({ length: 1000 }, (_, i) => `name${String(i).padStart(4, '0')}`);
 test('a middle removal from 1000 names omits the 999 unchanged names', () => {
   const removed = thousand.toSpliced(500, 1);
-  const fault = (lacks: string, notExported: string, end: string) => ({ actual: undefined, expected: undefined, message: `update ${LIST} and list it in the allow_paths of the card; names the list lacks: ${lacks}; listed names not exported: ${notExported}; ${end}` });
+  const fault = (lacks: string, notExported: string, end: string) => ({ actual: undefined, expected: undefined, message: `update ${LIST} and list it in the allow_paths of the card; names the list lacks: ${lacks}; listed names not exported: ${notExported}\n${end}` });
   assert.throws(() => checkNames(removed, thousand), fault('none', 'name0500', 'exported 999, listed 1000, first mismatch at index 500'));
   assert.throws(() => checkNames(thousand, removed), fault('name0500', 'none', 'exported 1000, listed 999, first mismatch at index 500'));
   assert.throws(() => checkNames(['a', 'b', 'x', 'y'], ['a', 'c', 'd', 'x']), fault('b, y', 'c, d', 'exported 4, listed 4, first mismatch at index 1'));
 });
 
 test('order and prefix failures survive scalar comparison', () => {
-  const long = 'n'.repeat(20_000);
-  const cases: [string, string, number][] = [['a b', 'a c', 1], ['a b', 'a a b', 1], ['a a b', 'a b', 1], ['a b c', 'a c b', 1], ['a', 'a b', 1], ['a b', 'a', 1], [`${long}a`, `${long}b`, 0]];
+  const cases: [string, string, number][] = [['a b', 'a c', 1], ['a b', 'a a b', 1], ['a a b', 'a b', 1], ['a b c', 'a c b', 1], ['a', 'a b', 1], ['a b', 'a', 1], ['n'.repeat(20_000) + 'a', 'n'.repeat(20_000) + 'b', 0]];
   for (const [exported, names, at] of cases.map(([e, n, i]) => [e.split(' '), n.split(' '), i] as const)) {
     assert.throws(() => assert.deepEqual(exported, names), assert.AssertionError);
     assert.throws(() => checkNames(exported, names), new RegExp(`exported ${exported.length}, listed ${names.length}, first mismatch at index ${at}$`));
@@ -64,15 +63,16 @@ test('order and prefix failures survive scalar comparison', () => {
 
 test('a single missing export retains an identifiable failure', () => {
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  const [short, deep] = ['checkNames', 'assert.deepEqual'].map((check) => {
+  const [short, deep, long] = ([['checkNames', 0], ['assert.deepEqual', 0], ['checkNames', 20_000]] as const).map(([check, extra]) => {
     const fixture = `import { test } from 'node:test'; import assert from 'node:assert/strict'; const LIST = '${LIST}'; ${difference} ${checkNames}
-      const names = Array.from({ length: 1000 }, (_, i) => 'name' + String(i).padStart(4, '0')); test('export names', () => ${check}(names.toSpliced(500, 1), names));`;
+      const names = Array.from({ length: 1000 }, (_, i) => 'name' + String(i).padStart(4, '0')); names[500] += 'n'.repeat(${extra}); test('export names', () => ${check}(names.toSpliced(500, 1), names));`;
     const r = spawnSync(process.execPath, ['--test-reporter=tap', '--input-type=module', '-e', fixture], { env, encoding: 'utf8', timeout: 120_000 });
     assert.deepEqual([r.status, r.stdout.match(/^not ok .*$/gm)], [1, ['not ok 1 - export names']], `${r.error} ${r.stderr}`);
     return r.stdout;
   });
   assert.deepEqual([...new Set(short!.match(/name\d{4}/g))], ['name0500']);
   assert.ok(Buffer.byteLength(short!) < Buffer.byteLength(deep!), `${short!.length} against ${deep!.length}`);
+  assert.match(long!, /name0500n{20000}\n.*exported 999, listed 1000, first mismatch at index 500\n/);
 });
 
 test('acceptance 2: difference returns the names the list lacks and the listed names not exported [R1]', () => {
