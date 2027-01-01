@@ -149,10 +149,8 @@ function cancelOtherReviewerRequest(deps: FormalReviewDeps, goal: Goal, card: Ca
   }
 }
 
-/** The options before a Codex subcommand that take the next argument as their value (codex-cli 0.179.0), and `--`, after which a prompt follows. */
-const CODEX_VALUED = /^(?:-[acCimps]|--(?:add-dir|ask-for-approval|cd|config|disable|enable|env|image|local-provider|model|profile|remote|remote-auth-token-env|sandbox)?)$/;
-/** Whether a reviewer command is `codex exec` (alias `e`): its first argument that is neither an option nor an option's value. */
-const isCodexExec = ([cmd = '', ...args]: string[]): boolean => /(?:^|[\\/])codex(?:\.\w+)?$/i.test(cmd) && /^e(?:xec)?$/.test(args.find((a, i) => !a.startsWith('-') && !CODEX_VALUED.test(args[i - 1] ?? '')) ?? '');
+/** Whether a reviewer command starts with `codex exec` (alias `e`). shortcut: an option before `exec` is not parsed, so the quota rule stays; read the option grammar when a configuration needs that form. */
+const isCodexExec = ([cmd = '', subcommand = '']: string[]): boolean => /(?:^|[\\/])codex(?:\.(?:exe|cmd))?$/i.test(cmd) && /^e(?:xec)?$/.test(subcommand);
 
 /**
  * R3 as a command: run the formal reviewer on the committed candidate, write the candidate-bound
