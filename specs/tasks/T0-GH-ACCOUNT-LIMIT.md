@@ -80,3 +80,45 @@ Decision D14 of 2027-01-01, under the owner's delegation of 2027-01-01T08:57Z: o
 - `accountLimit` is a private function of src/probes/gh.ts. A new file would need docs/ARCHITECTURE.md, and a new exported value needs an importer.
 - T0-GH-WAIT-CLOCK gets `limit` and the headers. It reads the reset time itself.
 - The ship still asks without headers, so its stop does not change.
+
+## Attempt evidence
+
+Windows, node 22. The RED run is on commit 1ed9913f: 5 tests pass and the two new tests fail on their assertions. The rows for status 529, exit 2 with status 401, an unread response with the line for HTTP 401, and more forms of the `gh` line came with the source commit. The rows with a second line and with a first line for HTTP 401 came with the repairs after the first and the second review; each failed before its repair.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `T0-GH-ACCOUNT-LIMIT acceptance 1` | fails on 1ed9913f, passes with the source |
+| 2 | `T0-GH-ACCOUNT-LIMIT acceptance 2` | fails on 1ed9913f, passes with the source |
+| 3 | the five tests of T0-GH-ACCOUNT-HTTP, github-ship-account and github-ship-publish | pass, no line changed |
+| 4 | 38 wrong versions of the change, each alone, against tests/infra/gh-account-limit.test.ts | each fails; table below |
+| 5 | `npm run typecheck` | passes |
+| 6 | tests/surface/changelog-fragments.test.ts | passes; the fragment is one line |
+
+The status rule uses `detectQuotaHold` of src/core/parse-guard.ts, because tests/core/parse-guard.test.ts allows the literal quota statuses in that module only. That function also holds 529, so `accountLimit` asks it below 500 only.
+
+Each guard of the change, its wrong versions and the row that fails (test 1 or 2):
+
+| Guard | Wrong version | Failing row |
+|---|---|---|
+| first `gh: ` line | any such line | 1: a refusal before the limit line |
+| | the last such line; the first line of stderr | 1: the limit line between two other lines |
+| | `gh: ` anywhere; `gh:` without the space | 1: `x gh: ` and `gh:x` before the limit line |
+| line ends | LF only; U+2028 and U+2029 too | 1: the CRLF line; the message with U+2028 |
+| words at the start, exact case | anywhere; any case | 1: a refusal that quotes the limit; lower case |
+| status at the end, equal to `http.status` | no check; any status | 1: the limit line with `(HTTP 429)` beside 403 |
+| | anywhere in the line; no space before it | 1: `(HTTP 403) more`; `1(HTTP 403)` |
+| third form exact | its start only; any status | 1: `gh: HTTP 403 ` with a space at the end; `gh: HTTP 429` beside 403 |
+| headers only for the third form | read beside a message | 1: a refusal beside both hints |
+| zero remaining | ignored; absent counts as zero; Retry-After first | 1: 403 with zero; 403 with no header; 429 with both |
+| Retry-After other than 0 | ignored; 0 counts; numbers only | 1: 403 with 60; with 0; with a date |
+| status 403 or 429 | every status; 429 not read; no `< 500` | 1: 502; 429; 529 |
+| 429 alone is a limit | 429 needs a message | 1: 429 with no message and no limit header |
+| | 429 needs a line without a message | 1: 429 `Slow down` |
+| the 401 line beside a read response is the first `gh: ` line | any later line counts; only the first counts without a read response | 1: a 401 line after the first line, with status 403 and 429; 2: an unread response with the 401 line second |
+| | the 401 line not read beside a response; a limit hides the first 401 line | 2: 403 with the 401 line first; 1: 429 with the 401 line first |
+| two kinds | the secondary limit named primary | 1: the secondary rows |
+| exit 1 for `limit` | no exit code check | 2: exit 2 |
+| exit 1 for status 401 | any exit code | 2: exit 2 with 401 |
+| rejected token | status 401 not read; the 401 line not read | 2: 401 without a message; an unread response with the 401 line |
+| no timeout | response read after a timeout | 2: the timeout |
+| `limit` absent without a limit | the key always there | 1 and 2 |
