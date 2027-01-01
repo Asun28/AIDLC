@@ -1121,6 +1121,8 @@ const STARTUP: Array<(name: string) => string> = [
   (name) => `error: unexpected argument '--${name}' found\n\nUsage: codex exec [OPTIONS] [PROMPT]\n`,
   (name) => `Windows sandbox setup failed: ${name}\n`,
 ];
+const VALUED = ['-a', '-c', '-C', '-i', '-m', '-p', '-s', '--add-dir', '--ask-for-approval', '--cd', '--config', '--disable', '--enable', '--env', '--image', '--local-provider', '--model', '--profile', '--remote', '--remote-auth-token-env', '--sandbox', '--'];
+const FLAGS = ['--approve-for-me', '--cloud', '--dangerously-bypass-approvals-and-sandbox', '--dangerously-bypass-hook-trust', '--no-alt-screen', '--no-daemon', '--oss', '--search', '--strict-config', '--worktree', '--yolo'];
 const QUOTED = "error: unexpected argument '--quota_window' found\n";
 
 /** A card at R3 whose primary (or the reviewer `opts` adds) runs `command` and always gives `reply`. `step` runs one review and asks for the next move. */
@@ -1143,7 +1145,7 @@ test('Codex startup diagnostics on either stream do not hold a pool or switch re
   const rows: Array<[Partial<ExecReceipt>, string[]?]> = STARTUP.flatMap((text) => ['quota_window', 'color_mode'].flatMap((name) => [[{ stdout: text(name) }], [{ stderr: text(name) }]] as Array<[Partial<ExecReceipt>]>));
   rows.push([{ stderr: 'unknown field quota_window' }], [{ stdout: '\n  ERROR:  Sandbox Setup FAILED in quota folder' }], [{ stderr: 'error:unexpected argument quota' }]);
   rows.push([{ stdout: 'Starting.\n', stderr: QUOTED }], [{ stdout: QUOTED, stderr: HOLD_60 }], [{ stderr: QUOTED }, ['C:\\bin\\Codex.exe', 'exec']], [{ stderr: QUOTED }, ['/opt/codex', 'exec']], [{ stderr: QUOTED }, ['codex.cmd', 'e']]);
-  rows.push([{ stderr: QUOTED }, ['codex', '--strict-config', '-m', 'review', '--profile=x-m', 'e', 'review']], [{ stderr: QUOTED }, ['codex', '-i', 'a.png', '-m', 'x', 'exec']], [{ stderr: QUOTED }, ['codex', '--image=a.png', 'exec']], [{ stderr: QUOTED }, ['codex', '-ia.png', 'exec']]);
+  rows.push([{ stderr: QUOTED }, ['codex', '--strict-config', '-m', 'review', '--profile=x-m', 'e', 'review']], [{ stderr: QUOTED }, ['codex', '-i', 'a.png', '-m', 'x', 'exec']], [{ stderr: QUOTED }, ['codex', '--image=a.png', 'exec']], [{ stderr: QUOTED }, ['codex', '-ia.png', 'exec']], [{ stderr: QUOTED }, ['codex', '--strict-config', '-m', 'review', '--profile=x', 'e', 'review']], [{ stderr: QUOTED }, ['codex', ...FLAGS, '-mx', ...VALUED.slice(0, -1).flatMap((option) => [option, 'review']), '--image', 'a.png', 'b.png', '--search', 'exec', '-m', 'x']]);
   for (const [reply, command] of rows) await withCodex({ exitCode: 2, ...reply }, command, async (s) => {
     let run = s.run;
     for (const attempt of [1, 2]) {
@@ -1173,8 +1175,7 @@ test('authentic quota fixtures still dispatch backup with the recorded delay [R4
   const rows: Array<[Partial<ExecReceipt>, number, string[]?]> = [[{ stderr: HOLD_60 }, 60_000], [{ stdout: HOLD_120 }, 120_000], [{ stderr: 'Error: quota exceeded\n' }, 900_000]];
   // Text that only discusses a startup error, and the same error from a command that is not `codex exec`.
   for (const text of [`The log says ${QUOTED}`, `Notes of the review.\n${QUOTED}`, `"${QUOTED}"`, 'Unknown fields of the quota table\n']) rows.push([{ stdout: text }, 900_000], [{ stderr: text }, 900_000]);
-  const valued = ['-a', '-c', '-C', '-i', '-m', '-p', '-s', '--add-dir', '--ask-for-approval', '--cd', '--config', '--disable', '--enable', '--env', '--image', '--local-provider', '--model', '--profile', '--remote', '--remote-auth-token-env', '--sandbox', '--'];
-  for (const command of [['codex'], ['codex', 'review', '--base', 'exec'], ['codex', '-i', 'a.png', 'exec'], ['codex', '--image', 'a.png', 'b.png', 'exec'], ['codex', '--', 'x', '-m', 'x', 'exec'], ['codex', 'exec-server'], ['codex', 'review-e'], ['my-codex', 'exec'], ['codex-wrapper', 'exec'], ['/opt/codex.py', 'exec'], ...valued.map((option) => ['codex', option, 'exec', 'review'])]) rows.push([{ stderr: QUOTED }, 900_000, command]);
+  for (const command of [['codex'], ['codex', 'review'], ['codex', 'review', '--base', 'exec'], ['codex', '--quota_window', 'exec'], ['codex', '--search=x', 'exec'], ['codex', 'a prompt', 'exec'], ['codex', '-m', '--search', 'exec'], ['npx', 'codex', 'exec'], ['node', '/opt/codex.js', 'exec'], ['codex', '-i', 'a.png', 'exec'], ['codex', '--image', 'a.png', 'b.png', 'exec'], ['codex', '--', 'x', '-m', 'x', 'exec'], ['codex', 'exec-server'], ['codex', 'review-e'], ['my-codex', 'exec'], ['codex-wrapper', 'exec'], ['/opt/codex.py', 'exec'], ...VALUED.map((option) => ['codex', option, 'exec', 'review'])]) rows.push([{ stderr: QUOTED }, 900_000, command]);
   for (const [reply, delay, command] of rows) await withCodex({ exitCode: 1, ...reply }, command, async (s) => {
     const { last, next, pool } = await s.step(s.run);
     const until = addMs(s.fx.now(), delay);
