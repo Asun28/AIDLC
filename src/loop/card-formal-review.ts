@@ -149,6 +149,11 @@ function cancelOtherReviewerRequest(deps: FormalReviewDeps, goal: Goal, card: Ca
   }
 }
 
+/** The options before a Codex subcommand that take the next argument as their value (codex-cli 0.179.0), and `--`, after which a prompt follows. */
+const CODEX_VALUED = /^(?:-[acCimps]|--(?:add-dir|ask-for-approval|cd|config|disable|enable|env|image|local-provider|model|profile|remote|remote-auth-token-env|sandbox)?)$/;
+/** Whether a reviewer command is `codex exec` (alias `e`): its first argument that is neither an option nor an option's value. */
+const isCodexExec = ([cmd = '', ...args]: string[]): boolean => /(?:^|[\\/])codex(?:\.\w+)?$/i.test(cmd) && /^e(?:xec)?$/.test(args.find((a, i) => !a.startsWith('-') && !CODEX_VALUED.test(args[i - 1] ?? '')) ?? '');
+
 /**
  * R3 as a command: run the formal reviewer on the committed candidate, write the candidate-bound
  * verdict file the ship paths read (`.review/<card>.json`) and record the decision through the
@@ -321,7 +326,7 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
   let lost: Error | undefined;
   try {
     // The formal review is never fanned out: one exhaustive pass per decision.
-    panel = await runReviewPanel({ runner, command: cfg.command, perspectives: [], promptFor, vars: { schema, cwd, base: baseRef, head: candidateSha, card: card.id, ...(effort ? { effort } : {}) }, cwd, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir, fileStem, head: candidateSha, reviewer: cfg.reviewer, changedPaths, changedLines, policyHash: hash, codexExec: /(?:^|[\\/])codex(?:\.\w+)?$/i.test(cfg.command[0] ?? '') && cfg.command.includes('exec') });
+    panel = await runReviewPanel({ runner, command: cfg.command, perspectives: [], promptFor, vars: { schema, cwd, base: baseRef, head: candidateSha, card: card.id, ...(effort ? { effort } : {}) }, cwd, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir, fileStem, head: candidateSha, reviewer: cfg.reviewer, changedPaths, changedLines, policyHash: hash, codexExec: isCodexExec(cfg.command) });
   } catch (err) {
     if (reviewerRan) lost = err as Error;
     else {
