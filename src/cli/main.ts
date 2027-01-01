@@ -970,11 +970,14 @@ function cardCommands({ program, g, fileArg }: Cli): void {
       // The existing run only, never created; the command runs on a goal stopped for review, ci or auth too. Every write is the controller's.
       const goalRec = checkedGoal(c, cardId, o.goal, 'continue');
       const act = { by: o.by, reason: o.reason, ...(o.decisions === undefined ? {} : { decisions: Number(o.decisions) }) };
-      const { run, goal: goalNow, continued, readmitted } = c.controller.continueCard(runnerFor(c), goalRec.id, cardOf(c, cardId).card, act);
+      const [runner, continuedCard] = [runnerFor(c), cardOf(c, cardId).card];
+      const { run, goal: goalNow, continued, readmitted } = c.controller.continueCard(runner, goalRec.id, continuedCard, act);
       const continuation = run.continuations.at(-1)!;
+      // The repair of a ci stop makes a new candidate; the second act its review needs is named before that work starts.
+      const notice = continuation.stop.reason === 'ci' && runner.stopsNewCandidate(run, continuedCard) ? `; no R3 decision is left for a new candidate (${run.review.substantiveDecisions} used): the run stops for review on it${c.config.formalReview.baseSync ? ', unless it gets the base-sync decision' : ''}, and a second \`aidlc card continue ${cardId} --by <who> --reason <text> --decisions <n>\` must then admit its review` : '';
       // No deadline moves: the deadline is read on the real clock.
       const late = Date.parse(run.deadline) <= Date.parse(nowIso());
-      const next = `${late ? `the card deadline ${run.deadline} has passed, so run \`aidlc goal extend ${goalRec.id} --until <iso> --by <who> --reason <text>\` and then ` : ''}\`aidlc card next ${cardId}\`${readmitted ? `; goal ${goalNow.id} is re-admitted (${goalNow.state})` : ''}`;
+      const next = `${late ? `the card deadline ${run.deadline} has passed, so run \`aidlc goal extend ${goalRec.id} --until <iso> --by <who> --reason <text>\` and then ` : ''}\`aidlc card next ${cardId}\`${readmitted ? `; goal ${goalNow.id} is re-admitted (${goalNow.state})` : ''}${notice}`;
       out(c, { cardId, state: run.state, continuation, continued, readmitted, next }, () => `${cardId} state=${run.state} continued=${continued} readmitted=${readmitted}; continuation at ${continuation.at} by ${continuation.by}: ${continuation.reason}; lifted stop ${continuation.stop.reason} at ${continuation.stop.at}: ${continuation.stop.detail}${continuation.decisions === undefined ? '' : `; decisions=${continuation.decisions} admits=${continuation.admits}`}; next: ${next}`);
     });
   card

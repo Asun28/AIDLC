@@ -1,0 +1,1 @@
+- T0-CONTINUE-CI-NOTICE: when `aidlc card continue` lifts a ci stop and no R3 decision is left for a new candidate, its `next` also names the second `aidlc card continue` with `--decisions` that the review of the repaired candidate needs.
