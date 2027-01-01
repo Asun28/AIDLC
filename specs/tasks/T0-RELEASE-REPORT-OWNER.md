@@ -1,7 +1,7 @@
 ---
 id: T0-RELEASE-REPORT-OWNER
 title: "Bind release reports to the stored goal, generation and target"
-status: todo
+status: merged
 branch: T0-RELEASE-REPORT-OWNER
 worktree: D:\wt\AIDLC\T0-RELEASE-REPORT-OWNER
 allow_paths:
