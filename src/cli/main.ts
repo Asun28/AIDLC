@@ -1989,6 +1989,7 @@ function evidenceCommands({ program, g, fileArg }: Cli): void {
       for (const id of ids) reports.push(await auditGoal(id));
       out(c, reports, () => reports.map((r) => [`${r.goalId}: level=${r.level} journal=${r.journal.events} events chain=${r.journal.ok ? 'ok' : 'BROKEN'}${r.manifest ? ` manifest=${r.manifest.sealed ? (r.manifest.sealOk ? 'sealed' : 'SEAL BROKEN') : 'unsealed'}` : ''} fully-audited=${r.fullyAuditedStatus}${r.prerequisite ? ` (${r.prerequisite})` : ''}`, ...r.findings.map((f) => `  ${f.severity === 'block' ? 'BLOCK' : 'warn '} ${f.code} ${f.detail}`)].join('\n')).join('\n'));
       if (reports.some((r) => r.findings.some((f) => f.severity === 'block'))) process.exitCode = 1;
+      else if (o.claimFull && (reports.length === 0 || reports.some((r) => r.fullyAuditedStatus !== 'verified'))) process.exitCode = 2;
     });
   audit
     .command('seal')
