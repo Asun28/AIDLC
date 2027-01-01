@@ -245,6 +245,49 @@ test('Q17: a production checkpoint applies only with authority bound to candidat
   }
 });
 
+/** Bindings with the staging name `staging` and the production names `prod-eu`, the default, and `live`. */
+function customOps(staging: string): OpsLoad {
+  const ops = opsConfigured();
+  assert.ok(ops.status === 'configured');
+  ops.config.environments = { [staging]: { production: false }, 'prod-eu': { production: true }, live: { production: true } };
+  return ops;
+}
+
+test('staging approval cannot override production identity', () => {
+  for (const environment of [undefined, 'production', 'PROD-EU', 'live']) {
+    const fx = makeFixture();
+    try {
+      const { goalId, attemptId } = toDeliver(fx, 'staging');
+      const runner = releaseRunner(fx, customOps('Production'));
+      const attempt = runner.setCandidate(fx.goal(goalId), fx.store.getRelease(attemptId)!, { candidateDigest: 'c1', sourceSha: candidateShaFor('T1-HELLO'), environment });
+      const name = environment ?? 'Production';
+      fx.controller.report({ goalId, generation: 0, result: 'approved', data: { kind: 'staging', by: 'user', candidateDigest: 'c1', environment: name } });
+      const r = runner.next(fx.goal(goalId), attempt);
+      assert.deepEqual([r.attempt.stop?.reason, r.attempt.environment, fx.ops.list({ goalId, kind: 'deploy' }), fx.leases.read(`env:${name.toLowerCase()}`)?.released], ['release-config', name, [], true], r.directive.narration);
+    } finally {
+      fx.cleanup();
+    }
+  }
+});
+
+test('the production checkpoint remains separate', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, attemptId } = toDeliver(fx, 'production');
+    const runner = releaseRunner(fx, customOps('staging'), () => []);
+    const attempt = runner.setCandidate(fx.goal(goalId), fx.store.getRelease(attemptId)!, { candidateDigest: 'c1', sourceSha: candidateShaFor('T1-HELLO') });
+    stagingAuth(fx, goalId, 'c1');
+    const targets = () => fx.ops.list({ goalId, kind: 'deploy' }).map((o) => o.target).sort();
+    const staged = runner.next(fx.goal(goalId), attempt).attempt;
+    const waiting = runner.next(fx.goal(goalId), runner.reportStep(fx.goal(goalId), staged, 'stage-verify', 'succeeded')).attempt;
+    assert.deepEqual([waiting.state, targets()], ['CHECKPOINT', ['staging']]);
+    fx.controller.report({ goalId, generation: 0, result: 'approved', data: { kind: 'production', by: 'release-manager', candidateDigest: 'c1', environment: 'prod-eu', operations: ['deploy'] } });
+    assert.deepEqual([runner.next(fx.goal(goalId), waiting).attempt.state, targets()], ['OBSERVE', ['prod-eu', 'staging']]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
 /** Build a production attempt directly in OBSERVE to exercise health, recovery and closure in isolation. */
 function observing(fx: Fx, goalId: string, overrides: Partial<ReleaseAttempt> = {}): ReleaseAttempt {
   const attempt = ReleaseAttempt.parse({
