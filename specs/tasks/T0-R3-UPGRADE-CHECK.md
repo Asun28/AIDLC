@@ -1,7 +1,7 @@
 ---
 id: T0-R3-UPGRADE-CHECK
 title: Flag new misses and false blocks in saved formal comparisons before an R3 upgrade (issue 1649)
-status: todo
+status: merged
 branch: T0-R3-UPGRADE-CHECK
 worktree: D:\wt\AIDLC\T0-R3-UPGRADE-CHECK
 allow_paths:
