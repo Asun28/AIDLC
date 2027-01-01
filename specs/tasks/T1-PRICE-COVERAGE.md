@@ -1,7 +1,7 @@
 ---
 id: T1-PRICE-COVERAGE
 title: "Expose missing prices for active roles before comparing spend"
-status: todo
+status: merged
 branch: T1-PRICE-COVERAGE
 worktree: D:\wt\AIDLC\T1-PRICE-COVERAGE
 allow_paths:
