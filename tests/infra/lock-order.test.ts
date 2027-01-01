@@ -61,3 +61,19 @@ test('T0-INTAKE-LOCK acceptance 3: createGoal loads the registry, then takes the
   assert.deepEqual(seen.map(([, held], i) => (i === 0 ? held : held[0])), [[], 'intake intake', 'intake intake', 'intake intake', 'intake intake']);
   assert.deepEqual(loads, [false], 'one registry load, before the intake lock');
 });
+
+test('T0-JOURNAL-SEAL-SNAPSHOT acceptance 3: the journal stays innermost on both outcomes of a seal, and neither leaves its lock [R3]', () => {
+  const seen = observed((dir) => {
+    const journal = Journal.forGoal(dir, 'g');
+    const input = { goalId: 'g', actor: actor('lock-order') };
+    journal.append({ type: 'NOTE', ...input });
+    for (const verdict of [false, true]) {
+      const seal = () => store.withLock(path.join(dir, 'manifest.json'), () => journal.seal('g', input, () => verdict));
+      if (verdict) assert.equal(seal().seq, 1);
+      else assert.throws(seal, { code: 'SEAL_REFUSED' });
+      assert.equal(existsSync(`${journal.file}.append.lock`), false);
+    }
+  });
+  const sealing = [['manifest.json -', []], ['g.jsonl.append journal', ['manifest.json -']]];
+  assert.deepEqual(seen.map(([lock, held]) => [label(lock), held]), [['g.jsonl.append journal', []], ...sealing, ...sealing]);
+});
