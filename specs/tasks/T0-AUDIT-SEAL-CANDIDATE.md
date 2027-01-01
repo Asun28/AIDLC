@@ -1,7 +1,7 @@
 ---
 id: T0-AUDIT-SEAL-CANDIDATE
 title: "Refuse stale candidate evidence before sealing a manifest"
-status: todo
+status: merged
 branch: T0-AUDIT-SEAL-CANDIDATE
 worktree: D:\wt\AIDLC\T0-AUDIT-SEAL-CANDIDATE
 allow_paths:
