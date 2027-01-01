@@ -8,6 +8,7 @@ const DATE = 'Fri, 01 Jan 2027 09:00:00 GMT';
 const LIMITS = { date: DATE, 'retry-after': '60', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1798794000' };
 const HEADERS = ['Content-Type: application/json; charset=utf-8', `Date: ${DATE}`, 'Retry-After: 60', 'Set-Cookie: sid=invented-cookie', 'X-Bare:', 'X-Empty: ', 'X-Ratelimit-Remaining: 0', 'X-Ratelimit-Reset: 1798794000', 'X-Unknown: invented-unknown'];
 const output = ({ status = 'HTTP/2.0 200 OK', headers = HEADERS, body = 'alice\n' } = {}) => `${status}\n${headers.map((h) => `${h}\r\n`).join('')}\r\n${body}`;
+const SECOND = [/* line start */ 'alice\n', /* after a brace */ 'alice\n{}', /* after text */ 'alice\ntext', /* in a header-like line */ 'alice\nX-Trace: {}'].flatMap((before) => ['\n', '\r\n'].map((end) => [`${before}HTTP/2.0 403 Forbidden${end}`, `Retry-After: 9${end}`, end] as const));
 const OK = { login: 'alice', http: { status: 200, headers: LIMITS } };
 const NO_LOGIN = { login: undefined, unavailable: 'gh api user exit 0 with no login' };
 const STDERR = '< Set-Cookie: sid=invented-cookie\n< X-Unknown: invented-unknown\ngh: invented-message (HTTP 403)';
@@ -30,11 +31,10 @@ test('acceptance 1: a request for headers is one call with the directory, the 60
 
 test('acceptance 2: each form of one response gives the login alone, the status and the four values', () => {
   const forms = [
-    output(), output().replaceAll('\r\n', '\n'), output().replace(/\r?\n/g, '\r\n'), output({ status: 'HTTP/1.1 200 OK' }), output({ status: 'HTTP/2.0 200' }), output({ body: 'alice' }),
-    output({ headers: HEADERS.map((h) => h.replace(/^[^:]+/, (name) => name.toUpperCase())) }), output({ headers: [...HEADERS, 'retry-after: 60'] }), output({ headers: [...HEADERS, 'retry-after:60 \t'] }),
-    output({ body: 'alice\nRetry-After: 9\nX-Ratelimit-Remaining: 9\n\nDate: 9\n' }), output({ body: 'alice\nX-Protocol: HTTP/2.0\nX-Via: HTTP/2.0 403 Forbidden\nHTTP/2.0: 9\n' }),
+    output(), output().replaceAll('\r\n', '\n'), output().replace(/\r?\n/g, '\r\n'), output({ status: 'HTTP/1.1 200 OK' }), output({ status: 'HTTP/2.0 200' }), output({ body: 'alice' }), output({ headers: HEADERS.map((h) => h.replace(/^[^:]+/, (name) => name.toUpperCase())) }), output({ headers: [...HEADERS, 'retry-after: 60'] }), output({ headers: [...HEADERS, 'retry-after:60 \t'] }), output({ body: 'alice\nRetry-After: 9\nX-Ratelimit-Remaining: 9\n\nDate: 9\n' }), output({ body: 'alice\nX-Protocol: HTTP/2.0\nX-Via: HTTP/2.0 403 Forbidden\nHTTP/2.0: 9\n' }), ...SECOND.flatMap(([line, header, end]) => [line, line + header, line + end, line + end + header].map((body) => output({ body }))),
+    ...['HTTP/2.0 4030\nDate: 9', 'HTTP/2.0 40\nDate: 9', 'HTTP/x 403\nDate: 9', 'HTTP/2.0 403\nplain text'].map((near) => output({ body: `alice\n${near}\n\n` })),
   ];
-  for (const stdout of forms) assert.deepEqual(read(stdout), OK, JSON.stringify(stdout));
+  for (const stdout of forms) assert.deepEqual([read(stdout), read(stdout, { exitCode: 1 })], [OK, { ...FAILED, http: OK.http }], JSON.stringify(stdout));
   assert.deepEqual(read(output({ headers: [`Retry-After: ${DATE}`] })), { login: 'alice', http: { status: 200, headers: { 'retry-after': DATE } } });
   for (const body of ['{"message":"invented-message"}', 'alice\n', '']) assert.deepEqual(read(output({ status: 'HTTP/2.0 403 Forbidden', body }), { exitCode: 1, stderr: STDERR }), { ...FAILED, http: { status: 403, headers: LIMITS } }, body);
 });
@@ -42,7 +42,7 @@ test('acceptance 2: each form of one response gives the login alone, the status 
 test('acceptance 3: a second block, a contradicting or malformed value, a broken block and a blank login give no login and no header value', () => {
   const other = (line: string) => output({ headers: [...HEADERS.filter((h) => !h.startsWith(line.split(':')[0]!)), line] });
   const refused = [
-    output() + output(), output({ body: '{}' }) + output(), output() + output({ status: 'HTTP/3 200 OK' }), `HTTP/1.1 100 Continue\r\n\r\n${output()}`, 'HTTP/1.1 100 Continue\r\n\r\nalice\n', output({ headers: [...HEADERS, 'HTTP/2.0 403 Forbidden'] }),
+    output() + output(), output({ body: '{}' }) + output(), output() + output({ status: 'HTTP/3 200' }), output({ body: 'alice' }) + output(), ...SECOND.map((parts) => output({ body: parts.join('') })), `HTTP/1.1 100 Continue\r\n\r\n${output()}`, 'HTTP/1.1 100 Continue\r\n\r\nalice\n', output({ headers: [...HEADERS, 'HTTP/2.0 403 Forbidden'] }),
     ...['Date: Sat, 02 Jan 2027 09:00:00 GMT', 'retry-after: 61', 'x-ratelimit-remaining: 1', 'X-RATELIMIT-RESET: 1798794001'].map((line) => output({ headers: [...HEADERS, line] })),
     ...['Date: 2027-01-01', 'Date: Invalid Date', 'Date: Sat, 01 Jan 2027 09:00:00 GMT', 'Date: Sat, 01 Jan 10000 00:00:00 GMT', 'Retry-After: Sat, 01 Jan 10000 00:00:00 GMT', 'Retry-After: 60, 61', 'Retry-After: -1', 'Retry-After:', 'X-Ratelimit-Remaining: 0x', 'X-Ratelimit-Reset: 1e9', 'X-Ratelimit-Reset: 1234567890123456', 'X-Ratelimit-Reset: 5\rX-Other: 1'].map(other),
     ...['no header', '\u001b[1;34mDate\u001b[m: x', ' folded: 1'].map(other), output().replace('\r\n\r\n', '\r\n  \r\n'), output().replace(/\r?\n/g, '\r'), output({ body: '' }).slice(0, -2),
