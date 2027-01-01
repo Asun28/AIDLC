@@ -58,3 +58,30 @@ This card changes a module that 354 of the 497 test files load. No running lane 
 - Of the cards that run or are next, these load helpers.ts in their DoD: T0-GH-ACCOUNT-HTTP (2 files), T0-ORCH-UNATTENDED (2), T0-TEST-WEB-LISTING-SLOW (1), T0-LATER-PLAN (3), T0-AUDIT-ADDED-KEY (10), T0-WEB-LISTING-REASON (6), T0-R3-STARTUP-HOLD (3) and T0-DEPLOY-ACTIVE-GOAL (7).
 - The only `GIT_` names in a session on this PC are `GIT_EDITOR` and `GIT_LFS_PATH`. No file below tests/, src/, bench/ or scripts/ names either of them, and no workflow sets a `GIT_` name.
 - A result changes only where the parent sets a name that moves git, and then from a failure to a pass.
+
+## Attempt evidence
+Windows, Node 22. Each inherited `GIT_DIR` names a new throwaway repository, and a script outside the worktree sets it for the child process only.
+
+| Item | Test or command | Result |
+|---|---|---|
+| 1 | `T0-TEST-GIT-ENV-ALL` in tests/infra/git-helper-config.test.ts | RED on 82855f6b: git works in the other repository, and the inherited names are still set. Passes with the change. The child gets no name with GIT in it from the machine, and an empty home folder, so a name such as `gitx` on Linux cannot add a row. That case was not run: Windows cannot hold both names |
+| 2 | tests/infra/cli-inprocess.test.ts, tests/infra/strip-run-records.test.ts, tests/surface/init-base-ci.test.ts | pass in the DoD, files unchanged |
+| 3 | tests/infra/git.test.ts, tests/surface/test-git-helper.test.ts, the four existing tests of git-helper-config.test.ts | pass in the DoD, tests unchanged |
+| 4 | tests/infra/paths.test.ts, tests/surface/evals-exit.test.ts, tests/scenarios/finding-repro.test.ts, each with an inherited `GIT_DIR` | before: 2, 3 and 8 tests fail, and the other repository is changed. After: 5, 12 and 12 tests pass, and the other repository is unchanged |
+| 5 | wrong versions of the loop, see below | each fails acceptance 1 |
+| 6 | typecheck in the DoD; the full suite in CI | typecheck exit 0; CI runs on the pull request |
+
+Guard sweep, each form alone. The unchanged line passes as the control.
+
+| Guard | Loosened form | What fails in acceptance 1 |
+|---|---|---|
+| the loop | removed | the inherited names stay, and git works in the other repository |
+| letter case of the prefix | case-sensitive | `git_author_name` stays |
+| exception for `GIT_CONFIG_NOSYSTEM` | removed | the name is gone; the first existing test fails too |
+| exception for one name | each `GIT_CONFIG_` name | `GIT_CONFIG_COUNT` stays |
+| prefix `GIT_` | `GIT` | `GITX` is gone |
+| `startsWith` | `includes` | `X_GIT_` is gone |
+
+Sweep of the test files on 6e5f633c: 499 files, 354 load helpers.ts through a static import. The 145 others ran once with `GIT_TRACE`. Two of them start git, and both only read this repository: tests/surface/ops-archive-inventory.test.ts (`git ls-files`) and tests/surface/templates.test.ts (`git rev-parse`, through the CLI). They stay as they are (non-goal).
+
+A run of git-helper-config.test.ts that failed once without a known cause had an outer limit of 110 s over five test files. The first four took 102 s. The same limit form on main, without this change, gives the same result: 0 pass, 1 fail. Ten runs on main without a limit pass.
