@@ -389,9 +389,9 @@ const costRow = (costUsd: unknown, extra: Row = {}): Row => ({ model: 'model-a',
 test('T1-PRICE-COVERAGE acceptance 1: effective role and fallback IDs are distinct from aliases [R1]', () => {
   const roles = [{ role: 'implementer' as const, model: 'claude-opus-5-6' }, { role: 'investigator' as const, model: 'claude-sonnet-5-6' }];
   const config = ProjectConfig.parse({
-    preReview: { command: [], reviewer: 'deepseek-v4-pro', fallback: { command: ['claude', '--model', 'claude-sonnet-5-6'], reviewer: 'sonnet' } },
+    preReview: { command: [], reviewer: 'deepseek-v4-pro', fallback: { command: ['claude', '-m', 'old', '--model', 'claude-sonnet-5-6', '--model-note', 'x--model', 'x'], reviewer: 'sonnet' } },
     formalReview: { command: astra, reviewer: 'codex', fallback: { command: ['claude', '--model=claude-opus-5-6', '-p'], reviewer: 'opus' }, baseSync: { command: astra, reviewer: 'codex-base-sync' } },
-    orch: { agree: { command: ['codex', 'exec', '-'] } },
+    orch: { agree: { command: ['codex', 'exec', '-m'] } },
   });
   const sonnetR2 = { seat: 'preReview.fallback', reviewer: 'sonnet', model: 'claude-sonnet-5-6' };
   const { models, disabled } = coverage({ roles, config }).configured;
@@ -409,8 +409,8 @@ test('T1-PRICE-COVERAGE acceptance 1: effective role and fallback IDs are distin
 test('T1-PRICE-COVERAGE acceptance 2: price gaps stay distinct from zero usage [R2]', () => {
   const zero = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0 };
   const rows = [{ ...zero, model: 'model-a' }, { ...zero, model: null }, { ...zero, model: 'model-a', inputTokens: null }].map((row) => costRow(priceOf(row, { 'model-a': price }), row));
-  const { observed } = coverage({ rows: [...rows, costRow(null, { same_as_codex: true }), costRow(5, { same_as_codex: true })] });
-  assert.deepEqual(observed, { eligible: 3, excluded: 2, priced: 1, unpriced: 2, unpricedRowModels: [null, 'model-a'], errors: 0, subtotalUsd: 0, totalUsd: null, coverage: 1 / 3 });
+  const { observed } = coverage({ rows: [...rows, costRow(null, { model: undefined }), costRow(null, { same_as_codex: true }), costRow(5, { same_as_codex: true })] });
+  assert.deepEqual(observed, { eligible: 4, excluded: 2, priced: 1, unpriced: 3, unpricedRowModels: [null, 'model-a'], errors: 0, subtotalUsd: 0, totalUsd: null, coverage: 1 / 4 });
   assert.throws(() => coverage({ rows: [{ model: 'model-a', costUsd: 1 }] }), /same_as_codex/);
 });
 
