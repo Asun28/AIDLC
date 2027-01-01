@@ -88,8 +88,8 @@ export interface JournalVerification {
   problems: Array<{ line: number; problem: string }>;
 }
 
-/** A key as JSON text that `canonicalJson` drops, so no event hash covers it. */
-const UNHASHED_KEY = '"__proto__":';
+/** Whether the decoded JSON `value` holds, at any depth, the key `canonicalJson` drops, which no event hash covers. */
+const holdsUnhashedKey = (value: unknown): boolean => typeof value === 'object' && value !== null && (Object.hasOwn(value, '__proto__') || Object.values(value).some(holdsUnhashedKey));
 
 export class Journal {
   readonly file: string;
@@ -209,9 +209,9 @@ export class Journal {
     if (goalId.trim() === '' || input.goalId !== goalId) refuse('the goal id is blank or is not the goal id of the seal event');
     const { cardId, generation, data, actor = currentActor(), ts } = input;
     // The hash covers the values as the line stores them: JSON values, without the keys the schema drops.
-    const json = JSON.stringify({ cardId, generation, data, actor: ActorIdentity.parse(actor), ts });
-    if (json.includes(UNHASHED_KEY)) refuse('the seal event holds a __proto__ key, which its hash leaves out');
-    const stored = JournalEvent.partial().parse(JSON.parse(json));
+    const values: unknown = JSON.parse(JSON.stringify({ cardId, generation, data, actor: ActorIdentity.parse(actor), ts }));
+    if (holdsUnhashedKey(values)) refuse('the seal event holds a __proto__ key, which its hash leaves out');
+    const stored = JournalEvent.partial().parse(values);
     return withLock(`${this.file}.append`, this.section({ ...stored, type: 'MANIFEST_SEALED', goalId }, (before) => {
       const lines = this.readRawLines(before);
       const { problems, head } = this.verifyLines(lines);
@@ -219,7 +219,7 @@ export class Journal {
       const events = lines.map((line, idx) => this.parseLine(line, idx + 1));
       // The chain check reads decoded events, so the whole file must be the bytes that an append writes for them; only the last line feed may be missing.
       const text = events.map((e) => JSON.stringify(e)).join('\n');
-      if (!before.equals(Buffer.from(before.at(-1) === 10 ? `${text}\n` : text)) || text.includes(UNHASHED_KEY)) refuse('the journal is not stored as an append writes it, or holds a __proto__ key, which the hash leaves out');
+      if (!before.equals(Buffer.from(before.at(-1) === 10 ? `${text}\n` : text)) || holdsUnhashedKey(events)) refuse('the journal is not stored as an append writes it, or holds a __proto__ key, which the hash leaves out');
       if (events.length === 0 || events.some((e) => e.goalId !== goalId)) refuse(`the journal is empty or holds an event that does not name goal ${goalId}`);
       const answer: unknown = accept(events);
       if (answer !== true) {
