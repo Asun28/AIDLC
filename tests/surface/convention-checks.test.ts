@@ -17,6 +17,17 @@ const REAL_TIME_FILES = [
   'tests/scenarios/t0-flow.test.ts', 'tests/surface/doctor-interrupted-writes.test.ts', 'tests/surface/lesson-retire.test.ts', 'tests/surface/orch-cli.test.ts',
 ];
 
+/** The direct git calls of each file without both settings of `OFFLINE`. Call git through `GitProbe`, or set both in the call. A number only falls. */
+const DIRECT_GIT: Record<string, number> = {
+  'bench/outcome/adjudicate.ts': 1, 'bench/outcome/arms.ts': 1, 'bench/outcome/clean.ts': 1, 'bench/outcome/github.ts': 4, 'bench/outcome/history.ts': 1,
+  'bench/outcome/labels.ts': 1, 'bench/outcome/panel.ts': 2, 'bench/outcome/replay.ts': 1, 'bench/outcome/run.ts': 1, 'eval/text-ablation/scripts/inventory.ts': 1,
+  'eval/text-ablation/scripts/pilot.ts': 2, 'scripts/install-smoke.ts': 3, 'scripts/move-check.ts': 1, 'scripts/prose-pins.ts': 1, 'scripts/strip-run-records.ts': 1,
+  'src/delivery/github-ship.ts': 10, 'src/evals/runner.ts': 1, 'src/loop/card-attempt.ts': 1, 'src/loop/card-review-common.ts': 3, 'src/probes/git.ts': 5,
+  'src/probes/toolchain.ts': 2, 'src/review/bench.ts': 6, 'src/review/mutants.ts': 2, 'src/review/pre-review.ts': 2, 'src/review/repro.ts': 1, 'src/state/paths.ts': 2,
+};
+
+const OFFLINE = ['GIT_NO_LAZY_FETCH=1', 'GIT_ALLOW_PROTOCOL='];
+
 const CHILD_PROCESS = new Set(['node:child_process', 'child_process']);
 const SHELL_STRING_EXPORTS = new Set(['exec', 'execSync']);
 
@@ -93,10 +104,16 @@ function realTimeReads(file: string, text: string): string[] {
   });
 }
 
-/** The `.ts` files under `<root>/<dir>`, as posix paths from the root, with their text. */
-function tree(dir: 'src' | 'tests'): [string, string][] {
+/** A call with the literal `git` before its last argument, unless an object in the call sets both of `OFFLINE`. */
+function directGit(file: string, text: string): string[] {
+  const settings = (n: ts.Node): string[] => [...(ts.isPropertyAssignment(n) ? [`${n.name.getText()}=${literal(bare(n.initializer))}`] : []), ...n.getChildren().flatMap(settings)];
+  return lines(file, text, (n) => (ts.isCallExpression(n) && n.arguments.slice(0, -1).some((a) => literal(bare(a)) === 'git') && !OFFLINE.every((s) => settings(n).includes(s)) ? n : undefined));
+}
+
+/** The script files under `<root>/<dir>`, as posix paths from the root, with their text. */
+function tree(dir: 'src' | 'tests' | 'scripts' | 'bench' | 'eval'): [string, string][] {
   return readdirSync(path.join(root, dir), { recursive: true }).map((e) => `${dir}/${String(e).replace(/\\/g, '/')}`)
-    .filter((f) => f.endsWith('.ts')).map((f) => [f, readFileSync(path.join(root, f), 'utf8')]);
+    .filter((f) => /\.[cm]?[jt]s$/.test(f)).map((f) => [f, readFileSync(path.join(root, f), 'utf8')]);
 }
 
 test('acceptance 1: no file under src/ refuses R1 or R2, and the real-time list equals the test files that read the clock [R1] [R2] [R3] [R4]', () => {
@@ -108,6 +125,11 @@ test('acceptance 1: no file under src/ refuses R1 or R2, and the real-time list 
   const readers = tests.filter(([f, t]) => realTimeReads(f, t).length > 0).map(([f]) => f);
   assert.deepEqual(tests.filter(([f]) => !REAL_TIME_FILES.includes(f)).flatMap(([f, t]) => realTimeReads(f, t)), [], 'R3: use a fixed ISO timestamp');
   assert.deepEqual(REAL_TIME_FILES.filter((f) => !readers.includes(f)), [], 'R4: remove each listed file that no longer reads the clock');
+});
+
+test('T0-GIT-OFFLINE-DEFAULT acceptance 3: each file has the number of direct git calls that its list names, no more and no fewer [R3]', () => {
+  const found = (['src', 'scripts', 'bench', 'eval'] as const).flatMap(tree).map(([f, t]) => [f, directGit(f, t).length] as const).filter(([, n]) => n > 0);
+  assert.deepEqual(Object.fromEntries(found), DIRECT_GIT);
 });
 
 const fx = (body: string): string => `// fixture\n${body}`;
@@ -146,6 +168,13 @@ test('acceptance 2: each refused form of section Forms reports <fixture>:<line>,
     [shellRefusals, `const metadata = { shell: 'pwsh' };\n${IMPORT}log({ shell: true });`, false],
     [shellRefusals, `spawn('git', [], { cwd, windowsHide: true, ...opts });\n${IMPORT}function f(run: typeof fetch) { return run('x', { shell: true }); }`, false],
     [shellRefusals, "spawn('git', [], { shell: true });", false],
+    [directGit, "runner('git', args, { env: process.env });", true],
+    [directGit, "this.runner(('git' as string), args);", true],
+    [directGit, "start(runner, `git`, args);", true],
+    [directGit, "runner('git', args, { env: { GIT_NO_LAZY_FETCH: '1' } });", true],
+    [directGit, "runner('git', args, { env: { GIT_NO_LAZY_FETCH: '0', GIT_ALLOW_PROTOCOL: '' } }); // GIT_NO_LAZY_FETCH: '1'", true],
+    [directGit, "runner('git', args, { env: { ...env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } });", false],
+    [directGit, "runner('gh', ['git']); check(fact, 'git'); // spawnSync('git', args)", false],
     [realTimeReads, 'const t = Date.now();', true],
     [realTimeReads, 'const d = new Date();', true],
     [realTimeReads, 'const d = new Date;', true],

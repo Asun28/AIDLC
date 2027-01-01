@@ -246,6 +246,9 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
     git(path.dirname(src), ['clone', '-q', '--no-local', '--filter=blob:none', '--no-checkout', src, clone]);
     const missing = () => spawnSync('git', ['cat-file', '-e', `${tip}:a.txt`], { cwd: clone, windowsHide: true, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } }).status !== 0;
     assert.deepEqual([missing(), probe.cleanMergeParent(clone, merge, card), missing()], [true, undefined, true], 'the base blob is missing, gives no parent, and stays missing');
+    // T0-GIT-OFFLINE-DEFAULT acceptance 2 [R2]: two reads that had no wrapper; the explicit sync still reaches the remote.
+    assert.throws(() => probe.numstat(clone, card), GitProbeError);
+    assert.deepEqual([probe.changedSince(clone, `${card}^`, card, merge), missing(), probe.fetchBase(clone, 'main').exitCode], [undefined, true, 0]);
   });
 });
 
