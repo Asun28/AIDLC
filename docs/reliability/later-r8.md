@@ -69,7 +69,7 @@ Passes at decision 1, context only: 11 of 15, against 48 of 110.
 
 ## 5. Limits for the owner
 
-- R8 acts when the first pass of a run comes at decision 3. No cohort run had that, so these counts do not show an effect of R8. C11 first passed at decision 4, where no second pass was due before R8 either. The baseline had 16 such runs: 7 got a second pass and 3 of those blocked late.
+- R8 acts when the first pass of a run comes at decision 3. No cohort run had that, so these counts do not show an effect of R8. C11 first passed at decision 4, where no second pass was due before R8 either. The baseline had 16 runs whose first pass came at decision 3: 7 got a second pass and 3 of those blocked late.
 - The second pass started on 2026-11-07, late in the baseline window. It ran in 32 of 110 baseline runs and 14 of 15 cohort runs, and each one adds a decision.
 - Other like-for-like counts are lower in the cohort: 23 of 15 against 235 of 110 without second passes, and 24 of 15 against 240 of 110 by the ledger field. Section 4 does not use them, because 267 includes second passes.
 - Without the repeats (1 in the cohort, 9 in the baseline), 36 of 15 is still not below 258 of 110.

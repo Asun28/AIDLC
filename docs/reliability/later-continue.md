@@ -21,7 +21,7 @@ Result: of the first 30 runs stopped for review or CI after PR 412, 21 hold a co
 | Runs with a passing ruling on a stopped review (context) | 9 | 30 runs | journal `REVIEW_DECIDED` with `ruled` |
 | Baseline: cards with `superseded_by` | 93 | 324 cards with a run | `docs/reliability/baseline.md`, Outcome |
 
-The baseline covers every card with a run, stopped or not. The cohort holds only stopped runs. The two shares have different units, so this record does not compare them.
+The baseline covers every card with a run, stopped or not. The cohort holds only stopped runs. The two shares cover different populations, so this record does not compare them.
 
 Overlaps:
 
