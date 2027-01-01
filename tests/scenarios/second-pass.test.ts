@@ -17,6 +17,7 @@ import { GoalStore } from '../../src/state/goal-store.ts';
 import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.ts';
 import { formatReviewStats, summarizeReviews } from '../../src/review/stats.ts';
 
+type Invocation = CardRun['review']['invocations'][number];
 const CARD = 'T0-TWO';
 const FILE = 'src/t0-two.ts';
 const PASS = '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n';
@@ -442,5 +443,81 @@ test('T0-REVIEW-EVIDENCE-IDS acceptance 1: a run stores each R3 id as r3:<stem> 
       assert.equal(stored.evidence.filter((e) => e.id === 'r3-' + invocationId.slice('r3:'.length)).length, 1, invocationId);
     }
     assert.equal(summarizeReviews([stored], [])[0]!.r3.durationMs, 10000);
+  });
+});
+
+test('T0-R3-PASS-REPLAY acceptance 2: a pass arriving after admission releases the slot [R2]', async () => {
+  const rows: [typeof ON, Partial<Invocation> | undefined, Partial<Invocation>, RegExp][] = [ // the configuration, the record before the call, the pass that lands, the refusal
+    [OFF, { policyHash: 'an earlier policy' }, {}, /already holds its R3 pass/],
+    [OFF, undefined, {}, /a formal decision was recorded since the delta was collected/],
+    [ON, {}, { secondPass: true }, /the second pass changed since the review was prepared/],
+  ];
+  for (const [config, earlier, other, wanted] of rows) {
+    await withRepo(config, async (fx) => {
+      const { runner, prompts } = runnerFor(fx, [PASS]);
+      const { goalId, run } = start(fx, runner);
+      await decide(fx, runner, goalId, run, commitCandidate(fx, 1), 1);
+      const pass = fx.store.getCardRun(goalId, CARD)!.review.invocations[0]!;
+      const record = (invocations: Invocation[]) => fx.store.updateCardRun(goalId, CARD, (latest) => ({ ...latest!, review: { ...latest!.review, invocations } }));
+      const old = earlier ? [{ ...pass, ...earlier }] : [];
+      let landed = record(old);
+      const retained = () => fs.readdirSync(path.join(fx.tmp, '.review')).map((f) => [f, fs.readFileSync(path.join(fx.tmp, '.review', f), 'utf8')]);
+      const [files, events, admit] = [retained(), fx.events(goalId), fx.queue.admit.bind(fx.queue)];
+      fx.queue.admit = (...args) => {
+        const admitted = admit(...args);
+        landed = record([...old, { ...pass, ...other, invocationId: 'r3:other-window' }]);
+        return admitted;
+      };
+      await assert.rejects(review(fx, runner, goalId, landed), wanted);
+      assert.deepEqual(fx.store.getCardRun(goalId, CARD), landed, 'no reservation: the record is as the other window left it');
+      assert.deepEqual([prompts.length, fx.queue.list().map((r) => [r.state, fx.queue.pool(r.pool).active])], [1, [['cancelled', []]]], 'no reviewer call, and the slot is free');
+      assert.deepEqual([fx.events(goalId).slice(0, events.length), fx.events(goalId).slice(events.length).map((e) => e.type)], [events, ['REVIEW_ADMITTED']]);
+      assert.deepEqual(retained(), files, 'the retained results stay');
+    });
+  }
+});
+
+test('T0-R3-PASS-REPLAY acceptance 3: only a standing pass in unchanged context prevents replay [R3] [R5]', async (t) => {
+  await withRepo({ gateRequired: true, formalReview: formal({ fallback: formal({ reviewer: 'fake-fb' }), baseSync: formal({ reviewer: 'fake-bs' }) }) }, async (fx) => {
+    const { runner, prompts } = runnerFor(fx, [PASS, block(1), PASS]);
+    const { goalId, run } = start(fx, runner);
+    const passed = (await decide(fx, runner, goalId, run, commitCandidate(fx, 1), 1)).run;
+    const pass = passed.review.invocations[0]!;
+    const later = { ...pass, invocationId: 'r3:later' };
+    const ledger = (invocations: Invocation[], counters: Partial<CardRun['review']> = {}) => ({ review: { ...passed.review, invocations, ...counters } });
+    const set = (change: Partial<CardRun>) => fx.store.updateCardRun(goalId, CARD, (latest) => ({ ...latest!, ...passed, revision: latest!.revision, ...change }));
+    const blocked = await review(fx, runner, goalId, set(ledger([{ ...pass, policyHash: 'changed' }])));
+    const disputed = runner.disputeFinding(fx.goal(goalId), fx.card(CARD), blocked.run, blocked.run.findings[0]!.id, 'checked by the caller');
+    const changed = { candidateSha: git(fx.tmp, ['rev-parse', 'main']), candidateDigest: 'other', base: 'release', policyVersion: 'REVIEW.md@1', policyHash: 'changed', reviewer: 'the ship' };
+    const rows: [string, Partial<CardRun>, RegExp][] = [ // the state, its record, and the refusal or the reviewer that runs
+      ['the pass', ledger([pass]), /already holds its R3 pass/],
+      ['a pass that a ship recorded again', ledger([pass, { ...later, reviewer: 'the ship' }]), /already holds its R3 pass/],
+      ['a pass before a record of another candidate', ledger([pass, { ...later, candidateDigest: 'other', outcome: 'no-verdict' }], { noVerdictRetriesUsed: 1 }), /already holds its R3 pass/],
+      ['a pass of the fallback', ledger([{ ...pass, reviewer: 'fake-fb' }]), /already holds its R3 pass/],
+      ['a due second pass', ledger([pass]), /^fake-r3$/],
+      ['a decided second pass', ledger([pass, { ...later, secondPass: true }]), /already holds its R3 pass/],
+      ...Object.entries(changed).map(([field, value]): [string, Partial<CardRun>, RegExp] => [`another ${field}`, ledger([{ ...pass, [field]: value }]), /^fake-r3$/]),
+      ['no policy hash', ledger([{ ...pass, policyHash: undefined }]), /^fake-r3$/],
+      ['a hold', ledger([pass, { ...later, outcome: 'quota-hold', holdUntil: '2099-01-01T00:00:00.000Z' }]), /^fake-fb$/],
+      ['a hold that ended', ledger([pass, { ...later, outcome: 'quota-hold', holdUntil: fx.now() }]), /^fake-r3$/],
+      ['a no-verdict', ledger([pass, { ...later, outcome: 'no-verdict' }], { noVerdictRetriesUsed: 1 }), /^fake-r3$/],
+      ['a ship without a verdict', ledger([pass, { ...later, reviewer: 'the ship', outcome: 'no-verdict' }], { noVerdictRetriesUsed: 1 }), /^fake-r3$/],
+      ['a pass of a ship after a no-verdict', ledger([{ ...pass, outcome: 'no-verdict' }, { ...later, reviewer: 'the ship' }], { noVerdictRetriesUsed: 1 }), /^fake-r3$/],
+      ['a hold from a ship', ledger([pass, { ...later, reviewer: 'the ship', outcome: 'quota-hold' }]), /^fake-r3$/],
+      ['a disputed block', { review: { ...disputed.review, invocations: [pass, disputed.review.invocations[1]!] }, findings: disputed.findings }, /^fake-r3$/],
+      ['a disputed block of a ship', { review: { ...disputed.review, invocations: [pass, { ...disputed.review.invocations[1]!, reviewer: 'the ship' }] }, findings: disputed.findings }, /^fake-r3$/],
+      ['a base sync', { ...ledger([{ ...pass, candidateDigest: 'other' }], { substantiveDecisions: 2 }), candidate: { ...passed.candidate!, baseSync: true } }, /^fake-bs$/],
+      ['a used allowance', ledger([pass], { substantiveDecisions: 2 }), /review allowance is used/],
+      ['a ruling', ledger([pass, { ...later, ruled: true }]), /passed by ruling/],
+    ];
+    for (const [name, change, wanted] of rows) {
+      await t.test(name, async () => {
+        fx.config.formalReview.secondPass = name.endsWith('second pass');
+        const [at, calls] = [set(change), prompts.length];
+        const result = await review(fx, runner, goalId, at).then((r) => r.reviewer, (error: Error) => error.message);
+        assert.match(result, wanted);
+        assert.deepEqual([prompts.length - calls, fx.store.getCardRun(goalId, CARD)!.revision === at.revision], result.startsWith('fake-') ? [1, false] : [0, true]);
+      });
+    }
   });
 });
