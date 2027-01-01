@@ -59,7 +59,7 @@ import type { ModelProvider } from '../providers/types.ts';
 import type { OrchInput } from '../core/orch.ts';
 import type { LedgerResult } from '../state/orch-ledger.ts';
 import { CANDIDATE_BOUND_KINDS, EvidenceStore } from '../audit/manifest.ts';
-import { staleCandidateRefusal, verifyAudit } from '../audit/verifier.ts';
+import { mergeDigests, staleCandidateRefusal, verifyAudit } from '../audit/verifier.ts';
 import { evaluateBands, parseBandsYaml } from '../maintain/bands.ts';
 import { IncidentLedger, intentFromBreach, writeIncidentIntent } from '../maintain/incident.ts';
 import { HEARTBEAT_WINDOW_MS, heartbeatMarkerPath, readStdinJson, renewSessionCardLeases, runHook, type HookEvent, type HookName } from '../hooks/index.ts';
@@ -970,11 +970,14 @@ function cardCommands({ program, g, fileArg }: Cli): void {
       // The existing run only, never created; the command runs on a goal stopped for review, ci or auth too. Every write is the controller's.
       const goalRec = checkedGoal(c, cardId, o.goal, 'continue');
       const act = { by: o.by, reason: o.reason, ...(o.decisions === undefined ? {} : { decisions: Number(o.decisions) }) };
-      const { run, goal: goalNow, continued, readmitted } = c.controller.continueCard(runnerFor(c), goalRec.id, cardOf(c, cardId).card, act);
+      const [runner, continuedCard] = [runnerFor(c), cardOf(c, cardId).card];
+      const { run, goal: goalNow, continued, readmitted } = c.controller.continueCard(runner, goalRec.id, continuedCard, act);
       const continuation = run.continuations.at(-1)!;
+      // The repair of a ci stop makes a new candidate; the second act its review needs is named before that work starts.
+      const notice = continuation.stop.reason === 'ci' && runner.stopsNewCandidate(run, continuedCard) ? `; no R3 decision is left for a new candidate (${run.review.substantiveDecisions} used): the run stops for review on it${c.config.formalReview.baseSync ? ', unless it gets the base-sync decision' : ''}, and a second \`aidlc card continue ${cardId} --by <who> --reason <text> --decisions <n>\` must then admit its review` : '';
       // No deadline moves: the deadline is read on the real clock.
       const late = Date.parse(run.deadline) <= Date.parse(nowIso());
-      const next = `${late ? `the card deadline ${run.deadline} has passed, so run \`aidlc goal extend ${goalRec.id} --until <iso> --by <who> --reason <text>\` and then ` : ''}\`aidlc card next ${cardId}\`${readmitted ? `; goal ${goalNow.id} is re-admitted (${goalNow.state})` : ''}`;
+      const next = `${late ? `the card deadline ${run.deadline} has passed, so run \`aidlc goal extend ${goalRec.id} --until <iso> --by <who> --reason <text>\` and then ` : ''}\`aidlc card next ${cardId}\`${readmitted ? `; goal ${goalNow.id} is re-admitted (${goalNow.state})` : ''}${notice}`;
       out(c, { cardId, state: run.state, continuation, continued, readmitted, next }, () => `${cardId} state=${run.state} continued=${continued} readmitted=${readmitted}; continuation at ${continuation.at} by ${continuation.by}: ${continuation.reason}; lifted stop ${continuation.stop.reason} at ${continuation.stop.at}: ${continuation.stop.detail}${continuation.decisions === undefined ? '' : `; decisions=${continuation.decisions} admits=${continuation.admits}`}; next: ${next}`);
     });
   card
@@ -2006,9 +2009,21 @@ function evidenceCommands({ program, g, fileArg }: Cli): void {
       const mf = ev.load(id, goalRec.generation, goalRec.revision, now);
       // The seal event is journaled inside the seal's lock section, counting the manifest it seals, and the seal binds to that event.
       const sealed = ev.seal({ ...mf, models: goalRec.roleProfiles.map((p) => ({ role: p.role, provider: p.provider, model: p.model })) }, (sealing) => {
-        const unbound = sealing.entries.filter((e) => CANDIDATE_BOUND_KINDS.includes(e.kind) && !e.candidateDigest).map((e) => e.id);
-        if (unbound.length) throw new Error(`manifest of ${id} holds evidence of a candidate-bound kind with no candidate digest: ${unbound.join(', ')}; ${sealing.seal ? 'this sealed manifest cannot accept replacement evidence; its audit level remains at most traceable' : 'retain each again with --candidate <digest>, then seal'}`);
-        const event = Journal.forGoal(c.paths.journal, id).append({ type: 'MANIFEST_SEALED', goalId: id, generation: goalRec.generation, data: { entries: sealing.entries.length, finalSha: o.finalSha, finalCandidateDigest: o.finalDigest } });
+        const bound = sealing.entries.filter((e) => CANDIDATE_BOUND_KINDS.includes(e.kind));
+        const unbound = bound.filter((e) => !e.candidateDigest?.trim()).map((e) => e.id);
+        const noDigest = unbound.length ? [`manifest of ${id} holds evidence of a candidate-bound kind with no candidate digest: ${unbound.join(', ')}; ${sealing.seal ? 'this sealed manifest cannot accept replacement evidence; its audit level remains at most traceable' : 'retain each again with --candidate <digest>, then seal'}`] : [];
+        // The comparison of `verifyAudit`, on the verified events that the seal event follows; it takes no lock.
+        const event = Journal.forGoal(c.paths.journal, id).seal(id, { goalId: id, generation: goalRec.generation, data: { entries: sealing.entries.length, finalSha: o.finalSha, finalCandidateDigest: o.finalDigest } }, (events) => {
+          const stale = bound.filter((e) => {
+            // An id that names a merged card in another letter case or with outer spaces is refused: the audit finds no merge for it.
+            const card = (e.cardId ?? '').trim().toUpperCase();
+            const merged = mergeDigests(events, card);
+            return (merged.length > 0 && card !== e.cardId) || (!!e.candidateDigest?.trim() && !(merged.length ? merged : [o.finalDigest]).includes(e.candidateDigest));
+          }).map((e) => e.id);
+          const mismatch = stale.length ? [`manifest of ${id} holds evidence whose candidate digest is not exactly one that its card merged, or --final-digest when the journal holds no succeeded merge of its card: ${stale.join(', ')}; ${sealing.seal ? 'this sealed manifest cannot accept replacement evidence, and its seal stays as it is' : 'retain each again with the matching --candidate <digest> and the exact --card <id>, or with --kind earlier-candidate, then seal'}`] : [];
+          if (noDigest.length || mismatch.length) throw new Error([...noDigest, ...mismatch].join('\n'));
+          return true;
+        });
         return { journalHead: event.hash, journalEvents: event.seq + 1, finalSha: o.finalSha, finalCandidateDigest: o.finalDigest, now, host: { node: process.version, platform: process.platform, aidlc: '0.2.0' } };
       });
       out(c, { seal: sealed.seal, entries: sealed.entries.length, journalHead: sealed.journalHead }, () => `sealed manifest for ${id} (${sealed.entries.length} entries)`);

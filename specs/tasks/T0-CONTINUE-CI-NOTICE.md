@@ -1,7 +1,7 @@
 ---
 id: T0-CONTINUE-CI-NOTICE
 title: "`aidlc card continue` after a CI stop says when the repaired candidate needs a second authorisation for its review (issue 1678)"
-status: todo
+status: merged
 branch: T0-CONTINUE-CI-NOTICE
 worktree: D:\wt\AIDLC\T0-CONTINUE-CI-NOTICE
 allow_paths:
