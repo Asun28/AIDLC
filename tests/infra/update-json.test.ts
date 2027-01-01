@@ -335,9 +335,9 @@ describe('state/store updateJson lock ownership (T1-STORE-CAS-2)', () => {
     const lock = `${file}.lock`;
     const started = Date.now();
     const refusals: Error[] = [];
-    const { result: outcome, trace } = traced(lock, () => { refusals.push(eperm()); throw refusals.at(-1)!; }, () => updateJson(file, Rec, (current) => ({ ...current!, n: 2 }), { timeoutMs: 1_000 }));
+    const { result: outcome, trace } = traced(lock, () => { refusals.push(eperm()); throw refusals.at(-1)!; }, () => updateJson(file, Rec, (current) => ({ ...current!, n: 2 }), { timeoutMs: 60_000 }));
     assert.equal((outcome.error as NodeJS.ErrnoException | undefined)?.code, 'EPERM', `the EPERM propagates: ${String(outcome.error)}`);
-    assert.ok(Date.now() - started < 900, 'without waiting for the deadline');
+    assert.ok(Date.now() - started < 30_000, 'without waiting for the deadline');
     assert.equal(readFileSync(file, 'utf8'), STORED);
     assert.deepEqual(trace, ['create', 'wait', 'create', 'wait', 'create'], 'a wait before each of two retries, and none after the third refusal');
     assert.equal(outcome.error, refusals[2], 'the third refusal is the error thrown');

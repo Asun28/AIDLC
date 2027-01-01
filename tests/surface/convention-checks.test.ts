@@ -1,10 +1,11 @@
 // Card T0-CONVENTION-CHECKS: a shell-string child process in src/ and a new real-time read in tests/, read from the syntax tree.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { fragmentEntry } from '../infra/changelog.ts';
+import { tmpDir } from '../infra/helpers.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 
@@ -125,11 +126,14 @@ function directGit(file: string, text: string): string[] {
   });
 }
 
-/** The `.ts` files under `<root>/<dir>`, or those that `ext` matches, as posix paths from the root, with their text. */
-function tree(dir: 'src' | 'tests' | 'scripts' | 'bench' | 'eval', ext = /\.ts$/): [string, string][] {
-  return readdirSync(path.join(root, dir), { recursive: true }).map((e) => `${dir}/${String(e).replace(/\\/g, '/')}`)
-    .filter((f) => ext.test(f)).map((f) => [f, readFileSync(path.join(root, f), 'utf8')]);
+/** The `.ts` files under `<base>/<dir>`, or those that `ext` matches, as posix paths from `base` (the repository root by default), with their text. */
+function tree(dir: 'src' | 'tests' | 'scripts' | 'bench' | 'eval', ext = /\.ts$/, base = root): [string, string][] {
+  return readdirSync(path.join(base, dir), { recursive: true }).map((e) => `${dir}/${String(e).replace(/\\/g, '/')}`)
+    .filter((f) => ext.test(f)).map((f) => [f, readFileSync(path.join(base, f), 'utf8')]);
 }
+
+/** The files that the count of direct git calls reads: each script extension under the four folders. */
+const scriptTree = (base = root): [string, string][] => (['src', 'scripts', 'bench', 'eval'] as const).flatMap((dir) => tree(dir, /\.[cm]?[jt]s$/, base));
 
 test('acceptance 1: no file under src/ refuses R1 or R2, and the real-time list equals the test files that read the clock [R1] [R2] [R3] [R4]', () => {
   const src = tree('src');
@@ -143,9 +147,14 @@ test('acceptance 1: no file under src/ refuses R1 or R2, and the real-time list 
 });
 
 test('T0-GIT-OFFLINE-DEFAULT acceptance 3: each file has the number of direct git calls that its list names, no more and no fewer [R3]', () => {
-  const files = (['src', 'scripts', 'bench', 'eval'] as const).flatMap((dir) => tree(dir, /\.[cm]?[jt]s$/));
-  const found = files.map(([f, t]) => [f, directGit(f, t).length] as const).filter(([, n]) => n > 0);
-  assert.ok(files.some(([f]) => f.endsWith('.mjs')), 'the walk reads each script extension');
+  const found = scriptTree().map(([f, t]) => [f, directGit(f, t).length] as const).filter(([, n]) => n > 0);
+  const made = tmpDir();
+  for (const dir of ['src', 'scripts', 'bench', 'eval']) {
+    mkdirSync(path.join(made, dir));
+    for (const ext of ['js', 'cjs', 'mjs', 'ts', 'cts', 'mts', 'json', 'md']) writeFileSync(path.join(made, dir, `made.${ext}`), '');
+  }
+  const scripts = ['src', 'scripts', 'bench', 'eval'].flatMap((dir) => ['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'].map((ext) => `${dir}/made.${ext}`));
+  assert.deepEqual(scriptTree(made).map(([f]) => f).sort(), scripts.sort(), 'the walk reads each script extension');
   assert.deepEqual(Object.fromEntries(found), DIRECT_GIT);
 });
 
