@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-PATH-QUOTED
 title: "`aidlc cards validate` reports a quoted path or resource of a card"
-status: todo
+status: merged
 branch: T0-CARD-PATH-QUOTED
 worktree: D:\wt\AIDLC\T0-CARD-PATH-QUOTED
 allow_paths:
