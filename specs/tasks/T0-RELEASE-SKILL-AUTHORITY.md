@@ -1,7 +1,7 @@
 ---
 id: T0-RELEASE-SKILL-AUTHORITY
 title: "The release module of the aidlc-loop skill states when production approval is checked and which records a recovery needs"
-status: todo
+status: merged
 branch: T0-RELEASE-SKILL-AUTHORITY
 worktree: D:\wt\AIDLC\T0-RELEASE-SKILL-AUTHORITY
 allow_paths:
