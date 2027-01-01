@@ -17,6 +17,8 @@ import { ConfigError, loadProjectConfig } from '../../src/config.ts';
 import { LeaseStore, resourceKeys } from '../../src/coordination/lease.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
+for (const name of Object.keys(process.env).filter((n) => /^GIT_/i.test(n))) delete process.env[name]; // such a name can set an option or move git off the fixture
+process.env['HOME'] = process.env['XDG_CONFIG_HOME'] = path.join(import.meta.dirname, 'no-git-settings'); // absent: git reads no settings of the user
 function envWithState(): { cwd: string; env: NodeJS.ProcessEnv; stateDir: string } {
   const cwd = tmpDir('aidlc-hooks-');
   const stateDir = path.join(cwd, 'state');
@@ -1634,6 +1636,8 @@ test('T0-HOOK-LATE-CALL acceptance 1: a shell call of a subagent that starts mor
     ['no transcript path', false, late, { transcript_path: undefined }],
     ['no transcript', false, late, { transcript_path: path.join(cwd, 'other.jsonl') }],
     ['a message without a time', false, [lateRecord(121, { timestamp: undefined })]],
+    ['a time of another form', false, [lateRecord(121, { timestamp: [2020] })]],
+    ['a longer id and a text with the id in earlier messages', false, [lateRecord(600, { message: { content: [{ type: 'tool_use', id: 'toolu_20' }, { type: 'text', id: 'toolu_2', text: 'toolu_2' }] } }), lateRecord(1)]],
     ['a message that is no JSON', false, [lateRecord(121).slice(1)]],
     ['a message before the last 1 MiB', false, [lateRecord(121), 'x'.repeat(1_048_576)]],
     ['a message in the last 1 MiB', true, ['x'.repeat(1_048_576), lateRecord(121)]],
