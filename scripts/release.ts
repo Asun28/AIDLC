@@ -19,7 +19,7 @@ const README_SOURCES: Record<string, RegExp> = {
 interface Change { id: string; title: string; fix: boolean; files: string[] }
 
 export function prepare(root: string, date: string): string | undefined {
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' }, encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'] });
   const read = (file: string) => readFileSync(path.join(root, file), 'utf8').replaceAll('\r\n', '\n');
   const show = (commit: string, file: string) => { try { return git('show', `${commit}:${file}`); } catch { return ''; } };
   const old = (JSON.parse(read('package.json')) as { version: string }).version;
