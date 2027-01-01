@@ -185,10 +185,12 @@ export class Journal {
         data: input.data ?? {},
         prevHash,
       };
-      const hash = sha256(canonicalJson(body));
-      const event = JournalEvent.parse({ ...body, hash });
+      // The hash covers the event as `verify` reads it from its line: JSON values, without the keys the schema drops.
+      const stored = JournalEvent.omit({ hash: true }).parse(JSON.parse(JSON.stringify(body)));
+      const line = JSON.stringify({ ...stored, hash: sha256(canonicalJson(stored)) });
+      const event = this.parseLine(line, seq + 2);
       // A last event with no line feed after it gets one first, so the two do not share a line.
-      const text = `${before.length > 0 && before.at(-1) !== 10 ? '\n' : ''}${JSON.stringify(event)}\n`;
+      const text = `${before.length > 0 && before.at(-1) !== 10 ? '\n' : ''}${line}\n`;
       try {
         appendFileSync(this.file, text, 'utf8');
       } catch (err) {

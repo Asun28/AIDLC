@@ -332,3 +332,59 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
     await new Promise((resolve) => setImmediate(resolve));
   });
 });
+
+describe('state/journal hashes an event as its line stores it (T0-JOURNAL-STORED-HASH)', () => {
+  const dir = tmpDir();
+  const a = { session: 's', pid: 7, processStart: '2026-09-11T00:00:00.000Z', host: 'h' };
+  const ts = '2026-09-11T10:00:00.000Z';
+  after(() => cleanup(dir));
+
+  it('acceptance 1 - an event whose input is not the stored form verifies, and so does the next append [R1] [R2]', () => {
+    const at = '1970-01-01T00:00:00.000Z';
+    const raw = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJSON;
+    const rows: Array<[string, Record<string, unknown>, Record<string, unknown>, typeof a?]> = [
+      ['a Date', { at: new Date(0) }, { at }],
+      ['a nested Date', { list: [{ at: new Date(0) }] }, { list: [{ at }] }],
+      ['a URL', { url: new URL('https://example.test/a') }, { url: 'https://example.test/a' }],
+      ['a Buffer', { bytes: Buffer.from('hi') }, { bytes: { type: 'Buffer', data: [104, 105] } }],
+      ['raw JSON numbers that decode to values JSON stores in another form', { big: raw('1e400'), zero: raw('-0') }, { big: null, zero: 0 }],
+      ['an actor key outside the schema', {}, {}, { ...a, role: 'x' } as typeof a],
+    ];
+    for (const [name, data, storedData, actorInput = a] of rows) {
+      const j = Journal.forGoal(dir, name.replaceAll(' ', '-'));
+      const event = j.append({ type: 'NOTE', actor: actorInput, data });
+      assert.deepEqual([event.data, event.actor], [storedData, a], name);
+      const next = j.append({ type: 'NOTE', actor: a });
+      assert.deepEqual(j.verify().problems, [], name);
+      assert.deepEqual(j.readAll(), [event, next], name);
+    }
+  });
+
+  it('acceptance 2 - plain events keep the lines that main wrote before this card [R3]', () => {
+    const j = Journal.forGoal(dir, 'plain');
+    j.append({ type: 'GOAL_CREATED', goalId: 'g', generation: 0, ts, actor: a, data: { b: [1.5, null, { z: true, a: 'é"\\\n' }], 2: -3, a: {}, 1: '' } });
+    j.append({ type: 'CARD_DISPATCHED', goalId: 'g', cardId: 'T0-A', generation: 2, ts, actor: a, data: { n: 1e21, list: [] } });
+    j.append({ type: 'NOTE', ts, actor: a });
+    assert.deepEqual(readFileSync(j.file, 'utf8').split('\n'), [
+      String.raw`{"seq":0,"ts":"2026-09-11T10:00:00.000Z","type":"GOAL_CREATED","goalId":"g","generation":0,"actor":{"session":"s","pid":7,"processStart":"2026-09-11T00:00:00.000Z","host":"h"},"data":{"1":"","2":-3,"b":[1.5,null,{"z":true,"a":"é\"\\\n"}],"a":{}},"prevHash":"0000000000000000000000000000000000000000000000000000000000000000","hash":"47d1667e6df9653c23126397899b3ba80dc85de8567a5f1a6dc531e3c899e640"}`,
+      String.raw`{"seq":1,"ts":"2026-09-11T10:00:00.000Z","type":"CARD_DISPATCHED","goalId":"g","cardId":"T0-A","generation":2,"actor":{"session":"s","pid":7,"processStart":"2026-09-11T00:00:00.000Z","host":"h"},"data":{"n":1e+21,"list":[]},"prevHash":"47d1667e6df9653c23126397899b3ba80dc85de8567a5f1a6dc531e3c899e640","hash":"cf5802904b544a7846b945105c8edbb9e579cafa426eb3773671140ab5eab9db"}`,
+      String.raw`{"seq":2,"ts":"2026-09-11T10:00:00.000Z","type":"NOTE","actor":{"session":"s","pid":7,"processStart":"2026-09-11T00:00:00.000Z","host":"h"},"data":{},"prevHash":"cf5802904b544a7846b945105c8edbb9e579cafa426eb3773671140ab5eab9db","hash":"db2d4d14dce2992668c93352783518618a33147c377f14655379553bda49bef5"}`,
+      '',
+    ]);
+  });
+
+  it('acceptance 3 - a BigInt, a cycle and an event the schema refuses throw, write nothing and leave no lock [R4]', () => {
+    const cycle: Record<string, unknown> = {};
+    cycle['self'] = cycle;
+    for (const [name, input, error] of [['bigint', { data: { n: 1n } }, TypeError], ['cycle', { data: cycle }, /./], ['schema', { generation: -1 }, { name: 'ZodError' }]] as const) {
+      const j = Journal.forGoal(dir, name);
+      const refused = () => assert.throws(() => j.append({ type: 'NOTE', actor: a, ...input }), error, name);
+      refused();
+      assert.equal(j.exists(), false, name);
+      j.append({ type: 'NOTE', actor: a });
+      const before = readFileSync(j.file);
+      refused();
+      assert.deepEqual([readFileSync(j.file), existsSync(`${j.file}.append.lock`)], [before, false], name);
+    }
+  });
+});
