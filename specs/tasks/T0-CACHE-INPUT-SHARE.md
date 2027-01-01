@@ -1,7 +1,7 @@
 ---
 id: T0-CACHE-INPUT-SHARE
 title: "A new view `summary_cache_by_stage` shows how much input came from the prompt cache, without duplicated sessions (issue 1815)"
-status: todo
+status: merged
 branch: T0-CACHE-INPUT-SHARE
 worktree: D:\wt\AIDLC\T0-CACHE-INPUT-SHARE
 allow_paths: [bench/outcome/views/20-cost.sql, bench/outcome/README.md, tests/surface/outcome-usage.test.ts, tests/surface/outcome-github.test.ts, changelog.d/T0-CACHE-INPUT-SHARE.md, specs/tasks/T0-CACHE-INPUT-SHARE.md]
