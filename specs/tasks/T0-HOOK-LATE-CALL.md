@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-LATE-CALL
 title: "The PreToolUse hook refuses a shell call of a subagent that starts more than 2 minutes after its message, so a wait no longer ends the prompt cache"
-status: todo
+status: merged
 branch: T0-HOOK-LATE-CALL
 worktree: D:\wt\AIDLC\T0-HOOK-LATE-CALL
 allow_paths:
@@ -80,49 +80,3 @@ Decision D44 of 2027-01-01, under the owner's delegation of 2027-01-01T19:25Z. T
 - docs/OPERATIONS.md and docs/ARCHITECTURE.md: start after the merge of T0-ORCH-UNATTENDED. CLAUDE.md asks for both, because the hook refuses calls that ran before. Each gets one insertion, so a later base sync of another card is small.
 - tests/surface/protect-git.test.ts is not in `dod_command`: one of its tests has a limit of 20 seconds of real time and took 23.8 seconds while an emulator and other lanes ran. CI runs it, and acceptance 2 covers the order with that guard.
 - PR text: no issue to close.
-
-## Attempt evidence
-R3 decision 1 blocked with three findings, all repaired: the exact block id, the exact time form, and the test file without inherited git settings (every test passes with `GIT_DIR` set and with `GIT_CONFIG_COUNT` set). R3 decision 2 blocked with two findings, both repaired: the check of an empty call id is back with a row that needs it, and a line that is cut or has another form no longer ends the search.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1, 3 | RED commit 98cb4275: `node --test --test-name-pattern "T0-HOOK-LATE-CALL" tests/surface/hooks.test.ts` fails tests 1 (row "121 s": no deny) and 3 (no output for a call of 600 s ago). On the candidate both pass | pass |
-| 2 | The same command. It passes at RED too, because it fences the order | pass |
-| 4 | Table "Wrong versions" | 20 caught, 1 equivalent |
-| 5 | Section "Live run" | pass |
-| 6 | `npm run build`, then `npm run bench -- --check`: "every count within its ceiling (6 journeys)", bench/baseline.json unchanged | pass |
-| 7 | `dod_command`: typecheck with `check:tree`, then the DoD tests | pass |
-
-Wrong versions. Each ran alone on a copy of the tree. The row is the first one that fails in test 1, unless the table names another test.
-
-| Wrong version | Fails |
-|---|---|
-| `>=` for `>` | 120 s |
-| no check of the tool | a file tool |
-| no check of `run_in_background` | a call in the background |
-| no check of the form of `agent_id`, no `^`, no `$` (3 versions) | an agent id that is no file name |
-| no check of an empty `tool_use_id` | no call id |
-| a `tool_use_id` of any type | a call id that is no text |
-| an `agent_id` of any type | an agent id that is no text |
-| the call id only contained in the id of a block | a longer id and a text with the id in earlier messages |
-| a block of any type | a longer id and a text with the id in earlier messages |
-| a time of any form | a time of another form |
-| a line of another form ends the search | the id in a record that the last 1 MiB cuts, before the message |
-| a record of any type | the id in an earlier record of another type |
-| the check before the guards | test 2, `git push --force` |
-| the whole transcript | a message before the last 1 MiB |
-| its first 1 MiB | the id in a record that the last 1 MiB cuts, before the message |
-| the system clock alone | 121 s |
-| no catch of a read error | no transcript |
-| a call with no known message time is refused | another call |
-| a `transcript_path` of any type | equivalent: the throw on a value that is no text is caught, so the call runs |
-
-Live run, 2027-01-01, Claude Code 2.1.358, scratch project outside the repository, hook of this worktree. The transcript of the subagent shows:
-
-| Time (UTC) | Record |
-|---|---|
-| 21:18:08.192 and 21:18:08.420 | one message: a loop of 130 s that writes first.txt, and `echo second > second.txt` |
-| 21:20:24.606 | the loop has ended |
-| 21:20:26.304 | second call: "This call did not run. Its message was sent 137 s ago: ..." |
-| 21:20:28.255 | the same command, sent again in a new message |
-| 21:20:30.353 | it ran; second.txt exists |
