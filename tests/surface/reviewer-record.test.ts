@@ -12,7 +12,7 @@ import { makeCard } from '../infra/helpers.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const read = (file: string): string => readFileSync(path.join(root, file), 'utf8');
-const RECORD = existsSync(path.join(root, 'bench/reviewer.json')) ? read('bench/reviewer.json') : undefined;
+const RECORD = existsSync(path.join(root, 'bench/reviewer.json')) ? readFileSync(path.join(root, 'bench/reviewer.json')) : undefined;
 const POLICY = read('REVIEW.md');
 
 /** One formal review with each optional input of the primary R3 prompt: `Required` fails the typecheck on a new one that is absent here. The omitted ones belong to R2, the bench or a base-sync review. */
@@ -38,14 +38,16 @@ const ReviewerRecord = z.discriminatedUnion('verdict', [
   z.strictObject({ fingerprint: z.string(), verdict: z.literal('not measured'), reason: filled, owner: filled, decisionRef: filled }),
 ]);
 
-/** The record `text` holds; throws unless it is well formed and names the primary R3 reviewer of this checkout. */
-function checkRecord(text: string | undefined): z.infer<typeof ReviewerRecord> {
-  assert.ok(text !== undefined, 'bench/reviewer.json is missing');
-  const record = ReviewerRecord.parse(JSON.parse(text)), current = fingerprint(loadProjectConfig(root).config);
+/** The record `bytes` holds; throws unless it is well formed and names the primary R3 reviewer of this checkout. */
+function checkRecord(bytes: Uint8Array | undefined): z.infer<typeof ReviewerRecord> {
+  assert.ok(bytes !== undefined, 'bench/reviewer.json is missing');
+  const record = ReviewerRecord.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))), current = fingerprint(loadProjectConfig(root).config);
   assert.equal(record.fingerprint, current, `the primary R3 reviewer changed: record the change in bench/reviewer.json with the fingerprint ${current} (docs/OPERATIONS.md, Reviewer bench)`);
   return record;
 }
-const rejects = (base: object, change: object): void => assert.throws(() => checkRecord(JSON.stringify({ ...base, ...change })), `accepted with ${inspect(change)}`);
+const rejects = (base: object, change: object): void => assert.throws(() => checkRecord(Buffer.from(JSON.stringify({ ...base, ...change }))), `accepted with ${inspect(change)}`);
+/** The bytes of a record whose `key` is one byte that is not UTF-8. */
+const notUtf8 = (base: object, key: string): Buffer => Buffer.from(JSON.stringify({ ...base, [key]: '\xff' }), 'latin1');
 const BEFORE = 'a1'.repeat(32), AFTER = 'b2'.repeat(32);
 
 test('model, effort, policy and prompt affect the fingerprint, CRLF and maxWorkers do not', () => {
@@ -62,9 +64,10 @@ test('model, effort, policy and prompt affect the fingerprint, CRLF and maxWorke
 
 test('record rejects stale or absent evidence and accepts both measured verdicts with distinct report digests', () => {
   const measured = { ...checkRecord(RECORD), verdict: 'better', owner: undefined, decisionRef: undefined, beforeSha256: BEFORE, afterSha256: AFTER };
-  for (const verdict of ['better', 'no-measurable-difference']) for (const approval of [{}, { owner: 'o', decisionRef: 'd' }]) assert.equal(checkRecord(JSON.stringify({ ...measured, ...approval, verdict })).verdict, verdict);
+  for (const verdict of ['better', 'no-measurable-difference']) for (const approval of [{}, { owner: 'o', decisionRef: 'd' }]) assert.equal(checkRecord(Buffer.from(JSON.stringify({ ...measured, ...approval, verdict }))).verdict, verdict);
   assert.throws(() => checkRecord(undefined), /bench\/reviewer\.json is missing/);
-  for (const text of ['', '{', 'null', '[]', '"better"']) assert.throws(() => checkRecord(text), `accepted ${text}`);
+  for (const text of ['', '{', 'null', '[]', '"better"']) assert.throws(() => checkRecord(Buffer.from(text)), `accepted ${text}`);
+  assert.throws(() => checkRecord(notUtf8(measured, 'reason')), { code: 'ERR_ENCODING_INVALID_ENCODED_DATA' });
   for (const change of [
     { fingerprint: undefined }, { fingerprint: '0'.repeat(64) }, { reason: undefined }, { reason: '' }, { reason: ' \t' }, { reason: 1 }, { verdict: undefined }, { verdict: 1 }, { verdict: 'same' }, { verdict: 'not measured' }, { verdict: 'worse' }, { verdict: 'inconclusive' },
     { beforeSha256: AFTER }, ...['beforeSha256', 'afterSha256'].flatMap((key) => [undefined, 1, '', BEFORE.toUpperCase(), BEFORE.slice(1), `${BEFORE}0`, BEFORE.replace('a', 'g')].map((digest) => ({ [key]: digest }))),
@@ -73,7 +76,8 @@ test('record rejects stale or absent evidence and accepts both measured verdicts
 
 test('an unmeasured change needs an owner decision and no report digests', () => {
   const unmeasured = { ...checkRecord(RECORD), verdict: 'not measured', owner: 'o', decisionRef: 'd', beforeSha256: undefined, afterSha256: undefined };
-  assert.equal(checkRecord(JSON.stringify(unmeasured)).verdict, 'not measured');
+  assert.equal(checkRecord(Buffer.from(JSON.stringify(unmeasured))).verdict, 'not measured');
+  for (const key of ['reason', 'owner', 'decisionRef']) assert.throws(() => checkRecord(notUtf8(unmeasured, key)), { code: 'ERR_ENCODING_INVALID_ENCODED_DATA' }, key);
   for (const change of [
     { fingerprint: undefined }, { fingerprint: '0'.repeat(64) }, { verdict: 'better' }, { verdict: 'worse' }, { verdict: 'inconclusive' }, ...['reason', 'owner', 'decisionRef'].flatMap((key) => [undefined, 1, '', ' \t'].map((text) => ({ [key]: text }))), { note: 'n' }, { beforeSha256: BEFORE }, { afterSha256: AFTER }, { beforeSha256: BEFORE, afterSha256: AFTER },
   ]) rejects(unmeasured, change);
