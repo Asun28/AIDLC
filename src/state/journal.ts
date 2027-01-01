@@ -205,7 +205,9 @@ export class Journal {
     const refuse = (why: string): never => { throw new StoreError('SEAL_REFUSED', this.file, why); };
     if (goalId.trim() === '' || input.goalId !== goalId) refuse('the goal id is blank or is not the goal id of the seal event');
     const { cardId, generation, data, actor, ts } = input;
-    return withLock(`${this.file}.append`, this.section({ type: 'MANIFEST_SEALED', goalId, cardId, generation, data, actor, ts }, (before) => {
+    // The hash covers the values as the line stores them: JSON values, without the keys the schema drops.
+    const stored = JournalEvent.partial().parse(JSON.parse(JSON.stringify({ cardId, generation, data, actor, ts })));
+    return withLock(`${this.file}.append`, this.section({ ...stored, type: 'MANIFEST_SEALED', goalId }, (before) => {
       const lines = this.readRawLines(before);
       const { problems, head } = this.verifyLines(lines);
       if (problems[0]) refuse(`non-blank line ${problems[0].line}: ${problems[0].problem}`);

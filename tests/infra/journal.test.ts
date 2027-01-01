@@ -276,8 +276,9 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
       });
       let between: JournalEvent[] = [];
       let bytes: string | undefined;
-      // Inherited fields, which a spread of the input drops.
-      const input = Object.create({ goalId: 'g', cardId: 'T0-A', generation: 2, actor: a, data: { entries: 1 }, ts: '2026-09-11T10:00:00.000Z' }) as Parameters<Journal['seal']>[1];
+      // Inherited fields, which a spread of the input drops, and values that the stored line holds in another form.
+      const sealer = { ...a, role: 'not in the schema' };
+      const input = Object.create({ goalId: 'g', cardId: 'T0-A', generation: 2, actor: sealer, data: { entries: 1, at: new Date(0), none: undefined }, ts: '2026-09-11T10:00:00.000Z' }) as Parameters<Journal['seal']>[1];
       const seal = () => j.seal('g', input, (events) => {
         [between, bytes] = [j.readAll(), stored(j)[0]];
         assert.deepEqual([events, events[2]?.type, stored(j)[1]], [between, 'GOAL_STATE', true], name);
@@ -287,7 +288,7 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
       if (name === 'true') {
         const event = seal();
         const { hash, ...body } = event;
-        assert.deepEqual(body, { seq: 3, ts: '2026-09-11T10:00:00.000Z', type: 'MANIFEST_SEALED', goalId: 'g', cardId: 'T0-A', generation: 2, actor: a, data: { entries: 1 }, prevHash: between[2]!.hash });
+        assert.deepEqual(body, { seq: 3, ts: '2026-09-11T10:00:00.000Z', type: 'MANIFEST_SEALED', goalId: 'g', cardId: 'T0-A', generation: 2, actor: a, data: { entries: 1, at: '1970-01-01T00:00:00.000Z' }, prevHash: between[2]!.hash });
         assert.deepEqual(stored(j), [`${bytes}${JSON.stringify(event)}\n`, false]);
         assert.deepEqual(j.verify(), { ok: true, events: 4, head: hash, problems: [] });
       } else {
