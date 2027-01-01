@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { makeFixture, writeCard, goalForCards, driveCardToDone, opsConfigured, opsRunner, candidateShaFor, T0 } from './_harness.ts';
 import { ReleaseRunner, releaseOperationOf, type ReleaseDirective } from '../../src/loop/release-runner.ts';
@@ -488,4 +489,30 @@ test('[R2] [R3] [R4] T0-GRACE-STORED-GE: with goal graceMs 60000 the release gra
 test('[R3] T0-GRACE-STORED-GE: release next at exactly the grace end saves STOP for time', async (t) => {
   await t.test('default grace, at the attempt deadline plus 300000 ms', () => assertGraceStop(graceRow(300_000)));
   await t.test('goal graceMs 0, at the attempt deadline', () => assertGraceStop(graceRow(0, 0)));
+});
+
+test('stale and finished owners cannot admit deployment', () => {
+  const changes = [[undefined, 'is missing'], [{ writes: 99 }, 'changed since it was read'], [{ terminal: true }, 'is finished'], [{ state: 'DONE' }, 'is finished (DONE)'], [{ state: 'STOP' }, 'is finished (STOP)'], [{ id: 'g-other' }, 'not of the stored goal g-other'], [{ generation: 1 }, 'generation 1'], [{ target: 'package' }, 'target package']] as const;
+  for (const state of ['STAGE', 'APPLY'] as const) for (const [change, reason] of changes) inFixture((fx) => {
+    const { goalId, attempt } = attemptAt(fx, state);
+    const { runner, runs } = countingRunner();
+    const [goal, before, file] = [fx.goal(goalId), fx.store.getRelease(attempt.id), fx.store.goalFile(goalId)];
+    if (change) writeFileSync(file, JSON.stringify({ ...goal, ...change })); else rmSync(file);
+    const r = releaseRunner(fx, runner).next(goal, attempt);
+    assert.deepEqual([r.directive.kind, runs, fx.ops.list(), fx.store.getRelease(attempt.id), fx.leases.read(`env:${attempt.environment}`)?.released, [reason, `aidlc next --goal ${goalId}`].every((part) => r.directive.narration.includes(part))], ['wait', {}, [], before, reason !== 'changed since it was read', true], `${state} ${JSON.stringify(change)}: ${r.directive.narration}`);
+  });
+});
+
+test('changed attempt requires reload before intent', () => {
+  const changes = [undefined, { id: 'rel-other' }, { goalId: 'g-other' }, { generation: 1 }, { target: 'package' }, { state: 'CHECKPOINT' }, { environment: 'eu' }, { candidateDigest: 'c2' }, { sourceSha: 's2' }, { configDigest: 'k2' }, { deadline: addMs(T0, 24 * HOUR_MS) }, { ownerGeneration: 1 }, { steps: [{ name: 'stage-verify', status: 'succeeded' }] }];
+  for (const [state, environment] of [['STAGE', 'staging'], ['APPLY', 'production'], ['APPLY', ''], ['STAGE', undefined]] as const) for (const settled of [false, true]) for (const change of changes) inFixture((fx) => {
+    const { goalId, attempt } = attemptAt(fx, state, undefined, { environment });
+    const { runner, runs } = countingRunner();
+    if (settled) record(fx, 1, { goalId, idempotencyKey: keyOf(attempt, state === 'STAGE' ? 'stage-deploy' : 'apply-deploy'), status: 'succeeded' });
+    const file = fx.store.releaseFile(attempt.id);
+    if (change) writeFileSync(file, JSON.stringify({ ...attempt, ...change })); else rmSync(file);
+    const before = fx.store.getRelease(attempt.id);
+    const r = releaseRunner(fx, runner).next(fx.goal(goalId), attempt);
+    assert.deepEqual([r.directive.kind, runs, fx.ops.list().length, fx.store.getRelease(attempt.id), [`the stored attempt ${change ? 'changed' : 'is missing'}`, `aidlc next --goal ${goalId}`].every((part) => r.directive.narration.includes(part))], ['wait', {}, Number(settled), before, true], `${state} ${environment} ${settled} ${JSON.stringify(change)}: ${r.directive.narration}`);
+  });
 });

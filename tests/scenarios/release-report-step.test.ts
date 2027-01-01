@@ -294,6 +294,7 @@ test('a failed verification stops the attempt as a failed operation of its state
   // The run proof stop is a package attempt's: a failed package-run-proof stored on a staging attempt (the raw
   // release-result patch writes one, and so did main's `release report` in any state) leaves `next` as it is for the
   // same attempt without that step.
+  fx.store.saveGoal({ ...fx.goal(goalId), target: 'staging' });
   const plain = runner.next(fx.goal(goalId), stored(fx, goalId, { target: 'staging' }));
   runner.next(fx.goal(goalId), runner.reportStep(fx.goal(goalId), plain.attempt, 'stage-verify', 'succeeded'));
   const carrying = runner.next(fx.goal(goalId), stored(fx, goalId, { target: 'staging', steps: [step('package-run-proof', 'failed')] }));
