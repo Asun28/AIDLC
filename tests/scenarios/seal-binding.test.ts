@@ -280,11 +280,11 @@ test('T0-AUDIT-SEAL-CANDIDATE: spaces are significant and stale evidence is repl
   const g = goal(t);
   g.merge(' dA ', 'T0-A', 'OPERATION_INTENT', 'OPERATION_RESULT');
   g.retain('earlier', 'earlier-candidate', 'dOld', 'T0-A');
-  // The last three name T0-A in another form, for which the audit finds no merge.
-  for (const [id, digest, card] of [['blank', ' \t'], ['final', 'dF'], ['card', 'dA', 'T0-A'], ['case', ' dF ', 't0-a'], ['spaced', ' dF ', ' T0-A '], ['merged', ' dA ', 't0-a ']] as Array<[string, string, string?]>) g.retain(id, 'health', digest, card);
+  // The id both and the last three name T0-A in another form, for which the audit finds no merge.
+  for (const [id, digest, card] of [['blank', ' \t'], ['both', ' ', 't0-a'], ['final', 'dF'], ['card', 'dA', 'T0-A'], ['case', ' dF ', 't0-a'], ['spaced', ' dF ', ' T0-A '], ['merged', ' dA ', 't0-a ']] as Array<[string, string, string?]>) g.retain(id, 'health', digest, card);
   const replace = async (id: string, digest: string, ...card: string[]) => assert.equal((await g.run(['evidence', 'retain', '--id', id, '--kind', 'health', '--content', id, '--candidate', digest, ...card])).status, 0, id);
-  await refuse(g, ' dF ', unboundText(g.goalId, 'blank') + RETAIN_AGAIN);
-  await replace('blank', ' dF ');
+  await refuse(g, ' dF ', `${unboundText(g.goalId, 'blank, both')}${RETAIN_AGAIN} | ${staleText(g.goalId, 'both, final, card, case, spaced, merged').slice('aidlc: '.length)}${REPLACE}`);
+  for (const id of ['blank', 'both']) await replace(id, ' dF ');
   await refuse(g, ' dF ', staleText(g.goalId, 'final, card, case, spaced, merged') + REPLACE);
   await replace('final', ' dF ');
   for (const id of ['card', 'case', 'spaced', 'merged']) await replace(id, ' dA ', '--card', 'T0-A');
@@ -293,7 +293,7 @@ test('T0-AUDIT-SEAL-CANDIDATE: spaces are significant and stale evidence is repl
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual([g.sealed().length, g.ev.read()?.journalHead], [seals, g.sealed().at(-1)?.hash]);
   }
-  assert.deepEqual(g.ev.read()?.entries.map((e) => [e.id, e.candidateDigest]), [['earlier', 'dOld'], ['blank', ' dF '], ['final', ' dF '], ['card', ' dA '], ['case', ' dA '], ['spaced', ' dA '], ['merged', ' dA ']]);
+  assert.deepEqual(g.ev.read()?.entries.map((e) => [e.id, e.candidateDigest]), [['earlier', 'dOld'], ['blank', ' dF '], ['both', ' dF '], ['final', ' dF '], ['card', ' dA '], ['case', ' dA '], ['spaced', ' dA '], ['merged', ' dA ']]);
   assert.equal(report((await g.run(['audit', 'verify'])).stdout).level, 'independently-verified');
 });
 
