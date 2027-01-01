@@ -311,7 +311,9 @@ export function loadCardRegistry(dir: string, archiveDir?: string, options: Card
       const file = path.join(d, name);
       const result = parseCardText(readFileSync(file, 'utf8'), file, options);
       if ('error' in result) {
-        if (!archived) errors.push({ file, error: result.error, findings: result.findings });
+        // The command prints only the sentinels of an error entry, so its text names each quoted item.
+        const quoted = result.findings.filter((f) => f.sentinel === '[CARD-LIST-QUOTED]').map((f) => f.message);
+        if (!archived) errors.push({ file, error: [result.error, ...quoted].join('; '), findings: result.findings });
         continue;
       }
       if (archived) result.findings = [];
