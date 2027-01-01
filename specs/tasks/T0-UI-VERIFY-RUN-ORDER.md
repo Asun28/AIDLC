@@ -96,7 +96,9 @@ Phase 1 of the roadmap in issue 1818, approved by the owner in the session of 20
 | 3 | `tests/infra/init.test.ts`, no line changed, and the `aidlc init` run below | pass in the `dod_command`; the run writes the reference |
 | 4 | Diff of `references/rows-and-runs.md`: R2 in "Order", R3 to R5 in "A failed run", R6 in "Run lines" | for the reviewer |
 | 5 | Diff of `SKILL.md`: two sentences out, item 6 in, one line wrapped again | for the reviewer |
-| 6 | `npm run typecheck`, `prose.test.ts` and `changelog-fragments.test.ts` | pass in the `dod_command` |
+| 6 | `npm run typecheck`, which runs `readme.test.ts` (unchanged) and `prose.test.ts`, and `changelog-fragments.test.ts` | pass in the `dod_command` |
+
+Changed lines outside this file: 104 of 110. Without the line in the Setup list, `readme.test.ts` fails: 489 of 490 tests of `npm run typecheck` pass.
 
 RED on a83cf727 with only the new test added: both tests of `tests/surface/ui-verify-reference.test.ts` fail, actual `[]`, expected `['references/rows-and-runs.md']`, because `SKILL.md` names no reference.
 

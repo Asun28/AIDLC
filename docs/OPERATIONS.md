@@ -52,6 +52,7 @@ node bin/aidlc.js doctor
 .claude/skills/smallest-change/SKILL.md
 .claude/skills/tdd/SKILL.md
 .claude/skills/ui-verify/SKILL.md
+.claude/skills/ui-verify/references/rows-and-runs.md
 .claude/skills/web-devtools/SKILL.md
 .claude/skills/web-guidance/SKILL.md
 .github/pull_request_template.md
