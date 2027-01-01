@@ -1,7 +1,7 @@
 ---
 id: T0-R3-REVIEWER-RECORD
 title: Record each primary R3 change and the evidence or owner decision behind it (issue 1649)
-status: todo
+status: merged
 branch: T0-R3-REVIEWER-RECORD
 worktree: D:\wt\AIDLC\T0-R3-REVIEWER-RECORD
 allow_paths:
