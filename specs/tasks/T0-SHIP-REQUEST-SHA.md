@@ -9,11 +9,12 @@ allow_paths:
   - src/delivery/ship.ts
   - tests/infra/pr-summary.test.ts
   - tests/infra/github-ship.test.ts
+  - tests/scenarios/t0-flow.test.ts
   - docs/ARCHITECTURE.md
   - changelog.d/T0-SHIP-REQUEST-SHA.md
   - specs/tasks/T0-SHIP-REQUEST-SHA.md
 sweep: Compared publish and run in github-ship.ts. Publish checks HEAD at L423–426. Run guards CI resume at L529 but ordinary shipment still reaches PR lookup after L543.
-dod_command: npm run typecheck && node --test tests/infra/pr-summary.test.ts tests/infra/github-ship.test.ts tests/scenarios/review-rule-ship.test.ts tests/surface/changelog-fragments.test.ts
+dod_command: npm run typecheck && node --test tests/infra/pr-summary.test.ts tests/infra/github-ship.test.ts tests/scenarios/review-rule-ship.test.ts tests/scenarios/t0-flow.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
@@ -29,6 +30,7 @@ acceptance:
   - 5. Typecheck and tree checks pass. [R1] [dod arm 1]
   - 6. The changelog fragment states the deliverable in one line (reviewer-verified against the diff). [R1] [dod arm 2]
   - 7. Reviewer-verified against the diff: in `tests/infra/pr-summary.test.ts` only the expectation for a request with another SHA changes, from a pull request to a refusal. This is the contract change of R1, decided on 2027-01-01. [R1] [R2]
+  - 8. Reviewer-verified against the diff: in `tests/scenarios/t0-flow.test.ts` only the fixture `NoisyGitHubShipPath` changes. It passes `candidateSha: undefined` to `super.ship`, so the test still reaches a merge that the runner cannot verify. No expectation of that file changes. [R1] [R3]
 depends_on: []
 budget: 86
 tdd: true
