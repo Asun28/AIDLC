@@ -238,9 +238,14 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
   it('cleanMergeParent fetches no blob that a partial clone lacks (T0-BASE-SYNC-CLEAN-MERGE R3 decision 3)', (t) => {
     const src = tmpDir('aidlc-partial-'), clone = `${src}-clone`, probe = new GitProbe();
     t.after(() => [src, clone].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+    // The fetch below reads the process environment: no GIT_ name and no user config of the machine reaches it.
+    const held = Object.entries(process.env).filter(([name]) => /^(GIT_.*|HOME|XDG_CONFIG_HOME)$/i.test(name));
+    t.after(() => { delete process.env['HOME']; delete process.env['XDG_CONFIG_HOME']; Object.assign(process.env, Object.fromEntries(held)); });
+    for (const [name] of held) delete process.env[name];
+    Object.assign(process.env, { HOME: src, XDG_CONFIG_HOME: src });
     const commit = (text: string) => (writeFileSync(path.join(src, 'a.txt'), text, 'utf8'), git(src, ['commit', '-qam', text]), git(src, ['rev-parse', 'HEAD']));
     writeFileSync(path.join(src, 'a.txt'), '1\n2\n3\n', 'utf8');
-    for (const args of [['init', '-q', '-b', 'main'], ['config', 'uploadpack.allowFilter', 'true'], ['add', 'a.txt'], ['commit', '-qm', 'base'], ['checkout', '-qb', 'card']]) git(src, args);
+    for (const args of [['init', '-q', '--object-format=sha1', '-b', 'main'], ['config', 'uploadpack.allowFilter', 'true'], ['add', 'a.txt'], ['commit', '-qm', 'base'], ['checkout', '-qb', 'card']]) git(src, args);
     const card = commit('card\n2\n3\n'), tip = (git(src, ['checkout', '-q', 'main']), commit('1\n2\nbase\n'));
     const merge = (git(src, ['checkout', '-q', 'card']), git(src, ['merge', '-q', '--no-edit', 'main']), git(src, ['rev-parse', 'HEAD']));
     git(path.dirname(src), ['clone', '-q', '-o', 'origin', '--no-local', '--filter=blob:none', '--no-checkout', src, clone]);

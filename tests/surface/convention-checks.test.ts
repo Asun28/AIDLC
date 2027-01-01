@@ -21,10 +21,13 @@ const REAL_TIME_FILES = [
 const DIRECT_GIT: Record<string, number> = {
   'bench/outcome/adjudicate.ts': 1, 'bench/outcome/arms.ts': 1, 'bench/outcome/clean.ts': 1, 'bench/outcome/github.ts': 4, 'bench/outcome/history.ts': 1,
   'bench/outcome/labels.ts': 1, 'bench/outcome/panel.ts': 2, 'bench/outcome/replay.ts': 1, 'bench/outcome/run.ts': 1, 'eval/text-ablation/scripts/inventory.ts': 1,
-  'eval/text-ablation/scripts/pilot.ts': 2, 'scripts/install-smoke.ts': 3, 'scripts/move-check.ts': 1, 'scripts/prose-pins.ts': 1, 'scripts/strip-run-records.ts': 1,
+  'eval/text-ablation/scripts/pilot.ts': 2, 'scripts/install-smoke.ts': 2, 'scripts/move-check.ts': 1, 'scripts/prose-pins.ts': 1, 'scripts/strip-run-records.ts': 1,
   'src/delivery/github-ship.ts': 10, 'src/evals/runner.ts': 1, 'src/loop/card-attempt.ts': 1, 'src/loop/card-review-common.ts': 3, 'src/probes/git.ts': 5,
-  'src/probes/toolchain.ts': 2, 'src/review/bench.ts': 6, 'src/review/mutants.ts': 2, 'src/review/pre-review.ts': 2, 'src/review/repro.ts': 1, 'src/state/paths.ts': 2,
+  'src/probes/toolchain.ts': 1, 'src/review/bench.ts': 6, 'src/review/mutants.ts': 2, 'src/review/pre-review.ts': 2, 'src/review/repro.ts': 1, 'src/state/paths.ts': 2,
 };
+
+/** The functions that take the word `git` and start no command. */
+const NO_COMMAND = ['line', 'install', 'check', 'checkoutRelative'];
 
 const OFFLINE = Object.entries({ GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' });
 
@@ -113,10 +116,15 @@ function valueIn(e: ts.Expression | undefined, key: string): ts.Expression | und
   return last && ts.isPropertyAssignment(last) && keyText(last.name) === key ? bare(last.initializer) : undefined;
 }
 
-/** A call with the literal `git` first or before its last argument, unless the `env` of an argument sets both of `OFFLINE`. */
+/** A call with the literal `git` as an argument, through `apply` too, unless the `env` of a later argument sets both of `OFFLINE`. */
 function directGit(file: string, text: string): string[] {
   const offline = (a: ts.Expression): boolean => OFFLINE.every(([key, value]) => literal(valueIn(valueIn(a, 'env'), key)) === value);
-  return lines(file, text, (n) => (ts.isCallExpression(n) && n.arguments.some((a, i) => literal(bare(a)) === 'git' && (i === 0 || i < n.arguments.length - 1)) && !n.arguments.some(offline) ? n : undefined));
+  return lines(file, text, (n) => {
+    if (!ts.isCallExpression(n) || NO_COMMAND.some((name) => isName(n.expression, name))) return undefined;
+    const args = n.arguments.map(bare).flatMap((a) => (ts.isArrayLiteralExpression(a) && /\bapply\b/.test(n.expression.getText()) ? a.elements.map(bare) : [a]));
+    const at = args.findIndex((a) => literal(a) === 'git');
+    return at >= 0 && !args.slice(at + 1).some(offline) ? n : undefined;
+  });
 }
 
 /** The `.ts` files under `<root>/<dir>`, or those that `ext` matches, as posix paths from the root, with their text. */
@@ -192,6 +200,11 @@ test('acceptance 2: each refused form of section Forms reports <fixture>:<line>,
     [directGit, "runner('git', args, { env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' }, ...opts });", true],
     [directGit, "runner('git', args, { [key]: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } });", true],
     [directGit, "runner('git', args, ({ ...opts, 'env': ({ 'GIT_NO_LAZY_FETCH': '1' as const, ['GIT_ALLOW_PROTOCOL']: (``) }) }));", false],
+    [directGit, "spawnSync.call({ env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }, 'git', args);", true],
+    [directGit, "spawnSync.call(null, 'git');", true],
+    [directGit, "spawnSync.apply(null, ['git', args]);", true],
+    [directGit, "execFile('git', args, { env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } }, done);", false],
+    [directGit, "line('git', args, receipt); install('git', () => spec);", false],
     [directGit, "runner('gh', ['git']); check(fact, 'git'); // spawnSync('git', args)", false],
     [realTimeReads, 'const t = Date.now();', true],
     [realTimeReads, 'const d = new Date();', true],
