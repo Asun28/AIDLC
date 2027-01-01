@@ -1,7 +1,7 @@
 ---
 id: T0-TEST-GIT-CONFIG
 title: "The shared test `git` helper reads no Git setting of the system or the user (issue 1798)"
-status: todo
+status: merged
 branch: T0-TEST-GIT-CONFIG
 worktree: D:\wt\AIDLC\T0-TEST-GIT-CONFIG
 allow_paths:
@@ -53,28 +53,3 @@ Decision D34 of 2027-01-01, under the owner's delegation of 2027-01-01T08:57Z. C
 - The setting stands in a configuration file and not in a `-c` argument, because a `-c` argument would win over a value that a test writes into its repository.
 - On a machine without a system configuration, the test cannot show that the helper leaves it out. The Windows runs show it.
 - No changelog fragment: only tests change, as in T0-TEST-GIT-ENV-ISOLATION.
-
-## Attempt evidence
-
-Attempt 4, 2027-01-01, Windows 11, git 2.56.1, Node 22.23.1, in the form of decision D38. The system and the user configuration of this PC set `core.autocrlf` true.
-
-| Item | Proof | Result |
-|---|---|---|
-| 1 | tests/infra/git-helper-config.test.ts, rows 1 and 2 for the ignore files, all 4 rows for the settings | RED at d495bd08: 6 of 6 rows of that time fail with AssertionError. Final form: 4 of 4 pass |
-| 2 | The same 4 rows: no key, `true`, `false`, `input`; `ofRepository` for the value of the repository | pass |
-| 3 | The same 4 rows, `changed`, with the time of each file changed so that git reads it again | pass |
-| 4 | tests/infra/git.test.ts and tests/surface/test-git-helper.test.ts, no change. `environmentKept` of the 4 rows for `process.env` | pass |
-| 5 | The 26 files that import `git` of helpers.ts, and the new test file | 541 tests: 532 pass, 0 fail, 9 skipped (no symbolic link right, a file system that folds case, a git that knows `--no-lazy-fetch`). card-close-cleanup.test.ts needs about 9 minutes on this busy PC, with the helper of main too: 523 s against 524 s |
-| 6 | `npm run typecheck` | exit 0, 490 of 490 tree checks pass |
-
-Guard sweep, each form on its own copy; the unchanged copy passes 4 of 4:
-
-| Changed form | Rows that fail |
-|---|---|
-| no configuration file; system file read; user file read | all 4, for each form |
-| fixed `true`; fixed `false`; no value; value as a `-c` argument | all 4, for each form |
-| no `excludesFile` line | all 4 |
-| `process.env` changed by the call; `GIT_` names set on `process.env` itself | all 4, for each form |
-| a new file at each call | equivalent: each file has the same text |
-
-Decision D38 holds the table of 31 forms of the machine, with the same result on Linux, git 2.43.0. It ran before the line for `process.env` was added to the test.
