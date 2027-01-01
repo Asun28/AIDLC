@@ -709,7 +709,7 @@ test('T0-OUTCOME-EMPTY-RATES acceptance 1: on a state with no card run, run.ts w
 });
 
 // Card T0-ESCAPE-PAIRS: outcome_links, the single links behind summary_escaped, over tables written here in a session zone east of UTC.
-function linksAndWeeks(tables: Record<string, Row[]>): { links: Row[]; weeks: Row[] } {
+function linksAndWeeks(tables: Record<string, Row[]>): { links: Row[]; weeks: Row[]; out: string } {
   const out = tempDir();
   const empty = Object.fromEntries(Object.keys({ ...COLUMNS, ...USAGE_COLUMNS, ...GITHUB_COLUMNS }).map((name) => [name, []])) as unknown as Tables;
   writeTables({ ...empty, ...tables }, out);
@@ -719,7 +719,7 @@ function linksAndWeeks(tables: Record<string, Row[]>): { links: Row[]; weeks: Ro
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout) as Row[];
   };
-  return { links: read('outcome_links'), weeks: read('summary_escaped') };
+  return { links: read('outcome_links'), weeks: read('summary_escaped'), out };
 }
 const bugfix = (id: string, ...mentions: string[]): Row => ({ id, status: 'merged', diagnosis: true, mentions });
 const merge = (number: number, day: number, sha: string | null): Row => prRow(number, `b${number}`, String(number).padStart(40, 'e'), at(day), sha);
@@ -762,4 +762,38 @@ test('T0-ESCAPE-PAIRS acceptance 2: full revert identity and unresolved cases st
   const twice = links.find((l) => l['source_key'] === 'T0-R');
   assert.deepEqual([twice?.['source_at'], twice?.['source_pulls']], [at(8), [pull(10, 8, sha40('8'), 'T0-R'), pull(11, 9, sha40('9'), 'T0-R')]]);
   assert.deepEqual(links[0]?.['not_earlier'], [pull(4, 10, sha40('4'), 'T1-LATE', 'T1-SPLIT', 'T1-SPLIT-2'), pull(6, 10, sha40('a'), 'T0-P', 'T0-S', 'T1-LATE')]);
+});
+
+/** The README entry of outcome_links, and the arguments of its DuckDB command with the path of this checkout. */
+const linksEntry = (): { entry: string; args: string[] } => {
+  const entry = /^- `outcome_links`[\s\S]*?^```$/m.exec(readFileSync(path.join(root, 'bench', 'outcome', 'README.md'), 'utf8').replaceAll('\r\n', '\n'))?.[0] ?? '';
+  const command = /^duckdb (.*)$/m.exec(entry)?.[1]?.replaceAll('<checkout>', root.replaceAll('\\', '/')) ?? '';
+  return { entry, args: [...command.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]!) };
+};
+const linkColumns = ['kind', 'source_key', 'source_at', 'source_pulls', 'refs', 'target', 'not_earlier', 'ambiguity'];
+
+test('T0-OUTCOME-LINKS-README acceptance 1: the README describes each column and each ambiguity value of outcome_links [R1]', () => {
+  const sql = readFileSync(path.join(root, 'bench', 'outcome', 'views', '30-github.sql'), 'utf8');
+  const view = /VIEW outcome_links AS[^;]*;/.exec(sql)![0];
+  const values = [...view.matchAll(/(?:THEN|ELSE) '(\w+)'/g)].map((m) => m[1]!);
+  assert.equal(values.length, 5);
+  // A column stands before a colon and a value before its meaning in parentheses: `not_earlier` is both.
+  const { entry } = linksEntry();
+  assert.deepEqual([...entry.matchAll(/`(\w+)`:/g)].map((m) => m[1]), linkColumns);
+  assert.deepEqual([...entry.matchAll(/`(\w+)` \(/g)].map((m) => m[1]), values);
+});
+
+test('T0-OUTCOME-LINKS-README acceptance 2: the README command prints the rows and the columns of outcome_links [R2]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
+  const { links, out } = linksAndWeeks({
+    cards: [bugfix('T0-X', 'T1-A')],
+    card_runs: [runOf('T1-A', 1), runOf('T0-X', 3)],
+    prs: [merge(1, 5, sha40('1')), merge(3, 7, sha40('3'))],
+  });
+  const { args } = linksEntry();
+  assert.notDeepEqual(args, [], 'the README gives a duckdb command');
+  const r = spawnSync(duckdb!, args, { cwd: out, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(links.length, 1);
+  assert.deepEqual(JSON.parse(r.stdout), links);
+  assert.deepEqual(Object.keys(links[0]!), linkColumns);
 });
