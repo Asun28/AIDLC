@@ -1,7 +1,7 @@
 ---
 id: T0-UI-VERIFY-STATE-ROWS
 title: "The ui-verify skill asks each new or changed page for a row on seven state events, or for the reason why one does not apply (issue 1818)"
-status: todo
+status: merged
 branch: T0-UI-VERIFY-STATE-ROWS
 worktree: D:\wt\AIDLC\T0-UI-VERIFY-STATE-ROWS
 allow_paths:
@@ -68,23 +68,6 @@ Each card that adds or changes a page answers the same seven events, so that a f
 - The picture of the overview needs a capture of the whole screen. A text dump can contain hidden text and can leave out the overview.
 - "Ended by the system" is not "stopped by the user": a forced stop also deletes saved state on some platforms. The project's verify skill names the right command.
 - Lines: about 26 for each copy of the reference, 18 for the test, 1 for the fragment. Nobody reviewed this draft.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `tests/surface/ui-verify-reference.test.ts`, the two tests of this card | both fail on main and pass here |
-| 2 | The same file, the two tests of T0-UI-VERIFY-RUN-ORDER, no line changed | pass in the `dod_command`; the reference has 3605 of 4800 bytes |
-| 3 | Diff of `references/rows-and-runs.md`, section "State events" | for the reviewer: R2 and R3 before the table, R4 to R6 after it |
-| 4 | The table of known faults below | each fault has an event |
-| 5 | `npm run typecheck`, `prose.test.ts`, `mirror.test.ts` and `changelog-fragments.test.ts` | pass in the `dod_command` |
-
-| Known fault | Event that asks for it | Assertion that fails |
-|---|---|---|
-| A report is not ready after the process ended | Process ended | Each action that was possible before is possible again |
-| Private text is visible in the overview | Overview or lost focus | The picture of the whole screen does not show the private text |
-| A closed page opens with its old state | Closed and opened again | The page starts as new, or keeps its state on purpose |
-
-Changed lines outside this file: 56 of 85.
 
 ## Approval
 Phase 1 of the roadmap in issue 1818, approved by the owner in the session of 2027-01-01T20:40Z.
