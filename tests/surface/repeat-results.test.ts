@@ -45,14 +45,14 @@ test('poll evidence and incomplete pairs stay separate', () => {
   assert.deepEqual(repeatResults([...read('1'), call('p', { tool: 'Bash' }), result('p', A, { wait: 'ci' }), ...read('2')]), { ...none, calls: 3, polls: 1 });
   assert.deepEqual(repeatResults([...read('1'), call('2'), result('2', A, { status: 'error', truncated: true }), ...read('3'), ...read('4')]), { ...none, calls: 4, errors: 1, retries: 1, redundantReads: 1, redundantBytes: 100 });
   assert.deepEqual(repeatResults([...read('1'), call('2'), result('2', A, { truncated: true, wait: 'ci' }), ...read('3'), call('4'), ...read('5')]), { ...none, calls: 5, truncated: 1, missing: 1 });
-  // A retry follows the same call that ended last, not the one that started last. It can be of any tool and have any class.
-  assert.deepEqual(repeatResults([call('1', { tool: 'Bash' }), call('2', { tool: 'Bash' }), result('2'), result('1', A, { status: 'error' }), call('3', { tool: 'Bash' })]), { ...none, calls: 3, errors: 1, missing: 1, retries: 1 });
-  const g = call('x', { input: 'g' });
-  for (const [calls, ...events] of [[2, result('x')], [3, g, result('x'), result('x', 'b')], [4, g, { ...g, session: 't' }, result('x')], [3, result('x'), g]] as [number, ...RepeatEvent[]][]) {
+  const [g, bash] = [call('x', { input: 'g' }), (id: string) => call(id, { tool: 'Bash' })];
+  // A retry follows the same call that ended last, not one that started last or is still open. It can be of any tool and have any class.
+  assert.deepEqual(repeatResults([bash('1'), bash('2'), result('2', A, { status: 'error' }), result('1'), bash('3'), bash('4'), result('4'), result('3', A, { status: 'error' }), bash('5')]), { ...none, calls: 5, errors: 2, missing: 1, retries: 1 });
+  for (const [calls, ...events] of [[2, result('x')], [3, g, result('x'), result('x', 'b')], [4, g, { ...g, session: 't' }, result('x')], [3, result('x'), g], [4, g, { ...g, session: 't' }]] as [number, ...RepeatEvent[]][]) {
     assert.deepEqual(repeatResults([...read('1'), ...events, ...read('2')]), { ...none, calls, ambiguousIds: 1 }, JSON.stringify(events));
   }
   assert.equal(bytes(read('1'), [call('2'), result('x'), result('2')]), 0);
-  assert.deepEqual([bytes([result('x')], read('1'), read('2')), bytes(read('1'), read('2'), [result('x')])], [100, 0]);
+  assert.deepEqual([bytes([result('x')], read('1'), read('2')), bytes(read('1'), read('2'), [result('x')]), bytes([g, result('x'), result('x', 'b')], read('1'), read('2')), bytes([result('x'), g], read('1'), read('2'))], [100, 0, 0, 0]);
   assert.deepEqual(repeatResults([call('1'), result('1', A, { status: 'error' }), ...read('2'), result('2', 'b')]), { ...none, calls: 2, errors: 1, ambiguousIds: 1 });
 });
 
