@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { queryDuckdb } from '../../bench/outcome/duckdb.ts';
 import { writeTables, type Row } from '../../bench/outcome/ingest.ts';
 import { cleanup, makeGoal, tmpDir } from '../infra/helpers.ts';
@@ -65,7 +65,7 @@ test('T1-AMBITION-LIVE-MEASURES acceptance 4: card families with their p50 and p
 });
 
 /** A state directory with one goal, a file under goals that is not JSON and one card run, and a registry with that card. */
-function runOutcome(args: string[], createdAt = '2026-06-01T00:00:00Z'): { status: number | null; stdout: string; stderr: string; out: string } {
+function runOutcome(args: string[], createdAt = '2026-06-01T00:00:00Z', nodeArgs: string[] = []): { status: number | null; stdout: string; stderr: string; out: string } {
   const dir = temp();
   const out = path.join(dir, 'out');
   put(path.join(dir, 'state', 'goals', 'g-a.json'), JSON.stringify(makeGoal('g-a', { createdAt })));
@@ -75,7 +75,7 @@ function runOutcome(args: string[], createdAt = '2026-06-01T00:00:00Z'): { statu
   for (const sub of ['claude', 'codex']) mkdirSync(path.join(dir, sub));
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AIDLC_|GIT_)/i.test(k) && k.toUpperCase() !== 'NODE_OPTIONS'));
   const fixed = ['--state', path.join(dir, 'state'), '--cards', path.join(dir, 'tasks'), '--out', out, '--claude-dir', path.join(dir, 'claude'), '--codex-dir', path.join(dir, 'codex'), '--duckdb', duckdb ?? 'duckdb', '--no-github', '--no-history'];
-  const r = spawnSync(process.execPath, [path.join(root, 'bench', 'outcome', 'run.ts'), ...fixed, ...args], { cwd: root, env, encoding: 'utf8', windowsHide: true });
+  const r = spawnSync(process.execPath, [...nodeArgs, path.join(root, 'bench', 'outcome', 'run.ts'), ...fixed, ...args], { cwd: root, env, encoding: 'utf8', windowsHide: true });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, out };
 }
 
@@ -230,7 +230,14 @@ test('the opt-in query reconciles one DuckDB snapshot', { skip }, () => {
   assert.deepEqual(goalCard(out, `SELECT ${pair.join(', ')} FROM goal_card_costs ORDER BY goalId;`), rows(pair, ['A', 1, 1, 2, 1], ['B', 1, 0, 1, 100]));
   const legacy = "SELECT view_name, sql FROM duckdb_views() WHERE NOT internal AND NOT starts_with(view_name, 'goal_card_') ORDER BY view_name;";
   assert.deepEqual(goalCard(out, legacy), goalCard(out, legacy, ['views/10-cards.sql', 'views/20-cost.sql']));
-  const run = runOutcome([]);
-  assert.deepEqual([run.status, run.stdout.includes('goal_card_')], [0, false], run.stderr); // run.ts loads no goal-card.sql
+  // run.ts prints summary_ views only, so its SQL is read where it starts DuckDB: a preload copies each input to `sent`, then calls the real spawnSync.
+  const sent = path.join(temp(), 'sent.sql');
+  const preload = path.join(temp(), 'preload.mjs');
+  put(preload, `import cp from 'node:child_process'; import { appendFileSync } from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+    const real = cp.spawnSync; cp.spawnSync = (bin, args, options) => (appendFileSync(${JSON.stringify(sent)}, String(options?.input ?? '')), real(bin, args, options)); syncBuiltinESMExports();`);
+  const run = runOutcome([], undefined, ['--import', pathToFileURL(preload).href]);
+  assert.equal(run.status, 0, run.stderr);
+  const sql = readFileSync(sent, 'utf8');
+  assert.deepEqual([sql.includes('VIEW summary_cost_by_stage'), /goal.card/i.test(sql)], [true, false], 'the SQL of run.ts holds the cost views and not goal-card.sql');
   assert.deepEqual(goalCard(run.out, 'SELECT usage_rows, unobserved_pairs, cost_usd, complete FROM goal_card_coverage;'), [{ usage_rows: 0, unobserved_pairs: 1, cost_usd: null, complete: false }]);
 });
