@@ -1,7 +1,7 @@
 ---
 id: T0-R3-UPGRADE-INPUTS
 title: Hold saved formal comparisons with worse medians or inputs that do not match (issue 1661, second part)
-status: todo
+status: merged
 branch: T0-R3-UPGRADE-INPUTS
 worktree: D:\wt\AIDLC\T0-R3-UPGRADE-INPUTS
 allow_paths:
