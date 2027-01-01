@@ -5,12 +5,12 @@ status: todo
 branch: T0-R3-STARTUP-HOLD
 worktree: D:\wt\AIDLC\T0-R3-STARTUP-HOLD
 allow_paths:
-  - "src/loop/card-formal-review.ts"
-  - "src/review/pre-review.ts"
-  - "tests/scenarios/r3-fallback.test.ts"
-  - "docs/OPERATIONS.md"
-  - "changelog.d/T0-R3-STARTUP-HOLD.md"
-  - "specs/tasks/T0-R3-STARTUP-HOLD.md"
+  - src/loop/card-formal-review.ts
+  - src/review/pre-review.ts
+  - tests/scenarios/r3-fallback.test.ts
+  - docs/OPERATIONS.md
+  - changelog.d/T0-R3-STARTUP-HOLD.md
+  - specs/tasks/T0-R3-STARTUP-HOLD.md
 sweep: "On a9d7ecd8 the quota text match of a failed process is in src/review/pre-review.ts, and the formal dispatch that reads it is in src/loop/card-formal-review.ts. The guide states it in the paragraph on quota holds."
 dod_command: npm run typecheck && node --test tests/scenarios/r3-fallback.test.ts tests/scenarios/base-sync-review.test.ts tests/core/parse-guard.test.ts tests/surface/pre-review.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
