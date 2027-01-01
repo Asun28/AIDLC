@@ -1,7 +1,7 @@
 ---
 id: T0-LATER-WORDS
 title: "Correct one sentence each in two later-check records (issues 1787 and 1789)"
-status: todo
+status: merged
 branch: T0-LATER-WORDS
 worktree: D:\wt\AIDLC\T0-LATER-WORDS
 allow_paths:
