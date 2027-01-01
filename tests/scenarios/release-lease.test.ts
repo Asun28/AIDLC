@@ -1093,7 +1093,7 @@ test('T0-RELEASE-DEPLOY-ADMISSION acceptance 3: at the attempt deadline a deploy
 });
 
 test('T0-MIGRATION-CREDIT-WITHHELD acceptance 1: a delivered migration attempt stops the goal with no stage pass', async (t) => {
-  for (const data of [undefined, {}, { target: 'production' }]) {
+  for (const data of [undefined, {}]) {
     await t.test(data ? `release-result ${JSON.stringify(data)}` : 'next', (rt) => inFixture(rt, (fx) => {
       const { goalId, attemptId } = delivering(fx, 'migration', releaseRunner(fx));
       fx.store.saveRelease(ReleaseAttempt.parse({ ...fx.store.getRelease(attemptId)!, state: 'DONE', disposition: 'delivered' }));
@@ -1104,3 +1104,15 @@ test('T0-MIGRATION-CREDIT-WITHHELD acceptance 1: a delivered migration attempt s
     }));
   }
 });
+
+test('migration capability survives target refusal', (t) => inFixture(t, (fx) => {
+  const { goalId, attemptId } = delivering(fx, 'migration', releaseRunner(fx));
+  fx.store.saveRelease({ ...fx.store.getRelease(attemptId)!, state: 'DONE', disposition: 'delivered' });
+  const report = (data: Record<string, unknown>) => fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data });
+  const records = () => [fx.goal(goalId), fx.store.getRelease(attemptId), fx.events(goalId)];
+  const before = records();
+  assert.throws(() => report({ target: 'production' }), /^Error: target is /);
+  assert.deepEqual(records(), before);
+  report({});
+  assert.equal(fx.goal(goalId).stop?.reason, 'capability');
+}));

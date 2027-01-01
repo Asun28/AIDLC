@@ -1,0 +1,1 @@
+- T0-RELEASE-REPORT-OWNER (issue 1723): `aidlc report --result release-result` accepts only an attempt of the same goal, generation and target, and a report patch cannot select its owner or change the candidate binding after PREPARE; `aidlc next` stops a goal with STOP/audit when an attempt of its generation has another target.
