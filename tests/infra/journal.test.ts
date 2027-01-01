@@ -252,6 +252,9 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
       ['a malformed earlier line', ggg, ([, ...rest]) => ['not json', ...rest]],
       ['an earlier edit under an unchanged tail', ggg, ([x, ...rest]) => [x!.replace('"data":{}', '"data":{"i":9}'), ...rest]],
       ['an earlier line with a field outside the schema', ggg, ([x, ...rest]) => [x!.replace('{', '{"extra":1,'), ...rest]],
+      ['an added __proto__ field', ggg, ([x, ...rest]) => [x!.replace('{', '{"__proto__":{"i":1},'), ...rest]],
+      ['a blank line between two events', ggg, ([x, ...rest]) => [x!, '', ...rest]],
+      ['a second goal id in one line', ggg, ([x, ...rest]) => [x!.replace('{', '{"goalId":"h",'), ...rest]],
       ['a removed earlier line', ggg, ([x, , z]) => [x!, z!]],
       ['a history of another goal', ['h', 'h']],
       ['one earlier event of another goal', ['g', 'h', 'g']],
@@ -266,6 +269,26 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
     }
   });
 
+  it('acceptance 1 - number, byte and nested __proto__ edits that decode to the hashed event [R1]', () => {
+    for (const [name, data, from, to] of [['1e400', null, 'null', '1e400'], ['invalid-utf8', '\uFFFD', '\uFFFD', '\xff'], ['nested-proto', {}, '{}', '{"__proto__":{"i":1}}']] as const) {
+      const j = Journal.forGoal(dir, name);
+      j.append({ type: 'NOTE', goalId: 'g', actor: a, data: { v: data } });
+      const [head, tail] = readFileSync(j.file, 'utf8').split(from) as [string, string];
+      writeFileSync(j.file, Buffer.concat([Buffer.from(head), Buffer.from(to, 'latin1'), Buffer.from(tail)]));
+      assert.equal(j.verify().ok, true, name);
+      assert.throws(() => j.seal('g', { goalId: 'g', actor: a }, () => assert.fail('called')), { code: 'SEAL_REFUSED' }, name);
+    }
+  });
+
+  it('acceptance 1 - a seal event with a __proto__ key, which its hash leaves out, is refused [R1]', () => {
+    const j = history('proto-input', ['g']);
+    assert.throws(() => j.seal('g', { goalId: 'g', actor: a, data: { x: JSON.parse('{"__proto__":{"i":1}}') } }, () => true), { code: 'SEAL_REFUSED' });
+    // A failed append can leave a whole event without its line feed (removePart); that history is sealed.
+    writeFileSync(j.file, readFileSync(j.file, 'utf8').trimEnd());
+    assert.equal(j.seal('g', { goalId: 'g', actor: a }, () => true).seq, 1);
+    assert.deepEqual(j.verify().problems, []);
+  });
+
   it('acceptance 2 - seal decisions use one locked snapshot [R2]', async () => {
     const fail = () => { throw new Error('refused by the caller'); };
     for (const [name, verdict] of Object.entries<() => unknown>({ true: () => true, false: () => false, throw: fail, promise: () => Promise.resolve(true), rejection: () => Promise.reject(new Error('late')), truthy: () => 1 })) {
@@ -278,7 +301,7 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
       let between: JournalEvent[] = [];
       let bytes: string | undefined;
       // Inherited fields, which a spread of the input drops, and values that the stored line holds in another form.
-      const sealer = { ...a, role: 'not in the schema' };
+      const sealer = { ...a, role: 'not in the schema', toJSON: () => undefined };
       const input = Object.create({ goalId: 'g', cardId: 'T0-A', generation: 2, actor: sealer, data: { entries: 1, at: new Date(0), none: undefined }, ts: '2026-09-11T10:00:00.000Z' }) as Parameters<Journal['seal']>[1];
       const seal = () => j.seal('g', input, (events) => {
         [between, bytes] = [j.readAll(), stored(j)[0]];
