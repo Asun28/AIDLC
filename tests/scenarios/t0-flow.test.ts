@@ -4775,7 +4775,7 @@ function shipOnGitHub(candidateSha: string, options: { ghHead?: string; broken?:
   /** The GitHub ship path whose output names another commit, tree, head and PR than gh and git report. */
   class NoisyGitHubShipPath extends GitHubShipPath {
     override ship(req: ShipRequest): ShipResult {
-      const r = super.ship(req);
+      const r = super.ship({ ...req, candidateSha: undefined });
       r.receipt.stdout = `${r.receipt.stdout}\nmerged ${OTHER} tree ${OTHER} head ${OTHER} PR #7`;
       return r;
     }
