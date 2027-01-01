@@ -64,7 +64,7 @@ Windows, Node 22. Each inherited `GIT_DIR` names a new throwaway repository, and
 
 | Item | Test or command | Result |
 |---|---|---|
-| 1 | `T0-TEST-GIT-ENV-ALL` in tests/infra/git-helper-config.test.ts | RED on 82855f6b: git works in the other repository, and the inherited names are still set. Passes with the change |
+| 1 | `T0-TEST-GIT-ENV-ALL` in tests/infra/git-helper-config.test.ts | RED on 82855f6b: git works in the other repository, and the inherited names are still set. Passes with the change. The child gets no name with GIT in it from the machine, and an empty home folder, so a name such as `gitx` on Linux cannot add a row. That case was not run: Windows cannot hold both names |
 | 2 | tests/infra/cli-inprocess.test.ts, tests/infra/strip-run-records.test.ts, tests/surface/init-base-ci.test.ts | pass in the DoD, files unchanged |
 | 3 | tests/infra/git.test.ts, tests/surface/test-git-helper.test.ts, the four existing tests of git-helper-config.test.ts | pass in the DoD, tests unchanged |
 | 4 | tests/infra/paths.test.ts, tests/surface/evals-exit.test.ts, tests/scenarios/finding-repro.test.ts, each with an inherited `GIT_DIR` | before: 2, 3 and 8 tests fail, and the other repository is changed. After: 5, 12 and 12 tests pass, and the other repository is unchanged |
