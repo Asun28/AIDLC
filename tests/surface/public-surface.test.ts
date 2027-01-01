@@ -46,13 +46,14 @@ const thousand = Array.from({ length: 1000 }, (_, i) => `name${String(i).padStar
 test('a middle removal from 1000 names omits the 999 unchanged names', () => {
   const fault = (lacks: string[], notExported: string[], end: string) => ({ actual: undefined, expected: undefined, message: `update ${LIST} and list it in the allow_paths of the card; names the list lacks: [${lacks.map((n) => `"${n}"`)}]; listed names not exported: [${notExported.map((n) => `"${n}"`)}]\n${end}` });
   assert.throws(() => checkNames(thousand.toSpliced(500, 1), thousand), fault([], ['name0500'], 'exported 999, listed 1000, first mismatch at index 500'));
+  assert.throws(() => checkNames(thousand, thousand.toSpliced(500, 1)), fault(['name0500'], [], 'exported 1000, listed 999, first mismatch at index 500'));
+  assert.throws(() => checkNames(['a', 'b', 'x', 'y'], ['a', 'c', 'd', 'x']), fault(['b', 'y'], ['c', 'd'], 'exported 4, listed 4, first mismatch at index 1'));
   assert.throws(() => checkNames([...thousand, 'z'], thousand.toSpliced(500, 1)), fault(['name0500', 'z'], [], 'exported 1001, listed 999, first mismatch at index 500'));
   assert.throws(() => checkNames(['', 'x'], ['c', 'none', 'x']), fault([''], ['c', 'none'], 'exported 2, listed 3, first mismatch at index 0'));
 });
 
 test('order and prefix failures survive scalar comparison', () => {
-  const cases: [string, string, number][] = [['a b', 'a c', 1], ['a b', 'a a b', 1], ['a a b', 'a b', 1], ['a b c', 'a c b', 1], ['a', 'a b', 1], ['a b', 'a', 1], ['n'.repeat(20_000) + 'a', 'n'.repeat(20_000) + 'b', 0]];
-  for (const [exported, names, at] of cases.map(([e, n, i]) => [e.split(' '), n.split(' '), i] as const)) {
+  for (const [exported, names, at] of ([['a b', 'a c', 1], ['a b', 'a a b', 1], ['a a b', 'a b', 1], ['a b c', 'a c b', 1], ['a', 'a b', 1], ['a b', 'a', 1], ['n'.repeat(20_000) + 'a', 'n'.repeat(20_000) + 'b', 0]] as const).map(([e, n, i]) => [e.split(' '), n.split(' '), i] as const)) {
     assert.throws(() => assert.deepEqual(exported, names), assert.AssertionError);
     assert.throws(() => checkNames(exported, names), new RegExp(`exported ${exported.length}, listed ${names.length}, first mismatch at index ${at}$`));
   }
@@ -60,11 +61,10 @@ test('order and prefix failures survive scalar comparison', () => {
 });
 
 test('a single missing export retains an identifiable failure', () => {
-  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
   const [short, deep, long] = ([['checkNames', 0], ['assert.deepEqual', 0], ['checkNames', 20_000]] as const).map(([check, extra]) => {
     const fixture = `import { test } from 'node:test'; import assert from 'node:assert/strict'; const LIST = '${LIST}'; ${difference} ${checkNames}
       const names = Array.from({ length: 1000 }, (_, i) => 'name' + String(i).padStart(4, '0')); names[500] += 'n'.repeat(${extra}); test('export names', () => ${check}(names.toSpliced(500, 1), names));`;
-    const r = spawnSync(process.execPath, ['--test-reporter=tap', '--input-type=module', '-e', fixture], { env, encoding: 'utf8', timeout: 120_000 });
+    const r = spawnSync(process.execPath, ['--test-reporter=tap', '--input-type=module', '-e', fixture], { env: { ...process.env, NODE_TEST_CONTEXT: undefined }, encoding: 'utf8', timeout: 120_000 });
     assert.deepEqual([r.status, r.stdout.match(/^not ok .*$/gm)], [1, ['not ok 1 - export names']], `${r.error} ${r.stderr}`);
     return r.stdout;
   });
