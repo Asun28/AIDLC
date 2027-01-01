@@ -1,7 +1,7 @@
 ---
 id: T0-RELEASE-AUTH-RECHECK
 title: "Recheck production authority at admission of each new effect"
-status: todo
+status: merged
 branch: T0-RELEASE-AUTH-RECHECK
 worktree: D:\wt\AIDLC\T0-RELEASE-AUTH-RECHECK
 allow_paths:
