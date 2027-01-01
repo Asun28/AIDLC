@@ -59,17 +59,23 @@ syncBuiltinESMExports();
 ```
 
 ## Attempt evidence
-Windows 11, Node 22.23.1. Harness: `slow-listing.mjs` above, SHA-256 `56c9ff4c337a21b389e6e3323cdebcaa1de13ca377a12e08f11622cfe358fe49`. Test file SHA-256: `a71d2612925321788ea5fc1413b844701b88ccc9fec6f264addd0b0a84e119d5` on main 2e7339b7, `42a9e259ecfc8b078cd6f34fbd27579592c96496f161586ef4ffd799f8724706` on the candidate (c815b2d6).
+Windows 11, Node 22.23.1. Harness: `slow-listing.mjs` above, SHA-256 `56c9ff4c337a21b389e6e3323cdebcaa1de13ca377a12e08f11622cfe358fe49`. Test file SHA-256: `a71d2612925321788ea5fc1413b844701b88ccc9fec6f264addd0b0a84e119d5` on main 2e7339b7, `275ebe4745082e0a67669d1640a4ad2796d0f3d0e46b09c61c4a101be0a0afbe` on the candidate (97755834).
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | RED: the command of the harness section on 2e7339b7 | exit 1, tests 1, fail 1: `the process listing after the tool call failed or could not be read` |
-| 1 | GREEN: the same without the pattern on c815b2d6 | exit 0, tests 70, pass 70; the real listing test took 26.4 s |
+| 1 | GREEN: the same without the pattern on 97755834 | exit 0, tests 70, pass 70; the real listing test took 26.4 s |
 | 1 | a preload that logs each `spawn` of the whole file on c815b2d6 | 72 node, 2 powershell.exe (both of `the real process listing`), no git |
 | 2 | `the real process listing` with `2 * PROCESS_LIST_TIMEOUT_MS` at the call in src/probes/processes.ts, then with `[]` for the rows in `callTool` | each fails this test and no other |
 | 3 | DoD arm 2 on the candidate | exit 0, tests 70, pass 70 |
-| 4 | `git diff origin/main` | reviewer check: 41 added and 10 deleted lines in one test file |
+| 4 | `git diff origin/main` | reviewer check: 44 added and 10 deleted lines in one test file |
 | 5 | DoD arm 1 | exit 0 |
+
+Inherited git settings (finding F1 of R3 decision 1). Three tests of the file ran, `the real process listing` one of them, with one setting at a time:
+| Setting | 8faf9912 | 97755834 |
+|---|---|---|
+| `GIT_DIR`; `git_dir` | git makes a repository outside the fixture | none is made |
+| `GIT_CONFIG_COUNT` that git refuses; `HOME` or `XDG_CONFIG_HOME` with an unreadable git config | 3 tests fail | 3 tests pass |
 
 The RED receipt names `acceptance 5` on main. It fails only with the harness: without it a fast PC passes on main and on the candidate.
 
@@ -82,3 +88,5 @@ Guard sweep, each form alone:
 | the answer of the wrapper | the real `spawn`, with the harness | `acceptance 5` fails |
 | `.finally` that restores `spawn` | removed | `the real process listing` fails |
 | `timeoutMs: 240_000` | the limit of the code, with the harness | `the real process listing` fails |
+| `/^GIT_/i` | without `i` | with `git_dir` set, git makes a repository outside the fixture |
+| `HOME`; `XDG_CONFIG_HOME` | not set, each alone | 3 tests fail with the setting of the table above |
