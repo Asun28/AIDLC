@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { tmpDir } from './helpers.ts';
+import { git, tmpDir } from './helpers.ts';
 
 /** A process of its own for each user configuration: the helper reads the machine once. `plain` is git as the code under test starts it. */
 const CHILD = `
@@ -38,10 +38,13 @@ const rows: Array<[name: string, config: string, autocrlf: string]> = [
 for (const [name, config, autocrlf] of rows) {
   test(`the git helper reads no setting of the machine but core.autocrlf, and it and plain git see the worktrees of each other unchanged: ${name}`, () => {
     const home = tmpDir('aidlc-git-home-');
+    // The child and its temp folder are in a repository with a value of its own, which is no setting of the machine.
+    git(home, ['init', '-q']);
+    git(home, ['config', 'core.autocrlf', autocrlf === 'true' ? 'false' : 'true']);
     writeFileSync(path.join(home, '.gitconfig'), `[core]\n${config}[init]\n\tdefaultBranch = other\n`);
     mkdirSync(path.join(home, 'git'));
     for (const file of ['ignored', 'git/ignore']) writeFileSync(path.join(home, file), 'a.txt\n');
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', CHILD], { env: { ...inherited, GIT_CONFIG_NOSYSTEM: '1', HOME: home, XDG_CONFIG_HOME: home }, encoding: 'utf8', windowsHide: true });
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', CHILD], { cwd: home, env: { ...inherited, GIT_CONFIG_NOSYSTEM: '1', HOME: home, XDG_CONFIG_HOME: home, TEMP: home, TMP: home, TMPDIR: home }, encoding: 'utf8', windowsHide: true });
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(JSON.parse(r.stdout), { files: 'a.txt', keys: ['global\tcore.autocrlf', 'global\tcore.excludesfile'], autocrlf, changed: ['', ''] });
   });

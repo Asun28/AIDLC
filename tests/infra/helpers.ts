@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -177,10 +177,27 @@ export function skipHostContract(t: { skip(message: string): void }, reason: str
   t.skip(message);
 }
 
-/** Runs git in `cwd` with a fixed test identity and signing off, asserts exit 0, and returns its trimmed stdout. */
+let gitConfig: string | undefined;
+/**
+ * The configuration file that the `git` helper reads beside that of the repository: no ignore file, and the `core.autocrlf` of this machine.
+ * Code under test starts git with the settings of the machine, and a helper with another `core.autocrlf` can see each file it checks out as changed.
+ */
+function gitConfigFile(): string {
+  if (gitConfig === undefined) {
+    // `bool-or-str` and not `bool`, which fails on an `input` in one file also where a later file sets true. The command fails where the key is not set.
+    // The `GIT_DIR` that is no repository keeps out the value of a repository around the current folder.
+    const { status, stdout } = spawnSync('git', ['config', '--type=bool-or-str', '--get', 'core.autocrlf'], { env: { ...process.env, GIT_DIR: os.devNull }, encoding: 'utf8', windowsHide: true });
+    gitConfig = path.join(tmpDir('aidlc-git-config-'), 'config');
+    writeFileSync(gitConfig, `[core]\n\tautocrlf = ${status === 0 ? stdout.trim() : 'false'}\n\texcludesFile =\n`);
+  }
+  return gitConfig;
+}
+
+/** Runs git in `cwd` with a fixed test identity, signing off and no setting of the system or the user but `core.autocrlf`, asserts exit 0, and returns its trimmed stdout. */
 export function git(cwd: string, args: string[]): string {
   // A parent's GIT_ name (a hook sets GIT_INDEX_FILE, GIT_AUTHOR_NAME) moves git off `cwd`; Windows reads the names in any case.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GIT_')));
+  Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: gitConfigFile() });
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, env, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
   return r.stdout.trim();
