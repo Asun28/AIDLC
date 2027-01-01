@@ -545,7 +545,7 @@ export class ReleaseRunner {
       return this.saveStop(attempt, makeStop('release-config', `the staging deploy names ${environment}, which is a production environment`, 'start a new attempt and name a staging environment (aidlc release candidate --env), or correct environments in aidlc.ops.json', { at: now, global: false }), 'failed');
     }
     if (unauthorizedPublication) {
-      return this.saveStop(attempt, makeStop('release-auth', `${role} triggers external publication and no production authority names ${environment}`, 'authorize before any tag/release action that publishes', { at: now, global: false }), attempt.disposition);
+      return this.saveStop(attempt, makeStop('release-auth', `${role} triggers external publication and no production authority names ${environment}`, 'authorize before any tag/release action that publishes', { at: now, global: false }), 'pending');
     }
     if (!directoryExists) {
       return this.saveStop(attempt, makeStop('release-config', `operation ${role} runs in ${directory}, which is not an existing directory`, 'create the directory or correct cwd in aidlc.ops.json', { at: now, global: false }), 'failed');

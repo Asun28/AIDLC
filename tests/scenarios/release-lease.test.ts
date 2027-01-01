@@ -1037,10 +1037,10 @@ test('T0-RELEASE-STOP-ONE acceptance 2', () => {
 });
 
 /** What one `next` gives for a production attempt stored in `state`, under a goal that holds exactly `grants`. */
-function granted(t: TestContext, state: ReleaseState, grants: Partial<AuthorizationRecord>[], generation = 0, extra: (fx: Fx) => Partial<Deps> = () => ({})): unknown[] {
+function granted(t: TestContext, state: ReleaseState, grants: Partial<AuthorizationRecord>[], generation = 0, extra: (fx: Fx) => Partial<Deps> = () => ({}), overrides: Partial<ReleaseAttempt> = {}): unknown[] {
   const fx = makeFixture();
   t.after(() => cleanup(fx.tmp));
-  const attempt = stored(fx, state, { target: 'production' });
+  const attempt = stored(fx, state, { target: 'production', ...overrides });
   const authorizations = grants.map((g) => AuthorizationRecord.parse({ id: 'a1', kind: 'production', grantedBy: 'rm', grantedAt: T0, candidateDigest: 'c1', environment: 'production', operations: ['deploy'], ...g }));
   const r = releaseRunner(fx, extra(fx)).next({ ...fx.goal(attempt.goalId), generation, authorizations }, attempt);
   return [r.attempt.stop ? `${r.attempt.stop.reason} ${r.attempt.disposition}` : r.directive.kind, fx.ops.list().length];
@@ -1058,7 +1058,10 @@ test('publishing recovery needs both grants independently', (t) => {
   const recovery = { kind: 'recovery' as const, operations: [], recovery: { eligibleBaseline: 'v1', healthTrigger: '5xx', procedure: 'rollback', migrationCompatibility: 'none', windowMs: 1, owner: 'oncall' } };
   assert.deepEqual(granted(t, 'RECOVER', [production, recovery], 0, publishing), ['recover', 1]);
   for (const other of [{}, { ...recovery, recovery: undefined }, { ...recovery, candidateDigest: 'c2' }]) assert.deepEqual(granted(t, 'RECOVER', [production, other], 0, publishing), ['rollback-auth failed', 0]);
-  for (const [grants, disposition] of [[[recovery], 'pending'], [[recovery, {}], 'failed']] as const) assert.deepEqual(granted(t, 'RECOVER', [...grants], 0, publishing), [`release-auth ${disposition}`, 0]);
+  // A recovery resumed in RECOVER, and one that enters it from a failed apply: both carry the disposition `recovered` by then.
+  for (const [state, overrides] of [['RECOVER', { disposition: 'recovered' }], ['APPLY', { steps: [{ name: 'apply-deploy', status: 'failed' }] }]] as [ReleaseState, Partial<ReleaseAttempt>][]) {
+    for (const [grants, disposition] of [[[recovery], 'pending'], [[recovery, { ...production, goalGeneration: 1 }], 'pending'], [[recovery, {}], 'failed']] as const) assert.deepEqual(granted(t, state, [...grants], 0, publishing, overrides), [`release-auth ${disposition}`, 0]);
+  }
   assert.deepEqual(granted(t, 'RECOVER', []), ['recover', 1], 'a recovery that does not publish');
 });
 
