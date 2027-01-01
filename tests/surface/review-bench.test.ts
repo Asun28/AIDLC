@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ReviewBenchCase } from '../../src/core/types.ts';
 import { formatBenchReport, loadBenchCases, runReviewBench, type ReviewBenchOptions } from '../../src/review/bench.ts';
 import { compareBenchReports } from '../../src/review/bench.ts';
+import { trialRange } from '../../src/core/trial-compare.ts';
 import { loadEvals } from '../../src/evals/runner.ts';
 import { renderCard } from '../../src/artifacts/card.ts';
 import { matchedLessons } from '../../src/artifacts/lessons.ts';
@@ -490,6 +491,8 @@ const CASES_README = [
   '`evals/review/replay/` holds the recall baseline of card T1-OUTCOME-REPLAY, scored with `aidlc review bench run --stage formal --dir evals/review/replay`. Its cases are the bug cases the export drafts from the findings that `bench/outcome/labels-final.jsonl` labels `true-defect` with the source `agreed` (both models gave that label) or `owner`; it holds no clean case, and a label of the adjudicator model gives no case. No person checked the cases: `confirmed` is true because both models or the owner labelled the finding a true defect, `confirmedBy` says which, and each `window` is the export\'s.',
   '`evals/review/clean/` holds the 40 confirmed clean cases of cards T1-REPLAY-CLEAN and T1-BENCH-CLEAN-40-2 and one unconfirmed clean case, scored with `aidlc review bench run --stage formal --dir evals/review/clean`. `node bench/outcome/clean.ts` wrote them from the drafts of `aidlc review bench export --clean --dir _local/clean-drafts`, run first: it keeps the drafts whose card file `specs/tasks/<id>.md` has `status: merged` and no `superseded_by`, that the bench can score (the card id at the candidate, a diff within `formalReview.maxDiffBytes`) and whose candidate is no candidate of `evals/review/replay/`; it takes one draft per card (the smallest id), orders them by the sha256 of the id, hex ascending, and writes the first 40 with distinct candidates. It prints the counts of drafts, eligible drafts, kept cases and written cases, and how many it is short of 40 when fewer are eligible, and refuses (exit 2, nothing written) when `evals/review/clean/` already holds a file. `node bench/outcome/clean.ts --extend` keeps every case the directory holds and leaves its file as it is, skips each draft whose card or candidate a held case has, and adds drafts by the same rule until the directory holds 40 confirmed cases, writing only the added files; card T1-REPLAY-CLEAN wrote 15 cases and card T1-BENCH-CLEAN-40-2 added 26 this way. No person checked these cases: `confirmed` is true by that rule, and `confirmedBy` states it, in the words of card T1-REPLAY-CLEAN, which name the first 15.',
   'The case `T0-INTAKE-TARGET-2.g-20261107061914-d4ca11.clean` has `confirmed` false, so it is scored only with `--include-unconfirmed` and does not count toward the 40. Both arms of 2026-11-16 blocked it, and a hand check of its candidate 72db0897 under card T1-BENCH-CLEAN-40 found the two defects its `note` gives.',
+  '## Screening two saved formal reports',
+  '`node bench/reviewer-check.ts <before.json> <after.json>` screens two saved reports of `aidlc review bench run --stage formal --trials 3 --json`, offline, and prints one JSON object with the verdict of `aidlc review bench compare`, the `screen`, its `causes` and the ids of the cases with more misses or more false blocks. It exits 0 when the `screen` is `inspect`, 2 when it is `hold`, and 1 with the cause on stderr for a wrong number of arguments, a file it cannot read or a report it rejects. `inspect` says only that no case has more misses or false blocks, that both reports have the same number of trials and that the verdict is neither worse nor inconclusive. After it a person still checks that neither `summary` has a null rate, that the median recall is not lower and that the median false-block rate is not higher. The person checks in each report that the stage is `formal`, that each case is confirmed, that `leftCheckouts` is empty and that the file is valid UTF-8. The person checks that both reports have the same rules and the same policy hash, and that `inputs` of both names the same known commit and a clean checkout. In both reports `inputs.cases` must list each scored case exactly once and no other case, each with a SHA-256 of 64 lower-case hex digits that is the same in both. The person also compares the prompts, the command, the effort, the routing, the finding severities, the cost and the case labels of the two runs. Never promote a reviewer from a comparison alone: `inspect` approves no upgrade.',
 ];
 
 const sentences = (paragraph: string): string[] => paragraph.split(/(?<=\.)\s+(?=[A-Z`])|\n/);
@@ -1412,5 +1415,78 @@ test('T0-BENCH-CASE-KIND-COMPARE acceptance 1: a case id that is a bug case in o
     assert.deepEqual(compareBenchReports(writeSaved(dir, 'bugs.json', five), writeSaved(dir, 'cleans.json', {}, five)), { verdict: 'inconclusive', reason: 'the case kinds differ for 5 cases: "a", "b\\"q", "c" and 2 more' }, 'the bound of three ids');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+type Side = [bugs: Array<Record<string, boolean>>, cleans: Array<Record<string, boolean>>, edit?: (report: any) => void];
+/** One record per trial: true for the next `size` of the n ids of a ring, so equal sums of sizes give equal counts per id. */
+const ring = (prefix: string, n: number, sizes: number[], at = 0) => sizes.map((size) => {
+  const on = Array.from({ length: size }, () => at++ % n);
+  return Object.fromEntries(Array.from({ length: n }, (_, i) => [`${prefix}${i}`, on.includes(i)]));
+});
+/** A saved report of these trials; `edit` changes it before the write. */
+function writeTrials([bugs, cleans, edit]: Side): string {
+  const dir = tmpDir('aidlc-rcheck-');
+  const runs = bugs.map((bug, i) => JSON.parse(readFileSync(writeSaved(dir, 'report.json', bug, cleans[i]), 'utf8')));
+  const rate = (key: string) => trialRange(runs.map((r) => r.totals[key]));
+  const report = { ...runs[0], trialResults: runs.flatMap((r) => r.trialResults[0]), summary: { trials: runs.length, recall: rate('recall'), falseBlockRate: rate('falseBlockRate'), noVerdict: 0, errors: 0 } };
+  edit?.(report);
+  writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report));
+  return path.join(dir, 'report.json');
+}
+const check = (...args: string[]) => spawnSync(process.execPath, [path.join(repoRoot, 'bench', 'reviewer-check.ts'), ...args], { encoding: 'utf8', windowsHide: true });
+function screened(before: Side, after: Side) {
+  const files = [writeTrials(before), writeTrials(after)] as const;
+  const { status, stdout, stderr } = check(...files);
+  const { sha256: hashes, ...result } = JSON.parse(stdout || '{}');
+  assert.deepEqual([status, stderr, hashes], [result.screen === 'inspect' ? 0 : 2, '', { before: sha256(readFileSync(files[0])), after: sha256(readFileSync(files[1])) }]);
+  return result;
+}
+const [MISSES, BLOCKS] = ['a case has more misses', 'a case has more false blocks'];
+const ROSE = { increasedMisses: [], increasedFalseBlocks: [] };
+const EQUAL = 'no-measurable-difference';
+
+test('recall wins but separate and touching false-block ranges both hold', () => {
+  const summary = (recall: number, median: number, min: number, max: number) => ({ trials: 3, recall: { median: recall, min: recall, max: recall }, falseBlockRate: { median, min, max }, noVerdict: 0, errors: 0 });
+  for (const [low, suffix, ids] of [[2, '', ['c0']], [3, '; the false-block rate is worse: 0.30 to 0.50 after, 0.00 to 0.20 before', ['c0', 'c1']]] as const) {
+    assert.deepEqual(screened([ring('b', 20, [14, 14, 14]), ring('c', 10, [0, 1, 2])], [ring('b', 20, [15, 15, 15]), ring('c', 10, [low, 4, 5])]), {
+      verdict: 'better', reason: `recall 0.75 to 0.75 after, 0.70 to 0.70 before: the ranges do not overlap${suffix}`, screen: 'hold', causes: [BLOCKS],
+      summary: { before: summary(0.7, 0.1, 0, 0.2), after: summary(0.75, 0.4, low / 10, 0.5) }, increasedMisses: [], increasedFalseBlocks: [...ids, 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'],
+    });
+  }
+});
+
+test('offsetting swaps, incomplete trials and a worse verdict hold', () => {
+  const swap = (v: boolean): Side => [Array(3).fill({ z: v, a: v, m: !v, n: !v }), Array(3).fill({ y: !v, d: !v, p: v, q: v })];
+  const side = (trials: number, bugs: object, cleans: object = { c: false, d: true }): Side => [Array(trials).fill(bugs), Array(trials).fill(cleans)];
+  const [inconclusive, unequal] = ['the verdict is inconclusive', 'the trial counts differ'];
+  for (const [before, after, verdict, causes, rose] of [
+    [swap(true), swap(false), EQUAL, [MISSES, BLOCKS], { increasedMisses: ['a', 'z'], increasedFalseBlocks: ['d', 'y'] }],
+    [side(4, { a: true }), side(3, { a: true }), EQUAL, [unequal], ROSE],
+    [side(2, { a: true }), side(3, { a: true }), 'inconclusive', [inconclusive, unequal, BLOCKS], { ...ROSE, increasedFalseBlocks: ['d'] }],
+    [side(3, { a: true }), side(3, { A: true }), 'inconclusive', [inconclusive], ROSE],
+    [side(3, { a: true }), side(3, {}, {}), 'inconclusive', [inconclusive], ROSE],
+    [side(3, { a: true }), side(3, { a: false }), 'worse', ['the verdict is worse', MISSES], { ...ROSE, increasedMisses: ['a'] }],
+  ] as const) {
+    const { reason: _reason, summary: _summary, ...rest } = screened(before, after);
+    assert.deepEqual(rest, { verdict, screen: 'hold', causes, ...rose });
+  }
+});
+
+test('reordered and improved pairs reach inspect, invalid files fail', () => {
+  const before: Side = [ring('b', 10, [4, 4, 5, 5]), ring('c', 10, [0, 0, 3, 3])];
+  const reverse: Side[2] = (r) => { for (const list of [r.cases, ...r.trialResults.map((t: any) => t.cases)]) list.reverse(); };
+  const pairs: Array<[Side, string]> = [[before, EQUAL], [[before[0], before[1], reverse], EQUAL], [[ring('b', 10, [3, 3, 6, 6]), ring('c', 10, [1, 1, 2, 2])], EQUAL], [[ring('b', 10, [8, 8, 8, 8]), ring('c', 10, [0, 0, 0, 0])], 'better']];
+  for (const [after, verdict] of pairs) {
+    const { reason: _reason, summary: _summary, ...rest } = screened(before, after);
+    assert.deepEqual(rest, { verdict, screen: 'inspect', causes: [], ...ROSE });
+  }
+  const good = writeTrials(before);
+  const text = readFileSync(good, 'utf8');
+  const bad = [text.slice(1), Buffer.from(text, 'utf16le'), '{"verdict":"pass"}', text.replace('"trialResults"', '"trials"'), text.replaceAll('"id":"b2"', '"id":"b1"')].map((data, i) => { const file = path.join(path.dirname(good), `bad${i}.json`); writeFileSync(file, data); return file; });
+  const calls = [...bad, path.dirname(good), `${good}x`].flatMap((file) => [[file, good], [good, file]].map((args) => [args, file] as const));
+  for (const [args, named] of [...calls, ...[[], [good], [good, good, good]].map((args) => [args, 'usage: '] as const)]) {
+    const { status, stdout, stderr } = check(...args);
+    assert.deepEqual([status, stdout, stderr.includes(named)], [1, '', true], `${named}: ${stderr}`);
   }
 });

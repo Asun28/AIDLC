@@ -1,0 +1,1 @@
+- T0-R3-UPGRADE-CHECK: `node bench/reviewer-check.ts <before.json> <after.json>` screens two saved reports of the reviewer bench offline and answers `hold` with its causes when a case has more misses or more false blocks, the verdict is worse or inconclusive or the trial counts differ, and `inspect` otherwise; it approves no reviewer upgrade (issue 1661).
