@@ -94,6 +94,20 @@ test('dod_command traps: no-op, block scalar, nested pwsh variable', () => {
   assert.ok(blocks(nested.findings).includes('[CARD-DOD-NESTED-VAR]'));
 });
 
+test('a block-list item of allow_paths or resources that is one quoted string is reported', () => {
+  const found = (fm: Partial<Record<string, string>>, extra = '') => parseCardText(templateCard(fm, extra), 'T1-FOO.md').findings.filter((f) => f.sentinel === '[CARD-LIST-QUOTED]').map((f) => `${f.severity} ${f.message}`);
+  const both = (item: string, fm = {}, extra = '') => found({ ...fm, allow_paths: `\n  - src/a.ts\n  - ${item}`, resources: `\n  - db\n  - ${item}` }, extra);
+  const texts = (severity: string, item: string) => ['allow_paths', 'resources'].map((key) => `${severity} ${key}: the item ${item} is read with its quotes; write it unquoted`);
+  for (const item of ['"src/foo.ts"', "'src/foo.ts'"]) {
+    assert.deepEqual(both(item), texts('block', item), item);
+    assert.deepEqual(both(`${item}   # a note`), texts('block', item), `${item} with a comment after it`);
+  }
+  assert.deepEqual(both('"src/foo.ts"', { status: 'merged' }), texts('warn', '"src/foo.ts"'), 'merged');
+  assert.deepEqual(both('"src/foo.ts"', {}, 'superseded_by: T1-BAR'), texts('warn', '"src/foo.ts"'), 'superseded');
+  for (const item of ['src/foo.ts', '"src/a b".ts', 'src/"a b"', "'src/a b'.ts", "src/'a b'"]) assert.deepEqual(both(item), [], item);
+  for (const list of ['["src/foo.ts"]', `['"src/foo.ts"']`]) assert.deepEqual(found({ allow_paths: list, resources: list }), [], `inline ${list}`);
+});
+
 test('more than five allow_paths requires a sweep', () => {
   const six = '\n  - a/1\n  - a/2\n  - a/3\n  - a/4\n  - a/5\n  - a/6';
   const r = parseCardText(templateCard({ allow_paths: six }), 'T1-FOO.md');
