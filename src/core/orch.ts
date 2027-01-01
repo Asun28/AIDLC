@@ -111,13 +111,13 @@ export function runningMembers(claim: OrchClaim, status: Readonly<Record<string,
   return claim.cards.filter((id) => ((goal) => goal === undefined || status[goal] !== 'terminal')(Object.hasOwn(claim.goals, id) ? claim.goals[id] : undefined));
 }
 
-/** Unended claims with a running member (`runningMembers`); an unbound claim lives below `ttlMs` (spec R24). */
+/** Unended claims with a running member (`runningMembers`) that no later claim names, ended or not; an unbound claim lives below `ttlMs` (spec R24). */
 export function liveClaims(ledger: Pick<OrchLedger, 'claims'>, now: string, ttlMs: number, status: Readonly<Record<string, GoalStatus>>): OrchClaim[] {
-  return ledger.claims.filter((c) => {
+  return ledger.claims.filter((c, i) => {
     if (c.ended) return false;
     const bound = c.cards.map((id) => (Object.hasOwn(c.goals, id) ? c.goals[id] : undefined));
     if (bound.every((g) => g === undefined)) return Date.parse(now) - Date.parse(c.at) < ttlMs;
-    return runningMembers(c, status).length > 0;
+    return runningMembers(c, status).some((id) => !ledger.claims.slice(i + 1).some((later) => later.cards.includes(id)));
   });
 }
 
