@@ -1,0 +1,1 @@
+- T0-CARD-ID-COMMENT-BRANCH: `npm run check:tree`, and so `npm run typecheck`, fails on a card, requirement or acceptance id that a commit after the merge base with `origin/main` adds to a `src/**/*.ts` comment; `scripts/card-id-comment-ci.ts` takes a ref for this comparison (issue 1837).
