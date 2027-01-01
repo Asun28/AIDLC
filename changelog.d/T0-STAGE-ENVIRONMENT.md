@@ -1,0 +1,1 @@
+- T0-STAGE-ENVIRONMENT: `aidlc release next` stops with `release-config` before a new staging deploy whose environment is `production` or a name that `aidlc.ops.json` marks as production (issue 1721).

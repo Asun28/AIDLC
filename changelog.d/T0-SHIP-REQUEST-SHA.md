@@ -1,0 +1,1 @@
+- T0-SHIP-REQUEST-SHA: The GitHub ship path refuses a request whose `candidateSha` is not HEAD, before any pull request read, base sync, push or merge.

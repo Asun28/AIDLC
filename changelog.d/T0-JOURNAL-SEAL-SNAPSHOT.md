@@ -1,0 +1,1 @@
+- T0-JOURNAL-SEAL-SNAPSHOT: `Journal.seal` appends a `MANIFEST_SEALED` event only when the journal it reads under the append lock is nonempty, verifies and names one goal throughout, and the caller's synchronous check returns `true` for those same events.

@@ -492,6 +492,7 @@ export class ReleaseRunner {
     const directory = binding ? operationCwd(binding, this.repo.mainRoot) : undefined;
     const directoryExists = directory !== undefined && isDirectory(directory);
     const unproven = attempt.target === 'migration' && role === 'deploy';
+    const stagesProduction = stepName === 'stage-deploy' && !unproven && this.isProduction(environment);
     // Read the step's ledger records and, only when there is none, record the intent, in one section of the environment lease
     // lock taken inside the attempt section, and only while the attempt holds that lease (the exit of `next` releases it under
     // the same two sections); the sections write nothing, and the command runs only after them.
@@ -503,7 +504,7 @@ export class ReleaseRunner {
       matches = this.ops.list().filter((o) => releaseOperationOf(o, attempt, stepName));
       // A new deploy starts only before the attempt deadline; a recorded step still settles and a recovery still runs (issue 1293).
       late = role === 'deploy' && checkAdmission(attempt.deadline, this.clock()).phase !== 'open';
-      if (!matches.length && binding && !unauthorizedPublication && directoryExists && !unproven && !late) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
+      if (!matches.length && binding && !unauthorizedPublication && directoryExists && !unproven && !stagesProduction && !late) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
     };
     if (!environment) {
       // No environment: the section and the intent as before this card (an absent name throws in `resourceKeys.environment`, an
@@ -526,6 +527,9 @@ export class ReleaseRunner {
     if (matches.length) return this.settleStep(goal, attempt, stepName, matches, now);
     if (!binding) {
       return this.saveStop(attempt, makeStop('release-config', `operation ${role} is NOT CONFIGURED`, 'bind it in aidlc.ops.json', { at: now, global: false }), 'failed');
+    }
+    if (stagesProduction) {
+      return this.saveStop(attempt, makeStop('release-config', `the staging deploy names ${environment}, which is a production environment`, 'start a new attempt and name a staging environment (aidlc release candidate --env), or correct environments in aidlc.ops.json', { at: now, global: false }), 'failed');
     }
     if (unauthorizedPublication) {
       return this.saveStop(attempt, makeStop('release-auth', `${role} triggers external publication and no production authority names ${environment}`, 'authorize before any tag/release action that publishes', { at: now, global: false }), attempt.disposition);
@@ -620,6 +624,16 @@ export class ReleaseRunner {
       default:
         return [];
     }
+  }
+
+  /**
+   * Whether `environment` has the lease file of `production` or of any name the configuration marks as production.
+   * `__proto__` counts as production: the configuration parser drops that key, so a mark on it never arrives.
+   */
+  private isProduction(environment: string): boolean {
+    const leaseOf = (name: string) => this.leases.file(resourceKeys.environment(name));
+    const marked = this.opsLoad.status === 'configured' ? Object.entries(this.opsLoad.config.environments).filter(([, e]) => e.production).map(([name]) => name) : [];
+    return ['production', '__proto__', ...marked].some((name) => leaseOf(name) === leaseOf(environment));
   }
 
   private defaultEnvironment(kind: 'staging' | 'production'): string {

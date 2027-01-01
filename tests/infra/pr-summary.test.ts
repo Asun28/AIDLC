@@ -483,8 +483,13 @@ describe('T0-PR-TEXT-RULED-PASS: the pull request text of a block that a ruling 
     assert.deepEqual(own.edits, editArgs(`${OWN}\n\n---\n${RULED}`), 'the summary of an attempt');
   });
 
-  test('acceptance 2: a ruling on another commit than the head leaves the pass of the head as it is [R3]', () => {
-    assert.deepEqual(shipOnce({ verdict: PASS_VERDICT, cardText: card(LINES), req: { ...lifted, candidateSha: OTHER } }).creates, createArgs(`${SUMMARY}\n\n---\n${PASS}`));
+  test('acceptance 2: a ruling cannot move the requested candidate', () => {
+    const req = { ...lifted, candidateSha: OTHER }, refusal = `[R3-STALE-VERDICT-SHA] requested candidate ${OTHER} != HEAD ${HEAD}`;
+    const s = shipOnce({ verdict: PASS_VERDICT, cardText: card(LINES), req });
+    assert.deepEqual([s.r.outcome, s.creates, s.pushes, s.lines.includes(refusal)], ['review-no-verdict', [], 0, true], s.r.receipt.stdout);
+    const reused = shipReused({ verdict: PASS_VERDICT, cardText: card(LINES), current: NEW_BODY, req });
+    assert.deepEqual([reused.r.outcome, reused.views, reused.edits], ['review-no-verdict', [], []], 'the text of the open pull request stays');
+    assert.deepEqual(shipOnce({ verdict: PASS_VERDICT, cardText: card(LINES), req: { ...lifted, candidateSha: undefined } }).creates, createArgs(`${SUMMARY}\n\n---\n${PASS}`), 'a request that names no candidate keeps the pass of the head');
   });
 
   test('acceptance 3: without a pass for the head the text states no pass, and a document that names a ruling itself keeps the pass line [R1] [R3]', () => {

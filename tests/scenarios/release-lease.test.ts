@@ -16,7 +16,7 @@ import type { StoreError } from '../../src/state/store.ts';
 import { cleanup } from '../infra/helpers.ts';
 import { makeStop } from '../../src/core/stop.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
-import type { OpsLoad } from '../../src/delivery/ops.ts';
+import { loadDeliveryOps, type OpsLoad } from '../../src/delivery/ops.ts';
 
 type Fx = ReturnType<typeof makeFixture>;
 type Deps = ConstructorParameters<typeof ReleaseRunner>[0];
@@ -137,12 +137,12 @@ test('a delivered production attempt releases the staging and the production lea
   });
 });
 
-test('T0-RELEASE-ATTEMPT-LEASE: a second attempt of this session waits on the environment until the first releases it', (t) => {
+test('T0-RELEASE-ATTEMPT-LEASE: a second attempt of this session waits on the environment until the first releases it; two staging targets progress while a contender waits', (t) => {
   inFixture(t, (fx) => {
     let [deploys, status] = [0, 'pending'];
     const runner = scriptedRunner({ 'deploy-cmd': () => ({ stdout: `ok id=dep${++deploys}`, exitCode: 0 }), 'status-cmd': () => ({ stdout: status, exitCode: 0 }) });
     const release = releaseRunner(fx, { runner, opsLoad: opsConfigured({ asyncDeploy: true }) });
-    const [a, b, c] = [stored(fx, 'STAGE'), stored(fx, 'STAGE', { candidateDigest: 'c2' }, 'T1-B'), stored(fx, 'STAGE', { environment: 'production' }, 'T1-C')];
+    const [a, b, c] = [stored(fx, 'STAGE'), stored(fx, 'STAGE', { candidateDigest: 'c2' }, 'T1-B'), stored(fx, 'STAGE', { environment: 'qa' }, 'T1-C')];
     const ops = (id: string) => fx.ops.list().filter((o) => o.releaseAttempt === id).map((o) => [o.providerOperationId, o.status]);
     step(fx, release, a.goalId, a.id);
     const lease = fx.leases.read(STAGING);
@@ -156,6 +156,37 @@ test('T0-RELEASE-ATTEMPT-LEASE: a second attempt of this session waits on the en
     step(fx, release, b.goalId, b.id);
     assert.deepEqual({ deploys, a: ops(a.id), b: ops(b.id) }, { deploys: 3, a: [['dep1', 'succeeded']], b: [['dep3', 'running']] });
   });
+});
+
+test('restored STAGE blocks reserved and second flagged names', (t) => {
+  /** One `next` of an attempt stored in STAGE; `settled` records its deploy as succeeded first. */
+  const restored = (overrides: Partial<ReleaseAttempt>, options: { publishes?: boolean; settled?: boolean } = {}) => {
+    let seen: unknown[] = [];
+    inFixture(t, (fx) => {
+      const ops = opsConfigured();
+      assert.ok(ops.status === 'configured');
+      // No entry marks `production`, and two entries call an alias of a production target staging. The file is read by the real
+      // loader, which drops the entry `__proto__`.
+      const environments = JSON.parse('{"Production":{"production":false},"prod-us":{"production":true},"live\\\\eu":{"production":false},"Live/EU":{"production":true},"__proto__":{"production":true}}');
+      for (const o of ops.config.operations) o.triggersPublication = options.publishes ?? false;
+      const file = path.join(fx.tmp, 'ops.json');
+      writeFileSync(file, JSON.stringify({ ...ops.config, environments }));
+      const opsLoad = loadDeliveryOps(fx.tmp, file);
+      assert.equal(opsLoad.status, 'configured');
+      const attempt = stored(fx, 'STAGE', overrides);
+      if (options.settled) record(fx, 1, { goalId: attempt.goalId, releaseAttempt: attempt.id, idempotencyKey: `${attempt.id}:stage-deploy:c1`, target: 'production', status: 'succeeded' });
+      const before = fx.ops.list().length;
+      let commands = 0;
+      const runner = scriptedRunner({ 'deploy-cmd': () => ({ stdout: `ok id=dep${++commands}`, exitCode: 0 }) });
+      const r = step(fx, releaseRunner(fx, { opsLoad, runner }), attempt.goalId, attempt.id);
+      seen = [r.attempt.stop?.reason ?? r.directive.kind, commands, fx.ops.list().length - before, fx.events(attempt.goalId).filter((e) => e.type === 'OPERATION_INTENT').length];
+    });
+    return seen;
+  };
+  for (const environment of ['production', 'PRODUCTION', 'prod-us', 'Live/EU', 'LIVE\\EU', '__PROTO__']) assert.deepEqual(restored({ environment }), ['release-config', 0, 0, 0], environment);
+  assert.deepEqual(restored({ environment: 'production', deadline: T0 }, { publishes: true }), ['release-config', 0, 0, 0], 'before the publication and deadline stops');
+  assert.deepEqual(restored({ environment: 'production', target: 'migration' }), ['capability', 0, 0, 0], 'a migration keeps its own refusal');
+  assert.deepEqual(restored({ environment: 'production' }, { settled: true }), ['stage', 0, 0, 0], 'a recorded deploy settles and is not issued again');
 });
 
 test('every terminal path passes the one exit', (t) => {

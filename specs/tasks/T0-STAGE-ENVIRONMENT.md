@@ -1,7 +1,7 @@
 ---
 id: T0-STAGE-ENVIRONMENT
 title: "Keep staging deploys off known production targets"
-status: todo
+status: merged
 branch: T0-STAGE-ENVIRONMENT
 worktree: D:\wt\AIDLC\T0-STAGE-ENVIRONMENT
 allow_paths:

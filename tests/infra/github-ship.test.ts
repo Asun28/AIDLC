@@ -2474,3 +2474,48 @@ describe('GitHubShipPath waits with the default CI limits when its options set n
     assert.deepEqual([r.outcome, waits.length, waits.filter((ms) => ms !== 20_000)], ['ci-timeout', 91, []]);
   });
 });
+
+describe('GitHubShipPath.ship matches a given candidate SHA to HEAD', () => {
+  const OTHER = 'c'.repeat(40);
+  const PASS = { verdict: 'pass', reasons: [], sha: HEAD };
+  const LOCAL_EFFECTS = ['gh api user -q .login', 'git add -A', 'git diff --cached --quiet', 'git commit', 'git rev-parse --verify HEAD'];
+  /** One ship, or a resume of PR 42: its outcome, the failure line before `[SAGA-FAIL]` and every call, a commit without its message. */
+  const run = (t: TestContext, verdict: Record<string, unknown> | undefined, req: Partial<ShipRequest>, requireVerdict?: boolean, resume = false) => {
+    const f = fixture(verdict);
+    t.after(() => rmSync(f.root, { recursive: true, force: true }));
+    const calls: string[] = [], scripted = runnerWith({ [LOCAL_MERGE]: {}, ...(resume ? { 'git diff --cached --quiet': {} } : {}) });
+    const runner: typeof scripted = (cmd, args, o) => (calls.push(args[0] === 'commit' ? 'git commit' : [cmd, ...args].join(' ')), scripted(cmd, args, o));
+    const p = new GitHubShipPath({ mainRoot: f.root, worktreeRoot: f.wtRoot, repository: 'o/r', runner, sleep: () => {}, requireVerdict });
+    const full: ShipRequest = { cardId: 'T1-A', base: 'main', mode: 'remote', ...req };
+    const r = resume ? p.resumeCi(full, 42) : p.ship(full), lines = r.receipt.stdout.split('\n');
+    return { outcome: r.outcome, line: lines[lines.indexOf('[SAGA-FAIL]') - 1], calls };
+  };
+
+  test('a mismatched request never reaches PR lookup or sync', (t) => {
+    for (const mode of ['remote', 'local'] as const) {
+      for (const [candidateSha, named] of [['', '(empty)'], [OTHER, OTHER], [HEAD.slice(0, 12), HEAD.slice(0, 12)]] as const) {
+        for (const [verdict, requireVerdict] of [[PASS, true], [PASS, false], [undefined, false]] as const) {
+          assert.deepEqual(run(t, verdict, { mode, candidateSha }, requireVerdict), { outcome: 'review-no-verdict', line: `[R3-STALE-VERDICT-SHA] requested candidate ${named} != HEAD ${HEAD}`, calls: LOCAL_EFFECTS }, `${mode} ${named} ${requireVerdict}`);
+        }
+      }
+    }
+  });
+
+  test('legacy requests and guarded resume retain precedence', (t) => {
+    for (const mode of ['remote', 'local'] as const) {
+      const omitted = run(t, PASS, { mode });
+      assert.equal(omitted.outcome, 'merged', omitted.line);
+      for (const candidateSha of [undefined, HEAD]) assert.deepEqual(run(t, PASS, { mode, candidateSha }), omitted, `${mode} ${candidateSha}`);
+    }
+    const earlier: Array<[Record<string, unknown> | undefined, string, string]> = [
+      [undefined, 'review-no-verdict', '[R3-NO-VERDICT-JSON] no verdict at '],
+      [{ ...PASS, verdict: 'block', reasons: ['a reason'] }, 'review-blocked', '[R3-SPEC-BLOCK] a reason'],
+      [{ ...PASS, sha: OTHER }, 'review-no-verdict', `[R3-STALE-VERDICT-SHA] verdict sha ${OTHER} != HEAD ${HEAD}`],
+    ];
+    for (const [verdict, outcome, line] of earlier) {
+      const s = run(t, verdict, { candidateSha: OTHER });
+      assert.deepEqual([s.outcome, s.line?.startsWith(line)], [outcome, true], s.line);
+    }
+    assert.equal(run(t, PASS, { candidateSha: OTHER }, true, true).line, `[SHIP-RESUME-REFUSED] candidate ${OTHER} is not HEAD ${HEAD}`);
+  });
+});
