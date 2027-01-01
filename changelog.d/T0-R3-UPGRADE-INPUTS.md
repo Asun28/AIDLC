@@ -1,0 +1,1 @@
+- T0-R3-UPGRADE-INPUTS: `node bench/reviewer-check.ts <before.json> <after.json>` also answers `hold` when the median recall is lower, the median false-block rate is higher, a metric is missing or the two reports do not come from comparable runs, and it refuses a file that is not valid UTF-8 (issue 1661).
