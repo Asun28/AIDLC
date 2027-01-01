@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { makeFixture, writeCard, goalForCards, driveCardToDone, opsConfigured, opsNotConfigured, opsRunner, candidateShaFor, T0 } from './_harness.ts';
@@ -729,6 +729,20 @@ test('foreign ownership and stale locked reads preserve records', (t) => {
   const before = records();
   assert.throws(() => fx.controller.next(goalId), /holds goal g-other/);
   assert.deepEqual(records(), before);
+});
+
+test('aidlc next keeps an attempt that another call opened after its read', (t) => {
+  const { fx, goalId, attemptId, own } = reporting(t);
+  const list = fx.store.listReleases.bind(fx.store);
+  const locked: boolean[] = [];
+  // The first read sees no attempt; the other call then opens and binds it. The second read is under the goal lock.
+  fx.store.listReleases = () => {
+    fx.store.listReleases = (id) => (locked.push(existsSync(`${fx.store.goalFile(goalId)}.lock`)), list(id));
+    fx.store.saveRelease({ ...own, candidateDigest: 'c1' });
+    return [];
+  };
+  const d = fx.controller.next(goalId);
+  assert.deepEqual([d.kind === 'release' && d.attemptId, locked[0], list(goalId).map((a) => a.candidateDigest)], [attemptId, true, ['c1']]);
 });
 
 test('raw patches cannot supply owned fields', (t) => {

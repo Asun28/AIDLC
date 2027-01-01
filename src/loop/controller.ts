@@ -567,8 +567,11 @@ export class GoalController {
         this.writeStopBoard(this.store.saveGoal(decided.goal, (write) => [...decided.steps, write, () => this.appendOwed(decided.goal)].forEach((step) => step())));
         return this.nextInScope(goal.id);
       }
-      attempt = ReleaseAttempt.parse({ id: `rel-${goal.id}-${releases.length + 1}`, goalId: goal.id, generation: goal.generation, target: goal.target, state: 'PREPARE', startedAt: now, deadline: effectiveGoalDeadline(goal.deadlines), updatedAt: now });
-      this.store.saveRelease(attempt);
+      const fresh = ReleaseAttempt.parse({ id: `rel-${goal.id}-${releases.length + 1}`, goalId: goal.id, generation: goal.generation, target: goal.target, state: 'PREPARE', startedAt: now, deadline: effectiveGoalDeadline(goal.deadlines), updatedAt: now });
+      // Saved under the goal lock, and only while no other call has opened an attempt since the read above: its id would be this one.
+      const opened = this.store.withGoal(goal, () => this.store.listReleases(goal.id).length === releases.length && this.store.saveRelease(fresh));
+      if (!opened) return this.nextInScope(goal.id);
+      attempt = opened;
       this.journal(goal.id).append({ type: 'RELEASE_STATE', goalId: goal.id, generation: goal.generation, data: { attemptId: attempt.id, state: 'PREPARE', target: goal.target } });
     }
     // The packet is the release runner's, so an authority recorded from it matches what `release next` checks. The builder is
