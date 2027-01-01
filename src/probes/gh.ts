@@ -88,12 +88,12 @@ const ACCOUNT_HEADERS = new Map([['date', isHttpDate], ['retry-after', (v: strin
 type AccountHttp = { status: number; headers: Record<string, string> };
 /**
  * Reads the output of `gh api user -q .login -i`, in which gh ends the status line with LF and each header with CRLF. The first
- * line of the body is the login only when gh exited 0 (`answered`). Undefined for a second response block (it starts a line or
- * follows a JSON body directly), a malformed or contradicting header of `ACCOUNT_HEADERS`, any other form, and an answered call without a login.
+ * line of the body is the login only when gh exited 0 (`answered`). Undefined for a second response (status line,
+ * headers, empty line) anywhere in the body, a malformed or contradicting limit header, any other form, and an answered call without a login.
  */
 function readAccountResponse(stdout: string, answered: boolean): { login?: string; http: AccountHttp } | undefined {
   const [, status, block = '', body = ''] = /^HTTP\/\d\.\d ([2-5]\d\d)(?: [^\r\n]*)?\r?\n((?:[^\r\n]+\r?\n)*)\r?\n([^]*)$/.exec(stdout) ?? [];
-  if (status === undefined || /(?:^|\})HTTP\/[\d.]+ \d{3}/m.test(body)) return undefined;
+  if (status === undefined || /HTTP\/[\d.]+ \d{3}(?: [^\r\n]*)?\r?\n(?:[^\s:]+:[^\r\n]*\r?\n)+\r?\n/.test(body)) return undefined;
   const headers: Record<string, string> = {};
   for (const line of block.split(/\r?\n/).slice(0, -1)) {
     const [, name = '', value = ''] = /^([\w!#$%&'*+.^`|~-]+):[ \t]*(.*?)[ \t]*$/.exec(line) ?? [];
