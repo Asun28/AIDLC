@@ -500,6 +500,8 @@ describe('T0-ATTEMPT-PROBE-REQUIRED: a gated success needs the candidate probe o
     await row('github', '', kept);
     await row('github', 'R2 R3', (c) => (rmSync(c.worktree, { recursive: true }), kept(c)));
     await row('github', 'R2 R3', (c) => (c.patch((run) => ({ ...run, candidate: undefined })), refused(c, () => attempt(c, { ...SUCCESS, candidateSha: B }), /binds no candidate/)));
+    const prSummary = ['What', 'Why / Intent', 'How / Behaviour', 'System impact', 'Security', 'Tests and review', 'Risk', 'Ownership', 'Docs'].map((h) => `### ${h}\ntext\n`).join('');
+    await row('github', 'R2 R3', (c) => void refused(c, () => attempt(c, { ...SUCCESS, prSummary }), /--pr-summary refused: no probe/));
     await row('github', 'R2 R3', (c) => (c.patch((run) => ({ ...run, pendingRepair: { kind: 'withdrawn', detail: 'a gap', at: T, candidateDigest: 'digest-prior' } })), refused(c, () => attempt(c), /is the withdrawn one/)));
   });
 });

@@ -140,7 +140,7 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
     if (summary !== undefined && !probed) throw new Error(`--pr-summary refused: no probe of this call read a clean commit in the worktree ${run.worktree ?? '(none recorded)'}; nothing was recorded`);
     // The DoD receipt is the session's own statement and has no default (card T0-DOD-RECEIPT-REQUIRED): after every refusal above, before the save.
     if (typeof input.dodReceipt !== 'string' || input.dodReceipt.trim() === '') throw new Error(`a successful attempt on card ${card.id} needs a DoD receipt: the attempt carries none or a blank one, and nothing was recorded; record it again with --dod-receipt "<command: exit code and counts>"`);
-    // With a review gate, a candidate of an earlier call is no proof for this success (card T0-ATTEMPT-PROBE-REQUIRED, issue 1724).
+    // With a review gate, a candidate of an earlier call is no proof for this success.
     if (probeError !== undefined && (deps.config.preReview.command.length > 0 || deps.config.formalReview.command.length > 0)) throw new Error(`the candidate probe of the worktree ${run.worktree} failed (${probeError}), so the prior candidate ${(candidate?.sha ?? 'none').slice(0, 12)} is no proof of this success, and --candidate-sha does not replace the probe; nothing was recorded: record the attempt again after a fresh clean read of the worktree`);
     // Every refusal has passed: the loop runs the DoD once and records what it gave on the attempt; the record rides on
     // the one save below (card T1-DOD-RECORD).
