@@ -1,7 +1,7 @@
 ---
 id: T0-ATTEMPT-PROBE-REQUIRED
 title: "Refuse success when a fresh worktree probe fails with a prior candidate"
-status: todo
+status: merged
 branch: T0-ATTEMPT-PROBE-REQUIRED
 worktree: D:\wt\AIDLC\T0-ATTEMPT-PROBE-REQUIRED
 allow_paths:
