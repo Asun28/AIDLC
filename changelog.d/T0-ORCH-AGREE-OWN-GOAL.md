@@ -1,0 +1,1 @@
+- T0-ORCH-AGREE-OWN-GOAL: `aidlc orch agree` lists no member card of the item as a running card, and an open goal that lists only members does not count in `otherLanes` of `--metrics`.
