@@ -2,10 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { tmpDir } from './helpers.ts';
+import { git, tmpDir } from './helpers.ts';
 
 /** A process of its own for each user configuration. `plain` is git as the code under test starts it. */
 const CHILD = `
@@ -54,3 +54,22 @@ for (const [name, config, crlf] of rows) {
     assert.deepEqual(JSON.parse(r.stdout), { files: 'a.txt', settings: ['global\tcore.autocrlf=input', 'global\tcore.excludesfile='], crlf: [crlf, false], changed: ['', ''], ofRepository: 'false', environmentKept: true });
   });
 }
+
+test('T0-TEST-GIT-ENV-ALL: a module that imports helpers.ts starts git, its own and that of the code under test, without the GIT_ names of its parent', () => {
+  const other = tmpDir('aidlc-git-other-'), cwd = tmpDir('aidlc-git-env-');
+  git(other, ['init', '-q']);
+  const head = readFileSync(path.join(other, '.git', 'HEAD'), 'utf8');
+  const script = `
+import ${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, 'helpers.ts')).href)};
+import { spawnSync } from 'node:child_process';
+const plain = (...args) => spawnSync('git', args, { encoding: 'utf8', windowsHide: true }).stdout.trim();
+plain('init', '-q');
+plain('symbolic-ref', 'HEAD', 'refs/heads/fixture');
+console.log(JSON.stringify({ names: Object.keys(process.env).filter((name) => name.toUpperCase().startsWith('GIT_')), branch: plain('symbolic-ref', '--short', 'HEAD'), at: plain('rev-parse', '--git-dir') }));
+`;
+  const inherited = { GIT_DIR: path.join(other, '.git'), GIT_INDEX_FILE: path.join(other, 'index'), git_author_name: 'x', GIT_CONFIG_NOSYSTEM: '1' };
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd, env: { ...process.env, ...inherited }, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { names: ['GIT_CONFIG_NOSYSTEM'], branch: 'fixture', at: '.git' });
+  assert.equal(readFileSync(path.join(other, '.git', 'HEAD'), 'utf8'), head, 'the repository of GIT_DIR stays as it was');
+});
