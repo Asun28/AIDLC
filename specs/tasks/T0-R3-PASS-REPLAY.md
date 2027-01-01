@@ -1,7 +1,7 @@
 ---
 id: T0-R3-PASS-REPLAY
 title: "Refuse an extra manual review of an already passed candidate"
-status: todo
+status: merged
 branch: T0-R3-PASS-REPLAY
 worktree: D:\wt\AIDLC\T0-R3-PASS-REPLAY
 allow_paths:
