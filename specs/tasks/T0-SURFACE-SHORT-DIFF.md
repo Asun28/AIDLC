@@ -1,7 +1,7 @@
 ---
 id: T0-SURFACE-SHORT-DIFF
 title: "Keep strict export checks while shortening failure output"
-status: todo
+status: merged
 branch: T0-SURFACE-SHORT-DIFF
 worktree: D:\wt\AIDLC\T0-SURFACE-SHORT-DIFF
 allow_paths:
