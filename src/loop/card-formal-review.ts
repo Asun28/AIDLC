@@ -149,10 +149,10 @@ function cancelOtherReviewerRequest(deps: FormalReviewDeps, goal: Goal, card: Ca
   }
 }
 
-/** The top-level Codex options that take the next argument as their value (codex-cli 0.179.0). `-i` and `--image` take every argument up to the next option. */
-const CODEX_VALUED = /^(?:-[acCmps]|--(?:add-dir|ask-for-approval|cd|config|disable|enable|env|local-provider|model|profile|remote|remote-auth-token-env|sandbox))$/;
-/** Whether a reviewer command is `codex exec` (alias `e`): the first argument that is no option and no option's value is the subcommand, and `--` ends the search. */
-const isCodexExec = ([cmd = '', ...args]: string[]): boolean => /(?:^|[\\/])codex(?:\.(?:exe|cmd))?$/i.test(cmd) && /^e(?:xec)?$/.test(args.find((a, i) => a === '--' || (!a.startsWith('-') && !CODEX_VALUED.test(args[i - 1] ?? '') && !/^(?:-i|--image)$/.test(args.slice(0, i).findLast((p) => p.startsWith('-')) ?? ''))) ?? '');
+/** The arguments of `codex exec` (alias `e`), joined with NUL: top-level options of codex-cli 0.179.0 with their values, then the subcommand. `-i` and `--image` take every argument up to the next option. */
+// A form this does not know is no `codex exec`: its output keeps the quota rule.
+const CODEX_EXEC = /^(?:--(?:approve-for-me|cloud|dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|no-alt-screen|no-daemon|oss|search|strict-config|worktree|yolo)\0|-[acCmps](?:\0(?!-)[^\0]*|[^\0]+)\0|--(?:add-dir|ask-for-approval|cd|config|disable|enable|env|local-provider|model|profile|remote|remote-auth-token-env|sandbox)(?:\0(?!-)|=)[^\0]*\0|(?:-i|--image)(?:\0(?!-)[^\0]*)+\0(?=-)|(?:-i|--image=)[^\0]+\0)*e(?:xec)?(?:\0|$)/;
+const isCodexExec = ([cmd = '', ...args]: string[]): boolean => /(?:^|[\\/])codex(?:\.(?:exe|cmd))?$/i.test(cmd) && CODEX_EXEC.test(args.join('\0'));
 
 /**
  * R3 as a command: run the formal reviewer on the committed candidate, write the candidate-bound
