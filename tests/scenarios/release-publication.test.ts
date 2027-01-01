@@ -68,7 +68,7 @@ test('T1-SWEEP2-DUPLICATES acceptance 2: a publishing staging deploy is issued w
 });
 
 /** One `next` of an attempt in STAGE on `qa` with a publishing deploy: its stop, and the commands and records it made. */
-function admitted(t: TestContext, grants: Partial<AuthorizationRecord>[], overrides: Partial<ReleaseAttempt> = {}, cwd?: string) {
+function admitted(t: TestContext, grants: readonly Partial<AuthorizationRecord>[], overrides: Partial<ReleaseAttempt> = {}, cwd?: string) {
   const fx = makeFixture();
   t.after(() => fx.cleanup());
   writeCard(fx, { id: 'T1-HELLO', title: 'print hello' });
@@ -86,7 +86,7 @@ test('one production record covers the actual effect', (t) => {
   const mismatches = [{ candidateDigest: 'c2' }, { environment: 'eu' }, { operations: ['recover'] }, { configDigest: 'k2' }, { expiresAt: addMs(T0, -1) }];
   const unnamed = [undefined, '', ' '].flatMap((none) => [{ candidateDigest: none }, { environment: none }]);
   for (const state of ['STAGE', 'APPLY'] as const) {
-    for (const [grants, overrides] of [...mismatches.map((g) => [[g], {}] as const), [[{ operations: [] }, { candidateDigest: 'c2' }], {}] as const, ...unnamed.map((none) => [[none], none] as const)]) {
+    for (const [grants, overrides] of [...mismatches.map((g) => [[g], {}] as const), [[{ operations: [] }, { candidateDigest: 'c2' }], {}] as [Partial<AuthorizationRecord>[], object], ...unnamed.map((none) => [[none], none] as const)]) {
       const { stop, made } = admitted(t, grants, { state, ...overrides });
       assert.deepEqual([stop, made], ['release-auth', [0, 0]], JSON.stringify([state, grants, overrides]));
     }
@@ -97,5 +97,5 @@ test('one production record covers the actual effect', (t) => {
 test('publication refusal precedes the missing directory', (t) => {
   const expected = { stop: 'release-auth', detail: 'deploy triggers external publication and no production authority names qa', disposition: 'pending', made: [0, 0] };
   for (const grants of [[], [{ environment: 'production' }], [{ goalGeneration: 1 }]]) assert.deepEqual(admitted(t, grants, {}, 'missing'), expected);
-  assert.equal(admitted(t, [{ candidateDigest: 'c2' }], {}, 'missing').stop, 'release-config', 'a grant that names qa');
+  assert.deepEqual([admitted(t, [{ candidateDigest: 'c2' }], {}, 'missing').stop, admitted(t, [{ candidateDigest: 'c2' }], { deadline: T0 }).stop], ['release-config', 'time'], 'a grant that names qa leaves the earlier stops first');
 });

@@ -1,0 +1,1 @@
+- T0-RELEASE-AUTH-RECHECK (issue 1722): `aidlc release next` starts a new production deploy or publication only with a production grant that matches the candidate, environment and operation, belongs to the current goal generation and has not expired at that moment.

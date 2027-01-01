@@ -11,7 +11,7 @@ import { assertReleaseTransition, finalStateForTarget, nextAfterObserve, transit
 import { evaluateHealth, windowElapsed } from '../core/health.ts';
 import { makeStop } from '../core/stop.ts';
 import { checkAdmission } from '../core/deadlines.ts';
-import { approvalPacket } from '../core/authorization.ts';
+import { approvalPacket, requireAuthority, type AuthorityDecision } from '../core/authorization.ts';
 import { OperationRecord, ReleaseAttempt, addMs, sameLeaseOwner, type Goal, type HealthSignal, type Lease } from '../core/types.ts';
 import { executeOperation, healthReportOf, healthSignals, loadDeliveryOps, lookupOperation, operationCwd, resolveRoles, type OpsLoad, type OperationBinding } from '../delivery/ops.ts';
 import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
@@ -175,7 +175,7 @@ export class ReleaseRunner {
     return {
       candidateVerified: Boolean(attempt.candidateDigest && attempt.sourceSha),
       providersConfigured: roles.ok,
-      authorizations: goal.authorizations,
+      authorizations: goal.authorizations.filter((a) => a.kind !== 'production' || (a.goalGeneration ?? 0) === goal.generation),
       effects: { candidateDigest: attempt.candidateDigest, sourceSha: attempt.sourceSha, configDigest: attempt.configDigest, environment: attempt.environment, operations: this.plannedRoles(attempt) },
       now: this.clock(),
       ...extra,
@@ -487,12 +487,15 @@ export class ReleaseRunner {
   private issue(goal: Goal, attempt: ReleaseAttempt, role: 'deploy' | 'recover', stepName: ReleaseStep, environment: string, phase: string): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
     const now = this.clock();
     const binding = this.binding(role);
-    const unauthorizedPublication = binding?.triggersPublication && !goal.authorizations.some((a) => a.kind === 'production' && a.environment === environment);
+    const { authorizations = [], effects } = this.guards(goal, attempt);
+    const unauthorizedPublication = binding?.triggersPublication && !authorizations.some((a) => a.kind === 'production' && a.environment === environment);
     const idempotencyKey = releaseStepKey(attempt, stepName);
     const directory = binding ? operationCwd(binding, this.repo.mainRoot) : undefined;
     const directoryExists = directory !== undefined && isDirectory(directory);
     const unproven = attempt.target === 'migration' && role === 'deploy';
-    const stagesProduction = stepName === 'stage-deploy' && !unproven && this.isProduction(environment);
+    const stagesProduction = stepName === 'stage-deploy' && !unproven && Boolean(environment) && this.isProduction(environment);
+    // The authority a new step needs at its admission: none for a staging deploy or a recovery that does not publish.
+    const needed = stepName !== 'apply-deploy' && !binding?.triggersPublication ? [] : role === 'recover' ? (['recovery', 'production'] as const) : (['production'] as const);
     // Read the step's ledger records and, only when there is none, record the intent, in one section of the environment lease
     // lock taken inside the attempt section, and only while the attempt holds that lease (the exit of `next` releases it under
     // the same two sections); the sections write nothing, and the command runs only after them.
@@ -500,17 +503,22 @@ export class ReleaseRunner {
     let recorded: OperationRecord | undefined;
     let held = false;
     let late = false;
+    let denied: AuthorityDecision | undefined;
     const admit = (): void => {
       matches = this.ops.list().filter((o) => releaseOperationOf(o, attempt, stepName));
       // A new deploy starts only before the attempt deadline; a recorded step still settles and a recovery still runs (issue 1293).
-      late = role === 'deploy' && checkAdmission(attempt.deadline, this.clock()).phase !== 'open';
-      if (!matches.length && binding && !unauthorizedPublication && directoryExists && !unproven && !stagesProduction && !late) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
+      const at = this.clock();
+      late = role === 'deploy' && checkAdmission(attempt.deadline, at).phase !== 'open';
+      const named = attempt.candidateDigest?.trim() && environment?.trim();
+      denied = needed.map((kind) => requireAuthority(named ? authorizations : [], kind, { ...effects, operations: [role] }, at)).find((d) => d.status === 'missing');
+      if (!matches.length && binding && !unauthorizedPublication && directoryExists && !unproven && !stagesProduction && !late && !denied) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
     };
     if (!environment) {
       // No environment: the section and the intent as before this card (an absent name throws in `resourceKeys.environment`, an
       // empty one fails the record's `target` schema), with no attempt section and no ownership check.
       held = true;
-      this.leases.update(resourceKeys.environment(environment), (lease) => {
+      if (needed.length) admit(); // refused for the missing name, with no lease key
+      else this.leases.update(resourceKeys.environment(environment), (lease) => {
         admit();
         return lease;
       });
@@ -539,6 +547,7 @@ export class ReleaseRunner {
     }
     if (unproven) return this.migrationStop(attempt, now);
     if (late) return this.saveStop(attempt, makeStop('time', `attempt deadline ${attempt.deadline} reached before ${stepName} was issued`, 'hand off with the existing evidence; an extension must be explicit and recorded (aidlc goal extend)', { at: now, global: false }), 'failed');
+    if (denied?.status === 'missing') return this.saveStop(attempt, makeStop(denied.stopReason, denied.detail, 'start a new attempt; its candidate digest, environment and operation need unexpired authority of this goal generation', { at: now, global: false }), 'failed');
     const intent = recorded!;
     this.journal(goal.id).append({ type: 'OPERATION_INTENT', goalId: goal.id, generation: goal.generation, data: { operationId: intent.id, kind: intent.kind, target: environment, step: stepName } });
     const exec = executeOperation(binding, environment, { root: this.repo.mainRoot, runner: this.runner, idempotencyKey });

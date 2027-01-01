@@ -1043,12 +1043,12 @@ function granted(t: TestContext, state: ReleaseState, grants: Partial<Authorizat
   const attempt = stored(fx, state, { target: 'production' });
   const authorizations = grants.map((g) => AuthorizationRecord.parse({ id: 'a1', kind: 'production', grantedBy: 'rm', grantedAt: T0, candidateDigest: 'c1', environment: 'production', operations: ['deploy'], ...g }));
   const r = releaseRunner(fx, extra(fx)).next({ ...fx.goal(attempt.goalId), generation, authorizations }, attempt);
-  return [r.attempt.stop?.reason ?? r.directive.kind, fx.ops.list().length];
+  return [r.attempt.stop ? `${r.attempt.stop.reason} ${r.attempt.disposition}` : r.directive.kind, fx.ops.list().length];
 }
 
 test('old grants do not authorise a later generation', (t) => {
   for (const [goalGeneration, goal, valid] of [[undefined, 0, true], [undefined, 1, false], [0, 1, false], [1, 1, true], [2, 1, false]] as const) {
-    for (const [state, refusal] of [['CHECKPOINT', 'checkpoint'], ['APPLY', 'release-auth']] as const) assert.deepEqual(granted(t, state, [{ goalGeneration }], goal), valid ? ['observe', 1] : [refusal, 0], `${state}: grant ${goalGeneration}, goal ${goal}`);
+    for (const [state, refusal] of [['CHECKPOINT', 'checkpoint'], ['APPLY', 'release-auth failed']] as const) assert.deepEqual(granted(t, state, [{ goalGeneration }], goal), valid ? ['observe', 1] : [refusal, 0], `${state}: grant ${goalGeneration}, goal ${goal}`);
   }
 });
 
@@ -1057,13 +1057,13 @@ test('publishing recovery needs both grants independently', (t) => {
   const production = { operations: ['recover'] };
   const recovery = { kind: 'recovery' as const, operations: [], recovery: { eligibleBaseline: 'v1', healthTrigger: '5xx', procedure: 'rollback', migrationCompatibility: 'none', windowMs: 1, owner: 'oncall' } };
   assert.deepEqual(granted(t, 'RECOVER', [production, recovery], 0, publishing), ['recover', 1]);
-  for (const other of [{}, { ...recovery, recovery: undefined }, { ...recovery, candidateDigest: 'c2' }]) assert.deepEqual(granted(t, 'RECOVER', [production, other], 0, publishing), ['rollback-auth', 0]);
-  for (const grants of [[recovery], [recovery, {}]]) assert.deepEqual(granted(t, 'RECOVER', grants, 0, publishing), ['release-auth', 0]);
+  for (const other of [{}, { ...recovery, recovery: undefined }, { ...recovery, candidateDigest: 'c2' }]) assert.deepEqual(granted(t, 'RECOVER', [production, other], 0, publishing), ['rollback-auth failed', 0]);
+  for (const [grants, disposition] of [[[recovery], 'pending'], [[recovery, {}], 'failed']] as const) assert.deepEqual(granted(t, 'RECOVER', [...grants], 0, publishing), [`release-auth ${disposition}`, 0]);
   assert.deepEqual(granted(t, 'RECOVER', []), ['recover', 1], 'a recovery that does not publish');
 });
 
 test('the expiry boundary is inclusive when a lease clears', (t) => {
-  for (const [ms, expected] of [[0, ['observe', 1]], [1, ['release-auth', 0]]] as const) {
+  for (const [ms, expected] of [[0, ['observe', 1]], [1, ['release-auth failed', 0]]] as const) {
     // The clock reads the later time only inside the lock section of the environment lease, and T0 before and after it.
     const now = (fx: Fx) => ({ now: () => (existsSync(`${fx.leases.file(PRODUCTION)}.lock`) ? addMs(T0, MINUTE_MS + ms) : T0) });
     assert.deepEqual(granted(t, 'APPLY', [{ expiresAt: addMs(T0, MINUTE_MS) }], 0, now), expected);
