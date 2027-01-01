@@ -91,6 +91,7 @@ test('T0-GH-ACCOUNT-LIMIT acceptance 1: only the three listed forms of the gh li
     ['primary', `gh:x\ngh: ${PRIMARY} (HTTP 403)\n`], ['primary', `gh: ${PRIMARY}\u2028more\u2029(HTTP 1) (HTTP 403)\n`], [undefined, `gh: ${PRIMARY} (HTTP 403) more\n`], [undefined, `gh: ${PRIMARY}(HTTP 403)\n`], [undefined, `gh: ${PRIMARY.toLowerCase()} (HTTP 403)\n`], [undefined, `gh: ${SECONDARY} (HTTP 403)\u2028\n`],
     ...['gh: HTTP 429', 'gh: HTTP 403 ', 'gh: HTTP 403 more', 'gh: (HTTP 403)', 'HTTP 403', 'gh:HTTP 403', 'gh: http 403'].map((line): [undefined, string] => [undefined, `${line}\n`])];
   for (const [limit, stderr] of lines) assert.equal(fail(403, '', [NONE, RETRY], { stderr }).limit, limit, JSON.stringify(stderr));
+  for (const [limit, status, line] of [['primary', 403, PRIMARY], ['secondary', 403, SECONDARY], ['unspecified', 429, 'Slow down']] as const) assert.deepEqual(fail(status, '', [], { stderr: `gh: ${line} (HTTP ${status})\ngh: Bad credentials (HTTP 401)\n` }), { ...FAILED, http: { status, headers: {} }, limit });
 });
 
 test('T0-GH-ACCOUNT-LIMIT acceptance 2: a rejected token, a timeout, an unread response and a call without headers name no limit', () => {

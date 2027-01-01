@@ -83,14 +83,14 @@ Decision D14 of 2027-01-01, under the owner's delegation of 2027-01-01T08:57Z: o
 
 ## Attempt evidence
 
-Windows, node 22. The RED run is on commit 1ed9913f: 5 tests pass and the two new tests fail on their assertions. The rows for status 529, exit 2 with status 401, an unread response with the line for HTTP 401, and more forms of the `gh` line came with the source commit.
+Windows, node 22. The RED run is on commit 1ed9913f: 5 tests pass and the two new tests fail on their assertions. The rows for status 529, exit 2 with status 401, an unread response with the line for HTTP 401, and more forms of the `gh` line came with the source commit. The row with a second line for HTTP 401 came with the repair after the first review; it failed before the repair.
 
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `T0-GH-ACCOUNT-LIMIT acceptance 1` | fails on 1ed9913f, passes with the source |
 | 2 | `T0-GH-ACCOUNT-LIMIT acceptance 2` | fails on 1ed9913f, passes with the source |
 | 3 | the five tests of T0-GH-ACCOUNT-HTTP, github-ship-account and github-ship-publish | pass, no line changed |
-| 4 | 33 wrong versions of the change, each alone, against tests/infra/gh-account-limit.test.ts | each fails; table below |
+| 4 | 35 wrong versions of the change, each alone, against tests/infra/gh-account-limit.test.ts | each fails; table below |
 | 5 | `npm run typecheck` | passes |
 | 6 | tests/surface/changelog-fragments.test.ts | passes; the fragment is one line |
 
@@ -112,7 +112,9 @@ Each guard of the change, its wrong versions and the row that fails (test 1 or 2
 | zero remaining | ignored; absent counts as zero; Retry-After first | 1: 403 with zero; 403 with no header; 429 with both |
 | Retry-After other than 0 | ignored; 0 counts; numbers only | 1: 403 with 60; with 0; with a date |
 | status 403 or 429 | every status; 429 not read; no `< 500` | 1: 502; 429; 529 |
-| 429 alone is a limit | 429 needs a line without a message | 1: 429 `Slow down` |
+| 429 alone is a limit | 429 needs a message | 1: 429 with no message and no limit header |
+| | 429 needs a line without a message | 1: 429 `Slow down` |
+| a limit decides before the 401 line | a later 401 line hides the limit | 1: a 401 line after the first line, with status 403 and 429 |
 | two kinds | the secondary limit named primary | 1: the secondary rows |
 | exit 1 for `limit` | no exit code check | 2: exit 2 |
 | exit 1 for status 401 | any exit code | 2: exit 2 with 401 |

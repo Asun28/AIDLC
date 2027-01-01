@@ -325,10 +325,10 @@ export class GhProbe {
     const response = withHeaders && !r.timedOut ? readAccountResponse(r.stdout, r.exitCode === 0) : undefined;
     const login = withHeaders ? response?.login : r.exitCode === 0 && !r.timedOut ? r.stdout.trim() : undefined;
     const http = response && { http: response.http };
-    const rejected = r.exitCode === 1 && !r.timedOut && (http?.http.status === 401 || r.stderr.split(/\r?\n/).some((line) => /^gh: .* \(HTTP 401\)$/.test(line)));
+    const limit = r.exitCode === 1 ? accountLimit(http?.http, r.stderr) : undefined; // before `rejected`: a later line for HTTP 401 hides no limit
+    const rejected = r.exitCode === 1 && !r.timedOut && !limit && (http?.http.status === 401 || r.stderr.split(/\r?\n/).some((line) => /^gh: .* \(HTTP 401\)$/.test(line)));
     if (login || r.exitCode === 4 || rejected) return { login, ...http };
     const unavailable = r.timedOut ? 'timed out after 60000 ms' : r.exitCode === null ? 'ended without an exit code' : r.exitCode === 0 ? 'exit 0 with no login' : `exit ${r.exitCode}${withHeaders ? '' : `: ${r.stderr}`}`;
-    const limit = r.exitCode === 1 ? accountLimit(http?.http, r.stderr) : undefined;
     return { login, unavailable: `gh api user ${unavailable}`, ...http, ...(limit && { limit }) };
   }
 }
