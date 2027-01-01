@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { makeFixture, writeCard, goalForCards, driveCardToDone, opsConfigured, opsNotConfigured, opsRunner, candidateShaFor, T0 } from './_harness.ts';
@@ -687,6 +687,59 @@ test('T0-RELEASE-RESULT-RAW-REFUSE acceptance 3', () => {
   } finally {
     fx.cleanup();
   }
+});
+
+/** A staging goal in DELIVER, a report of its attempt, and every stored goal, journal and attempt as bytes. */
+function reporting(t: TestContext) {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  const { goalId, attemptId } = toDeliver(fx, 'staging');
+  const report = (data: Record<string, unknown>) => fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data });
+  const records = () => [fx.paths.goals, fx.paths.journal, fx.paths.releases].flatMap((dir) => readdirSync(dir).map((f) => [f, readFileSync(path.join(dir, f), 'utf8')]));
+  return { fx, goalId, attemptId, own: fx.store.getRelease(attemptId)!, report, records };
+}
+const shapes = (key: string, value: unknown) => [{ [key]: value }, { attempt: { [key]: value } }, { [key]: value, attempt: {} }];
+
+test('foreign ownership and stale locked reads preserve records', (t) => {
+  const { fx, goalId, attemptId, own, report, records } = reporting(t);
+  fx.store.saveGoal({ ...fx.goal(goalId), id: 'g-other' });
+  const write = (attempt: object) => writeFileSync(path.join(fx.paths.releases, `${attemptId}.json`), JSON.stringify(attempt));
+  const update = fx.store.updateGoal.bind(fx.store);
+  for (const wrong of [{ id: 'rel-other' }, { goalId: 'g-other' }, { generation: 1 }, { target: 'production' }]) {
+    const foreign = { ...own, state: 'DONE', disposition: 'delivered', ...wrong };
+    write(foreign);
+    const before = records();
+    // The second row replaces the attempt between the first read of the report and its read under the goal lock.
+    fx.store.updateGoal = (...args) => (write(foreign), update(...args));
+    for (const first of [foreign, own]) {
+      write(first);
+      assert.throws(() => report({}), /is not owned by goal/, JSON.stringify([wrong, first.state]));
+      assert.deepEqual(records(), before);
+    }
+  }
+});
+
+test('raw patches cannot supply owned fields', (t) => {
+  const { own, report, records } = reporting(t);
+  const before = records();
+  for (const key of ['id', 'goalId', 'generation', 'target', 'state', 'disposition', 'steps', 'operations'] as const) {
+    for (const data of [...shapes(key, own[key]), ...shapes(key, undefined)]) assert.throws(() => report(data), new RegExp(`^Error: ${key} is `), JSON.stringify(data));
+  }
+  assert.deepEqual(records(), before);
+});
+
+test('candidate binding survives later reports', (t) => {
+  const { fx, attemptId, report, records } = reporting(t);
+  report({ environment: 'staging' });
+  const bound = { candidateDigest: 'c1', sourceSha: 's1', configDigest: 'f1', environment: 'staging' };
+  assert.equal(fx.store.getRelease(attemptId)!.environment, bound.environment);
+  fx.store.saveRelease({ ...fx.store.getRelease(attemptId)!, ...bound, state: 'STAGE' });
+  const before = records();
+  for (const key of Object.keys(bound)) {
+    for (const data of [...shapes(key, 'other'), ...shapes(key, undefined)]) assert.throws(() => report(data), new RegExp(`^Error: ${key} is `), JSON.stringify(data));
+  }
+  assert.deepEqual(records(), before);
+  assert.equal(report(bound).directive.kind, 'release', 'a report that repeats the stored values is accepted');
 });
 
 test('T0-DEPLOY-LOOKUP-FAILURE-TESTS acceptance 2: a status lookup that exits 1 and prints `succeeded` leaves the async staging deploy UNKNOWN and waits', () => {
