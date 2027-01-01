@@ -106,7 +106,7 @@ function realTimeReads(file: string, text: string): string[] {
 
 /** A call with the literal `git` before its last argument, unless an object in the call sets both of `OFFLINE`. */
 function directGit(file: string, text: string): string[] {
-  const settings = (n: ts.Node): string[] => [...(ts.isPropertyAssignment(n) ? [`${n.name.getText()}=${literal(bare(n.initializer))}`] : []), ...n.getChildren().flatMap(settings)];
+  const settings = (n: ts.Node): string[] => [...(ts.isPropertyAssignment(n) ? [`${n.name.getText()}=${literal(n.initializer)}`] : []), ...n.getChildren().flatMap(settings)];
   return lines(file, text, (n) => (ts.isCallExpression(n) && n.arguments.slice(0, -1).some((a) => literal(bare(a)) === 'git') && !OFFLINE.every((s) => settings(n).includes(s)) ? n : undefined));
 }
 
@@ -129,6 +129,7 @@ test('acceptance 1: no file under src/ refuses R1 or R2, and the real-time list 
 
 test('T0-GIT-OFFLINE-DEFAULT acceptance 3: each file has the number of direct git calls that its list names, no more and no fewer [R3]', () => {
   const found = (['src', 'scripts', 'bench', 'eval'] as const).flatMap(tree).map(([f, t]) => [f, directGit(f, t).length] as const).filter(([, n]) => n > 0);
+  assert.ok(tree('eval').some(([f]) => f.endsWith('.mjs')), 'the walk reads each script extension');
   assert.deepEqual(Object.fromEntries(found), DIRECT_GIT);
 });
 
