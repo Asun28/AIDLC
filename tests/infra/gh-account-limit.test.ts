@@ -32,7 +32,7 @@ test('acceptance 1: a request for headers is one call with the directory, the 60
 test('acceptance 2: each form of one response gives the login alone, the status and the four values', () => {
   const forms = [
     output(), output().replaceAll('\r\n', '\n'), output().replace(/\r?\n/g, '\r\n'), output({ status: 'HTTP/1.1 200 OK' }), output({ status: 'HTTP/2.0 200' }), output({ body: 'alice' }), output({ headers: HEADERS.map((h) => h.replace(/^[^:]+/, (name) => name.toUpperCase())) }), output({ headers: [...HEADERS, 'retry-after: 60'] }), output({ headers: [...HEADERS, 'retry-after:60 \t'] }), output({ body: 'alice\nRetry-After: 9\nX-Ratelimit-Remaining: 9\n\nDate: 9\n' }), output({ body: 'alice\nX-Protocol: HTTP/2.0\nX-Via: HTTP/2.0 403 Forbidden\nHTTP/2.0: 9\n' }), ...SECOND.flatMap(([line, header, end]) => [line, line + header, line + end, line + end + header].map((body) => output({ body }))),
-    ...['HTTP/2.0 4030\nDate: 9', 'HTTP/2.0 40\nDate: 9', 'HTTP/x 403\nDate: 9', 'HTTP/2.0 403\nplain text'].map((near) => output({ body: `alice\n${near}\n\n` })),
+    ...['HTTP/2.0 4030\nDate: 9', 'HTTP/2.0 40\nDate: 9', 'HTTP/x 403\nDate: 9', 'X-Trace: HTTP/... 403\nVia: proxy', 'HTTP/2.0 403\nbad(name: 9', 'HTTP/2.0 403\nplain text'].map((near) => output({ body: `alice\n${near}\n\n` })),
   ];
   for (const stdout of forms) assert.deepEqual([read(stdout), read(stdout, { exitCode: 1 })], [OK, { ...FAILED, http: OK.http }], JSON.stringify(stdout));
   assert.deepEqual(read(output({ headers: [`Retry-After: ${DATE}`] })), { login: 'alice', http: { status: 200, headers: { 'retry-after': DATE } } });
