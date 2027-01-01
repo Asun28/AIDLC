@@ -215,7 +215,7 @@ export class ReleaseRunner {
    * environment, is intended, issued, running or UNKNOWN. `issue` admits a step under the same two sections. A section that throws
    * is named with the command that retries; a ledger that cannot be read keeps the leases not yet released.
    */
-  private releaseLeases(out: { attempt: ReleaseAttempt; directive: ReleaseDirective }, ended = false): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
+  private releaseLeases(out: { attempt: ReleaseAttempt; directive: ReleaseDirective }, ended?: { environment?: string }): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
     const { attempt, directive } = out;
     if (!ended && attempt.state !== 'DONE' && attempt.state !== 'STOP') return out;
     const retry = `\`aidlc release next ${attempt.id}\``;
@@ -242,7 +242,7 @@ export class ReleaseRunner {
     // Two names of one lease file (letter case, `\` against `/`) are one lease, decided once under the first name.
     const leaseOf = (key: string) => this.leases.file(key);
     const byFile = new Map<string, string>();
-    for (const name of [attempt.environment, ...records.map((o) => o.target)]) {
+    for (const name of [attempt.environment, ended?.environment, ...records.map((o) => o.target)]) {
       const key = name ? resourceKeys.environment(name) : undefined;
       if (key && !byFile.has(leaseOf(key))) byFile.set(leaseOf(key), key);
     }
@@ -290,6 +290,9 @@ export class ReleaseRunner {
 
     // Reconcile first.
     const unresolved = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && OPEN_PAST_INTENT_STATUSES.includes(o.status));
+    // A copy that is not the stored attempt runs no status lookup; `issue` compares again under the locks.
+    const refusal = unresolved.length && ['STAGE', 'APPLY'].includes(attempt.state) ? this.deployRefusal(goal, this.store.getGoal(goal.id), attempt) : undefined;
+    if (refusal?.reload) return this.refuseDeploy(goal, attempt, refusal);
     for (const op of unresolved) {
       const binding = this.binding(op.kind === 'deploy' ? 'deploy' : op.kind === 'rollback' ? 'recover' : op.kind === 'migrate' ? 'migration-apply' : 'status');
       if (!binding || !op.providerOperationId) continue;
@@ -493,16 +496,22 @@ export class ReleaseRunner {
 
   /**
    * Why the stored goal and attempt admit no new deploy from this copy of `attempt`; undefined when they do. `reload`: the copy
-   * is not the stored attempt, so it settles nothing. `ended`: the leases of the attempt go back; a later call claims them again.
+   * is not the stored attempt, so it settles nothing. `ended`: the leases of the attempt go back, that of its stored environment
+   * included; a later call claims them again.
    */
-  private deployRefusal(goal: Goal, owner: Goal | undefined, attempt: ReleaseAttempt): { detail: string; reload?: boolean; ended?: boolean } | undefined {
+  private deployRefusal(goal: Goal, owner: Goal | undefined, attempt: ReleaseAttempt): { detail: string; reload?: boolean; ended?: { environment?: string } } | undefined {
     const bound = (a: ReleaseAttempt) => JSON.stringify([a.id, a.goalId, a.generation, a.target, a.state, a.environment, a.candidateDigest, a.sourceSha, a.configDigest, a.deadline, a.ownerGeneration, a.steps]);
     const stored = this.store.getRelease(attempt.id);
     const { goalId, generation, target } = stored ?? attempt;
     const gone = !owner || goalFinished(owner) ? `goal ${goal.id} is ${owner ? `finished (${owner.state})` : 'missing'}`
       : owner.id !== goalId || owner.generation !== generation || owner.target !== target ? `the attempt is not of the stored goal ${owner.id}, generation ${owner.generation}, target ${owner.target}` : undefined;
-    if (!stored || bound(stored) !== bound(attempt)) return { detail: `the stored attempt ${stored ? 'changed since it was read' : 'is missing'}`, reload: true, ended: Boolean(gone) || !stored || stored.state === 'DONE' || stored.state === 'STOP' };
-    return gone || owner?.writes !== goal.writes ? { detail: gone ?? `goal ${goal.id} changed since it was read`, ended: Boolean(gone) } : undefined;
+    if (!stored || bound(stored) !== bound(attempt)) return { detail: `the stored attempt ${stored ? 'changed since it was read' : 'is missing'}`, reload: true, ended: gone || !stored || stored.state === 'DONE' || stored.state === 'STOP' ? { environment: stored?.environment } : undefined };
+    return gone || owner?.writes !== goal.writes ? { detail: gone ?? `goal ${goal.id} changed since it was read`, ended: gone ? {} : undefined } : undefined;
+  }
+
+  /** The wait of a refused deploy. It saves nothing. */
+  private refuseDeploy(goal: Goal, attempt: ReleaseAttempt, { detail, ended }: { detail: string; ended?: { environment?: string } }): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
+    return this.releaseLeases({ attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `owner:${goal.id}`, narration: `No deploy was issued and nothing was saved: ${detail}. Run \`aidlc next --goal ${goal.id}\`.` } }, ended);
   }
 
   private issue(goal: Goal, attempt: ReleaseAttempt, role: 'deploy' | 'recover', stepName: ReleaseStep, environment: string, phase: string): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
@@ -557,7 +566,7 @@ export class ReleaseRunner {
     }
     if (!held) return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `environment:${environment}`, narration: `The environment lease of attempt ${attempt.id} on ${environment} was released before ${stepName} was recorded, so nothing was issued; run \`aidlc release next ${attempt.id}\`.` } };
     if (matches.length && !refusal?.reload) return this.settleStep(goal, attempt, stepName, matches, now);
-    if (refusal) return this.releaseLeases({ attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `owner:${goal.id}`, narration: `${stepName} was not issued and nothing was saved: ${refusal.detail}. Run \`aidlc next --goal ${goal.id}\`.` } }, refusal.ended);
+    if (refusal) return this.refuseDeploy(goal, attempt, refusal);
     if (!binding) {
       return this.saveStop(attempt, makeStop('release-config', `operation ${role} is NOT CONFIGURED`, 'bind it in aidlc.ops.json', { at: now, global: false }), 'failed');
     }
