@@ -63,6 +63,8 @@ trigger external publication or CD sit behind production authority. Mark
 such bindings `triggersPublication: true`. Health dispatch checks neither
 publication or effect flags nor authority: bind a read-only, repeatable
 synchronous probe as `health`, never a command with such an effect.
+- `aidlc release next` checks production authority again when it admits a new production deploy or publication, after any wait. One unexpired production grant of the current goal generation (no generation counts as 0) must name the candidate digest, the environment and the operation; it is valid at its exact expiry time, and two differing configuration digests refuse it. Otherwise the attempt stops with `release-auth`, records no intent and runs no command. A step that the ledger holds settles without a new grant.
+- A recovery that publishes needs two grants: a `recovery` grant (else `rollback-auth`) and a production grant that covers `recover` (else `release-auth`). The emergency exception is unchanged: a recovery already in RECOVER that does not publish needs no new grant at dispatch.
 
 ## Ownership
 One owner per environment and per database (aidlc leases). Deployments and
