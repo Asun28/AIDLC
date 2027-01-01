@@ -19,7 +19,7 @@ review_gate: codex {verdict:pass}
 requirements:
   - R1. Each git call of the shared method `GitProbe.git` shall carry `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`, except the one of `fetchBase`.
   - R2. WHEN a read of `GitProbe` needs an object that the clone lacks, the read shall give its existing answer for a failed read and shall not reach a remote.
-  - R3. The convention check shall fail when a file of `src`, `scripts`, `bench` or `eval` has another number of direct git calls without the setting than its list names.
+  - R3. The convention check shall fail when a file of `src`, `scripts`, `bench` or `eval` has another number of direct git calls without the setting than its list names. A direct git call is a call expression whose first argument is the string literal `git`, or whose second argument is that literal with a third after it. The call carries the setting when the `env` object literal of a later argument gives both variables their value of R1, and no later spread or computed name can replace them. A helper that starts no command is exempt by file and name.
   - R4. The copies of the setting that R1 makes redundant in `src/probes/git.ts` and `src/cli/main.ts` shall be removed.
 acceptance:
   - 1. tests/infra/git-optional-locks.test.ts :: every read carries both settings and `fetchBase` carries neither [R1] [dod arm 2]
@@ -33,6 +33,10 @@ tdd: true
 non_goals:
   - The direct git calls of today stay as they are; later cards lower the numbers.
   - A git command whose name stands in a variable is not counted.
+  - The check reads argument positions and resolves no value. It does not see a git start in spread arguments, `.apply`, `.bind`, `.call` without an argument list, or a shell command string such as `execSync('git status')`. Today the four folders hold no such start.
+  - A new call of a local helper that starts git is not counted; the git call inside the helper is.
+  - A setting that the definition of R3 does not read, such as one in a nested spread, a constant or a wrapper, counts as missing.
+  - A call with `git` at these positions that starts no command counts until the exempt list names its file and name.
 ---
 
 # T0-GIT-OFFLINE-DEFAULT
