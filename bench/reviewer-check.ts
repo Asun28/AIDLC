@@ -6,11 +6,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { compareBenchReports, type ReviewBenchReport } from '../src/review/bench.ts';
 
-/** `compareBenchReports` refuses no report for its `inputs`: a missing or malformed field reads as null, which holds the screen. */
+/** `compareBenchReports` refuses no report for its `inputs`: a missing or malformed field or case entry reads as null, which holds the screen. */
 const Inputs = z.object({
   checkoutCommit: z.string().regex(/^[0-9a-f]{40}$/).nullable().catch(null),
   checkoutClean: z.boolean().nullable().catch(null),
-  cases: z.array(z.object({ id: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/) })).nullable().catch(null),
+  cases: z.array(z.object({ id: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).nullable().catch(null)).nullable().catch(null),
 }).catch({ checkoutCommit: null, checkoutClean: null, cases: null });
 
 function read(file: string) {
@@ -34,13 +34,13 @@ function screen(beforeFile: string, afterFile: string) {
     hold(r.leftCheckouts.length, `${name}: leftCheckouts is not empty`);
     hold(!r.inputs.checkoutClean, `${name}: the checkout is not known to be clean`);
     hold(!r.inputs.checkoutCommit, `${name}: the checkout commit is unknown`);
-    hold(!isDeepStrictEqual(r.inputs.cases?.map((c) => c.id).sort(), r.cases.map((c) => c.id).sort()), `${name}: inputs.cases does not list each scored case once with a lower-case SHA-256`);
+    hold(!isDeepStrictEqual(r.inputs.cases?.map((c) => c?.id).sort(), r.cases.map((c) => c.id).sort()), `${name}: inputs.cases does not list each scored case once with a lower-case SHA-256`);
   }
   hold(before.summary.trials !== after.summary.trials, 'the trial counts differ');
   hold(before.rules !== after.rules, 'the rules differ');
   hold(before.policyHash !== after.policyHash, 'the policy hashes differ');
   hold(before.inputs.checkoutCommit !== after.inputs.checkoutCommit, 'the checkout commits differ');
-  hold(before.inputs.cases?.some((b) => after.inputs.cases?.some((a) => a.id === b.id && a.sha256 !== b.sha256)), 'the case file hashes differ');
+  hold(before.inputs.cases?.some((b) => after.inputs.cases?.some((a) => a?.id === b?.id && a?.sha256 !== b?.sha256)), 'the case file hashes differ');
   const increased = (outcome: 'miss' | 'false-block') => {
     const count = (r: typeof before, id: string) => r.trialResults.filter((t) => t.cases.some((c) => c.id === id && c.outcome === outcome)).length;
     return after.cases.map((c) => c.id).filter((id) => count(after, id) > count(before, id)).sort();
