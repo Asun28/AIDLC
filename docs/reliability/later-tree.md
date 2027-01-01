@@ -8,7 +8,9 @@ The mark is at most 1 affected run, and both bounds meet it. So the keep rule as
 
 - Read on 2027-01-01 from 11:06Z, at main commit `f08280f2`: 1182 card runs, all valid under the `CardRun` schema, the goal journals, git and GitHub.
 - A run is one goal and card pair. It is a member when it started after the merge of PR 750 (2026-12-02T01:42:12Z) and a commit that R3 decided on has the merge commit `b1fe7ab8f` as an ancestor. Members are the first 100 by start time.
-- The member list was written to a file at 11:06:57Z, before any CI result was read. An earlier listing of the run records had shown R3 outcomes and run states. The member rule uses neither.
+- The members were selected twice. The first list was written at 11:06:57Z, before any CI result was read, but after a listing of the run records that showed R3 outcomes and run states.
+- So a separate script repeated the selection. It took only the goal and card ids, the start time and the commits sent to R3 from each record, and the ancestry from git. It wrote its list at 11:18:14Z, before the outcomes were joined.
+- Both lists hold the same 100 runs in the same order, and the same 4 exclusions. All CI results were then read again and joined to the members, and every count stayed the same.
 - The twenty files are those of the `check:tree` script at `b1fe7ab8f`, equal to the list in `specs/tasks/T0-TYPECHECK-TREE.md`. Files added later do not count.
 - A run is affected when a test of one of the twenty files fails in CI on a commit that R3 passed before that failure. A run counts once. A pass by ruling is not an R3 pass.
 - CI means every workflow run of a pull request on a commit that R3 reviewed: 308 workflow runs with 1014 jobs. None was rerun. A CI run is assigned by its commit, not by its branch name.
