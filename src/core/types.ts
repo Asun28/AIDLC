@@ -1470,7 +1470,7 @@ export const OrchDirective = z
     holds: z.array(OrchHold),
     reasons: z.array(z.string()),
     /** The open goals that no session seems to work on (`unattendedGoal`, issue 1762): `aidlc orch` always prints it, a directive of an earlier version has none. `card` null is the goal lease. */
-    unattended: z.array(z.object({ goal: OrchText, cards: z.array(CardId), claim: z.object({ item: OrchText, generation: OrchGeneration }).nullable(), updatedAt: IsoTimestamp, unreadable: z.array(z.object({ card: CardId.nullable(), record: z.enum(['lease', 'run']) })), show: OrchText })).optional(),
+    unattended: z.array(z.object({ goal: OrchText, cards: z.array(CardId), claim: z.object({ item: OrchText, generation: OrchGeneration }).nullable(), updatedAt: IsoTimestamp, unreadable: z.array(z.object({ card: CardId.nullable(), record: z.enum(['lease', 'run']) })), show: OrchText.nullable() })).optional(),
   })
   .superRefine(({ kind, lanes, items }, ctx) => {
     if (kind === 'wait' ? lanes.free > 0 : kind === 'idle' && lanes.free === 0) ctx.addIssue({ code: 'custom', path: ['lanes', 'free'], message: 'wait has 0 free lanes and idle has free lanes' });

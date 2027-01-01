@@ -13,7 +13,7 @@ const LEASE = { live: lease(-9), expired: lease(1), renewed: lease(49, 59), rele
 const claim = (item: string, generation: number, goals: object, cards = Object.keys(goals), extra = {}) => OrchClaim.parse({ item, cards, session: 'S-old', at: ago(300), generation, goals, ...extra });
 const MINE = claim('T1-A', 3, { 'T1-A': 'g-1' });
 /** `cards` holds the lease of each card of g-1 and the age of its run, `goal` the age of the goal record and `own` the goal lease. */
-interface Row { cards?: [keyof typeof LEASE, (number | 'unreadable')?][]; goal?: number | 'unreadable'; own?: keyof typeof LEASE; ended?: Partial<Goal>; claims?: OrchClaim[] }
+interface Row { cards?: [keyof typeof LEASE, (number | 'unreadable')?][]; goal?: number | 'unreadable'; own?: keyof typeof LEASE; change?: Partial<Goal>; claims?: OrchClaim[] }
 const rows: [name: string, row: Row, want?: Partial<NonNullable<OrchDirective['unattended']>[number]>][] = [
   ['U1 expired lease, 61 minutes, live claim', { cards: [['expired', 90]], claims: [MINE] }, { claim: { item: 'T1-A', generation: 3 } }],
   ['U2 59 minutes', { cards: [['expired', 90]], goal: 59 }],
@@ -25,8 +25,10 @@ const rows: [name: string, row: Row, want?: Partial<NonNullable<OrchDirective['u
   ['U8 unreadable lease', { cards: [['unreadable', 62]] }, { unreadable: [{ card: 'T1-A', record: 'lease' }] }],
   ['U9 unreadable run', { cards: [['expired', 'unreadable']] }, { unreadable: [{ card: 'T1-A', record: 'run' }] }],
   ['U10 one unreadable and one live lease', { cards: [['unreadable'], ['live']] }],
-  ['U11 a terminal goal', { cards: [['expired']], ended: { terminal: true } }],
-  ['U11 a goal in state DONE that is not marked terminal', { cards: [['expired']], ended: { state: 'DONE' } }],
+  ['U11 a terminal goal', { cards: [['expired']], change: { terminal: true } }],
+  ['U11 a goal in state DONE that is not marked terminal', { cards: [['expired']], change: { state: 'DONE' } }],
+  ['an id with a space gets no command', { cards: [], change: { id: 'g bad' } }, { goal: 'g bad', show: null }],
+  ['an id with a shell character gets no command', { cards: [], change: { id: 'g;x' } }, { goal: 'g;x', show: null }],
   ['a goal record that cannot be read any more', { goal: 'unreadable' }],
   ['U12 a card claimed again', { cards: [['expired']], claims: [MINE, claim('group:T1-A+T1-B', 1, { 'T1-A': 'g-1', 'T1-B': 'g-2' }), claim('T1-A', 4, { 'T1-A': 'g-1' })] }, { claim: { item: 'T1-A', generation: 4 } }],
   ['U13 a live goal lease, as after a takeover', { cards: [['expired']], own: 'live' }],
@@ -34,13 +36,13 @@ const rows: [name: string, row: Row, want?: Partial<NonNullable<OrchDirective['u
   ['U15 a card lease renewed 59 minutes ago', { cards: [['expired'], ['renewed']] }],
   ['U16 a goal lease taken over 59 minutes ago', { cards: [['expired']], own: 'renewed' }],
 ];
-for (const [name, { cards: states = [], goal = 61, own = 'expired', ended = {}, claims = [] }, want] of rows) {
+for (const [name, { cards: states = [], goal = 61, own = 'expired', change = {}, claims = [] }, want] of rows) {
   test(`unattended ${name}`, () => {
     const cards = states.map((_, i) => `T1-${'ABC'[i]}`);
     const runs = new Map(states.map(([, age], i) => [cards[i]!, age === 'unreadable' ? BAD : age === undefined ? undefined : { updatedAt: ago(age) }]));
     const leases = [{ label: 'goal', lease: LEASE[own] }, ...states.map(([state], i) => ({ label: cards[i]!, lease: LEASE[state] }))];
     assert.ok(orch.unattendedGoal, 'src/core/orch.ts exports unattendedGoal');
-    const entry = orch.unattendedGoal({ goal: goal === 'unreadable' ? BAD : makeGoal('g-1', { cards, updatedAt: ago(goal), ...ended }), runs, leases }, orch.liveClaims({ claims }, NOW, 1_800_000, { 'g-1': 'open', 'g-2': 'open' }), NOW);
+    const entry = orch.unattendedGoal({ goal: goal === 'unreadable' ? BAD : makeGoal('g-1', { cards, updatedAt: ago(goal), ...change }), runs, leases }, orch.liveClaims({ claims }, NOW, 1_800_000, { 'g-1': 'open', 'g-2': 'open' }), NOW);
     assert.deepEqual(entry, want && { goal: 'g-1', cards, claim: null, updatedAt: ago(61), unreadable: [], show: 'aidlc goal status g-1', ...want });
   });
 }
