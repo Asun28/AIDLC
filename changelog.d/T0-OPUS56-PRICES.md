@@ -1,0 +1,1 @@
+- T0-OPUS56-PRICES: `bench/outcome/prices.json` prices `claude-opus-5-6` and `claude-sonnet-5-6` at the standard rates of https://platform.claude.com/docs/en/about-claude/pricing, read on 2027-01-01, so a new outcome export gives their requests a list price.
