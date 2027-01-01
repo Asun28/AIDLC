@@ -21,12 +21,14 @@
  * decide again with the card's forms, which can add a block and never replace another guard's.
  *
  * `stdin-script` (issue 463) and then `protect-git` (issue 498) decide last, in the second pass only, so they never replace
- * another guard's block either.
+ * another guard's block either. A shell call of a subagent that no guard blocks is then refused when it starts late
+ * (`./late-call.ts`).
  *
  * Every guard runs as the session of the event (`hookSession` in `./index.ts`): the Stop guard asks
  * only about the cards this session owns.
  */
-import { isBlock, loadHookConfig, readStdinJson, renewSessionCardLeases, runHook, type HookEvent, type HookName, type HookResult, type LoadedHookConfig } from './index.ts';
+import { deny, isBlock, loadHookConfig, readStdinJson, renewSessionCardLeases, runHook, type HookEvent, type HookName, type HookResult, type LoadedHookConfig } from './index.ts';
+import { lateCall } from './late-call.ts';
 import type { LeaseStore } from '../coordination/lease.ts';
 import { settleRepoIdentity } from '../state/paths.ts';
 
@@ -101,7 +103,8 @@ function dispatch(event: HookEvent, options: DispatchOptions): HookResult {
     const r = runHook(name, event, { cwd, env, config });
     if (isBlock(r)) return r;
   }
-  return advisory ?? { exitCode: 0 };
+  const late = SHELL_TOOLS.has(String(event.tool_name)) ? lateCall(event, options.now ? Date.parse(options.now) : Date.now()) : undefined;
+  return late ? deny('PreToolUse', late) : (advisory ?? { exitCode: 0 });
 }
 
 /**
