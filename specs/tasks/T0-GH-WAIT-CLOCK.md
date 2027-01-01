@@ -1,7 +1,7 @@
 ---
 id: T0-GH-WAIT-CLOCK
 title: "Compute the first safe UTC retry instant (#1690)"
-status: todo
+status: merged
 branch: T0-GH-WAIT-CLOCK
 worktree: D:\wt\AIDLC\T0-GH-WAIT-CLOCK
 allow_paths:
