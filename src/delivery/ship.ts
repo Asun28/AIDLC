@@ -67,8 +67,10 @@ export interface ShipRequest {
   /**
    * The candidate to ship. The GitHub path refuses a given value, an empty one included, that is not exactly HEAD; absent or
    * `undefined` sets no condition. `ship` checks it after its local `git add -A` and commit and after the verdict checks, before
-   * any pull request read, base sync, push or merge. The refusal is `review-no-verdict`, as for a stale verdict: the card runner
-   * allows one more ship while the retry is unused, then stops with reason `review`.
+   * any pull request read, base sync, push or merge. The refusal is `review-no-verdict`, as for a stale verdict. On a quota
+   * hold the card runner waits. Otherwise it allows one more ship only when its review decision is `retry-review`, and stops with
+   * reason `review` on every other decision. With `github.requireVerdict` off, a pass that matches the requested SHA but not
+   * HEAD can stop the run at once while the retry is unused.
    */
   candidateSha?: string;
   /** An ISO time from which the GitHub ship path starts no `gh pr merge`; a value `Date.parse` cannot read counts as reached (card T0-SHIP-CI-MERGE-BY). */
