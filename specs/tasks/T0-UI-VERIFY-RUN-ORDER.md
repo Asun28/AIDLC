@@ -88,6 +88,15 @@ A card with an interface check runs its own rows first and the shared flows once
 Phase 1 of the roadmap in issue 1818, approved by the owner in the session of 2027-01-01T20:40Z.
 
 ## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `tests/surface/ui-verify-reference.test.ts` | 2 tests fail on main and pass here |
+| 2 | `templates.test.ts` and `mirror.test.ts` below `tests/surface/`, no line changed | pass in the `dod_command` |
+| 3 | `tests/infra/init.test.ts`, no line changed, and the `aidlc init` run below | pass in the `dod_command`; the run writes the reference |
+| 4 | Diff of `references/rows-and-runs.md`: R2 in "Order", R3 to R5 in "A failed run", R6 in "Run lines" | for the reviewer |
+| 5 | Diff of `SKILL.md`: two sentences out, item 6 in, one line wrapped again | for the reviewer |
+| 6 | `npm run typecheck`, `prose.test.ts` and `changelog-fragments.test.ts` | pass in the `dod_command` |
+
 RED on a83cf727 with only the new test added: both tests of `tests/surface/ui-verify-reference.test.ts` fail, actual `[]`, expected `['references/rows-and-runs.md']`, because `SKILL.md` names no reference.
 
 `aidlc init` of this branch in a new empty directory below the user temp folder, outside each checkout: exit 0. Its output lists `+ .claude/skills/ui-verify/references/rows-and-runs.md`, and `cmp` finds that file equal to the template (1740 bytes). `SKILL.md` has 2995 bytes.
