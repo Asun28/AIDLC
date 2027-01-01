@@ -1,0 +1,1 @@
+- T1-OUTCOME-GOAL-CARD: the opt-in query `bench/outcome/goal-card.sql` reconciles the cost rows of one usage-enabled outcome snapshot by goal and card, and keeps unmatched costs, runs without usage and coverage gaps as explicit counts; `run.ts` does not load it, and the existing views are unchanged.
