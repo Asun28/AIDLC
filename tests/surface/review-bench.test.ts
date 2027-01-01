@@ -1479,7 +1479,10 @@ test('offsetting swaps, incomplete trials and a worse verdict hold', () => {
 
 test('missing rates and mismatched inputs hold', () => {
   const side = (edit?: Side[2], bugs: object = { a: true, b: false }, cleans: object = { c: false, d: true }): Side => [Array(3).fill(bugs), Array(3).fill(cleans), edit];
-  const holds = (before: Side, after: Side, ...causes: string[]) => assert.deepEqual(screened(before, after).causes, causes);
+  const holds = (before: Side, after: Side, ...causes: string[]) => {
+    const { screen, causes: found } = screened(before, after);
+    assert.deepEqual({ screen, causes: found }, { screen: 'hold', causes });
+  };
   const both = (x: Side, ...causes: string[]) => holds(x, x, ...['before', 'after'].flatMap((name) => causes.map((cause) => `${name}: ${cause}`)));
   const [dirty, unknown, uncovered] = ['the checkout is not known to be clean', 'the checkout commit is unknown', 'inputs.cases does not list each scored case once with a lower-case SHA-256'];
   both(side(undefined, {}), 'the recall is null');
@@ -1487,9 +1490,10 @@ test('missing rates and mismatched inputs hold', () => {
   both(side((r) => { r.stage = 'pre'; r.leftCheckouts = ['x']; for (const { cases } of [r, ...r.trialResults]) cases[3].confirmed = false; }), 'the stage is not formal', 'a case is not confirmed', 'leftCheckouts is not empty');
   holds(side(), side((r) => { delete r.inputs; r.rules = 'matched'; r.policyHash = 'q'; }), `after: ${dirty}`, `after: ${unknown}`, `after: ${uncovered}`, 'the rules differ', 'the policy hashes differ', 'the checkout commits differ');
   holds(side(), side((r) => { r.inputs.checkoutCommit = SHA('b'); r.inputs.cases[2].sha256 = H('2'); }), 'the checkout commits differ', 'the case file hashes differ');
+  holds(side(), side((r) => { r.inputs.cases[0].sha256 = 'x'; r.inputs.cases[2].sha256 = H('2'); }), `after: ${uncovered}`, 'the case file hashes differ');
   for (const [clean, commit] of [[false, null], [null, SHA('A')], ['true', SHA('a').slice(1)], [undefined, `${SHA('a')}1`]]) both(side((r) => Object.assign(r.inputs, { checkoutClean: clean, checkoutCommit: commit })), dirty, unknown);
   const entry = (id: string, sha?: string) => (cases: object[]) => [{ id, sha256: sha }, ...cases.slice(1)];
-  const lists: Array<(cases: object[]) => unknown> = [() => 'x', (c) => c.slice(1), (c) => [...c, { id: 'e', sha256: H('1') }], (c) => [...c, c[0]], (c) => [...c, { id: 'a', sha256: 'x' }], entry('a'), entry('A', H('1')), entry('a ', H('1')), entry('a', H('A')), entry('a', `${H('1')}1`)];
+  const lists: Array<(cases: object[]) => unknown> = [() => 'x', (c) => c.slice(1), (c) => [...c, { id: 'e', sha256: H('1') }], (c) => [...c, c[0]], (c) => [...c, 1 as any], (c) => [...c, { id: 'a', sha256: 'x' }], entry('a'), entry('A', H('1')), entry('a ', H('1')), entry('a', H('A')), entry('a', `${H('1')}1`)];
   for (const list of lists) both(side((r) => { r.inputs.cases = list(r.inputs.cases); }), uncovered);
 });
 
