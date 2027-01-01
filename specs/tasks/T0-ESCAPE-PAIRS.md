@@ -1,7 +1,7 @@
 ---
 id: T0-ESCAPE-PAIRS
 title: Retain individual outcome links before aggregation
-status: todo
+status: merged
 branch: T0-ESCAPE-PAIRS
 worktree: D:\wt\AIDLC\T0-ESCAPE-PAIRS
 allow_paths:
