@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { computeTier, loadCardRegistry, MAX_CODE_CARD_BUDGET, parseCardText, renderCard, validateRegistry, type CardFinding } from '../../src/artifacts/card.ts';
 import { contractDigests } from '../../src/core/contract.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import { tmpDir } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
@@ -92,6 +93,29 @@ test('dod_command traps: no-op, block scalar, nested pwsh variable', () => {
   const nested = parseCardText(templateCard({ dod_command: 'pwsh -Command "node run.js $Target"' }), 'T1-FOO.md');
   assert.ok(!('error' in nested));
   assert.ok(blocks(nested.findings).includes('[CARD-DOD-NESTED-VAR]'));
+});
+
+test('a block-list item of allow_paths or resources that is one quoted string is reported', () => {
+  const found = (fm: Partial<Record<string, string>>, extra = '') => parseCardText(templateCard(fm, extra), 'T1-FOO.md').findings.filter((f) => f.sentinel === '[CARD-LIST-QUOTED]').map((f) => `${f.severity} ${f.message}`);
+  const both = (item: string, fm = {}, extra = '') => found({ ...fm, allow_paths: `\n  - src/a.ts\n  - ${item}`, resources: `\n  - db\n  - ${item}` }, extra);
+  const texts = (severity: string, item: string) => ['allow_paths', 'resources'].map((key) => `${severity} ${key}: the item ${item} is read with its quotes; write it unquoted`);
+  for (const item of ['"src/foo.ts"', "'src/foo.ts'"]) {
+    assert.deepEqual(both(item), texts('block', item), item);
+    assert.deepEqual(both(`${item}   # a note`), texts('block', item), `${item} with a comment after it`);
+  }
+  assert.deepEqual(both('"src/foo.ts"', { status: 'merged' }), texts('warn', '"src/foo.ts"'), 'merged');
+  assert.deepEqual(both('"src/foo.ts"', {}, 'superseded_by: T1-BAR'), texts('warn', '"src/foo.ts"'), 'superseded');
+  for (const item of ['src/foo.ts', '"src/a b".ts', 'src/"a b"', "'src/a b'.ts", "src/'a b'", '"src/a" "src/b"', "'src/a' 'src/b'"]) assert.deepEqual(both(item), [], item);
+  for (const list of ['["src/foo.ts"]', `['"src/foo.ts"']`]) assert.deepEqual(found({ allow_paths: list, resources: list }), [], `inline ${list}`);
+});
+
+test('cards validate names the field and the quoted item of a card that also fails the schema', async () => {
+  const repo = tmpDir('aidlc-card-quoted-');
+  mkdirSync(path.join(repo, 'specs/tasks'), { recursive: true });
+  writeFileSync(path.join(repo, 'specs/tasks/T1-FOO.md'), templateCard({ dod_command: '', allow_paths: '\n  - "src/foo.ts"' }));
+  // GIT_DIR names a folder that is no repository, so no git setting or parent repository decides what the command reads.
+  const r = await runCliInProcess(['cards', 'validate'], { cwd: repo, env: { ...process.env, GIT_DIR: repo, AIDLC_STATE_DIR: tmpDir('aidlc-card-quoted-state-') } });
+  assert.deepEqual([r.status, JSON.parse(r.stdout).errors], [1, ['T1-FOO.md: card schema violation; allow_paths: the item "src/foo.ts" is read with its quotes; write it unquoted [CARD-SCHEMA] [CARD-LIST-QUOTED]']]);
 });
 
 test('more than five allow_paths requires a sweep', () => {
