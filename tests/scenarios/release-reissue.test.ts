@@ -505,14 +505,18 @@ test('stale and finished owners cannot admit deployment', () => {
 
 test('changed attempt requires reload before intent', () => {
   const changes = [undefined, { id: 'rel-other' }, { goalId: 'g-other' }, { generation: 1 }, { target: 'package' }, { state: 'CHECKPOINT' }, { environment: 'eu' }, { candidateDigest: 'c2' }, { sourceSha: 's2' }, { configDigest: 'k2' }, { deadline: addMs(T0, 24 * HOUR_MS) }, { ownerGeneration: 1 }, { steps: [{ name: 'stage-verify', status: 'succeeded' }] }];
-  for (const [state, environment] of [['STAGE', 'staging'], ['APPLY', 'production'], ['APPLY', ''], ['STAGE', undefined]] as const) for (const settled of [false, true]) for (const change of changes) inFixture((fx) => {
+  for (const [state, environment] of [['STAGE', 'staging'], ['APPLY', 'production'], ['APPLY', ''], ['STAGE', undefined]] as const) for (const [settled, late] of [[false, false], [true, false], ['running', false], [false, true], [true, true]] as const) for (const change of changes) inFixture((fx) => {
     const { goalId, attempt } = attemptAt(fx, state, undefined, { environment });
     const { runner, runs } = countingRunner();
-    if (settled) record(fx, 1, { goalId, idempotencyKey: keyOf(attempt, state === 'STAGE' ? 'stage-deploy' : 'apply-deploy'), status: 'succeeded' });
-    const file = fx.store.releaseFile(attempt.id);
-    if (change) writeFileSync(file, JSON.stringify({ ...attempt, ...change })); else rmSync(file);
-    const before = fx.store.getRelease(attempt.id);
+    const id = settled && record(fx, 1, { goalId, releaseAttempt: settled === 'running' ? attempt.id : undefined, idempotencyKey: keyOf(attempt, state === 'STAGE' ? 'stage-deploy' : 'apply-deploy'), status: 'succeeded' });
+    if (id && settled === 'running') fx.ops.markRunning(fx.ops.markIssued(id, 'dep1', T0).id, T0);
+    const [file, records, list] = [fx.store.releaseFile(attempt.id), fx.ops.list(), fx.ops.list.bind(fx.ops)];
+    const text = JSON.stringify({ ...attempt, ...change });
+    const before = change && ReleaseAttempt.parse(JSON.parse(text));
+    const write = () => (change ? writeFileSync(file, text) : rmSync(file));
+    // A late change lands while the step runs, at its first read of the ledger.
+    if (late) fx.ops.list = (filter) => (fx.ops.list = list, write(), list(filter)); else write();
     const r = releaseRunner(fx, runner).next(fx.goal(goalId), attempt);
-    assert.deepEqual([r.directive.kind, runs, fx.ops.list().length, fx.store.getRelease(attempt.id), [`the stored attempt ${change ? 'changed' : 'is missing'}`, `aidlc next --goal ${goalId}`].every((part) => r.directive.narration.includes(part))], ['wait', {}, Number(settled), before, true], `${state} ${environment} ${settled} ${JSON.stringify(change)}: ${r.directive.narration}`);
+    assert.deepEqual([r.directive.kind, runs, list(), fx.store.getRelease(attempt.id), [`the stored attempt ${change ? 'changed' : 'is missing'}`, `aidlc next --goal ${goalId}`].every((part) => r.directive.narration.includes(part))], ['wait', {}, records, before, true], `${state} ${environment} ${settled} ${late} ${JSON.stringify(change)}: ${r.directive.narration}`);
   });
 });

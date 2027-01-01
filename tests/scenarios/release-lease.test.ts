@@ -1124,6 +1124,7 @@ test('rejected deployment preserves outstanding work', (t) => {
     ['the stored attempt goes on in the later generation of its goal', (fx, a) => (fx.store.saveGoal({ ...fx.goal(a.goalId), generation: 1 }), fx.store.saveRelease({ ...a, generation: 1 })), 'wait', false],
     ['the stored attempt is done', (fx, a) => fx.store.saveRelease({ ...a, state: 'DONE' }), 'wait', true],
     ['the stored attempt is stopped', (fx, a) => fx.store.saveRelease({ ...a, state: 'STOP' }), 'wait', true],
+    ['the stored attempt stopped in APPLY with its other lease', (fx, a) => (fx.store.saveRelease({ ...a, state: 'STOP', environment: 'production' }), hold(fx, 'production', `release:${a.id}`)), 'wait', true],
     ['the stored attempt is missing', (fx, a) => rmSync(fx.store.releaseFile(a.id)), 'wait', true],
     ['the goal has ended', finish, 'wait', true],
     ['the goal of a stored attempt that goes on has ended', (fx, a) => (finish(fx, a), fx.store.saveRelease({ ...a, state: 'CHECKPOINT' })), 'wait', true],
@@ -1135,6 +1136,6 @@ test('rejected deployment preserves outstanding work', (t) => {
     change(fx, attempt);
     const records = fx.ops.list().length;
     const r = releaseRunner(fx).next(fx.goal(attempt.goalId), attempt);
-    assert.deepEqual([r.directive.kind, released(fx, STAGING), fx.ops.list().length], [kind, back, records], `${label}: ${r.directive.narration}`);
+    assert.deepEqual([r.directive.kind, released(fx, STAGING), held(fx, PRODUCTION), fx.ops.list().length], [kind, back, false, records], `${label}: ${r.directive.narration}`);
   });
 });
