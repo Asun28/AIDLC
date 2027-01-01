@@ -1,7 +1,7 @@
 ---
 id: T0-GH-ACCOUNT-HTTP
 title: "`GhProbe.account` can read the response headers of its one lookup (issues 1691 and 1693)"
-status: todo
+status: merged
 branch: T0-GH-ACCOUNT-HTTP
 worktree: D:\wt\AIDLC\T0-GH-ACCOUNT-HTTP
 allow_paths:
@@ -28,7 +28,7 @@ acceptance:
   - 6. Typecheck and tree checks pass. [R1] [dod arm 1]
   - 7. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff: the fragment states the deliverable in one line. [R1] [dod arm 2]
 depends_on: []
-budget: 110
+budget: 120
 tdd: true
 diagnosis:
   root_cause: "`account()` trims the whole standard output as the login. With `-i` the output also holds the status line and the headers, so the limit headers cannot be read today."
@@ -48,6 +48,7 @@ A caller of `GhProbe.account` can ask for the response headers and gets the logi
 ## Decisions
 Decision D14 of 2027-01-01, under the owner's delegation of 2027-01-01T08:57Z. Option A of issues 1691 and 1693.
 
+- The owner raised the budget from 110 to 120 on 2027-01-01 and admitted a sixth and last R3 decision. The repair: U+2028 or U+2029 in a header that the reader does not use refuses no response.
 - The two issues are one card. The reader alone would be an exported function that nothing imports, and `tests/surface/export-importers.test.ts` refuses that.
 - The reader is a private function of src/probes/gh.ts. A new file would need `docs/ARCHITECTURE.md` (`tests/surface/module-map.test.ts`), which another card holds.
 - The tests reach the reader through `GhProbe` and a scripted runner.

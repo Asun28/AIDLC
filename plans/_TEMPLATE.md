@@ -53,3 +53,17 @@ none this version
 
 ## 10. After merge
 none this version (development-only target)
+
+Later checks. Only in a repository that has `docs/reliability/later-checks.json`:
+name here each result that this plan promises to count after the merge, one list
+item per check, in the form of the example. A plan without such a promise has no
+item: delete the example. The card that ships the counted change adds a row with
+the same id to that file, in the form of the rows there.
+
+- id: EXAMPLE-ID | source: <the section that holds the promise> | owner: <who settles it> | cohort: <which cards, runs or days count, and from which commit> | metric: <what is counted> | pass mark: <the number that decides, or "report only"> | deadline: <n> merged cards | register: docs/reliability/later-checks.json
+
+An item has exactly one deadline: a number of merged cards, or a UTC date
+(`deadline: <YYYY-MM-DD> UTC`). A count that reads local run records takes the
+UTC date: the repository does not hold those records, and a number of merged
+cards does not show how many there are. A later change of the deadline names the
+decision of the owner. R3 reviews the reason for a dropped check.
