@@ -251,6 +251,7 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
       ['blank lines only', ggg, () => ['', ' ']],
       ['a malformed earlier line', ggg, ([, ...rest]) => ['not json', ...rest]],
       ['an earlier edit under an unchanged tail', ggg, ([x, ...rest]) => [x!.replace('"data":{}', '"data":{"i":9}'), ...rest]],
+      ['an earlier line with a field outside the schema', ggg, ([x, ...rest]) => [x!.replace('{', '{"extra":1,'), ...rest]],
       ['a removed earlier line', ggg, ([x, , z]) => [x!, z!]],
       ['a history of another goal', ['h', 'h']],
       ['one earlier event of another goal', ['g', 'h', 'g']],
@@ -291,6 +292,10 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
         assert.deepEqual(body, { seq: 3, ts: '2026-09-11T10:00:00.000Z', type: 'MANIFEST_SEALED', goalId: 'g', cardId: 'T0-A', generation: 2, actor: a, data: { entries: 1, at: '1970-01-01T00:00:00.000Z' }, prevHash: between[2]!.hash });
         assert.deepEqual(stored(j), [`${bytes}${JSON.stringify(event)}\n`, false]);
         assert.deepEqual(j.verify(), { ok: true, events: 4, head: hash, problems: [] });
+        setActorForTests(sealer); // the actor of a seal whose input names none
+        j.seal('g', { goalId: 'g' }, () => true);
+        setActorForTests(undefined);
+        assert.deepEqual(j.verify().problems, []);
       } else {
         assert.throws(seal, name === 'throw' ? /^Error: refused by the caller$/ : { code: 'SEAL_REFUSED' }, name);
         assert.deepEqual(stored(j), [bytes, false], name);

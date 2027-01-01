@@ -204,7 +204,7 @@ export class Journal {
   seal(goalId: string, input: Omit<AppendInput, 'type'>, accept: (events: JournalEvent[]) => boolean): JournalEvent {
     const refuse = (why: string): never => { throw new StoreError('SEAL_REFUSED', this.file, why); };
     if (goalId.trim() === '' || input.goalId !== goalId) refuse('the goal id is blank or is not the goal id of the seal event');
-    const { cardId, generation, data, actor, ts } = input;
+    const { cardId, generation, data, actor = currentActor(), ts } = input;
     // The hash covers the values as the line stores them: JSON values, without the keys the schema drops.
     const stored = JournalEvent.partial().parse(JSON.parse(JSON.stringify({ cardId, generation, data, actor, ts })));
     return withLock(`${this.file}.append`, this.section({ ...stored, type: 'MANIFEST_SEALED', goalId }, (before) => {
@@ -212,6 +212,8 @@ export class Journal {
       const { problems, head } = this.verifyLines(lines);
       if (problems[0]) refuse(`non-blank line ${problems[0].line}: ${problems[0].problem}`);
       const events = lines.map((line, idx) => this.parseLine(line, idx + 1));
+      // The chain check reads an event without the fields its schema does not name.
+      if (events.some((e, idx) => canonicalJson(e) !== canonicalJson(JSON.parse(lines[idx]!)))) refuse('an event holds a field outside the event schema');
       if (events.length === 0 || events.some((e) => e.goalId !== goalId)) refuse(`the journal is empty or holds an event that does not name goal ${goalId}`);
       const answer: unknown = accept(events);
       if (answer !== true) {
