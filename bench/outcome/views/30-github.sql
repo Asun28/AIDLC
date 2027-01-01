@@ -123,3 +123,38 @@ SELECT strftime(date_trunc('week', timezone('UTC', ts)), '%Y-%m-%d') AS week,
   count(*) FILTER (WHERE merged) AS merged_cards, count(*) FILTER (WHERE bugfix) AS bugfix_cards,
   count(*) FILTER (WHERE revert) AS reverts, count(*) FILTER (WHERE mention) AS mentions_a_merged_card
 FROM events GROUP BY week ORDER BY week;
+
+-- Card T0-ESCAPE-PAIRS. The single links behind summary_escaped, for triage by hand: a link is no defect and no review
+-- verdict. Source: a diagnosis card with its card_merge pull request, or a revert commit with the merged pull request
+-- whose merge commit it is. refs: the card ids it mentions, or the full sha it reverts. One row per source and merged
+-- pull request (of a run of the mentioned card, or with that merge commit sha) merged strictly before the source, and
+-- one row without a target per ref that has none. ambiguity: unmatched (no merged pull request), not_earlier (none
+-- shown to be earlier, as when the source has no time), repeated (the ref or the source has several merged pull
+-- requests, whatever their times), missing_sha (the source or target pull request has no merge commit sha), else unique. Times are UTC.
+CREATE OR REPLACE VIEW outcome_links AS
+WITH merged AS (
+  SELECT DISTINCT p.number, p.headSha, p.mergeCommitSha, p.mergedAt::TIMESTAMPTZ AS ts,
+    (SELECT list_sort(list(DISTINCT r.cardId)) FROM run_prs r WHERE r.number = p.number) AS cards
+  FROM prs p WHERE p.mergedAt IS NOT NULL
+), refs AS (
+  SELECT 'diagnosis' AS kind, c.id AS source_key, unnest(c.mentions) AS ref, m.number AS pr, m.mergedAt::TIMESTAMPTZ AS ts,
+    (SELECT count(*) FROM merged x WHERE list_contains(x.cards, c.id)) AS pulls
+  FROM cards c LEFT JOIN card_merge m ON m.cardId = c.id WHERE c.diagnosis
+  UNION
+  SELECT 'revert', v.sha, v.revertedSha, min(x.number), v.date::TIMESTAMPTZ, count(x.number)
+  FROM reverts v LEFT JOIN merged x ON x.mergeCommitSha = v.sha GROUP BY ALL
+), matches AS (
+  SELECT r.*, CASE WHEN t.ts < r.ts THEN t.number END AS target, count(t.number) OVER per_ref AS matched,
+    count(*) FILTER (WHERE t.ts < r.ts) OVER per_ref AS earlier
+  FROM refs r LEFT JOIN merged t ON CASE WHEN r.kind = 'revert' THEN t.mergeCommitSha = r.ref ELSE list_contains(t.cards, r.ref) END
+  WINDOW per_ref AS (PARTITION BY r.source_key, r.ref)
+)
+SELECT m.kind, m.source_key, list_sort(list(DISTINCT m.ref)) AS refs,
+  s.cards AS source_cards, m.pr AS source_pr, strftime(timezone('UTC', m.ts), '%Y-%m-%dT%H:%M:%SZ') AS source_at, s.headSha AS source_head_sha, s.mergeCommitSha AS source_merge_sha,
+  t.cards AS target_cards, m.target AS target_pr, strftime(timezone('UTC', t.ts), '%Y-%m-%dT%H:%M:%SZ') AS target_at, t.headSha AS target_head_sha, t.mergeCommitSha AS target_merge_sha,
+  CASE WHEN max(m.matched) = 0 THEN 'unmatched' WHEN m.target IS NULL THEN 'not_earlier' WHEN max(m.matched) > 1 OR max(m.pulls) > 1 THEN 'repeated'
+    WHEN t.mergeCommitSha IS NULL OR (m.pr IS NOT NULL AND s.mergeCommitSha IS NULL) THEN 'missing_sha' ELSE 'unique' END AS ambiguity
+FROM matches m LEFT JOIN merged s ON s.number = m.pr LEFT JOIN merged t ON t.number = m.target
+WHERE m.target IS NOT NULL OR m.earlier = 0
+GROUP BY m.kind, m.source_key, m.pr, m.ts, m.target, CASE WHEN m.target IS NULL THEN m.ref END, s.cards, s.headSha, s.mergeCommitSha, t.cards, t.ts, t.headSha, t.mergeCommitSha
+ORDER BY m.kind, m.source_key, target_pr NULLS FIRST, refs;
