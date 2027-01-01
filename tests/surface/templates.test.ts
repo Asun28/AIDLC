@@ -1514,6 +1514,7 @@ describe('the orch skill (T1-ORCH-SKILL)', () => {
   test('acceptance 2: O1 to O9 lie once each in order in Orchestrator loop, L1 to L4 in Lane procedure, which names neither claim nor agree [R2] [R3]', () => {
     for (const file of COPIES) {
       const text = bytesOf(file).toString('utf8');
+      assert.equal(/^9\. (.*)$/m.exec(text)?.[1], LOOP.slice(8).join(' '), `${file}: step 9 holds its sentences in order and no other text`);
       for (const [heading, statements] of [['Orchestrator loop', LOOP], ['Lane procedure', LANE]] as const) {
         const section = sectionOf(text, heading);
         const at = statements.map((s) => section.indexOf(s));

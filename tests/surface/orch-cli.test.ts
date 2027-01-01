@@ -16,6 +16,8 @@ import { setLockObserverForTests } from '../../src/state/store.ts';
 
 // T1-ORCH-CLI: `aidlc orch` prints one OrchDirective of the lanes, items and holds, and writes no file (R1 to R8).
 
+for (const name of Object.keys(process.env).filter((n) => /^GIT_/i.test(n))) delete process.env[name]; // such a name can set an option or move git off the fixture
+process.env['HOME'] = process.env['XDG_CONFIG_HOME'] = path.join(import.meta.dirname, 'no-git-settings'); // absent: git reads no settings of the user
 const AT = '2026-12-05T06:00:00.000Z';
 /** The CLI reads the real clock, so an unbound claim lives only when its time is the time of the test. */
 const NOW = new Date().toISOString();
@@ -151,7 +153,7 @@ test('unattended: an old open goal is listed and counted until a lease of its ca
   const entry = { goal: 'g-old', cards: ['T1-A'], claim: null, updatedAt: AT, unreadable: [{ card: 'T1-A', record: 'run' }], show: 'aidlc goal status g-old' };
   const second = { goal: 'g-two', cards: ['T1-A', 'T1-D'], claim: { item: 'T1-D', generation: 1 }, updatedAt: AT, unreadable: [], show: 'aidlc goal status g-two' };
   assert.deepEqual([fresh.full.unattended, fresh.brief.unattendedCount, await both(root, 0)], [[], 0, { full: { ...fresh.full, unattended: [entry, second] }, brief: { ...fresh.brief, unattendedCount: 2 } }]);
-  new LeaseStore(path.join(root, '.aidlc', 'leases')).claim(resourceKeys.card(resolveRepoIdentity(root).key, 'T1-A'));
+  new LeaseStore(path.join(root, '.aidlc', 'leases')).claim(resourceKeys.card(resolveRepoIdentity(root).key, 'T1-A'), { actor: { session: 'S2', pid: 2, processStart: AT, host: 'h' } });
   assert.deepEqual(await both(root, 0), fresh);
 });
 
