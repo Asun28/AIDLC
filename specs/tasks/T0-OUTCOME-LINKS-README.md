@@ -1,7 +1,7 @@
 ---
 id: T0-OUTCOME-LINKS-README
 title: "The outcome README describes the view outcome_links and gives a command that prints it"
-status: todo
+status: merged
 branch: T0-OUTCOME-LINKS-README
 worktree: D:\wt\AIDLC\T0-OUTCOME-LINKS-README
 allow_paths:
