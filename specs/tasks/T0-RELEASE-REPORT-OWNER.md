@@ -37,7 +37,7 @@ acceptance:
   - 8. Typecheck and tree checks pass. [R1] [dod arm 1]
   - 9. The changelog fragment states the deliverable in one line (reviewer-verified against the diff). [R1] [dod arm 2]
 depends_on: []
-budget: 114
+budget: 149
 tdd: true
 forbid:
   - Live services or paid experiments
@@ -51,6 +51,10 @@ non_goals:
 ## Deliverable
 
 A report must reference an attempt already owned by the same goal, generation and delivery target. An input patch cannot select its owner.
+
+## Owner decision of 2027-01-01
+
+The owner accepts 149 changed lines for this card, above the 120-line ceiling of issue 1723. The owner defers the two open review findings (F4 `stale-release-binding`, F5 `occupied-release-id`) to issue 1778. One card after T0-DEPLOY-ACTIVE-GOAL repairs both.
 
 ## Decision
 
