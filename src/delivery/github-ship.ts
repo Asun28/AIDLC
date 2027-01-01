@@ -541,6 +541,8 @@ export class GitHubShipPath implements ShipPath {
     // A block verdict is never waived: requireVerdict false only tolerates a missing or stale verdict, not a blocking one.
     if (v.verdict?.verdict === 'block' && (!v.verdict.sha || v.verdict.sha === head)) return fail('[R3-SPEC-BLOCK]', v.verdict.reasons.join('; '));
     if (this.options.requireVerdict !== false && v.verdict?.sha !== head) return fail('[R3-STALE-VERDICT-SHA]', `verdict sha ${v.verdict?.sha || '(none)'} != HEAD ${head}`);
+    // A candidate the request names is a condition of the ship, whatever the verdict rule; a CI resume has checked it above.
+    if (req.candidateSha !== undefined && req.candidateSha !== head) return fail('[R3-STALE-VERDICT-SHA]', `requested candidate ${req.candidateSha || '(empty)'} != HEAD ${head}`);
     // The base name, normalised exactly once: the branch the PR targets and the ref the sync fetches and tests.
     const base = req.base.replace(/^origin\//, '');
     // GitHub can merge a PR between an OPEN view and a queue read that is not true, so that read gets one fresh view. It

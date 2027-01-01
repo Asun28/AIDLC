@@ -64,7 +64,12 @@ export interface ShipRequest {
   skipRed?: boolean;
   noAutoMerge?: boolean;
   timeoutMs?: number;
-  /** The candidate the caller believes it is shipping; paths may bind evidence (verdict sha) to it. */
+  /**
+   * The candidate to ship. The GitHub path refuses a given value, an empty one included, that is not exactly HEAD; absent or
+   * `undefined` sets no condition. `ship` checks it after its local `git add -A` and commit and after the verdict checks, before
+   * any pull request read, base sync, push or merge. The refusal is `review-no-verdict`, as for a stale verdict: the card runner
+   * allows one more ship while the retry is unused, then stops with reason `review`.
+   */
   candidateSha?: string;
   /** An ISO time from which the GitHub ship path starts no `gh pr merge`; a value `Date.parse` cannot read counts as reached (card T0-SHIP-CI-MERGE-BY). */
   mergeBy?: string;
