@@ -66,3 +66,34 @@ test('acceptance 5: no returned field holds another header, a cookie or text of 
   assert.deepEqual(results.map((r) => r.http?.status), [200, 403, undefined]);
   assert.doesNotMatch(JSON.stringify(results), /invented|cookie|unknown|content-type|x-bare|x-empty/i);
 });
+
+/** A failed lookup as gh 2.87.0 prints it: the response on stdout and, on stderr, `gh: <message> (HTTP <status>)`, or `gh: HTTP <status>` without a message. */
+const fail = (status: number, message: string | undefined, headers: string[], rest: Partial<ExecReceipt> = {}) =>
+  read(output({ status: `HTTP/2.0 ${status} X`, headers, body: '{}' }), { exitCode: 1, stderr: message === undefined ? `gh: HTTP ${status}\n` : `gh: ${message} (HTTP ${status})\n`, ...rest });
+const PRIMARY = 'API rate limit exceeded for user ID 1. If you reach out to GitHub Support for help, please include the request ID A:1';
+const SECONDARY = 'You have exceeded a secondary rate limit. Please wait a few minutes before you try again.';
+const DENIED = 'Resource not accessible by personal access token';
+const [NONE, LEFT, RETRY, RESET] = ['X-Ratelimit-Remaining: 0', 'X-Ratelimit-Remaining: 4896', 'Retry-After: 60', 'X-Ratelimit-Reset: 1798794000'];
+
+test('T0-GH-ACCOUNT-LIMIT acceptance 1: only the three listed forms of the gh line and a 429 name a request limit', () => {
+  const rows: Array<[limit: string | undefined, status: number, message: string | undefined, headers: string[]]> = [
+    ['primary', 403, PRIMARY, [NONE, RESET]], ['primary', 403, PRIMARY, []], ['primary', 429, PRIMARY, [NONE]], ['primary', 403, undefined, [NONE]], ['primary', 429, undefined, [NONE, RETRY]],
+    ['secondary', 403, SECONDARY, [LEFT, RETRY]], ['secondary', 403, SECONDARY, [LEFT, RESET]], ['secondary', 429, SECONDARY, [NONE]],
+    ['unspecified', 403, undefined, [LEFT, RETRY]], ['unspecified', 403, undefined, [`Retry-After: ${DATE}`]], ['unspecified', 429, undefined, []], ['unspecified', 429, 'Slow down', [NONE]],
+    [undefined, 403, DENIED, [LEFT, RESET]], [undefined, 403, DENIED, [NONE, RETRY]], [undefined, 403, undefined, [LEFT, RESET]], [undefined, 403, undefined, ['Retry-After: 0']], [undefined, 403, undefined, []],
+    [undefined, 403, `${DENIED}: ${PRIMARY}`, [NONE]], [undefined, 403, 'see HTTP 429', [RETRY]], [undefined, 502, PRIMARY, [NONE, RETRY]], [undefined, 503, undefined, [RETRY]],
+  ];
+  for (const [limit, status, message, headers] of rows) {
+    const r = fail(status, message, headers);
+    assert.deepEqual([r.limit, 'limit' in r, r.unavailable, r.http?.status], [limit, limit !== undefined, 'gh api user exit 1', status], JSON.stringify([status, message, headers]));
+  }
+  const lines: Array<[string | undefined, string]> = [['primary', `* Request\r\ngh: ${PRIMARY} (HTTP 403)\r\ngh: a second line\r\n`], [undefined, `gh: ${DENIED} (HTTP 403)\ngh: ${PRIMARY} (HTTP 403)\n`], [undefined, `gh: ${PRIMARY} (HTTP 429)\n`], [undefined, `gh: ${PRIMARY}\nmore (HTTP 403)\n`], ['primary', `x gh: ${DENIED} (HTTP 403)\ngh: ${PRIMARY} (HTTP 403)\n`], [undefined, '']];
+  for (const [limit, stderr] of lines) assert.equal(fail(403, '', [NONE, RETRY], { stderr }).limit, limit, JSON.stringify(stderr));
+});
+
+test('T0-GH-ACCOUNT-LIMIT acceptance 2: a rejected token, a timeout, an unread response and a call without headers name no limit', () => {
+  for (const r of [fail(403, PRIMARY, [NONE], { exitCode: 4 }), fail(403, PRIMARY, [NONE], { exitCode: 4, timedOut: true }), fail(401, 'Bad credentials', [RETRY]), fail(401, undefined, [NONE])]) assert.deepEqual([r.login, 'unavailable' in r, 'limit' in r], [undefined, false, false]);
+  const stderr = `gh: ${PRIMARY} (HTTP 403)`, refused = output({ status: 'HTTP/2.0 403 X', headers: [NONE] });
+  for (const r of [fail(403, PRIMARY, [NONE], { timedOut: true }), fail(403, PRIMARY, [NONE], { exitCode: null }), fail(403, PRIMARY, [NONE], { exitCode: 2 }), read(refused + refused, { exitCode: 1, stderr }), probe({ exitCode: 1, stderr }).gh.account('wt')]) assert.deepEqual([typeof r.unavailable, 'limit' in r], ['string', false]);
+  assert.doesNotMatch(JSON.stringify(fail(403, PRIMARY, [NONE])), /exceeded|Support/);
+});
