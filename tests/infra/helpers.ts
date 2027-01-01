@@ -187,10 +187,10 @@ function gitConfigFile(): string {
     // `bool-or-str` and not `bool`, which fails on an `input` in one file also where a later file sets true. Exit 1: the key is not set.
     // Only `git config` obeys `GIT_CONFIG`. The `GIT_DIR` that is no repository keeps out the value of a repository around the current folder.
     const { status, stdout, stderr, error } = spawnSync('git', ['config', '--type=bool-or-str', '--get', 'core.autocrlf'], { env: { ...process.env, GIT_CONFIG: undefined, GIT_DIR: os.devNull }, encoding: 'utf8', windowsHide: true });
-    const value = status === 1 ? 'false' : String(stdout).trim();
-    assert.match(value, /^(true|false|input)$/i, `core.autocrlf of this machine: ${error ?? (stderr || value)}`);
+    const value = status === 1 ? 'false\n' : String(stdout);
+    assert.match(value, /^(true|false|input)\n$/i, `core.autocrlf of this machine: ${error ?? (stderr || value)}`);
     gitConfig = path.join(tmpDir('aidlc-git-config-'), 'config');
-    writeFileSync(gitConfig, `[core]\n\tautocrlf = ${value}\n\texcludesFile =\n`);
+    writeFileSync(gitConfig, `[core]\n\tautocrlf = ${value}\texcludesFile =\n`);
   }
   return gitConfig;
 }

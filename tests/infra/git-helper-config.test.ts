@@ -57,6 +57,6 @@ for (const [name, config, autocrlf] of rows) {
     assert.deepEqual(JSON.parse(r.stdout), { files: 'a.txt', keys: ['global\tcore.autocrlf', 'global\tcore.excludesfile'], autocrlf, changed: ['', ''] });
   });
 }
-for (const [name, config] of [['holds a section of its own', '\tautocrlf = "true\\n[core]\\n\\thooksPath = true"\n'], ['stands in a file that git cannot read', '\tautocrlf = true\n[\n']] as const) {
+for (const [name, config] of [['holds a section of its own', '\tautocrlf = "true\\n\\n[core]\\n\\thooksPath = true"\n'], ['ends in a space', '\tautocrlf = "input "\n'], ['stands in a file that git cannot read', '\tautocrlf = true\n[\n']] as const) {
   test(`the git helper stops on a core.autocrlf that ${name}`, () => assert.match(runChild(config, 'true').stderr, /AssertionError.*: core\.autocrlf of this machine: /));
 }

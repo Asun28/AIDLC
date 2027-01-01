@@ -54,7 +54,7 @@ Decision D34 of 2027-01-01, under the owner's delegation of 2027-01-01T08:57Z. C
 
 ## Attempt evidence
 
-Attempt 2, 2027-01-01, Windows 11, git 2.56.1, Node 22.23.1. The system and the user configuration of this PC set `core.autocrlf` true.
+Attempt 3, 2027-01-01, Windows 11, git 2.56.1, Node 22.23.1. The system and the user configuration of this PC set `core.autocrlf` true.
 
 | Item | Proof | Result |
 |---|---|---|
@@ -62,7 +62,7 @@ Attempt 2, 2027-01-01, Windows 11, git 2.56.1, Node 22.23.1. The system and the 
 | 2 | The same rows: no key, `true`, a key with no value, `false`, `input`, `Input`, and `input` with a later `true` | pass |
 | 3 | The same rows, `changed: ['', '']` | pass |
 | 4 | tests/infra/git.test.ts and tests/surface/test-git-helper.test.ts, no change | pass, in the DoD |
-| 5 | The 26 files that import `git` of helpers.ts, and the new test file, in three parts | 546 tests: 537 pass, 0 fail, 9 skipped (no symbolic link right, a file system that folds case, a git that knows `--no-lazy-fetch`) |
+| 5 | The 26 files that import `git` of helpers.ts, and the new test file, in three parts | 547 tests: 538 pass, 0 fail, 9 skipped (no symbolic link right, a file system that folds case, a git that knows `--no-lazy-fetch`) |
 | 6 | `npm run typecheck` | exit 0, 490 of 490 tree checks pass |
 
 Two points differ from the text of Decisions. Both follow from R2 and R3, and each has a test.
@@ -70,24 +70,26 @@ Two points differ from the text of Decisions. Both follow from R2 and R3, and ea
 - The helper reads the value with `--type=bool-or-str`, not `--type=bool`. With `input` in the system file and `true` in the user file, git uses `true`, but `--type=bool` stops on the first value.
 - The helper reads the value with a `GIT_DIR` that is no repository. Without it, a temp folder inside a repository gave the value of that repository, and plain git saw the worktree of the helper as changed.
 
-Repair after R3 decision 1. Against the helper of attempt 1, the new test fails in all 9 rows.
+Repair after R3 decision 1. Against the helper of attempt 1, the new test failed in all of its 9 rows of that time.
 
-- F1, F3: the helper writes only `true`, `false` or `input`, in any case. Any other value and a failed read stop it with the message of git (rows 8 and 9).
+- F1, F3: the helper writes only `true`, `false` or `input`, in any case. Any other value (rows 8 and 9) and a failed read (row 10) stop it with a message that names the setting.
 - F2: the read drops `GIT_CONFIG`, which only `git config` obeys. Each row sets it to a file with another value. On Windows a name in mixed case is dropped too, tried by hand.
 - F4: the parent process of the test starts git only with the filtered environment. The file passes with an inherited `GIT_CONFIG_COUNT` that sets a refused value, and with an inherited `GIT_DIR` that does not exist.
 
-Guard sweep, each form on its own copy; the unchanged copy passes 9 of 9:
+Repair after R3 decision 2: the helper no longer trims the value, so `"input "`, which git refuses, stops it too. Row 9 failed before the repair.
+
+Guard sweep, each form on its own copy; the unchanged copy passes 10 of 10:
 
 | Loosened form | Rows that fail |
 |---|---|
-| no configuration file; user file read; empty `GIT_CONFIG_GLOBAL` | all 9, for each form |
+| no configuration file; user file read; empty `GIT_CONFIG_GLOBAL` | all 10, for each form |
 | system file read; no `excludesFile` line | 1 to 7, for each form |
-| `GIT_CONFIG` kept; no `GIT_DIR`, started in the current folder or in the temp folder | 1 to 8, for each form |
-| always `false` / always `true` / always `input` | 2, 3, 5 to 9 / 1, 4, 5, 6, 8, 9 / 1 to 4, 6 to 9 |
+| `GIT_CONFIG` kept; no `GIT_DIR`, started in the current folder or in the temp folder | 1 to 9, for each form |
+| always `false` / always `true` / always `input` | 2, 3, 5 to 10 / 1, 4, 5, 6, 8, 9, 10 / 1 to 4, 6 to 10 |
 | `--type=bool` / no type | 5, 6, 7 / 3 |
-| exit 1 not read / an unset key taken as `input` / each failure taken as an unset key | 1 / 1 / 9 |
-| no check of the value / no start anchor / no end anchor / anchors for each line | 8, 9 / 8 / 8 / 8 |
-| upper case refused / no trim | 6 / 2 to 7 |
+| exit 1 not read / an unset key taken as `input` / each failure taken as an unset key | 1 / 1 / 10 |
+| no check of the value / no start anchor / no end anchor / anchors for each line | 8, 9, 10 / 8 / 8 / 8 |
+| upper case refused / value trimmed / any white space at the end | 6 / 9 / 9 |
 | value read at each call | equivalent: while the machine keeps one value, each read gives the same value |
 
 Forms outside the requirements, tried by hand:
