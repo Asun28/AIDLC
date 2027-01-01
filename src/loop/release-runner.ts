@@ -82,6 +82,11 @@ export function releaseOperationOf(record: OperationRecord, attempt: ReleaseAtte
   return record.releaseAttempt === attempt.id || (Object.keys(RELEASE_STEP_KINDS) as ReleaseStep[]).some((s) => record.idempotencyKey === releaseStepKey(attempt, s));
 }
 
+/** The grants without those where exactly one of the two supplied configuration digests is empty: they conflict, and `requireAuthority` reads an empty one as absent. */
+function withoutEmptyConflict(grants: Goal['authorizations'], attempt: ReleaseAttempt): Goal['authorizations'] {
+  return grants.filter((a) => !(a.configDigest === '' && attempt.configDigest) && !(a.configDigest && attempt.configDigest === ''));
+}
+
 /** The statuses `aidlc release report` records, as exact strings. */
 function isReportStatus(status: string): status is 'succeeded' | 'failed' | 'UNKNOWN' {
   return status === 'succeeded' || status === 'failed' || status === 'UNKNOWN';
@@ -153,7 +158,7 @@ export class ReleaseRunner {
   private checkpoint(goal: Goal, attempt: ReleaseAttempt) {
     const prodEnv = this.defaultEnvironment('production');
     const prodAttempt = { ...attempt, environment: prodEnv };
-    const guard = this.guards(goal, prodAttempt, { stagingVerified: true });
+    const guard = this.guards(goal, prodAttempt, { stagingVerified: true, authorizations: withoutEmptyConflict(this.guards(goal, prodAttempt).authorizations ?? [], attempt) });
     const stopRec = assertReleaseTransition(prodAttempt, 'APPLY', guard);
     const recover = this.binding('recover');
     const packet = approvalPacket('production', guard.effects ?? {}, { evidence: attempt.evidence.map((e) => e.id), dataSteps: attempt.steps.map((s) => `${s.name}:${s.status}`), recoveryPlan: recover ? `bound operation ${recover.command.join(' ')}` : 'NOT CONFIGURED' });
@@ -510,7 +515,7 @@ export class ReleaseRunner {
       const at = this.clock();
       late = role === 'deploy' && checkAdmission(attempt.deadline, at).phase !== 'open';
       const named = attempt.candidateDigest?.trim() && environment?.trim();
-      denied = needed.map((kind) => requireAuthority(named ? authorizations : [], kind, { ...effects, operations: [role] }, at)).find((d) => d.status === 'missing');
+      denied = needed.map((kind) => requireAuthority(named ? withoutEmptyConflict(authorizations, attempt) : [], kind, { ...effects, operations: [role] }, at)).find((d) => d.status === 'missing');
       if (!matches.length && binding && !unauthorizedPublication && directoryExists && !unproven && !stagesProduction && !late && !denied) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
     };
     if (!environment) {
@@ -547,7 +552,7 @@ export class ReleaseRunner {
     }
     if (unproven) return this.migrationStop(attempt, now);
     if (late) return this.saveStop(attempt, makeStop('time', `attempt deadline ${attempt.deadline} reached before ${stepName} was issued`, 'hand off with the existing evidence; an extension must be explicit and recorded (aidlc goal extend)', { at: now, global: false }), 'failed');
-    if (denied?.status === 'missing') return this.saveStop(attempt, makeStop(denied.stopReason, denied.detail, 'start a new attempt; its candidate digest, environment and operation need unexpired authority of this goal generation', { at: now, global: false }), 'failed');
+    if (denied?.status === 'missing') return this.saveStop(attempt, makeStop(denied.stopReason, denied.detail, 'start a new attempt; its candidate digest, environment, operation and configuration digest need unexpired authority of this goal generation', { at: now, global: false }), 'failed');
     const intent = recorded!;
     this.journal(goal.id).append({ type: 'OPERATION_INTENT', goalId: goal.id, generation: goal.generation, data: { operationId: intent.id, kind: intent.kind, target: environment, step: stepName } });
     const exec = executeOperation(binding, environment, { root: this.repo.mainRoot, runner: this.runner, idempotencyKey });

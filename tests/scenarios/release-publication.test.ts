@@ -83,15 +83,17 @@ function admitted(t: TestContext, grants: readonly Partial<AuthorizationRecord>[
 }
 
 test('one production record covers the actual effect', (t) => {
-  const mismatches = [{ candidateDigest: 'c2' }, { environment: 'eu' }, { operations: ['recover'] }, { configDigest: 'k2' }, { expiresAt: addMs(T0, -1) }];
+  const mismatches = [{ candidateDigest: 'c2' }, { environment: 'eu' }, { operations: ['recover'] }, { configDigest: 'k2' }, { configDigest: '' }, { expiresAt: addMs(T0, -1) }];
   const unnamed = [undefined, '', ' '].flatMap((none) => [{ candidateDigest: none }, { environment: none }]);
   for (const state of ['STAGE', 'APPLY'] as const) {
-    for (const [grants, overrides] of [...mismatches.map((g) => [[g], {}] as const), [[{ operations: [] }, { candidateDigest: 'c2' }], {}] as [Partial<AuthorizationRecord>[], object], ...unnamed.map((none) => [[none], none] as const)]) {
+    for (const [grants, overrides] of [...mismatches.map((g) => [[g], {}] as const), [[{ operations: [] }, { candidateDigest: 'c2' }], {}] as [Partial<AuthorizationRecord>[], object], ...unnamed.map((none) => [[none], none] as const), [[{}], { configDigest: '' }] as const]) {
       const { stop, made } = admitted(t, grants, { state, ...overrides });
       assert.deepEqual([stop, made], ['release-auth', [0, 0]], JSON.stringify([state, grants, overrides]));
     }
-    for (const configDigest of ['k1', undefined]) assert.deepEqual(admitted(t, [{ candidateDigest: 'c2' }, { configDigest }], { state }).made, [1, 1], state);
+    for (const [grant, attempt] of [['k1', 'k1'], [undefined, 'k1'], ['k1', undefined], ['', undefined], ['', ''], [undefined, '']]) assert.deepEqual(admitted(t, [{ candidateDigest: 'c2' }, { configDigest: grant }], { state, configDigest: attempt }).made, [1, 1], `${state}: grant ${grant}, attempt ${attempt}`);
   }
+  assert.deepEqual(admitted(t, [{ environment: 'production', configDigest: '' }], { state: 'CHECKPOINT' }), { stop: undefined, detail: undefined, disposition: 'pending', made: [0, 0] }, 'the checkpoint waits for a grant of this configuration');
+  assert.match(admitted(t, [{ configDigest: 'k2' }]).detail ?? '', /configuration digest differs/);
 });
 
 test('publication refusal precedes the missing directory', (t) => {
