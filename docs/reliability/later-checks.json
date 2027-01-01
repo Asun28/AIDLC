@@ -1,0 +1,89 @@
+{
+  "version": 1, "policy": {
+    "mode": "draft", "enforcement": "disabled", "issue": 1680, "snapshot": "3e00692260f7a091d6eb986df47b58450e13d025", "asOf": "2027-01-01", "reviewOn": "2027-03-31",
+    "states": ["open", "kept", "dropped"], "allowedClocks": ["mergedCards", "utcDate"], "grace": {"mergedCards": 30, "utcDays": 14}, "historicalClocks": "unassigned",
+    "activation": "settle eight historical rows before required enforcement", "dueChange": "owner approval required", "dropReview": "R3 reviews rationale", "unknown": null, "observed": "partial observations, never a result; missing names what each row still needs"
+  },
+  "rows": [
+    {
+      "id": "R8", "source": "plans/review-convergence.md#L47", "owner": "repo-owner", "task": "T0-LATER-R8", "priority": "P0",
+      "cohort": {"after": "40cf22528", "unit": "cards_with_R8", "take": 15},
+      "passMark": {"allStrictlyBelow": {"decisionsPerRun": [267, 110], "lateBlockedRunsShare": [10, 110]}, "contextOnly": "passAtOne"},
+      "baseline": {"runs": 110, "decisions": 267, "lateBlockedRuns": 10, "passAtOne": 48},
+      "observed": {"runs": null, "decisions": null, "lateBlockedRuns": null, "passAtOne": null},
+      "missing": ["the 15 cards and their runs", "R3 decisions per run", "runs blocked at decision 4 or later", "runs passing at decision 1"],
+      "evidence": ["specs/review-convergence.md#L40-L48", "intent/review-convergence.md#L14-L36", "src/loop/card-review-common.ts#L587-L593", "src/review/stats.ts#L375-L402", "tests/scenarios/second-pass.test.ts#L301-L333", "issues/1658"],
+      "recommendation": "collect evidence", "state": "open", "due": null, "result": null, "reason": null
+    },
+    {
+      "id": "RULING", "source": "plans/review-ruling.md#L67", "owner": "repo-owner", "task": "T0-LATER-RULING", "priority": "P1",
+      "cohort": {"after": "225250753", "unit": "attempted_cards", "take": 20, "note": "the source says 20 cards; attempted is the proposed reading"},
+      "passMark": {"replacementShareLT": [15, 100], "report": "ruledShips"},
+      "baseline": {"replaced": 9, "cards": 57, "reviewStops": 6, "stops": 10},
+      "observed": {"replacements": null, "ruledShips": null},
+      "missing": ["the 20 cards", "cards replaced", "review stops that ended in a ruled ship; commit cca9b3991 shows one, its place in the cohort is not checked"],
+      "evidence": ["specs/review-ruling.md#L14-L17", "specs/review-ruling.md#L39-L40", "bench/outcome/views/10-cards.sql#L11-L33", "issues/391", "commit/cca9b3991", "docs/reliability/replacement-study.md#L19"],
+      "recommendation": "collect evidence", "state": "open", "due": null, "result": null, "reason": null
+    },
+    {
+      "id": "THROUGHPUT", "source": "plans/loop-throughput.md#L18-L22", "owner": "repo-owner", "task": "T0-LATER-THROUGHPUT", "priority": "P1",
+      "cohort": {"after": "1895905ed", "unit": "merged_cards", "take": 30, "note": "the source names no start commit; the merge of T1-CI-SHARD is the proposed start"},
+      "passMark": {"windowsSecondsLTE": 600, "leadP50HoursLT": 0.85},
+      "baseline": {"windowsSeconds": 1103, "leadP50Hours": 0.85},
+      "observed": {"windowsSeconds": 448, "ciRun": 44000541636, "leadP50Hours": null, "usableSpans": null},
+      "missing": ["lead time p50 of the 30 merged cards", "count of cards with a usable CLOSE or DONE span"],
+      "evidence": ["specs/tasks/T1-CI-SHARD.md#L135-L148", "docs/reliability/baseline.md#L39", "bench/outcome/views/10-cards.sql#L89-L102", ".github/workflows/ci.yml#L65-L101", "actions/runs/44000541636"],
+      "recommendation": "keep the shards", "state": "open", "due": null, "result": null, "reason": null
+    },
+    {
+      "id": "SCOPE", "source": "plans/card-contract-scope.md#L72-L83", "owner": "repo-owner", "task": "T0-LATER-SCOPE", "priority": "P1",
+      "cohort": {"after": "e1b7c047c", "unit": "registered_cards", "take": 30, "note": "places 28 to 30 fall in one commit of six cards, so ranges cover each choice of three"},
+      "passMark": {"direction": "lower", "normalisationProposed": "hitsPerListCard", "secondary": "repeatBlocksSeparate"},
+      "baseline": {"registered": 391, "withList": 109, "items": 1259, "hits": 124, "cardsHit": 70},
+      "observed": {"registered": 30, "withList": 30, "items": 102, "hits": 13, "cardsHit": 12, "tieItemRange": [94, 104], "tieHitRange": [13, 14], "tieCardsHitRange": [12, 13], "repeatBlocks": null},
+      "observedByBaselineMethod": {"withList": 24, "items": 82, "hits": 14, "cardsHit": 13, "note": "block-form lists only, later frontmatter lists included; on 62dc0a50 this method gives 391, 109, 1259, 122 and 70, so 2 baseline hits are unexplained. Compare the baseline with these values, not with observed."},
+      "missing": ["an accepted counting method and normalisation", "repeat blocks of a lesson's class over the next 30 reviewed cards", "the ten-card trial of one session per card"],
+      "evidence": ["intent/card-contract-scope.md#L21-L31", "intent/card-contract-scope.md#L80-L83", "compare/e1b7c047c...98019631b", "specs/tasks/_TEMPLATE.md#L44"],
+      "recommendation": "keep the guidance", "state": "open", "due": null, "result": null, "reason": null
+    },
+    {
+      "id": "CONTINUE", "source": "plans/card-continuation.md#L187-L193", "owner": "repo-owner", "task": "T0-LATER-CONTINUE", "priority": "P1",
+      "cohort": {"after": "992300147", "unit": "distinct_review_or_ci_stopped_runs", "take": 30},
+      "passMark": {"reportOnly": ["continuedRuns", "replacedCards", "amendedRuns"], "threshold": null},
+      "baseline": {"replaced": 93, "attempts": 324},
+      "observed": {"eligibleRuns": null, "continuedRuns": null, "replacedCards": null, "amendedRuns": null},
+      "missing": ["the 30 stopped runs, lifted stops included", "runs with a continuation", "cards with superseded_by", "runs with an amendment"],
+      "evidence": ["intent/card-continuation.md#L84-L85", "docs/reliability/baseline.md#L32-L34", "docs/reliability/replacement-study.md#L12-L19", "bench/outcome/ingest.ts#L135-L137"],
+      "recommendation": "collect evidence", "state": "open", "due": null, "result": null, "reason": null
+    },
+    {
+      "id": "STE", "source": "intent/ste-writing.md#L74-L83", "owner": "repo-owner", "task": "T0-LATER-STE", "priority": "P2",
+      "cohort": {"after": "4f8dcf7bf", "unit": "new_then_merged_cards", "take": 30},
+      "passMark": {"reportOnly": ["medianFileWords", "meanItemWords", "itemsPerCard", "r3PerCard", "proseOnlyBlocks"], "threshold": null},
+      "baseline": {"cards": 205, "medianFileWords": 1689, "items": 2372, "meanItemWords": 51.9, "proseOnlyBlocks": 8, "blocks": 67},
+      "observed": {"cards": 30, "medianFileWords": 2475, "items": 487, "itemWords": 15275, "over40": 97, "over60": 33, "readAt": "364f246ba", "r3PerCard": null, "proseOnlyBlocks": null},
+      "missing": ["R3 decisions per card", "R3 blocks that rest only on prose", "a baseline for R3 decisions per card"],
+      "evidence": ["intent/ste-writing.md#L21-L38", "intent/ste-writing.md#L53-L67", "plans/ste-writing.md#L53-L64", "compare/4f8dcf7bf...364f246ba"],
+      "recommendation": "keep the guidance", "state": "open", "due": null, "result": null, "reason": null
+    },
+    {
+      "id": "TREE", "source": "plans/lesson-classes.md#L75-L80", "owner": "repo-owner", "task": "T0-LATER-TREE", "priority": "P0",
+      "cohort": {"after": "b1fe7ab8f", "unit": "distinct_started_runs_with_change", "take": 100},
+      "passMark": {"affectedRunsLTE": 1, "above": "owner_decides", "originalFiles": 20},
+      "baseline": {"affectedRuns": 8, "runs": 215},
+      "observed": {"ended": null, "reachedR3": null, "reachedCI": null, "affectedRuns": null, "currentListSize": 38},
+      "missing": ["the 100 runs and which of them ended", "runs that reached R3", "runs that reached CI", "runs whose CI failed after an R3 pass on one of the original 20 files"],
+      "evidence": ["specs/tasks/T0-TYPECHECK-TREE.md#L78-L80", "specs/tasks/T0-TYPECHECK-TREE.md#L102-L103", "docs/reliability/lesson-classes.md#L66-L76", "package.json#L31-L35", "tests/surface/check-tree.test.ts#L15-L54"],
+      "recommendation": "collect evidence", "state": "open", "due": null, "result": null, "reason": null
+    },
+    {
+      "id": "DELIVERY", "source": "docs/reliability/rule-retirement.md#L50-L59", "owner": "repo-owner", "task": "T0-LATER-DELIVERY", "priority": "P0",
+      "cohort": {"after": "98001cab", "unit": "registered_cards", "take": 30},
+      "passMark": {"textBlockedCardsLTE": 12, "dimensions": [1, 2, 6, 14]},
+      "baseline": {"textBlocks": 32, "runs": 60},
+      "observed": {"registered": 30, "decided": 29, "textBlocks": 12, "passes": 16, "otherBlocks": 1, "pending": 1, "finalTextBlocks": null, "bounds": [12, 13]},
+      "missing": ["the first substantive formal decision of T0-MUTANT-STATE-BENCH"],
+      "evidence": ["plans/lesson-delivery.md#L100-L101", "specs/tasks/T0-MUTANT-STATE-BENCH.md#L1-L16", "issues/584", "pull/924"],
+      "recommendation": "collect evidence", "state": "open", "due": null, "result": null, "reason": null
+    }
+  ]}
