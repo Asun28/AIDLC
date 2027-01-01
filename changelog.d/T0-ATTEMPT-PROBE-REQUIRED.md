@@ -1,0 +1,1 @@
+- T0-ATTEMPT-PROBE-REQUIRED: With a review command set, `aidlc card attempt --outcome success` is refused when git cannot read the worktree and the run holds only an older candidate. Before, the older candidate was kept and the success was recorded. Record the attempt again when git can read the worktree.
