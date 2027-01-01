@@ -1,7 +1,7 @@
 ---
 id: T0-GIT-OFFLINE-DEFAULT
 title: "`GitProbe` reads offline by default, and a counted list holds the direct git calls (issue 1646)"
-status: todo
+status: merged
 branch: T0-GIT-OFFLINE-DEFAULT
 worktree: D:\wt\AIDLC\T0-GIT-OFFLINE-DEFAULT
 allow_paths:
