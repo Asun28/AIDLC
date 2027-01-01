@@ -93,7 +93,7 @@ type AccountHttp = { status: number; headers: Record<string, string> };
  */
 function readAccountResponse(stdout: string, answered: boolean): { login?: string; http: AccountHttp } | undefined {
   const [, status, block = '', body = ''] = /^HTTP\/\d\.\d ([2-5]\d\d)(?: [^\r\n]*)?\r?\n((?:[^\r\n]+\r?\n)*)\r?\n([^]*)$/.exec(stdout) ?? [];
-  if (status === undefined || /HTTP\/[\d.]+ \d{3}(?: [^\r\n]*)?\r?\n(?:[^\s:]+:[^\r\n]*\r?\n)+\r?\n/.test(body)) return undefined;
+  if (status === undefined || /HTTP\/\d(?:\.\d)? \d{3}(?: [^\r\n]*)?\r?\n(?:[\w!#$%&'*+.^`|~-]+:[^\r\n]*\r?\n)+\r?\n/.test(body)) return undefined;
   const headers: Record<string, string> = {};
   for (const line of block.split(/\r?\n/).slice(0, -1)) {
     const [, name = '', value = ''] = /^([\w!#$%&'*+.^`|~-]+):[ \t]*(.*?)[ \t]*$/.exec(line) ?? [];
