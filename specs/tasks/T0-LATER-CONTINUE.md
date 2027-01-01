@@ -1,7 +1,7 @@
 ---
 id: T0-LATER-CONTINUE
 title: "Record the evidence for CONTINUE against its original cohort"
-status: todo
+status: merged
 branch: T0-LATER-CONTINUE
 worktree: D:\wt\AIDLC\T0-LATER-CONTINUE
 allow_paths:

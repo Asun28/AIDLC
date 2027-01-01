@@ -39,6 +39,29 @@ SELECT source, model, count(*) AS requests, sum(cacheReadTokens) / nullif(sum(in
 FROM usage WHERE inputTokens IS NOT NULL
 GROUP BY source, model ORDER BY source, model;
 
+-- How much of the input came from the cache, per source, model and stage. An observation is a rollout file of Codex with its last
+-- totals, or a request row of Claude Code. The input is inputTokens + cacheReadTokens; Claude Code adds cacheWriteTokens, which
+-- Codex holds in inputTokens. No sum holds a Codex file without a sessionId or with one that another file has (white space at
+-- its ends removed as String.trim does), or a row with an absent, negative or contradicting count, output included, or without
+-- input. Codex has no count of 1-hour writes. Neither share alone shows a saving.
+CREATE OR REPLACE VIEW summary_cache_by_stage AS
+WITH counted AS (
+  SELECT *, regexp_replace(sessionId, '^[\s\v\pZ\x{FEFF}]+|[\s\v\pZ\x{FEFF}]+$', '', 'g') AS session, count(*) OVER (PARTITION BY source, session) AS files,
+    inputTokens + cacheReadTokens + CASE source WHEN 'codex' THEN 0 ELSE cacheWriteTokens END AS total
+  FROM usage WHERE source IN ('codex', 'claude-code')
+), judged AS (
+  SELECT *, coalesce(inputTokens >= 0 AND cacheReadTokens >= 0 AND outputTokens >= 0 AND total > 0 AND CASE source
+    WHEN 'codex' THEN files = 1 AND session <> '' AND cacheWriteTokens BETWEEN 0 AND inputTokens
+    ELSE cacheWrite1hTokens BETWEEN 0 AND cacheWriteTokens END, false) AS ok
+  FROM counted
+)
+SELECT source, model, stage, CASE source WHEN 'codex' THEN 'rollout file' ELSE 'request row' END AS unit,
+  count(*) AS observations, count(*) FILTER (WHERE ok) AS valid, count(*) FILTER (WHERE NOT ok) AS excluded, count(*) FILTER (WHERE ok AND cacheReadTokens > 0) AS rows_with_any_cache_read,
+  sum(cacheReadTokens) FILTER (WHERE ok)::BIGINT AS cacheReadTokens, sum(total) FILTER (WHERE ok)::BIGINT AS totalInputTokens, sum(cacheWriteTokens) FILTER (WHERE ok)::BIGINT AS cacheWriteTokens,
+  sum(costUsd) FILTER (WHERE ok) AS cost_usd, sum(cacheReadTokens) FILTER (WHERE ok) / sum(total) FILTER (WHERE ok) AS cached_input_share,
+  count(*) FILTER (WHERE ok AND cacheReadTokens > 0) / nullif(count(*) FILTER (WHERE ok), 0) AS rows_with_any_cache_read_share
+FROM judged GROUP BY source, model, stage ORDER BY source, model, stage;
+
 -- The cost of a card family (card_family.last_card; a card the registry does not hold is its own family) is the sum over
 -- its attributed rows. p50, p90 and max over the families with at least one priced row.
 CREATE OR REPLACE VIEW summary_cost_per_card AS

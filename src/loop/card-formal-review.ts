@@ -20,7 +20,7 @@ import { buildReviewPrompt, changedLineRanges, citedReasonsOf, materialiseVerdic
 import { currentActor } from '../state/journal.ts';
 import type { CardDirective, CardHost } from './card-host.ts';
 import { type ReviewCommonDeps, admitReview, attemptProof as attemptProofOf, candidateDiff, collectDelta, commitReviewed, discardedDecision, findingIdentities, findingsSnapshot, formalAllowance, keepReceipt, lastReviewedSha, mutantEvidence as mutantEvidenceOf, pinDecided, preReviewEligibility, priorFindingsFor, recordResidualHandoff, refuseAmendedContract, refuseChangedCheckout, refuseReplacedCandidate, renewOwnLease, reviewCheckout, reviewInputs, reviewNextAction, reviewPolicy as reviewPolicyOf, secondPassDue, withContest, redTests } from './card-review-common.ts';
-import { type FormalGateDeps, type FormalReviewer, formalAdmission, formalPool, formalReviewerFor, formalReviewerNow } from './card-formal-gate.ts';
+import { type FormalGateDeps, type FormalReviewer, formalAdmission, formalPool, formalReviewerFor, formalReviewerNow, refuseStandingPass } from './card-formal-gate.ts';
 
 /**
  * What the functions of this file read through `deps`: members of `CardHost`, and what the functions they call in other
@@ -149,6 +149,11 @@ function cancelOtherReviewerRequest(deps: FormalReviewDeps, goal: Goal, card: Ca
   }
 }
 
+/** The arguments of `codex exec` (alias `e`), joined with NUL: top-level options of codex-cli 0.179.0 with their values, then the subcommand. `-i` and `--image` take every argument up to the next option. */
+// A form this does not know is no `codex exec`: its output keeps the quota rule.
+const CODEX_EXEC = /^(?:--(?:approve-for-me|cloud|dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|no-alt-screen|no-daemon|oss|search|strict-config|worktree|yolo)\0|-[acCmps](?:\0(?!-)[^\0]*|[^\0]+)\0|--(?:add-dir|ask-for-approval|cd|config|disable|enable|env|local-provider|model|profile|remote|remote-auth-token-env|sandbox)(?:\0(?!-)|=)[^\0]*\0|(?:-i|--image)(?:\0(?!-)[^\0]*)+\0(?=-)|(?:-i|--image=)[^\0]+\0)*e(?:xec)?(?:\0|$)/;
+const isCodexExec = ([cmd = '', ...args]: string[]): boolean => /(?:^|[\\/])codex(?:\.(?:exe|cmd))?$/i.test(cmd) && CODEX_EXEC.test(args.join('\0'));
+
 /**
  * R3 as a command: run the formal reviewer on the committed candidate, write the candidate-bound
  * verdict file the ship paths read (`.review/<card>.json`) and record the decision through the
@@ -222,6 +227,7 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
   const eligibility = preReviewEligibility(deps, persisted, candidateDigest);
   if (eligibility.eligible && eligibility.exhausted) persisted = recordResidualHandoff(deps, goal, card, persisted, persisted.review.substantiveBlocks, candidateDigest);
   formalAdmission(deps, persisted, card, candidateSha, candidateDigest, now, cfg);
+  refuseStandingPass(deps, persisted, card, candidateSha, candidateDigest, hash);
   // Only the lease owner at the run's generation may reserve a decision.
   if (persisted.ownerGeneration !== undefined) {
     renewOwnLease(deps, card.id, persisted, now);
@@ -279,6 +285,7 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
       formalAdmission(deps, current, card, candidateSha, candidateDigest, now, cfg);
       if (lastReviewedSha(current, 'formal') !== since) throw new Error('a formal decision was recorded since the delta was collected; run the command again');
       if (secondPassDue(deps, current) !== secondPass) throw new Error('the second pass changed since the review was prepared; run the command again');
+      refuseStandingPass(deps, current, card, candidateSha, candidateDigest, hash);
       if (current.ownerGeneration !== undefined) {
         renewOwnLease(deps, card.id, current, now);
         deps.leases.fence(resourceKeys.card(deps.repo.key, card.id), current.ownerGeneration, currentActor(), now);
@@ -321,7 +328,7 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
   let lost: Error | undefined;
   try {
     // The formal review is never fanned out: one exhaustive pass per decision.
-    panel = await runReviewPanel({ runner, command: cfg.command, perspectives: [], promptFor, vars: { schema, cwd, base: baseRef, head: candidateSha, card: card.id, ...(effort ? { effort } : {}) }, cwd, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir, fileStem, head: candidateSha, reviewer: cfg.reviewer, changedPaths, changedLines, policyHash: hash });
+    panel = await runReviewPanel({ runner, command: cfg.command, perspectives: [], promptFor, vars: { schema, cwd, base: baseRef, head: candidateSha, card: card.id, ...(effort ? { effort } : {}) }, cwd, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir, fileStem, head: candidateSha, reviewer: cfg.reviewer, changedPaths, changedLines, policyHash: hash, codexExec: isCodexExec(cfg.command) });
   } catch (err) {
     if (reviewerRan) lost = err as Error;
     else {

@@ -1,0 +1,1 @@
+- T0-LATER-PLAN (issue 1718): section 10 of `plans/_TEMPLATE.md` asks for one list item with eight fields and one deadline for each result that a plan promises to count later, only in a repository that has `docs/reliability/later-checks.json`.

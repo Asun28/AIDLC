@@ -1,0 +1,1 @@
+- T0-GH-ACCOUNT-LIMIT: a caller of `GhProbe.account` that asks for the response headers also learns whether a GitHub request limit stopped the lookup, as `limit` with the value `primary`, `secondary` or `unspecified`; no caller asks yet.

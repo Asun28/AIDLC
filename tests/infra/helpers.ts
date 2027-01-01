@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -177,10 +177,28 @@ export function skipHostContract(t: { skip(message: string): void }, reason: str
   t.skip(message);
 }
 
-/** Runs git in `cwd` with a fixed test identity and signing off, asserts exit 0, and returns its trimmed stdout. */
+// A GIT_ name of the parent (a hook sets GIT_DIR and GIT_INDEX_FILE) moves git off its `cwd`. Each test file that imports this module drops them here, once, for its own git calls, the code under test and their children.
+for (const name of Object.keys(process.env)) if (name.toUpperCase().startsWith('GIT_') && name.toUpperCase() !== 'GIT_CONFIG_NOSYSTEM') delete process.env[name];
+
+let gitConfig: string | undefined;
+/**
+ * The configuration file that the `git` helper reads instead of those of the system and the user. The empty `excludesFile` also turns off the default ignore file.
+ * Code under test starts git with the `core.autocrlf` of the machine, and `input` fits each value of it. Where no attribute sets the line ends, the helper checks a file out with the bytes of the repository,
+ * which git sees as unchanged with every value, and it sees the CRLF that a git with `true` checks out as unchanged. A value that a test sets in its repository wins.
+ */
+function gitConfigFile(): string {
+  if (gitConfig === undefined) {
+    gitConfig = path.join(tmpDir('aidlc-git-config-'), 'config');
+    writeFileSync(gitConfig, '[core]\n\tautocrlf = input\n\texcludesFile =\n');
+  }
+  return gitConfig;
+}
+
+/** Runs git in `cwd` with a fixed test identity, signing off and no setting of the system or the user, asserts exit 0, and returns its trimmed stdout. */
 export function git(cwd: string, args: string[]): string {
   // A parent's GIT_ name (a hook sets GIT_INDEX_FILE, GIT_AUTHOR_NAME) moves git off `cwd`; Windows reads the names in any case.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GIT_')));
+  Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: gitConfigFile() });
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, env, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
   return r.stdout.trim();

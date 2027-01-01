@@ -15,6 +15,12 @@ are the acceptance items and the public interfaces they exercise.
 When the card changes browser-facing code (HTML, CSS, client script), read `.claude/skills/web-guidance/SKILL.md` before writing it.
 Before GREEN, read `.claude/skills/smallest-change/SKILL.md`: the least new code that meets every acceptance item.
 
+A message that waits holds one tool call, and a wait takes at most 4
+minutes: shell calls of one message run one after another, and your prompt
+cache ends 5 minutes after your last message. Repeat a longer wait in the
+next message. The hook refuses a shell call that starts more than 2 minutes
+after its message: send it again.
+
 Procedure:
 1. RED: write or extend the failing test that proves the behavior (bugs: a
    reproducing test first). Confirm it fails for the right reason. Non-TDD

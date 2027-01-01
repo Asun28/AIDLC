@@ -1,6 +1,6 @@
 /**
  * Limit reset (card T0-CLI-LIMIT-RESET, issue 394): the delay to the wall-clock reset time a CLI limit message names, such
- * as the Claude CLI's `You've hit your Fable limit · resets 1pm (Pacific/Auckland)`. Pure: the caller passes the clock.
+ * as the Claude CLI's `You've hit your Fable limit · resets 1pm (Pacific/Auckland)`, and the instant to retry after a GitHub request limit. Pure: the caller passes the clock.
  */
 
 import { IANA_ZONE_NAMES } from './iana-zones.ts';
@@ -70,4 +70,29 @@ function gapEnd(lo: number, hi: number, offset: (t: number) => number): number {
     else a = mid;
   }
   return b;
+}
+
+/** The instant of a count of whole seconds or of an HTTP date, and NaN for other text, such as `x 2099`, which Date.parse reads as a year. */
+const seconds = (v = ''): number => (/^\d+$/.test(v) ? Number(v) * 1000 : NaN);
+const httpDate = (v = ''): number => (new Date(v).toUTCString() === v ? Date.parse(v) : NaN);
+/** The last millisecond a Date can hold, less the second that `githubRetry` adds. */
+const LAST = 8.64e15 - 1000;
+
+/**
+ * The first safe instant, `until`, for retry `count` (1 to 3) after a lookup that a GitHub request limit stopped: one second after
+ * the latest of Retry-After and the reset. A time of GitHub's clock also counts as its distance from the response's `date`. A secondary
+ * limit with requests left ignores the reset. Without a usable time ahead, and as a floor from the second retry on, the wait is 60 seconds,
+ * doubled per retry. `deadline` comes back as given, also when `until` is past it. Undefined without a limit, for any other `count` and for an unreadable `now`.
+ */
+export function githubRetry(
+  seen: { limit?: 'primary' | 'secondary' | 'unspecified'; http?: { status: number; headers: Record<string, string> } },
+  at: { now: string; deadline: string; count: number },
+): { until: string; deadline: string } | undefined {
+  const now = Date.parse(at.now);
+  if (!seen.limit || !Number.isFinite(now) || ![1, 2, 3].includes(at.count)) return undefined;
+  const { date, 'retry-after': retry, 'x-ratelimit-remaining': remaining, 'x-ratelimit-reset': reset } = seen.http?.headers ?? {};
+  const instants = [httpDate(retry), seen.limit === 'secondary' && Number(remaining) > 0 ? NaN : seconds(reset)];
+  const hints = [now + seconds(retry), ...instants, ...instants.map((t) => now + t - httpDate(date))].filter((t) => t > now && t <= LAST);
+  if (hints.length === 0 || at.count > 1) hints.push(now + 60_000 * 2 ** (at.count - 1));
+  return { until: new Date(Math.max(...hints) + 1000).toISOString(), deadline: at.deadline };
 }

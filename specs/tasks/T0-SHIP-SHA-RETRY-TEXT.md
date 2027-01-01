@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-SHA-RETRY-TEXT
 title: "The texts on `candidateSha` say when the runner allows one more ship (issue 1767)"
-status: todo
+status: merged
 branch: T0-SHIP-SHA-RETRY-TEXT
 worktree: D:\wt\AIDLC\T0-SHIP-SHA-RETRY-TEXT
 allow_paths:

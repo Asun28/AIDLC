@@ -975,8 +975,11 @@ export function stripAdvisoryTags(verdict: Verdict, changedLines?: ChangedLines)
   return { verdict: { ...verdict, verdict: blocks ? 'block' : 'pass', reasons, axes }, advisory };
 }
 
-/** Fail-closed: a verdict counts only from a process that exited 0 without timing out. */
-export function classifyPreReview(verdict: Verdict | undefined, receipt: Pick<ExecReceipt, 'exitCode' | 'timedOut' | 'stdout' | 'stderr'>): PreReviewClassification {
+/** A Codex CLI startup error at the start of a stream; the field, argument or path it names can hold a quota word. */
+const CODEX_STARTUP = /^\s*(?:error:\s*)?(?:unknown (?:configuration )?field|unexpected argument|(?:windows )?sandbox setup failed)\b/i;
+
+/** Fail-closed: a verdict counts only from a process that exited 0 without timing out. `codexExec`: the process is a formal `codex exec`. */
+export function classifyPreReview(verdict: Verdict | undefined, receipt: Pick<ExecReceipt, 'exitCode' | 'timedOut' | 'stdout' | 'stderr'>, codexExec = false): PreReviewClassification {
   if (receipt.timedOut) return { outcome: 'no-verdict', runStatus: 'timeout', reasons: [] };
   // A document that reports its own failure keeps that status, whatever the process exit code.
   if (verdict?.run_status && verdict.run_status !== 'success') return { outcome: 'no-verdict', runStatus: verdict.run_status, reasons: [] };
@@ -985,6 +988,7 @@ export function classifyPreReview(verdict: Verdict | undefined, receipt: Pick<Ex
     const reasons = verdict.verdict === 'pass' ? [] : verdict.reasons.length ? verdict.reasons : [...(verdict.axes?.spec?.reasons ?? []), ...(verdict.axes?.standards?.reasons ?? [])];
     return { outcome: verdict.verdict, runStatus: 'success', reasons };
   }
+  if (codexExec && !verdict && receipt.exitCode && [receipt.stdout, receipt.stderr].some((s) => CODEX_STARTUP.test(s))) return { outcome: 'no-verdict', runStatus: 'tool_error', reasons: [] };
   const quota = detectQuotaHold(quotaOutput(receipt));
   if (quota.hold) return { outcome: 'quota-hold', runStatus: 'tool_error', reasons: [`via ${quota.via}: ${quota.evidence}`], retryAfterMs: quota.retryAfterMs };
   if (receipt.exitCode !== 0) return { outcome: 'no-verdict', runStatus: 'tool_error', reasons: [] };
@@ -1053,6 +1057,8 @@ export interface ReviewRetentionOptions {
   coverage?: boolean;
   /** `preReview.answerMarker`: when non-empty, the verdict is read only from the stdout after the last line equal to it. */
   answerMarker?: string;
+  /** The command is a formal `codex exec`, whose startup errors are never a quota hold. */
+  codexExec?: boolean;
 }
 
 /**
@@ -1094,7 +1100,7 @@ export function finalizeReview(receipt: ExecReceipt, o: ReviewRetentionOptions):
   const verdict = enforced && !enforced.inconsistent ? enforced.verdict : undefined;
   const classified: PreReviewClassification = enforced?.inconsistent
     ? { outcome: 'no-verdict', runStatus: 'malformed', reasons: ['verdict contradicts its axes; never pass'], advisory: [] }
-    : { ...classifyPreReview(verdict, receipt), advisory: enforced?.advisory ?? [] };
+    : { ...classifyPreReview(verdict, receipt, o.codexExec), advisory: enforced?.advisory ?? [] };
   // A hold that names no delay waits until the reset time its message names, read against the receipt's own clock (card T0-CLI-LIMIT-RESET).
   const reset = classified.outcome === 'quota-hold' && classified.retryAfterMs === undefined ? limitResetMs(quotaOutput(receipt), receipt.finishedAt) : undefined;
   const cls: PreReviewClassification = reset === undefined ? classified : { ...classified, retryAfterMs: reset };
@@ -1370,7 +1376,7 @@ export async function runReviewPanel(o: RunReviewPanelOptions): Promise<PanelRes
       const stderr = `[spawn error] ${(err as Error).message}`;
       receipt = { command: cmd, args, cwd: o.cwd, exitCode: null, signal: null, timedOut: false, stdout: '', stderr, startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)), outputSha256: createHash('sha256').update(stderr).digest('hex') };
     }
-    const fin = finalizeReview(receipt, { reviewDir: o.reviewDir, fileStem, head: o.head, reviewer: r.reviewer, perspective: p, changedPaths: o.changedPaths, changedLines: o.changedLines, policyHash: o.policyHash, coverage: Boolean(o.coverage) && p === COVERAGE_ANGLE, answerMarker: r.answerMarker });
+    const fin = finalizeReview(receipt, { reviewDir: o.reviewDir, fileStem, head: o.head, reviewer: r.reviewer, perspective: p, changedPaths: o.changedPaths, changedLines: o.changedLines, policyHash: o.policyHash, coverage: Boolean(o.coverage) && p === COVERAGE_ANGLE, answerMarker: r.answerMarker, codexExec: o.codexExec });
     return { perspective: p ?? 'review', outcome: fin.outcome, runStatus: fin.runStatus, reasons: fin.reasons, retryAfterMs: fin.retryAfterMs, advisory: fin.advisory ?? [], verdict: fin.verdict, reported: fin.reported, coverageRejected: fin.coverageRejected, durationMs: fin.durationMs, verdictRef: fin.verdictRef, logRef: fin.logRef, receiptSha256: fin.receiptSha256, exitCode: fin.exitCode };
   };
   const settle = async (jobs: Array<Promise<PerspectiveRun>>): Promise<PerspectiveRun[]> => {

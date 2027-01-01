@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ReviewBenchCase } from '../../src/core/types.ts';
 import { formatBenchReport, loadBenchCases, runReviewBench, type ReviewBenchOptions } from '../../src/review/bench.ts';
 import { compareBenchReports } from '../../src/review/bench.ts';
+import { trialRange } from '../../src/core/trial-compare.ts';
 import { loadEvals } from '../../src/evals/runner.ts';
 import { renderCard } from '../../src/artifacts/card.ts';
 import { matchedLessons } from '../../src/artifacts/lessons.ts';
@@ -15,6 +16,9 @@ import { GitProbe } from '../../src/probes/git.ts';
 import { collectCandidateDiff } from '../../src/review/pre-review.ts';
 import { tmpDir } from '../infra/helpers.ts';
 import { changelogSince010, fragmentEntry } from '../infra/changelog.ts';
+
+for (const name of Object.keys(process.env).filter((n) => /^GIT_/i.test(n))) delete process.env[name]; // such a name can set an option or move git off the fixture
+process.env['HOME'] = process.env['XDG_CONFIG_HOME'] = path.join(import.meta.dirname, 'no-git-settings'); // absent: git reads no settings of the user
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..');
 const read = (rel: string) => readFileSync(path.join(repoRoot, rel), 'utf8');
@@ -450,7 +454,8 @@ const OPERATIONS_SECTION = [
   'The report gives `stage`, `reviewer`, `policyHash`, `leftCheckouts`, one entry per case (`outcome`, `runStatus`, the cited reasons, `matched` with the reason and the expected file and line for a hit, `detail`, `verdictRef`, `logRef`, `durationMs`) and `totals`. In the totals `recall` is hits / (hits + misses) and `falseBlockRate` is false blocks / (clean passes + false blocks), each `null` when its denominator is 0, beside `noVerdict`, `errors` and `skippedUnconfirmed`. The report is JSON with `--json` or when stdout is not a TTY, and one line per case and a totals line otherwise. The command exits 0 after a report whose `leftCheckouts` is empty, whatever the scores, and 1 when it refuses before any review (no `REVIEW.md`, an empty stage `command`, a missing case directory, a case file that does not load, an unknown `--case`, an unconfirmed `--case` without `--include-unconfirmed`) or leaves a checkout behind.',
   '`inputs` (card T0-BENCH-INPUTS), directly after `policyHash` in every report, records what the run and each of its reviews received, as `checkoutCommit`, `checkoutClean`, `cases` and `reviews`. The run reads the first two through its git runner, in the checkout root and before the first review. `checkoutCommit` is the object name `git rev-parse HEAD` prints when that command exits 0 and prints 40 or 64 hexadecimal characters, and `null` in every other case, a runner that throws included. `checkoutClean` is `true` when `git status --porcelain` exits 0 and prints nothing, `false` when it exits 0 and prints at least one line, and `null` when it does not exit 0 or the runner throws. `inputs.cases` has one entry per selected case, a case the bench cannot score included, in the order of the report\'s `cases`, with `id` and `sha256`, the SHA-256 in hexadecimal of the bytes of its case file as they were read when the cases were loaded; a run that selects no case gives an empty list. `inputs.reviews` has one entry per review the run dispatched, in dispatch order, with `trial` (from 1), `cases` (the ids of that group\'s cases the bench can score, in the order of the report\'s `cases`), `command` (the stage command as configured for the run, before any placeholder is replaced), `lessonsSha256` (the SHA-256 of the lines of the lesson selection the prompts of that review carry, joined by line feeds: the selection of the run under `--rules newest`, the one made for that review under `--rules matched`) and `promptsSha256` (the SHA-256 of each prompt rendered for it, by round and inside a round in the order of the configured perspectives). An entry holds `effort`, the effort selected for the diff of that review, only at the formal stage and only when the formal command holds the `{effort}` placeholder. A dispatched review has its entry whatever it returned, a result with no verdict and the quota hold that stops the run included. A group for which no review is dispatched has none: a checkout that cannot be made, a card file that is absent, resolves outside the checkout or does not parse, no committed diff, a group none of whose cases can be scored, and a group after a quota hold. `checkoutCommit` names the checkout whose `REVIEW.md`, configuration and lessons the run read, and does not establish which code built the prompts. A dirty checkout is flagged by `checkoutClean`, and its changed bytes are not recorded. The hashes identify equal text without keeping it.',
   '`--trials <n>` (an integer from 1 to 20, default 1; any other value is refused before a review) reviews every selected case n times, one review after another. The report then also gives `trialResults`, the cases and totals of every trial, and `summary`: `trials`, the `median`, `min` and `max` of `recall` and of `falseBlockRate` over the trials (`null` when any trial has `null`), and `noVerdict` and `errors` summed over the trials; `cases` and `totals` are those of the first trial, so a run of one trial keeps every field and value a report had before. `aidlc review bench compare <before.json> <after.json>` reads two saved JSON reports and prints a verdict and its reason (`src/core/trial-compare.ts`), as JSON with `--json` or when stdout is not a TTY. A report that selected no case makes the verdict `inconclusive`, and the reason then names each such report and no other cause. The verdict is `inconclusive` when the two reports score different case ids, when either has fewer than 3 trials, or when either has a no-verdict or an error in any trial, and the reason names each cause. It is also `inconclusive` when an id both reports score is a bug case in one and a clean case in the other (card T0-BENCH-CASE-KIND-COMPARE). The reason names this cause after any other cause of `inconclusive`, for example `the case kinds differ for 4 cases: "a", "b", "c" and 1 more`, with the ids in code-unit order as JSON strings. Otherwise recall decides when the two recall ranges (minimum to maximum) do not overlap, the higher being `better`, then the false-block rate when its ranges do not overlap, the lower being `better`, and else the verdict is `no-measurable-difference`. When recall decides and the false-block rate ranges also do not overlap but point to the other verdict, recall keeps the verdict (card T0-BENCH-METRIC-TRADEOFF). The reason then adds both false-block ranges after the recall ranges, for example `; the false-block rate is worse: 1.00 to 1.00 after, 0.00 to 0.00 before`. When both reports give `inputs.cases` with a lower-case hexadecimal SHA-256 for each id and no id twice, the command compares the hashes of the ids both list, matched by id in any order. When any differ, the reason ends with their count and the first three of them in code-unit order as JSON strings, for example `; the case file hashes differ for 4 cases: "a", "b", "c" and 1 more`. The verdict stays as the scores give it, since an edit of a case\'s text or of `confirmed` also changes the hash. A report without such `inputs.cases` is compared without this check. The command exits 0 for any verdict. It exits 1, naming the file and the rule, when a file is missing or is not JSON, or when a report breaks one of these rules, and for no other cause: (a) a report field (`stage`, `reviewer`, `rules`, `policyHash`, `leftCheckouts`, `cases`, `totals`, `trialResults` with 1 to 20 trials, `summary`) or a case field is missing or of the wrong type, a rate is outside 0 to 1, or a count is negative; (b) a case id appears twice in one list; (c) a bug case has outcome `pass` or `false-block`, or a clean case has `hit` or `miss`; (d) a `hit`, `miss`, `pass` or `false-block` has a `runStatus` other than `success`; (e) a `pass`, `no-verdict` or `error` cites a reason; (f) a case other than a `hit` has `matched`, a `hit` has none, or its `matched.reason` is not one of its `cited` or cites a file other than `matched.file`; (g) a trial lists other case ids than `cases`, or gives a case another `kind` or `confirmed` than `cases` does; (h) a trial\'s totals differ from the totals the bench computes from its cases; (i) `cases` and `totals` differ from those of the first trial; (j) `summary` differs from the one its `trialResults` give. These rules show that a report is complete and consistent with its own cases; they do not authenticate it, so a hand-edited report that keeps every rule is compared as given.',
-  'The reviewer bench stays outside the loop: no workflow names it, so it never runs in CI, and it reads no goal, card run, journal or review queue and writes nothing under the state directory, so it never changes a card run and never blocks a card. Before a change to `REVIEW.md`, a review perspective, a review prompt or a reviewer model, run `aidlc review bench run --stage <pre|formal> --trials 3 --json` for both stages from a checkout of the version before and a checkout of the version after the change, save each report, run `aidlc review bench compare <before.json> <after.json>` on each pair, and keep the change only when the verdict is `better` or `no-measurable-difference`. This is a documented practice and no gate enforces it.',
+  'The reviewer bench stays outside the loop: no workflow names it, so it never runs in CI, and it reads no goal, card run, journal or review queue and writes nothing under the state directory, so it never changes a card run and never blocks a card. Before a change to `REVIEW.md`, a review perspective, a review prompt or a reviewer model, run `aidlc review bench run --stage <pre|formal> --trials 3 --json` for both stages from a checkout of the version before and a checkout of the version after the change, save each report, run `aidlc review bench compare <before.json> <after.json>` on each pair, and keep the change only when the verdict is `better` or `no-measurable-difference`, or when the owner decides to go without a run. For the primary R3 reviewer a test requires a record of that verdict or decision. For every other change this is a documented practice and no gate enforces it.',
+  '`bench/reviewer.json` (card T0-R3-REVIEWER-RECORD) records the latest change of the primary R3 reviewer, and each later change replaces the whole record. `tests/surface/reviewer-record.test.ts` computes the fingerprint again and fails when the record is missing, malformed or stale. Every record has `fingerprint`, `verdict` and a nonblank `reason`. `fingerprint` is the SHA-256 of the JSON array of `formalReview.command`, `formalReview.effort` and the formal prompt of one fixed review, which holds `REVIEW.md` with LF line ends. With the verdict `better` or `no-measurable-difference`, `beforeSha256` and `afterSha256` are also required: the lower-case SHA-256 digests of the two saved reports of the formal stage, which differ. With the verdict `not measured`, a nonblank `owner` and `decisionRef` are required in place of the digests. The test accepts no other verdict. A `not measured` record takes no other field. A comparison that gives `worse` or `inconclusive` is never recorded as `not measured`. The record covers the primary R3 reviewer only, not R2, `formalReview.fallback` or `formalReview.baseSync`. A change that adds an optional input to the primary R3 prompt adds it to the fixed review in that test and updates the record. The test checks the declaration alone: no gate checks that a run took place. The digests identify the reports and do not authenticate them. A pass approves no change of the reviewer. A prompt text that the fixed review does not render leaves the fingerprint as it is. The owner approves each paid comparison before it starts.',
   '`aidlc review bench export --card <id> [--goal <id>] [--clean] [--dir <path>]` drafts cases from the review ledgers into `evals/review/` (`--dir` names another directory, resolved against the root of the checkout the command runs in). It drafts one bug case per finding of stage `formal` in the card\'s runs, in every goal or in the one `--goal` names, and nothing from an R2 finding. The case id is `<card id>.<goal id>.<finding id>`, or `<card id>.<goal id>.clean` for a clean case: six cards ran in more than one goal and finding ids restart per run, so the id carries the goal id. A draft has `confirmed` false and no `confirmedBy`, the finding\'s `candidateSha` as `candidate`, `<cardsDir>/<card id>.md` as the card path, an `origin` naming the card, the finding and the goal, a `note` giving the R3 decision, the disposition and the reason, and one `expected` site at the file and first line the reason cites, with a `window` of 5, or the cited range when that is longer, at most 50. The `class` is the reason\'s `(class: <slug>)` tag case folded, else `dim-<n>` for the REVIEW.md dimension number after the `[spec]` or `[standards]` tag, else `unclassified`, read from the reason text alone. The `base` is `git merge-base <base> <candidate>`, with `<base>` the run\'s `base.oid`, else its `base.ref`, else the configured `base`. With `--clean` the export drafts no bug case and one clean case per card run whose first R3 invocation with outcome `pass` or `block` passed and records a `candidateSha`, over the runs of `--card`, or over every card run of the selected goals when `--card` is left out. Each written case\'s candidate is pinned by a ref `refs/aidlc/bench/<id>` that the export creates and never moves, so garbage collection keeps the commit; these are local refs that `git push` sends only when named or mirrored, and `git update-ref -d refs/aidlc/bench/<id>` drops one. The export never overwrites a case: an existing file keeps its bytes and gets no ref, and a write that fails removes the partial file. A ref that names another commit, or a symbolic ref, dangling or not, is a pin conflict, which writes no case, and an `update-ref` that fails removes the file it just created and is listed the same way, so a later export can write the case. A finding or run with no `candidateSha`, a candidate missing from the object store or with no diff from its base, a reason with no `:n` line, no card file in the candidate, or a draft `ReviewBenchCase` refuses goes under `skipped` with its cause. The report gives `written`, `existing`, `skipped` and `pinConflicts`, as JSON with `--json` or when stdout is not a TTY and as one line per entry otherwise. The command exits 1 on a pin conflict, when `--card` is missing without `--clean`, when `--goal` names no goal, when the selected goals hold no run of the `--card` card, when the case directory is missing or resolves, links followed, to the state directory or under it, when the state directory and the repository\'s refs directory overlap, and when a write fails, and 0 otherwise. The export is the one bench command that reads goals and card runs, and it writes only new case files and refs under `refs/aidlc/bench/`, with nothing under the state directory. It writes through the case directory it resolved at the start. Each of its git calls sets `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`, which allows no protocol, so a partial clone fetches nothing for it, whether or not that git honours the first variable. Its `update-ref` runs with `core.hooksPath=/dev/null` and with `hook.<name>.enabled=false` for each `hook.<name>.event` the config lists, given as `-c` options, so no hook runs and no config file changes; a hook name that holds `=` ends the export, since `-c` cannot name it. The directory and overlap refusals catch a mistaken path; they do not stop a process of the same user that changes those directories during the export, since whoever runs the export controls the checkout and the state directory. `aidlc review bench run` leaves a draft out until a person confirms it, unless `--include-unconfirmed` is given.',
   'A `[pre-existing]` reason on lines the candidate did not change stays advisory, as it does in the loop, so it neither blocks a clean case nor hits a bug case. A card path that resolves outside the temporary checkout is an `error`, and the bench never reads that file.',
 ];
@@ -489,6 +494,8 @@ const CASES_README = [
   '`evals/review/replay/` holds the recall baseline of card T1-OUTCOME-REPLAY, scored with `aidlc review bench run --stage formal --dir evals/review/replay`. Its cases are the bug cases the export drafts from the findings that `bench/outcome/labels-final.jsonl` labels `true-defect` with the source `agreed` (both models gave that label) or `owner`; it holds no clean case, and a label of the adjudicator model gives no case. No person checked the cases: `confirmed` is true because both models or the owner labelled the finding a true defect, `confirmedBy` says which, and each `window` is the export\'s.',
   '`evals/review/clean/` holds the 40 confirmed clean cases of cards T1-REPLAY-CLEAN and T1-BENCH-CLEAN-40-2 and one unconfirmed clean case, scored with `aidlc review bench run --stage formal --dir evals/review/clean`. `node bench/outcome/clean.ts` wrote them from the drafts of `aidlc review bench export --clean --dir _local/clean-drafts`, run first: it keeps the drafts whose card file `specs/tasks/<id>.md` has `status: merged` and no `superseded_by`, that the bench can score (the card id at the candidate, a diff within `formalReview.maxDiffBytes`) and whose candidate is no candidate of `evals/review/replay/`; it takes one draft per card (the smallest id), orders them by the sha256 of the id, hex ascending, and writes the first 40 with distinct candidates. It prints the counts of drafts, eligible drafts, kept cases and written cases, and how many it is short of 40 when fewer are eligible, and refuses (exit 2, nothing written) when `evals/review/clean/` already holds a file. `node bench/outcome/clean.ts --extend` keeps every case the directory holds and leaves its file as it is, skips each draft whose card or candidate a held case has, and adds drafts by the same rule until the directory holds 40 confirmed cases, writing only the added files; card T1-REPLAY-CLEAN wrote 15 cases and card T1-BENCH-CLEAN-40-2 added 26 this way. No person checked these cases: `confirmed` is true by that rule, and `confirmedBy` states it, in the words of card T1-REPLAY-CLEAN, which name the first 15.',
   'The case `T0-INTAKE-TARGET-2.g-20261107061914-d4ca11.clean` has `confirmed` false, so it is scored only with `--include-unconfirmed` and does not count toward the 40. Both arms of 2026-11-16 blocked it, and a hand check of its candidate 72db0897 under card T1-BENCH-CLEAN-40 found the two defects its `note` gives.',
+  '## Screening two saved formal reports',
+  '`node bench/reviewer-check.ts <before.json> <after.json>` screens two saved reports of `aidlc review bench run --stage formal --trials 3 --json`, offline, and prints one JSON object with the verdict of `aidlc review bench compare`, the `screen`, its `causes` and the ids of the cases with more misses or more false blocks. It exits 0 when the `screen` is `inspect`, 2 when it is `hold`, and 1 with the cause on stderr for a wrong number of arguments, a file it cannot read, a file that is not valid UTF-8 or a report it rejects. The `screen` is `hold` when the verdict is worse or inconclusive, when the numbers of trials differ, when a case has more misses or more false blocks, when the median recall is lower or when the median false-block rate is higher. It is also `hold` when a report has a null rate, a stage other than `formal`, a scored case that is not confirmed or a `leftCheckouts` that is not empty, and when the two reports have different rules or policy hashes. It is `hold` too unless `inputs` of both reports names the same known commit and a clean checkout, and `inputs.cases` of both lists each scored case exactly once and no other case, each with a SHA-256 of 64 lower-case hex digits that is the same in both. Cases that a run skipped as unconfirmed cause no `hold`. After `inspect` a person still compares the prompts, the command, the effort, the routing, the other `options`, the finding severities, the cost and the case labels of the two runs. Never promote a reviewer from a comparison alone: `inspect` approves no upgrade.',
 ];
 
 const sentences = (paragraph: string): string[] => paragraph.split(/(?<=\.)\s+(?=[A-Z`])|\n/);
@@ -964,6 +971,25 @@ test('T1-REVIEW-SEVERITY acceptance 5: a bench hit carries the severity of its m
   }
 });
 
+/** Settings a test process can inherit: a repository that is not the fixture, and an ignore file for every path, which leaves the base commit empty. */
+const inherited: Array<[name: string, setting: (dir: string) => NodeJS.ProcessEnv]> = [
+  ['GIT_DIR', (dir) => ({ GIT_DIR: path.join(dir, 'other') })],
+  ['git_dir, which git reads on Windows', (dir) => ({ git_dir: path.join(dir, 'other') })],
+  ['GIT_CONFIG_COUNT', (dir) => ({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.excludesFile', GIT_CONFIG_VALUE_0: path.join(dir, 'git', 'ignore') })],
+  ['HOME with a .gitconfig', (dir) => ({ HOME: dir })],
+  ['XDG_CONFIG_HOME with git/ignore', (dir) => ({ XDG_CONFIG_HOME: dir })],
+];
+for (const [name, setting] of inherited) {
+  test(`T0-TEST-BENCH-GIT-ENV acceptance 1: a process of this file that inherits ${name} passes T1-REVIEW-SEVERITY acceptance 5, a bench run on a fixture [R1] [R2]`, () => {
+    const dir = tmpDir('aidlc-rbench-env-');
+    mkdirSync(path.join(dir, 'git'));
+    writeFileSync(path.join(dir, 'git', 'ignore'), '*\n');
+    writeFileSync(path.join(dir, '.gitconfig'), '[core]\n\texcludesFile = ~/git/ignore\n');
+    const r = spawnSync(process.execPath, ['--test-reporter=tap', '--test-name-pattern=^T1-REVIEW-SEVERITY acceptance 5:', import.meta.filename], { env: { ...process.env, NODE_TEST_CONTEXT: undefined, ...setting(dir) }, encoding: 'utf8', windowsHide: true });
+    assert.deepEqual([r.status, /^# pass (\d+)$/m.exec(r.stdout)?.[1]], [0, '1'], r.stdout + r.stderr);
+  });
+}
+
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 type Report = Awaited<ReturnType<typeof runReviewBench>>;
 /** The `inputs` of a report; a report without them fails here. */
@@ -1411,5 +1437,102 @@ test('T0-BENCH-CASE-KIND-COMPARE acceptance 1: a case id that is a bug case in o
     assert.deepEqual(compareBenchReports(writeSaved(dir, 'bugs.json', five), writeSaved(dir, 'cleans.json', {}, five)), { verdict: 'inconclusive', reason: 'the case kinds differ for 5 cases: "a", "b\\"q", "c" and 2 more' }, 'the bound of three ids');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+type Side = [bugs: Array<Record<string, boolean>>, cleans: Array<Record<string, boolean>>, edit?: (report: any) => void];
+/** One record per trial: true for the next `size` of the n ids of a ring, so equal sums of sizes give equal counts per id. */
+const ring = (prefix: string, n: number, sizes: number[], at = 0) => sizes.map((size) => {
+  const on = Array.from({ length: size }, () => at++ % n);
+  return Object.fromEntries(Array.from({ length: n }, (_, i) => [`${prefix}${i}`, on.includes(i)]));
+});
+/** A saved report of these trials from a clean checkout, with its own hash for each case; `edit` changes it before the write. */
+function writeTrials([bugs, cleans, edit]: Side): string {
+  const dir = tmpDir('aidlc-rcheck-');
+  const hashes = Object.keys({ ...bugs[0], ...cleans[0] }).map((id) => ({ id, sha256: sha256(id) }));
+  const runs = bugs.map((bug, i) => JSON.parse(readFileSync(writeSaved(dir, 'report.json', bug, cleans[i]), 'utf8')));
+  const rate = (key: string) => trialRange(runs.map((r) => r.totals[key]));
+  const report = { ...runs[0], inputs: { checkoutCommit: SHA('a'), checkoutClean: true, cases: hashes, reviews: [] }, trialResults: runs.flatMap((r) => r.trialResults[0]), summary: { trials: runs.length, recall: rate('recall'), falseBlockRate: rate('falseBlockRate'), noVerdict: 0, errors: 0 } };
+  edit?.(report);
+  writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report));
+  return path.join(dir, 'report.json');
+}
+const check = (...args: string[]) => spawnSync(process.execPath, [path.join(repoRoot, 'bench', 'reviewer-check.ts'), ...args], { encoding: 'utf8', windowsHide: true });
+function screened(before: Side, after: Side) {
+  const files = [writeTrials(before), writeTrials(after)] as const;
+  const { status, stdout, stderr } = check(...files);
+  const { sha256: hashes, ...result } = JSON.parse(stdout || '{}');
+  assert.deepEqual([status, stderr, hashes], [result.screen === 'inspect' ? 0 : 2, '', { before: sha256(readFileSync(files[0])), after: sha256(readFileSync(files[1])) }]);
+  return result;
+}
+const [MISSES, BLOCKS, RECALL, RATE] = ['a case has more misses', 'a case has more false blocks', 'the median recall is lower', 'the median false-block rate is higher'];
+const ROSE = { increasedMisses: [], increasedFalseBlocks: [] };
+const EQUAL = 'no-measurable-difference';
+
+test('recall wins but separate and touching false-block ranges both hold', () => {
+  const summary = (recall: number, median: number, min: number, max: number) => ({ trials: 3, recall: { median: recall, min: recall, max: recall }, falseBlockRate: { median, min, max }, noVerdict: 0, errors: 0 });
+  for (const [low, suffix, ids] of [[2, '', ['c0']], [3, '; the false-block rate is worse: 0.30 to 0.50 after, 0.00 to 0.20 before', ['c0', 'c1']]] as const) {
+    assert.deepEqual(screened([ring('b', 20, [14, 14, 14]), ring('c', 10, [0, 1, 2])], [ring('b', 20, [15, 15, 15]), ring('c', 10, [low, 4, 5])]), {
+      verdict: 'better', reason: `recall 0.75 to 0.75 after, 0.70 to 0.70 before: the ranges do not overlap${suffix}`, screen: 'hold', causes: [BLOCKS, RATE],
+      summary: { before: summary(0.7, 0.1, 0, 0.2), after: summary(0.75, 0.4, low / 10, 0.5) }, increasedMisses: [], increasedFalseBlocks: [...ids, 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'],
+    });
+  }
+});
+
+test('offsetting swaps, incomplete trials and a worse verdict hold', () => {
+  const swap = (v: boolean): Side => [Array(3).fill({ z: v, a: v, m: !v, n: !v }), Array(3).fill({ y: !v, d: !v, p: v, q: v })];
+  const three = (hits: number[], blocks: number[]): Side => [ring('b', 200, hits), ring('c', 200, blocks)];
+  const side = (trials: number, bugs: object, cleans: object = { c: false, d: true }): Side => [Array(trials).fill(bugs), Array(trials).fill(cleans)];
+  const [inconclusive, unequal] = ['the verdict is inconclusive', 'the trial counts differ'];
+  for (const [before, after, verdict, causes, rose] of [
+    [swap(true), swap(false), EQUAL, [MISSES, BLOCKS], { increasedMisses: ['a', 'z'], increasedFalseBlocks: ['d', 'y'] }],
+    [side(4, { a: true }), side(3, { a: true }), EQUAL, [unequal], ROSE],
+    [side(2, { a: true }), side(3, { a: true }), 'inconclusive', [inconclusive, unequal, BLOCKS], { ...ROSE, increasedFalseBlocks: ['d'] }],
+    [side(3, { a: true }), side(3, { A: true }), 'inconclusive', [inconclusive], ROSE],
+    [side(3, { a: true }), side(3, {}, {}), 'inconclusive', [inconclusive, 'after: the recall is null', 'after: the false-block rate is null'], ROSE],
+    [side(3, { a: true }), side(3, { a: false }), 'worse', ['the verdict is worse', MISSES, RECALL], { ...ROSE, increasedMisses: ['a'] }],
+    [three([101, 101, 98], [100, 100, 100]), three([100, 100, 100], [100, 100, 100]), EQUAL, [RECALL], ROSE],
+    [three([100, 100, 100], [100, 100, 100]), three([100, 100, 100], [101, 101, 98]), EQUAL, [RATE], ROSE],
+  ] as const) {
+    const { reason: _reason, summary: _summary, ...rest } = screened(before, after);
+    assert.deepEqual(rest, { verdict, screen: 'hold', causes, ...rose });
+  }
+});
+
+test('missing rates and mismatched inputs hold', () => {
+  const side = (edit?: Side[2], bugs: object = { a: true, b: false }, cleans: object = { c: false, d: true }): Side => [Array(3).fill(bugs), Array(3).fill(cleans), edit];
+  const holds = (before: Side, after: Side, ...causes: string[]) => {
+    const { screen, causes: found } = screened(before, after);
+    assert.deepEqual({ screen, causes: found }, { screen: 'hold', causes });
+  };
+  const both = (x: Side, ...causes: string[]) => holds(x, x, ...['before', 'after'].flatMap((name) => causes.map((cause) => `${name}: ${cause}`)));
+  const [dirty, unknown, uncovered] = ['the checkout is not known to be clean', 'the checkout commit is unknown', 'inputs.cases does not list each scored case once with a lower-case SHA-256'];
+  both(side(undefined, {}), 'the recall is null');
+  both(side(undefined, undefined, {}), 'the false-block rate is null');
+  both(side((r) => { r.stage = 'pre'; r.leftCheckouts = ['x']; for (const { cases } of [r, ...r.trialResults]) cases[3].confirmed = false; }), 'the stage is not formal', 'a case is not confirmed', 'leftCheckouts is not empty');
+  holds(side(), side((r) => { delete r.inputs; r.rules = 'matched'; r.policyHash = 'q'; }), `after: ${dirty}`, `after: ${unknown}`, `after: ${uncovered}`, 'the rules differ', 'the policy hashes differ', 'the checkout commits differ');
+  holds(side(), side((r) => { r.inputs.checkoutCommit = SHA('b'); r.inputs.cases[2].sha256 = H('2'); }), 'the checkout commits differ', 'the case file hashes differ');
+  holds(side(), side((r) => { r.inputs.cases[0].sha256 = 'x'; r.inputs.cases[2].sha256 = H('2'); }), `after: ${uncovered}`, 'the case file hashes differ');
+  for (const [clean, commit] of [[false, null], [null, SHA('A')], ['true', SHA('a').slice(1)], [undefined, `${SHA('a')}1`]]) both(side((r) => Object.assign(r.inputs, { checkoutClean: clean, checkoutCommit: commit })), dirty, unknown);
+  const entry = (id: string, sha?: string) => (cases: object[]) => [{ id, sha256: sha }, ...cases.slice(1)];
+  const lists: Array<(cases: object[]) => unknown> = [() => 'x', (c) => c.slice(1), (c) => [...c, { id: 'e', sha256: H('1') }], (c) => [...c, c[0]], (c) => [...c, 1 as any], (c) => [...c, { id: 'a', sha256: 'x' }], entry('a'), entry('A', H('1')), entry('a ', H('1')), entry('a', H('A')), entry('a', `${H('1')}1`)];
+  for (const list of lists) both(side((r) => { r.inputs.cases = list(r.inputs.cases); }), uncovered);
+});
+
+test('reordered and improved pairs reach inspect, invalid files fail', () => {
+  const before: Side = [ring('b', 10, [4, 4, 5, 5]), ring('c', 10, [0, 0, 3, 3])];
+  const reverse: Side[2] = (r) => { for (const list of [r.cases, r.inputs.cases, ...r.trialResults.map((t: any) => t.cases)]) list.reverse(); };
+  const pairs: Array<[Side, string]> = [[before, EQUAL], [[before[0], before[1], reverse], EQUAL], [[ring('b', 10, [3, 3, 6, 6]), ring('c', 10, [1, 1, 2, 2])], EQUAL], [[ring('b', 10, [8, 8, 8, 8]), ring('c', 10, [0, 0, 0, 0])], 'better']];
+  for (const [after, verdict] of pairs) {
+    const { reason: _reason, summary: _summary, ...rest } = screened(before, after);
+    assert.deepEqual(rest, { verdict, screen: 'inspect', causes: [], ...ROSE });
+  }
+  const good = writeTrials(before);
+  const text = readFileSync(good, 'utf8');
+  const bad = [text.slice(1), Buffer.from(text, 'utf16le'), '{"verdict":"pass"}', text.replace('"trialResults"', '"trials"'), text.replaceAll('"id":"b2"', '"id":"b1"'), Buffer.from(text.replace('"reviewer":"r"', '"reviewer":"\xff"'), 'latin1')].map((data, i) => { const file = path.join(path.dirname(good), `bad${i}.json`); writeFileSync(file, data); return file; });
+  const calls = [...bad, path.dirname(good), `${good}x`].flatMap((file) => [[file, good], [good, file]].map((args) => [args, file] as const));
+  for (const [args, named] of [...calls, ...[[], [good], [good, good, good]].map((args) => [args, 'usage: '] as const)]) {
+    const { status, stdout, stderr } = check(...args);
+    assert.deepEqual([status, stdout, stderr.includes(named)], [1, '', true], `${named}: ${stderr}`);
   }
 });

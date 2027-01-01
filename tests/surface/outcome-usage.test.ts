@@ -221,13 +221,16 @@ test('T1-OUTCOME-USAGE acceptance 7: priceOf returns the list-price cost of a ro
   assert.equal(priceOf(claudeRow({ model: 'constructor' }), prices), null);
   assert.equal(priceOf({ ...logRow, model: 'model-a' }, prices), null);
   const stored = JSON.parse(readFileSync(path.join(root, 'bench', 'outcome', 'prices.json'), 'utf8')) as Prices;
-  assert.deepEqual(Object.keys(stored).sort(), ['claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5.6-sol', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-6.3-astra']);
+  assert.deepEqual(Object.keys(stored).sort(), ['claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5-6', 'gpt-5.6-sol', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-6.3-astra']);
   for (const [model, entry] of Object.entries(stored)) {
     assert.deepEqual([entry.input, entry.cacheRead, entry.cacheWrite, entry.cacheWriteLong, entry.output].map((price) => typeof price === 'number' && price > 0), [true, true, true, true, true], model);
     assert.deepEqual([entry.cacheWriteTier, entry.cacheWriteLongTier], model.startsWith('claude-') ? ['5 minutes', '1 hour'] : ['30 minutes', '12 hours'], model);
     assert.match(entry.source, /^https:\/\/\S+$/, model);
-    assert.equal(entry.date, ({ 'gpt-6.2-sol': '2026-12-06', 'gpt-6.3-astra': '2026-12-21' } as Record<string, string>)[model] ?? '2026-11-10', model);
+    assert.equal(entry.date, ({ 'gpt-6.2-sol': '2026-12-06', 'gpt-6.3-astra': '2026-12-21', 'claude-opus-5-6': '2027-01-01', 'claude-sonnet-5-6': '2027-01-01' } as Record<string, string>)[model] ?? '2026-11-10', model);
   }
+  const claude = { cacheWriteTier: '5 minutes', cacheWriteLongTier: '1 hour', source: 'https://platform.claude.com/docs/en/about-claude/pricing', date: '2027-01-01' };
+  assert.deepEqual(stored['claude-opus-5-6'], { input: 4, cacheRead: 0.2, cacheWrite: 5, cacheWriteLong: 8, output: 20, ...claude, note: 'Standard tier. The page lists Claude Opus 5.6; the id is the one the session logs carry.' });
+  assert.deepEqual(stored['claude-sonnet-5-6'], { input: 2, cacheRead: 0.1, cacheWrite: 2.5, cacheWriteLong: 4, output: 10, ...claude, note: 'Standard tier. The page lists Claude Sonnet 5.6; the id is the one the session logs carry.' });
   assert.deepEqual(stored['gpt-6.2-sol'], { input: 2, cacheRead: 0.1, cacheWrite: 2.5, cacheWriteLong: 5, output: 10, cacheWriteTier: '30 minutes', cacheWriteLongTier: '12 hours', source: 'https://developers.openai.com/api/docs/pricing', date: '2026-12-06', note: 'Standard tier, short context (up to 272K input tokens). The page lists the cache writes as 30m write and 12h write.' });
   assert.deepEqual(stored['gpt-6.3-astra'], { input: 8, cacheRead: 0.4, cacheWrite: 10, cacheWriteLong: 20, output: 40, cacheWriteTier: '30 minutes', cacheWriteLongTier: '12 hours', source: 'https://developers.openai.com/api/docs/pricing', date: '2026-12-21', note: 'Standard tier, short context (up to 272K input tokens). The page lists the cache writes as 30m write and 12h write.' });
 });
@@ -307,6 +310,8 @@ test('T1-OUTCOME-USAGE acceptance 8, 10 and 11: run.ts writes the list-price cos
   assert.deepEqual(usd(r.views.get('summary_superseded_spend'), 'cost_usd'), [{ cards: 1, requests: 3, tokens: 1487, cost_usd: 0.00452, unpriced_requests: 0 }]);
   // Claude Code: 300 + 0 + 60 + 600 cache-read tokens of 500 + 200 + 100 + 800 input-side tokens. Codex: 800 + 100 of (200 + 800 + 12) + (300 + 100 + 12).
   assert.deepEqual(r.views.get('summary_cache_share'), [{ source: 'claude-code', model: 'claude-opus-5-5', requests: 4, cache_read_share: 0.6 }, { source: 'claude-code', model: 'model-zero', requests: 1, cache_read_share: null }, { source: 'codex', model: 'gpt-5.6-sol', requests: 2, cache_read_share: 900 / 1424 }]);
+  // T0-CACHE-INPUT-SHARE acceptance 1: the same Codex sessions are 900 of 1000 + 400 input tokens where the writes are not added again.
+  assert.deepEqual(usd(r.views.get('summary_cache_by_stage')?.slice(-1), 'cost_usd'), [{ source: 'codex', model: 'gpt-5.6-sol', stage: 'review', unit: 'rollout file', observations: 2, valid: 2, excluded: 0, rows_with_any_cache_read: 2, cacheReadTokens: 900, totalInputTokens: 1400, cacheWriteTokens: 24, cost_usd: 0.00408, cached_input_share: 900 / 1400, rows_with_any_cache_read_share: 1 }]);
   // Both cards are one family: 0.00128 + 0.00218 (merged) + 0.0009 + 0.00172 + 0.0019 (superseded).
   assert.deepEqual(usd(r.views.get('summary_cost_per_card'), 'p50_usd', 'p90_usd', 'max_usd'), [{ families: 1, priced_families: 1, p50_usd: 0.00798, p90_usd: 0.00798, max_usd: 0.00798 }]);
   // Ten rows of 510, 205, 105, 840, 0, 1062, 442, 250, 330 and 999 tokens; the request outside every span is the unattributed one, and the logs of 250 and 330 are Codex sessions.
@@ -378,6 +383,38 @@ test('T0-OUTCOME-USAGE-DEDUP-COUNT acceptance 1: n Codex rows of a card and toke
       assert.deepEqual(q('SELECT source, rows, tokens, unpriced_rows FROM summary_usage_by_model_stage;'), [['claude-code', 1, 100, 0], ['codex', n, 100 * n, 0], ['review-log', 4 - n, 399 - 100 * n, 4 - n]].filter((row) => row[1] !== 0));
     }
   }
+});
+
+test('T0-CACHE-INPUT-SHARE acceptance 2: summary_cache_by_stage leaves duplicated Codex sessions and contradicting counts out of both shares, in either input order [R1] [R2] [R3]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
+  const dir = tempDir();
+  const sql = `CREATE TABLE card_runs (cardId VARCHAR, mergeVerified BOOLEAN); CREATE TABLE cards (id VARCHAR, superseded_by VARCHAR); CREATE TABLE card_family (id VARCHAR, last_card VARCHAR);\n${readFileSync(path.join(root, 'bench', 'outcome', 'views', '20-cost.sql'), 'utf8')}`;
+  const select = 'SELECT * FROM summary_cache_by_stage;';
+  type Counts = [input: number | null, read: number | null, write: number | null, hour?: number | null];
+  const codex = (sessionId: string | null, [inputTokens, cacheReadTokens, cacheWriteTokens]: Counts, model = 'x1', stage = 'review', outputTokens: number | null = 0): Row => ({ source: 'codex', sessionId, model, stage, inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, costUsd: 1 });
+  const claude = ([inputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens = 0]: Counts, stage = 'implement', model = 'c1', outputTokens: number | null = 0): Row => ({ source: 'claude-code', sessionId: 'b', model, stage, inputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens, outputTokens, costUsd: 1 });
+  const rows = [
+    // The issue's example: the file of 1000 input tokens twice, the one of 400 once. Then one session in two models, ids with a tab or a line feed at one end, and absent, negative or too large counts.
+    codex('a', [200, 800, 12]), codex(' a ', [200, 800, 12]), codex('b', [300, 100, 12]),
+    codex('c', [1, 9, 0], 'x2'), codex('c', [1, 9, 0], 'x3'), codex('h', [1, 9, 0], 'x2'), codex('h \t', [1, 9, 0], 'x2'), codex('i', [1, 9, 0], 'x2'), codex('\n i', [1, 9, 0], 'x2'),
+    codex('d', [5, 5, 6], 'x2'), codex('e', [5, 5, -1], 'x2'), codex('f', [-5, 10, 0], 'x2'), codex('j', [6, 4, null], 'x2'), codex('k', [6, 4, 0], 'x2', 'review', null), codex('l', [6, 4, 0], 'x2', 'review', -1),
+    codex('g', [6, 4, 0], 'x1', 'unattributed'),
+    claude([100, 300, 100, 100]), claude([200, 0, 0]), claude([null, 1, 1]), claude([1, null, 1]), claude([1, 1, null]), claude([1, -1, 1]), claude([-1, 5, 5]), claude([0, 0, 0]), claude([1, 1, 1, 2]), claude([1, 1, 1, -1]), claude([1, 1, 1, null]), claude([1, 1, 1], 'implement', 'c1', null), claude([1, 1, 1], 'implement', 'c1', -1), claude([1, 1, 1], 'review', 'c2'),
+    { source: 'review-log', model: 'x1', stage: 'review', totalTokens: 999 },
+  ];
+  const view = (order: Row[]): unknown[][] => {
+    for (const [name, lines] of [['usage_errors.jsonl', []], ['usage.jsonl', order.map((row) => JSON.stringify(row))]] as const) put(path.join(dir, name), [...lines]);
+    return queryDuckdb(duckdb!, dir, `${sql}\n${select}\n`, select).map((row) => Object.values(row));
+  };
+  const expected = [
+    ['claude-code', 'c1', 'implement', 'request row', 13, 2, 11, 1, 300, 700, 100, 2, 300 / 700, 1 / 2],
+    ['claude-code', 'c2', 'review', 'request row', 1, 1, 0, 1, 1, 3, 1, 1, 1 / 3, 1],
+    ['codex', 'x1', 'review', 'rollout file', 3, 1, 2, 1, 100, 400, 12, 1, 100 / 400, 1],
+    ['codex', 'x1', 'unattributed', 'rollout file', 1, 1, 0, 1, 4, 10, 0, 1, 4 / 10, 1],
+    ...[['x2', 11], ['x3', 1]].map(([model, n]) => ['codex', model, 'review', 'rollout file', n, 0, n, 0, null, null, null, null, null, null]),
+  ];
+  assert.deepEqual([view(rows), view([...rows].reverse()), view([])], [expected, expected, []]);
+  // A single file whose id is absent or only white space, each kind that String.trim removes.
+  for (const id of [null, '', ' ', '\t', '\v', '\u00a0', '\u2028', '\ufeff']) assert.deepEqual(view([codex(id, [1, 9, 0])]), [['codex', 'x1', 'review', 'rollout file', 1, 0, 1, 0, null, null, null, null, null, null]], JSON.stringify(id));
 });
 
 // Price coverage: pinned roles, commands and prices, so a later change of a default or of prices.json changes no result.

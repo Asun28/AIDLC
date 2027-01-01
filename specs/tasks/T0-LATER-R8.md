@@ -1,7 +1,7 @@
 ---
 id: T0-LATER-R8
 title: "Record the evidence for R8 against its original cohort"
-status: todo
+status: merged
 branch: T0-LATER-R8
 worktree: D:\wt\AIDLC\T0-LATER-R8
 allow_paths:

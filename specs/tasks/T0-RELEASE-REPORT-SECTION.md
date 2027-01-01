@@ -32,7 +32,7 @@ requirements:
   - R6. `docs/OPERATIONS.md` shall state R1, R3 and R5.
 acceptance:
   - 1. tests/scenarios/release.test.ts :: a record of another goal under the next id stays byte-identical, and a valid new attempt opens as before [R1] [dod arm 2]
-  - 2. tests/scenarios/release.test.ts :: a runner write between the read and the save of a report, and a report between the read and the save of the runner, with one row each for a transition, a settled deploy, a settled recovery, a stop and the save after a command - the later writer refuses, the earlier write stays, and the next call settles without a second command [R2] [R3] [dod arm 2]
+  - 2. tests/scenarios/release.test.ts :: a runner write between the read and the save of a report, and a report between the read and the save of the runner, with one row each for a transition, a settled deploy, a settled recovery, a stop, a stop for an expired environment lease while the ledger is empty, a step status taken from the ledger, and the save after a command - the later writer refuses, the earlier write stays, and the next call settles without a second command [R2] [R3] [dod arm 2]
   - 3. tests/infra/lock-order.test.ts :: the three sections are taken in the order of R4 [R4] [dod arm 2]
   - 4. tests/scenarios/release-terminal-replay.test.ts :: an attempt of an earlier goal generation prints the directive, then the refusal, and exits 1 [R5] [dod arm 2]
   - 5. Reviewer-verified against the diff - the guide states R1, R3 and R5, and no sentence on the concurrent writes of an attempt is false. [R6]

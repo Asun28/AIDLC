@@ -225,6 +225,18 @@ export function formalAdmission(deps: FormalGateDeps, current: CardRun, card: Ca
 }
 
 /**
+ * Refuses a review that would only repeat the candidate's standing pass: the latest invocation by a configured formal reviewer is a
+ * pass for this commit, base and policy, no second pass is due, and the latest invocation of any name is a pass too. A ship records
+ * a pass with advisory notes again under its own name; after a ship that found no verdict the review can run.
+ */
+export function refuseStandingPass(deps: FormalGateDeps, current: CardRun, card: Card, candidateSha: string, candidateDigest: string, policyHash: string): void {
+  const last = lastFormalInvocation(deps, current.review.invocations, candidateDigest);
+  if (last?.outcome !== 'pass' || current.review.invocations.findLast((i) => i.candidateDigest === candidateDigest)?.outcome !== 'pass' || secondPassDue(deps, current)) return;
+  if (last.candidateSha !== candidateSha || last.base !== deps.config.base || last.policyVersion !== deps.config.reviewPolicyVersion || last.policyHash !== policyHash) return;
+  throw new Error(`candidate ${candidateSha.slice(0, 12)} already holds its R3 pass (${last.reviewer}, ${last.invocationId}) and no second pass is due; no review may run: continue with \`aidlc card next ${card.id}\``);
+}
+
+/**
  * The canonical verdict document of a committed, publishable decision (a pass, or an advisory block published as a pass),
  * repaired when the publication at commit time did not land: the file is missing, names another sha, or still carries an
  * earlier decision on the same sha (the block a disputed re-review then passed). The document is rebuilt from the

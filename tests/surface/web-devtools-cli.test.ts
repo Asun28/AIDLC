@@ -2,15 +2,21 @@
 // the status lines from the records and one listing, the failure lines of a long detail, the interrupt, and the daemon probe.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import childProcess, { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
-import type { ExecReceipt, Runner } from '../../src/probes/exec.ts';
-import type { ProcessRow } from '../../src/probes/processes.ts';
+import { PassThrough } from 'node:stream';
+import { run, type ExecReceipt, type Runner } from '../../src/probes/exec.ts';
+import { PROCESS_LIST_TIMEOUT_MS, type ProcessRow } from '../../src/probes/processes.ts';
 import { devtools, devtoolsAction, sessionRecordPath, type DevtoolsCall, type DevtoolsEnv, type DevtoolsSession, type GuardDeps, type SignalSource } from '../../src/delivery/web-devtools.ts';
-import { WebError } from '../../src/delivery/web.ts';
-import { runCliInProcess } from '../infra/cli-inprocess.ts';
+import { WebError, webDeps } from '../../src/delivery/web.ts';
+import { runCliInProcess as runCli } from '../infra/cli-inprocess.ts';
 import { tmpDir } from '../infra/helpers.ts';
+
+for (const name of Object.keys(process.env).filter((n) => /^GIT_/i.test(n))) delete process.env[name]; // such a name can set an option or move git off the fixture
+process.env['HOME'] = process.env['XDG_CONFIG_HOME'] = path.join(import.meta.dirname, 'no-git-settings'); // absent: git reads no settings of the user
 
 const NOW = Date.parse('2026-11-30T10:00:00.000Z');
 const BASE = process.pid >= 700_000 && process.pid < 900_000 ? 300_000 : 700_000;
@@ -321,6 +327,23 @@ for (const [name, rows] of [['a listing that fails', 'fail-first'], ['a row with
   });
 }
 
+/**
+ * `runCli`, with one process as the answer to the Windows listing. The tests through the CLI prove how arguments reach the tool, and
+ * the first listing of a CI runner can pass the production limit of 10 s (issue 1804). The real listing has its own test below.
+ */
+const runCliInProcess: typeof runCli = (argv, options) => {
+  const { spawn } = childProcess;
+  const answer = () => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+    child.stdout.once('end', () => child.emit('close', 0, null)).end('{"pid":4,"ppid":0,"start":null,"cpu":0,"cmd":null}');
+    return child;
+  };
+  // Every program but node and git is the listing, so a listing by another program is not started either.
+  childProcess.spawn = ((c: string, a: string[], o: object) => (process.platform !== 'win32' || c === process.execPath || c === 'git' ? spawn(c, a, o) : answer())) as typeof spawn;
+  syncBuiltinESMExports();
+  return runCli(argv, options).finally(() => ((childProcess.spawn = spawn), syncBuiltinESMExports()));
+};
+
 /** A git repository, a state directory and a cache root the CLI resolves on every platform. */
 function repository() {
   const repo = realpathSync(tmpDir('devcli-repo-'));
@@ -355,17 +378,28 @@ test('acceptance 5: through the CLI, run passes 1 --url http://localhost:3000/ a
 });
 
 /** A session record whose bin is a script that answers `status` as the daemon of the record and prints the argv of any other call. */
-function cliSession() {
+function cliSession(daemon = DAEMON) {
   const { repo, stateDir, home, env } = repository();
   const id = IDS[2]!;
   const capture = path.join(home, 'aidlc', 'web', 'captures', id);
   mkdirSync(capture, { recursive: true });
-  const r0 = record(id, DAEMON, { workspace: repo, captureDir: capture, binFile: path.join(home, 'bin.mjs') });
-  const status = runningText(id, ['--viaCli', '--headless', '--isolated', ...r0.allowedUrlPatterns.map((p) => `--allowed-url-pattern=${p}`), '--no-performance-crux', '--no-usage-statistics', `--filesystem-root=${repo}`, `--filesystem-root=${capture}`]);
+  const r0 = record(id, daemon, { workspace: repo, captureDir: capture, binFile: path.join(home, 'bin.mjs') });
+  const status = runningText(id, ['--viaCli', '--headless', '--isolated', ...r0.allowedUrlPatterns.map((p) => `--allowed-url-pattern=${p}`), '--no-performance-crux', '--no-usage-statistics', `--filesystem-root=${repo}`, `--filesystem-root=${capture}`]).replace(`pid=${DAEMON}`, `pid=${daemon}`);
   writeFileSync(r0.binFile, `const a = process.argv.slice(2);\nprocess.stdout.write(a[0] === 'status' ? ${JSON.stringify(status)} : 'ARGS ' + JSON.stringify(a) + '\\n');\n`);
   writeRecord(stateDir, r0);
-  return { repo, home, env, id };
+  return { repo, stateDir, home, env, id };
 }
+
+test('the real process listing: a run asks for it with the production limit and records this test as a process below its parent', async () => {
+  const { repo, stateDir, home, env, id } = cliSession(process.ppid);
+  const limits = new Set<unknown>();
+  // The time of the listing is that of the machine, so it gets 240 s, as in tests/infra/stray-processes.test.ts.
+  const runner: Runner = (c, a, o) => (c === process.execPath || limits.add(o?.timeoutMs), run(c, a, { ...o, timeoutMs: 240_000 }));
+  const r = await go({ command: 'run', session: id, tool: 'navigate_page', args: [] }, { deps: () => webDeps(stateDir, { env, home, runner }), workspace: () => repo });
+  assert.deepEqual({ stderr: r.stderr, code: r.code, limits: [...limits] }, { stderr: '', code: 0, limits: [PROCESS_LIST_TIMEOUT_MS] });
+  const { browsers } = JSON.parse(readFileSync(sessionRecordPath(stateDir, id), 'utf8')) as DevtoolsSession;
+  assert.ok(browsers.some((b) => b.pid === process.pid), `pid ${process.pid} is not in ${JSON.stringify(browsers)}`);
+});
 
 for (const tail of [['--version'], ['--help'], ['--json'], ['--no-json'], ['--cwd', 'HOME']]) {
   test(`R3 F1: through the CLI, ${tail[0]} after the tool name reaches the tool unchanged and the CLI does not read it [R22]`, async () => {

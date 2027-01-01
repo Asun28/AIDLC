@@ -6,6 +6,7 @@
  * lost-response rerun.
  */
 import { z } from 'zod';
+import { detectQuotaHold } from '../core/parse-guard.ts';
 import { runSync, type ExecReceipt, type SyncRunner } from './exec.ts';
 import type { PrInfo } from '../core/types.ts';
 
@@ -79,6 +80,48 @@ export interface IssueEntry {
 
 /** The fields of a `PrListEntry` that both listing calls ask for. */
 const PR_LIST_FIELDS = 'number,state,headRefOid,baseRefName,mergedAt,url,isDraft,isCrossRepository';
+
+const isHttpDate = (v: string): boolean => / \d{4} /.test(v) && new Date(v).toUTCString() === v;
+const isCount = (v: string): boolean => /^\d{1,15}$/.test(v);
+/** The response headers `account` may return, by lower-case name, each with the check of its value. */
+const ACCOUNT_HEADERS = new Map([['date', isHttpDate], ['retry-after', (v: string) => isCount(v) || isHttpDate(v)], ['x-ratelimit-remaining', isCount], ['x-ratelimit-reset', isCount]]);
+/** `headers` holds each value as GitHub sent it, by lower-case name; equal values that gh joined with `, ` stand once, and an absent header has no key. */
+type AccountHttp = { status: number; headers: Record<string, string> };
+/**
+ * Reads the output of `gh api user -q .login -i`, in which gh ends the status line with LF and each header with CRLF. The first
+ * line of the body is the login only when gh exited 0 (`answered`). Undefined for a second response (status line,
+ * zero or more headers, empty line: the form of the first) anywhere in the body, a malformed or contradicting limit header, any other form, and an answered call without a login.
+ */
+function readAccountResponse(stdout: string, answered: boolean): { login?: string; http: AccountHttp } | undefined {
+  const [, status, block = '', body = ''] = /^HTTP\/\d\.\d ([2-5]\d\d)(?: [^\r\n]*)?\r?\n((?:[^\r\n]+\r?\n)*)\r?\n([^]*)$/.exec(stdout) ?? [];
+  if (status === undefined || /HTTP\/\d(?:\.\d)? [1-5]\d\d(?: [^\r\n]*)?\r?\n(?:[\w!#$%&'*+.^`|~-]+:[^\r\n]*\r?\n)*\r?\n/.test(body)) return undefined;
+  const headers: Record<string, string> = {};
+  for (const line of block.split(/\r?\n/).slice(0, -1)) {
+    const [, name = '', value = ''] = /^([\w!#$%&'*+.^`|~-]+):[ \t]*([^\r\n]*?)(?:, \2)*[ \t]*$/.exec(line) ?? [];
+    const key = name.toLowerCase();
+    const valid = ACCOUNT_HEADERS.get(key);
+    if (!key || (valid && (!valid(value) || (headers[key] ?? value) !== value))) return undefined;
+    if (valid) headers[key] = value;
+  }
+  const login = answered ? /^([\w-]+)(?:\r?\n|$)/.exec(body)?.[1] : undefined;
+  return answered && login === undefined ? undefined : { login, http: { status: Number(status), headers } };
+}
+
+/** The request limit that stopped the lookup; `unspecified` when GitHub does not say which. */
+type AccountLimit = 'primary' | 'secondary' | 'unspecified';
+/**
+ * The request limit behind a lookup that ended with exit 1, or undefined when no listed form names one. It reads the status and two headers of `http`, and `line`,
+ * the first line of stderr that starts with `gh: `, in the three forms below. Any other message is a refusal, whatever the headers hold; only a 429 is a limit by its status.
+ */
+function accountLimit(http: AccountHttp | undefined, line: string): AccountLimit | undefined {
+  const byStatus = http !== undefined && http.status < 500 && detectQuotaHold(undefined, http.status).hold; // 429: src/core/parse-guard.ts owns the quota statuses
+  if (http === undefined || (http.status !== 403 && !byStatus)) return undefined;
+  const says = (words: string): boolean => line.startsWith(`gh: ${words}`) && line.endsWith(` (HTTP ${http.status})`);
+  if (says('API rate limit exceeded')) return 'primary';
+  if (says('You have exceeded a secondary rate limit')) return 'secondary';
+  const { 'x-ratelimit-remaining': remaining = '1', 'retry-after': retry = '0' } = line === `gh: HTTP ${http.status}` ? http.headers : {}; // gh found no message in the response
+  return Number(remaining) === 0 ? 'primary' : byStatus || Number(retry) !== 0 ? 'unspecified' : undefined;
+}
 
 export class GhProbe {
   readonly runner: SyncRunner;
@@ -272,14 +315,21 @@ export class GhProbe {
    * with a stderr line (one CR before its LF removed) that matches `^gh: .* \(HTTP 401\)$`, the answer to a token GitHub
    * rejects (card T0-SHIP-AUTH-HTTP-401). The rule reads the HTTP status, not gh's words. A call that timed out gives no
    * login, whatever its exit code (card T0-TIMEOUT-SHIP-READS).
+   * `withHeaders` adds `-i` to this call: `http` holds the status and limit headers, also of a failed response. It is absent when the
+   * call timed out or its output is refused. `unavailable` then leaves out stderr, which can hold response text. `limit` stands
+   * beside `http` when `accountLimit` finds a request limit. A status 401 is a rejected token too, and beside `http` only the first `gh: ` line counts.
    */
-  account(cwd?: string): { login?: string; unavailable?: string } {
-    const r = this.runner('gh', ['api', 'user', '-q', '.login'], { cwd, timeoutMs: 60_000, env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
-    const login = r.exitCode === 0 && !r.timedOut ? r.stdout.trim() : undefined;
-    const rejected = r.exitCode === 1 && !r.timedOut && r.stderr.split(/\r?\n/).some((line) => /^gh: .* \(HTTP 401\)$/.test(line));
-    if (login || r.exitCode === 4 || rejected) return { login };
-    const unavailable = r.timedOut ? 'timed out after 60000 ms' : r.exitCode === null ? 'ended without an exit code' : r.exitCode === 0 ? 'exit 0 with no login' : `exit ${r.exitCode}: ${r.stderr}`;
-    return { login, unavailable: `gh api user ${unavailable}` };
+  account(cwd?: string, withHeaders = false): { login?: string; unavailable?: string; http?: AccountHttp; limit?: AccountLimit } {
+    const r = this.runner('gh', ['api', 'user', '-q', '.login', ...(withHeaders ? ['-i'] : [])], { cwd, timeoutMs: 60_000, env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
+    const response = withHeaders && !r.timedOut ? readAccountResponse(r.stdout, r.exitCode === 0) : undefined;
+    const login = withHeaders ? response?.login : r.exitCode === 0 && !r.timedOut ? r.stdout.trim() : undefined;
+    const lines = r.stderr.split(/\r?\n/).filter((l) => l.startsWith('gh: '));
+    const limit = r.exitCode === 1 ? accountLimit(response?.http, lines[0] ?? '') : undefined;
+    const http = response && { http: response.http, ...(limit && { limit }) };
+    const rejected = r.exitCode === 1 && !r.timedOut && (http?.http.status === 401 || (http ? lines.slice(0, 1) : lines).some((line) => /^gh: .* \(HTTP 401\)$/.test(line)));
+    if (login || r.exitCode === 4 || rejected) return { login, ...http };
+    const unavailable = r.timedOut ? 'timed out after 60000 ms' : r.exitCode === null ? 'ended without an exit code' : r.exitCode === 0 ? 'exit 0 with no login' : `exit ${r.exitCode}${withHeaders ? '' : `: ${r.stderr}`}`;
+    return { login, unavailable: `gh api user ${unavailable}`, ...http };
   }
 }
 

@@ -1,7 +1,7 @@
 ---
 id: T0-LATER-TREE
 title: "Record the evidence for TREE against its original cohort"
-status: todo
+status: merged
 branch: T0-LATER-TREE
 worktree: D:\wt\AIDLC\T0-LATER-TREE
 allow_paths:

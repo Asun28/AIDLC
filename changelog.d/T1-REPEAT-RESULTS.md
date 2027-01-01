@@ -1,0 +1,1 @@
+- T1-REPEAT-RESULTS: `bench/outcome/repeat-results.ts` counts candidate redundant read bytes in synthetic call and result events, apart from CI polls, retries and incomplete calls.

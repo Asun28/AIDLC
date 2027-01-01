@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as orch from '../../src/core/orch.ts';
-import type { OrchInput } from '../../src/core/orch.ts';
+import type { GoalStatus, OrchInput } from '../../src/core/orch.ts';
 import { OrchClaim, type Card } from '../../src/core/types.ts';
 import { T0, card } from './_fixtures.ts';
 
@@ -54,6 +54,27 @@ test('rows C1 to C6: liveClaims keeps unended claims with an unbound or non-term
   ];
   const live = orch.liveClaims({ claims: rows.map((r) => r[1]) }, '2026-09-11T00:30:00.000Z', 1800001, { 'g-done': 'terminal', 'g-open': 'open' });
   for (const [row, c, expected] of rows) assert.equal(live.includes(c), expected, row);
+});
+
+test('T0-ORCH-REPLACED-CLAIM rows P1 to P7: a bound claim is not live when later claims name each of its running members, so a goal counts as one lane [R1] [R2] [R3]', () => {
+  const A = ['T0-A'], B = ['T0-B'], AB = ['T0-A', 'T0-B'], a1 = { 'T0-A': 'g-1' }, b2 = { 'T0-B': 'g-2' }, ended = { at: T0, by: 's-1', cause: 'release' };
+  const on = (cards: string[], goals: Record<string, string>, extra: Record<string, unknown> = {}) => claim(cards, { item: orch.itemId(cards), goals, ...extra });
+  const rows: [string, OrchClaim[], Record<string, GoalStatus>, number[], number][] = [
+    ['P1 one claim', [on(A, a1)], { 'g-1': 'open' }, [0], 1],
+    ['P2 both claims bind the open goal', [on(A, a1), on(A, a1)], { 'g-1': 'open' }, [1], 1],
+    ['P3 the later claim is not bound', [on(A, a1), on(A, {})], { 'g-1': 'open' }, [1], 2],
+    ['P4 the later claim has an end', [on(A, a1), on(A, {}, { ended })], { 'g-1': 'open' }, [], 1],
+    ['P5 the goal has no record', [on(A, a1), on(A, {}, { ended })], { 'g-1': 'missing' }, [], 0],
+    ['P6 a later claim names one of two running members', [on(AB, { ...a1, ...b2 }), on(A, a1)], { 'g-1': 'open', 'g-2': 'open' }, [0, 1], 2],
+    ['P7 a later claim names the one running member', [on(AB, { ...a1, ...b2 }), on(A, a1)], { 'g-1': 'open', 'g-2': 'terminal' }, [1], 1],
+    ['two later claims name one running member each', [on(AB, { ...a1, ...b2 }), on(A, a1), on(B, b2)], { 'g-1': 'open', 'g-2': 'open' }, [1, 2], 2],
+    ['an earlier claim that is not bound stays live', [on(A, {}), on(A, a1)], { 'g-1': 'open' }, [0, 1], 2],
+  ];
+  for (const [row, claims, status, live, running] of rows) {
+    const got = orch.liveClaims({ claims }, T0, 1, status);
+    const goals = Object.keys(status).filter((id) => status[id] === 'open').map((id) => ({ id, cards: [] }));
+    assert.deepEqual([got.map((c) => claims.indexOf(c)), orch.selectOrch(input([], { claims: got, goals, status })).lanes.running], [live, running], row);
+  }
 });
 
 test('rows A1 to A4: admitClaim returns the ready item, or fails ready or disjoint [R8] [R9]', () => {

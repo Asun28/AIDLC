@@ -1,7 +1,7 @@
 ---
 id: T0-LATER-REGISTER
 title: "Register eight historical checks with enforcement disabled"
-status: todo
+status: merged
 branch: T0-LATER-REGISTER
 worktree: D:\wt\AIDLC\T0-LATER-REGISTER
 allow_paths:
