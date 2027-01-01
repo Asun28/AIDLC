@@ -1,0 +1,1 @@
+- T0-RELEASE-SKILL-AUTHORITY: the `release.md` module of the `aidlc-loop` skill says that each new production deploy or publication needs an unexpired production approval of the current goal generation, that a recovery needs its own recovery record, and that a recovery that publishes also needs a production approval for `recover`.
