@@ -1,7 +1,7 @@
 ---
 id: T0-JOURNAL-SEAL-SNAPSHOT
 title: "Validate a journal snapshot at seal append time"
-status: todo
+status: merged
 branch: T0-JOURNAL-SEAL-SNAPSHOT
 worktree: D:\wt\AIDLC\T0-JOURNAL-SEAL-SNAPSHOT
 allow_paths:
