@@ -52,14 +52,14 @@ unreconcilable destructive op is a prerequisite.
 
 ## Authority (LC6)
 Production approval names candidate digest, environment, operations,
-migrations, evidence and recovery target and carries through retries and
-recovery of that same operation. A changed candidate, config or effect
-needs fresh authority. Approval for development, the board or a failed
-candidate is insufficient. Recovery pre-authorization is a real record:
-environment, eligible baseline, health trigger, procedure, migration
-compatibility, window/budget, owner. Prose naming "rollback" is not one. A
-generic deadline or STOP grants no emergency time; only a recorded
-recovery allowance does.
+migrations, evidence and recovery target. New or retried production deploy
+or publication needs it unexpired and of this goal generation. Changed
+candidate/config/effect needs a new one. Development, board or
+failed-candidate approval never counts. Recovery needs its own record, not
+prose: environment, eligible baseline, health trigger, procedure, migration
+compatibility, window/budget, owner; to publish, also production approval
+of `recover`. Only a recorded recovery allowance, no deadline or STOP, adds
+emergency time.
 
 ## Tags and publication
 Inspect tag/release-triggered workflows first. Local tag, pushed tag and

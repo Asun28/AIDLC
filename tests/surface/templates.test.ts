@@ -102,6 +102,19 @@ describe('templates (Q14 packaging)', () => {
     assert.match(read('migrate.md'), /UNKNOWN/);
   });
 
+  test('T0-RELEASE-SKILL-AUTHORITY acceptance 1: both copies of release.md state when production approval is checked and which records a recovery needs [R1] [R2] [R3]', () => {
+    for (const dir of [path.join(tpl, 'claude'), path.join(root, '.claude')]) {
+      const text = readFileSync(path.join(dir, 'skills', 'aidlc-loop', 'release.md'), 'utf8').replace(/\s+/g, ' ');
+      const section = text.slice(text.indexOf('## Authority'), text.indexOf('## Tags and publication'));
+      assert.ok(!section.includes('carries through'), `${dir}: the approval does not carry through a recovery`);
+      for (const rule of [
+        'New or retried production deploy or publication needs it unexpired and of this goal generation.',
+        'Recovery needs its own record, not prose: environment,',
+        'to publish, also production approval of `recover`.',
+      ]) assert.ok(section.includes(rule), `${dir}: ${rule}`);
+    }
+  });
+
   test('T0-LOOP-COMMAND-GUIDANCE acceptance 1: both copies ship and run Tier S cards through card next and name no task-loop or card ship [R1] [R2] [R3]', () => {
     for (const dir of [path.join(tpl, 'claude'), path.join(root, '.claude')]) {
       const read = (n: string) => readFileSync(path.join(dir, 'skills', 'aidlc-loop', n), 'utf8').replace(/\s+/g, ' ');

@@ -15,12 +15,12 @@ dod_command: npm run typecheck && node --test tests/surface/protect-git.test.ts 
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
-  - R1. WHEN main lets a git command through and the command, read without the words of a redirection, has a form of the list "The forms" below, `protect-git` shall refuse it with the text that main gives for a command that discards work or history, and name the subcommand alone, such as `git ... push ...`, because an argument can hold a secret.
-  - R2. WHEN main lets a git command through and its subcommand, read without the words of a redirection, is not on the list of known subcommands and is a word of lower-case letters, digits and `-` or begins with an expansion, `protect-git` shall refuse the command and say that the guard does not know the subcommand. It shall show no word of the command.
+  - R1. WHEN main lets a git command through and the command, read without the words of a redirection, has a form of the list "The forms" below, `protect-git` shall refuse it with the text that main gives for a command that discards work or history, and name the subcommand alone, such as `git ... push ...`, because an argument can hold a secret. The name of a descriptor in braces in front of a redirection, such as `{fd}` in `{fd}>&2`, counts as a word of the command.
+  - R2. WHEN main lets a git command through and its subcommand, read as in R1, is not on the list of known subcommands and is a word of lower-case letters, digits and `-` or begins with an expansion, `protect-git` shall refuse the command and say that the guard does not know the subcommand. It shall show no word of the command.
   - R3. Every other command shall get the answer of main, and each refusal of main shall keep its text.
   - R4. `docs/OPERATIONS.md` (Hooks) shall state each form of the list, the rule on an unknown subcommand and how a refusal names the command. `README.md` and `changelog.d/T0-GUARD-GIT-KNOWN.md` shall state the change with examples. All three shall name the three forms that still pass.
 acceptance:
-  - "1. tests/surface/protect-git.test.ts :: `T0-GUARD-GIT-KNOWN acceptance 1`: each row of `LOSING` and `UNKNOWN` is refused with its text, each row of `HARMLESS` passes, four rows run in PowerShell, four rows show that no argument is in the text, and a guarded setting keeps its text in front of `branch -D` and in a later command. Each cell of the list below has a row in `LOSING` or in an older test. [R1] [R2] [R3] [dod arm 2]"
+  - "1. tests/surface/protect-git.test.ts :: `T0-GUARD-GIT-KNOWN acceptance 1`: each row of `LOSING` and `UNKNOWN` is refused with its text, each row of `HARMLESS` passes, four rows run in PowerShell, four rows show that no argument is in the text, and a guarded setting keeps its text in front of `branch -D` and in a later command. One row holds the reading of a descriptor name in braces: `git checkout HEAD --pathspec-from-file {fd}>&2 --forc` is refused. Each cell of the list below has a row in `LOSING` or in an older test. [R1] [R2] [R3] [dod arm 2]"
   - "2. Every other test of the DoD passes with no line changed, except two rows: `eval git eval reset --hard` of `T0-GUARD-GIT-FIND-EVAL acceptance 1`, and `cmd /c 'git 2>(x) reset --hard'` of `T0-GUARD-BASH-WORDS acceptance 1`. They passed because git has no subcommand `eval` or `2`, and R2 now refuses them. The rows move to acceptance 1 with their refusal. [R2] [R3] [dod arm 2]"
   - "3. Attempt evidence: `corpus.mjs` of the lane folder gives both versions each of the 146,449 recorded commands and runs none. Every command with another answer is listed with the form that refuses it, and none goes from refused to passed. The draft has 44, all of a form below. [R1] [R2] [R3]"
   - "4. Attempt evidence: `table.mjs` of the lane folder judges each mutant by the rows of the test, in one process and in seconds. Each mutant of `LOSES`, `readArguments` and `losing` alone (a dropped entry, option, value or condition, a changed bound) fails acceptance 1, except the ones marked `equivalent:` with the reason. [R1] [R2] [R3]"
@@ -39,6 +39,7 @@ non_goals:
   - "a `fetch` with a forced refspec into a local branch, and `--shallow-file`, an option of git that its documentation does not name"
   - "a word with a capital letter as the subcommand: main lets it pass and a test holds it, though git can run an alias of that name"
   - "an option of git that takes a value and is not in `values`, when that value looks like an option or an operand of the list"
+  - "the name of a descriptor in braces in front of a redirection, such as `{fd}>&2`: Bash removes it and the guard reads it as a word, so such a command can pass, or be refused, by that reading"
 doc_sync: "docs/OPERATIONS.md, README.md (R4)."
 ---
 
@@ -79,6 +80,7 @@ A long option counts whole and cut short, also where git calls the short form am
 - The new list is read in a third reading, when main refuses nothing. So each refusal of main keeps its text.
 - A user's own alias is not known, so it is refused. The refusal says why, and the owner runs the command, or the session writes the full one.
 - Amended on 2026-12-28 (R1, R2, the first `forbid` entry, the list): the texts now agree with each other. A `checkout` with paths and a force option in any spelling is refused, as main refuses `--force` and `-f` there. The first `forbid` entry covered such a spelling too, so it is narrower now. No recorded command has one. A `checkout` with paths and without a force option stays with the owner. `push --no-verify`, cut short, was in acceptance 1 and not in the list. A refusal of main comes first and keeps its text.
+- Amended on 2027-01-01 (R1, R2, non_goals): review decisions 5 and 6 asked for the reading of Bash for a descriptor name in braces. The repair needed a second parser for array subscripts and changed answers of main. The guard keeps its reading. Decided under the owner's delegation of 2027-01-01T01:33Z.
 
 ## RED
 On the base, the rows of `LOSING` that main lets through and all rows of `UNKNOWN` fail.

@@ -86,7 +86,7 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
   let candidate = run.candidate;
   if (input.outcome === 'success') {
     // What the probe of this call read, for the DoD record; a probe that threw, or none, leaves it unset.
-    let probed: { sha: string; clean: boolean } | undefined;
+    let probed: { sha: string; clean: boolean } | undefined, probeError: string | undefined;
     if (deps.config.shipPath !== 'dry-run' && run.worktree && existsSync(run.worktree)) {
       let entries: string[] = [];
       try {
@@ -94,11 +94,11 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
         candidate = { sha: c.sha, dirty: c.dirty, untracked: c.untracked, digest: c.digest };
         probed = { sha: c.sha, clean: !c.dirty };
         entries = c.entries;
-      } catch {
-        /* keep prior */
+      } catch (err) {
+        probeError = String(err); // the prior candidate stays; with a review gate the success is refused below
       }
       // A probe that returned entries refuses the success before the write (card T0-DIRTY-SUCCESS): a dirty candidate can
-      // never be reviewed or shipped, and recording it would end the episode. A probe that threw keeps the prior candidate.
+      // never be reviewed or shipped, and recording it would end the episode.
       if (entries.length) throw new Error(`the worktree ${run.worktree} has uncommitted or untracked changes (${entries.slice(0, 5).join(', ')}${entries.length > 5 ? ', ...' : ''}); nothing was recorded: commit, remove or ignore (for example in .gitignore) each entry, then record the attempt again`);
       // A receipt that starts like a commit has to name one that the candidate holds; without it no test of RED is compared. Other text is kept as given.
       // `--disambiguate` reads object ids alone: elsewhere git takes a branch or a tag with such a name, and a tag object for its commit.
@@ -140,6 +140,8 @@ export function recordAttempt(deps: AttemptDeps, goal: Goal, card: Card, run: Ca
     if (summary !== undefined && !probed) throw new Error(`--pr-summary refused: no probe of this call read a clean commit in the worktree ${run.worktree ?? '(none recorded)'}; nothing was recorded`);
     // The DoD receipt is the session's own statement and has no default (card T0-DOD-RECEIPT-REQUIRED): after every refusal above, before the save.
     if (typeof input.dodReceipt !== 'string' || input.dodReceipt.trim() === '') throw new Error(`a successful attempt on card ${card.id} needs a DoD receipt: the attempt carries none or a blank one, and nothing was recorded; record it again with --dod-receipt "<command: exit code and counts>"`);
+    // With a review gate, a candidate of an earlier call is no proof for this success.
+    if (probeError !== undefined && (deps.config.preReview.command.length > 0 || deps.config.formalReview.command.length > 0)) throw new Error(`the candidate probe of the worktree ${run.worktree} failed (${probeError}), so the prior candidate ${(candidate?.sha ?? 'none').slice(0, 12)} is no proof of this success, and --candidate-sha does not replace the probe; nothing was recorded: record the attempt again after a fresh clean read of the worktree`);
     // Every refusal has passed: the loop runs the DoD once and records what it gave on the attempt; the record rides on
     // the one save below (card T1-DOD-RECORD).
     const loopDod = deps.loopDod(card, run.worktree, probed);

@@ -44,6 +44,7 @@ import { acceptFinding, amendCard, continueStop, disputeFinding, findRun, ruleFi
 import { ForeignLeaseError, assess, foreignDispatch, pathKind, takeover } from './card-assess.ts';
 import { recordAttempt, withdrawCandidate } from './card-attempt.ts';
 import { act as actOf } from './card-act.ts';
+import { formalAllowance } from './card-review-common.ts';
 
 export type { CardDirective } from './card-host.ts';
 export { quotedList } from './card-review-common.ts';
@@ -220,6 +221,13 @@ export class CardRunner {
   /** Calls `continueStop` in `src/loop/card-findings.ts`. */
   continueStop(goal: Goal, card: Card, act: Omit<ContinuationAct, 'at'>): CardRun {
     return continueStop(this.host, goal, card, act);
+  }
+
+  /** Whether no R3 decision is left for a new candidate of this run, so that the gate stops it for review unless it gets the base-sync decision. A reviewer inside the ship script has no such gate. */
+  stopsNewCandidate(run: CardRun, card: Card): boolean {
+    // No stored record can match: an invocation never holds an empty digest, and the sha differs from the last verdict's.
+    const candidate = { sha: `not ${run.review.lastVerdict?.sha}`, digest: '', dirty: false, untracked: [] };
+    return this.config.formalReview.command.length > 0 && run.review.substantiveDecisions >= formalAllowance(this.host, { ...run, candidate }, card);
   }
 
   /** Calls `amendCard` in `src/loop/card-findings.ts`. */

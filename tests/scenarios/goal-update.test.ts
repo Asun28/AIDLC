@@ -289,7 +289,7 @@ test('T1-GOAL-UPDATE acceptance 4: a writer that does not get the goal lock is r
     return fx.store.saveGoal({ ...fx.goal(g.id), state: 'VERIFY_ARC' });
   };
   const released = (fx: Fixture) => {
-    const g = running(fx);
+    const g = fx.store.saveGoal({ ...running(fx), target: 'staging' });
     fx.store.saveRelease(ReleaseAttempt.parse({ id: 'rel-1', goalId: g.id, generation: 0, target: 'staging', state: 'STAGE', startedAt: fx.now(), deadline: LATER, updatedAt: fx.now() }));
     return g;
   };
@@ -303,7 +303,7 @@ test('T1-GOAL-UPDATE acceptance 4: a writer that does not get the goal lock is r
     reported('card-result', { state: 'BUILD' }, withRun, { cardId: CARD }),
     reported('arc-verified', { evidence: ['dod:ok'] }, verified),
     reported('arc-failed', { repairCards: ['T1-FIX'] }, (fx) => (writeCard(fx, { id: 'T1-FIX', title: 'fix', allowPaths: ['src/fix.ts'] }), at('VERIFY_ARC')(fx))),
-    reported('release-result', {}, released, { attemptId: 'rel-1' }),
+    ['the staging report waits for the goal record lock', released, (fx, id) => report(fx, id, 'release-result', {}, { attemptId: 'rel-1' })],
     reported('revision', { text: 'print hello twice' }),
     reported('cancel', {}),
     reported('resume', { reason: 'again' }, stoppedForReview),

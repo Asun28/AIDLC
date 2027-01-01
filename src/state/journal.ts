@@ -88,6 +88,9 @@ export interface JournalVerification {
   problems: Array<{ line: number; problem: string }>;
 }
 
+/** Whether the decoded JSON `value` holds, at any depth, the key `canonicalJson` drops, which no event hash covers. */
+const holdsUnhashedKey = (value: unknown): boolean => typeof value === 'object' && value !== null && (Object.hasOwn(value, '__proto__') || Object.values(value).some(holdsUnhashedKey));
+
 export class Journal {
   readonly file: string;
 
@@ -161,13 +164,16 @@ export class Journal {
    * later appends until an operator removes it.
    */
   append(input: AppendInput): JournalEvent {
+    return withLock(`${this.file}.append`, this.section(input, (before) => this.headOf(this.readRawLines(before))), { rank: 'journal' });
+  }
+
+  /** The body of the section of `append` and `seal`, with the actor resolved: `headFor` gives the head from the bytes read inside the section, or throws to refuse. */
+  private section(input: AppendInput, headFor: (before: Buffer) => { seq: number; hash: string }): () => JournalEvent {
     mkdirSync(path.dirname(this.file), { recursive: true });
     const actor = input.actor ?? currentActor();
-    let event: JournalEvent | undefined;
-    const record = `${this.file}.append`;
-    withLock(record, () => {
+    return () => {
       const before = this.readBytes();
-      const { seq, hash: prevHash } = this.headOf(this.readRawLines(before));
+      const { seq, hash: prevHash } = headFor(before);
       const body = {
         seq: seq + 1,
         ts: input.ts ?? nowIso(),
@@ -179,18 +185,51 @@ export class Journal {
         data: input.data ?? {},
         prevHash,
       };
-      const hash = sha256(canonicalJson(body));
-      event = JournalEvent.parse({ ...body, hash });
+      // The hash covers the event as `verify` reads it from its line: JSON values, without the keys the schema drops.
+      const stored = JournalEvent.omit({ hash: true }).parse(JSON.parse(JSON.stringify(body)));
+      const line = JSON.stringify({ ...stored, hash: sha256(canonicalJson(stored)) });
+      const event = this.parseLine(line, seq + 2);
       // A last event with no line feed after it gets one first, so the two do not share a line.
-      const text = `${before.length > 0 && before.at(-1) !== 10 ? '\n' : ''}${JSON.stringify(event)}\n`;
+      const text = `${before.length > 0 && before.at(-1) !== 10 ? '\n' : ''}${line}\n`;
       try {
         appendFileSync(this.file, text, 'utf8');
       } catch (err) {
         this.removePart(before.length, Buffer.from(text), err as Error);
         throw err;
       }
-    }, { rank: 'journal' });
-    return event!;
+      return event;
+    };
+  }
+
+  /**
+   * Append one `MANIFEST_SEALED` event of `goalId` as `append` does, when the journal as read inside the section holds at least one event,
+   * verifies, names `goalId` in every event, and `accept` then answers `true` for those events. Anything else is refused with `SEAL_REFUSED`,
+   * a promise too, which is not awaited; a throw of `accept` is rethrown; nothing is appended. `accept` runs inside the section, so it takes no lock.
+   */
+  seal(goalId: string, input: Omit<AppendInput, 'type'>, accept: (events: JournalEvent[]) => boolean): JournalEvent {
+    const refuse = (why: string): never => { throw new StoreError('SEAL_REFUSED', this.file, why); };
+    if (goalId.trim() === '' || input.goalId !== goalId) refuse('the goal id is blank or is not the goal id of the seal event');
+    const { cardId, generation, data, actor = currentActor(), ts } = input;
+    // The hash covers the values as the line stores them: JSON values, without the keys the schema drops.
+    const values: unknown = JSON.parse(JSON.stringify({ cardId, generation, data, actor: ActorIdentity.parse(actor), ts }));
+    if (holdsUnhashedKey(values)) refuse('the seal event holds a __proto__ key, which its hash leaves out');
+    const stored = JournalEvent.partial().parse(values);
+    return withLock(`${this.file}.append`, this.section({ ...stored, type: 'MANIFEST_SEALED', goalId }, (before) => {
+      const lines = this.readRawLines(before);
+      const { problems, head } = this.verifyLines(lines);
+      if (problems[0]) refuse(`non-blank line ${problems[0].line}: ${problems[0].problem}`);
+      const events = lines.map((line, idx) => this.parseLine(line, idx + 1));
+      // The chain check reads decoded events, so the whole file must be the bytes that an append writes for them; only the last line feed may be missing.
+      const text = events.map((e) => JSON.stringify(e)).join('\n');
+      if (!before.equals(Buffer.from(before.at(-1) === 10 ? `${text}\n` : text)) || holdsUnhashedKey(events)) refuse('the journal is not stored as an append writes it, or holds a __proto__ key, which the hash leaves out');
+      if (events.length === 0 || events.some((e) => e.goalId !== goalId)) refuse(`the journal is empty or holds an event that does not name goal ${goalId}`);
+      const answer: unknown = accept(events);
+      if (answer !== true) {
+        void Promise.allSettled([answer]); // handles the rejection of a promise, which would end the process
+        refuse('the caller did not accept the journal with true');
+      }
+      return { seq: lines.length - 1, hash: head };
+    }), { rank: 'journal' });
   }
 
   /** After a failed append of `text` at byte `length`, in its section: remove the start of `text` it left, unless only the last line feed is missing. That whole event, other bytes and every byte before `length` stay. */
@@ -204,7 +243,10 @@ export class Journal {
   }
 
   verify(): JournalVerification {
-    const lines = this.readRawLines();
+    return this.verifyLines(this.readRawLines());
+  }
+
+  private verifyLines(lines: string[]): JournalVerification {
     const problems: Array<{ line: number; problem: string }> = [];
     let prevHash = GENESIS_HASH;
     let expectedSeq = 0;

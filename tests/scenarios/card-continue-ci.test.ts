@@ -11,6 +11,8 @@ import { hostName } from '../../src/state/paths.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 
+for (const name of Object.keys(process.env).filter((n) => /^GIT_/i.test(n))) delete process.env[name]; // such a name can set an option or move git off the fixture
+process.env['HOME'] = process.env['XDG_CONFIG_HOME'] = path.join(import.meta.dirname, 'no-git-settings'); // absent: git reads no settings of the user
 type Stored = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 const CARD = 'T1-CC';
@@ -20,6 +22,8 @@ const REASON = 'diagnosed: a fixture leak';
 const CAUSE = `continuation by ${BY}: ${REASON}`;
 const SESSION = 'card-continue-ci';
 const PASS = '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n';
+/** The verdicts of the next R3 runs; a pass when it is empty. */
+const verdicts: string[] = [];
 const TRANSIENT = '[CI-GATE-LOG] actions/runs/12345/job/456\nError: read ECONNRESET while fetching artifact\n[CI-GATE-RED] [{"name":"build","conclusion":"failure"}]\n[CI-GATE-STEP] {"check":"build","job":"456","step":{"number":1,"name":"Set up job","conclusion":"failure"}}';
 const UNCLASSIFIED = '[CI-GATE-RED] job failed: https://github.com/o/r/actions/runs/555 ... the runner lost contact';
 const CONFIG = { gateRequired: true, formalReview: { command: ['fake-r3', '{instructions}'], reviewer: 'fake-r3', timeoutMs: 1000, shell: false, secondPass: false } };
@@ -49,7 +53,7 @@ async function scenario(body: (s: Awaited<ReturnType<typeof setup>>) => Promise<
 }
 async function setup(fx: ReturnType<typeof fixture>) {
   const ship = new InjectedShipPath(['ci-red', 'ci-red', 'ci-red'], TRANSIENT);
-  const script = scriptedRunner({ 'git diff --name-only': { stdout: `${FILE}\u0000` }, 'git diff': { stdout: `diff --git a/${FILE} b/${FILE}\n+export const x = 1;\n` }, 'fake-r3': { stdout: PASS } });
+  const script = scriptedRunner({ 'git diff --name-only': { stdout: `${FILE}\u0000` }, 'git diff': { stdout: `diff --git a/${FILE} b/${FILE}\n+export const x = 1;\n` }, 'fake-r3': () => ({ stdout: verdicts.shift() ?? PASS }) });
   const runner = new CardRunner({ ...fx.deps, shipPath: ship, runner: script });
   writeCard(fx, { id: CARD, title: 'card continue ci', allowPaths: [FILE] });
   const goal = goalForCards(fx, [CARD]);
@@ -89,6 +93,8 @@ async function setup(fx: ReturnType<typeof fixture>) {
     continueCli: (...extra: string[]) => cli(...extra, 'card', 'continue', CARD, '--by', BY, '--reason', REASON),
     go: () => runner.continueStop(g(), card, { by: BY, reason: REASON }),
     seed: (change: (run: Stored) => void) => { const run = stored(); change(run); writeFileSync(runFile, JSON.stringify(run, null, 2), 'utf8'); },
+    /** `patch` on `formalReview`, for the runner of the test and in the file the CLI reads. */
+    configure: (patch: Stored, gateRequired = true) => { const file = path.join(fx.tmp, 'aidlc.config.json'); const config = JSON.parse(readFileSync(file, 'utf8')); for (const c of [config, fx.config]) Object.assign(c, { gateRequired, formalReview: { ...c.formalReview, ...patch } }); writeFileSync(file, JSON.stringify(config)); },
     bytes: () => [fx.store.goalFile(goal.id), journalFile, runFile].map((f) => readFileSync(f, 'utf8')),
   };
 }
@@ -213,3 +219,71 @@ test('T0-SMALL-ISSUES-410-411-465 acceptance 3: card continue --decisions 1 afte
   const report = JSON.parse(done.stdout);
   assert.deepEqual([report.continued, report.readmitted, s.g().state, s.persisted().continuations.length], [false, true, 'CARDS', 1]);
 }));
+
+const notice = (used: number, unless = '') => `; no R3 decision is left for a new candidate (${used} used): the run stops for review on it${unless}, and a second \`aidlc card continue ${CARD} --by <who> --reason <text> --decisions <n>\` must then admit its review`;
+/** Later than the clock of the fixture and earlier than the real one, which the CLI reads. */
+const PAST = '2026-12-01T00:00:00.000Z';
+/** The review ledger with one invocation per word, the last on the current candidate and the others on an earlier one; `old` is a block recorded before `mergeBlocking`, and `ruled` a pass by ruling. `admits` is the count of an earlier continuation of a review stop. */
+const ledger = (used: number, words: string, admits?: number) => (run: Stored) => {
+  const invocations = words.split(' ').map((w, n, all) => ({ ...run['review'].invocations[0], invocationId: `seed-${n}`, ...(n < all.length - 1 ? { candidateDigest: 'sha-0', candidateSha: 'sha-0' } : {}), outcome: ['advisory', 'old'].includes(w) ? 'block' : w === 'ruled' ? 'pass' : w, ruled: w === 'ruled' || undefined, mergeBlocking: w === 'old' ? undefined : w === 'block' }));
+  Object.assign(run['review'], { substantiveDecisions: used, invocations, lastVerdict: { ...run['review'].lastVerdict, verdict: 'block' } });
+  if (admits) run['continuations'] = [{ at: T0, by: BY, reason: REASON, stop: { reason: 'review', detail: 'x', at: T0 }, decisions: 1, admits }];
+};
+
+test('T0-CONTINUE-CI-NOTICE acceptance 1: after pass, block, pass and a CI stop the JSON output and the text name the second continuation; the act writes the run, the goal and the events as it did with no notice, and the review of the repaired candidate is refused until that continuation [R1] [R3]', async () => {
+  for (const mode of [[], ['--no-json']]) {
+    await scenario(async (s) => {
+      assert.equal(JSON.parse(s.continueCli().stdout).next, `\`aidlc card next ${CARD}\`; goal ${s.goal.id} is re-admitted (CARDS)`, 'one decision used');
+      verdicts.push('{"verdict":"block","reasons":["[spec] 6 tests @ src/t1-cc.ts:1: no row -> add one"]}\n');
+      s.attempt('sha-2');
+      assert.equal((await s.reviewed())['kind'], 'build');
+      s.attempt('sha-3');
+      assert.equal((await s.reviewed())['stop']?.reason, 'ci');
+      const [was, goal, events] = [s.stored(), s.g(), s.events().length];
+      const r = s.cli(...mode, 'card', 'continue', CARD, '--by', BY, '--reason', 'diagnosed: two comments');
+      assert.deepEqual([r.status, mode.length ? r.stdout.trimEnd().split('; next: ')[1] : JSON.parse(r.stdout).next], [0, `\`aidlc card next ${CARD}\`${notice(3)}`], r.stderr);
+      const now = s.stored();
+      const changed = Object.keys({ ...was, ...now }).filter((k) => JSON.stringify(was[k]) !== JSON.stringify(now[k])).sort();
+      assert.deepEqual([changed, now['revision'] - was['revision'], Object.keys(now['continuations'].at(-1)), s.g()], [['continuations', 'dodReceipt', 'effort', 'journalOwed', 'revision', 'state', 'stop', 'updatedAt'], 1, ['at', 'by', 'reason', 'stop'], goal]);
+      const act = { by: BY, reason: 'diagnosed: two comments' };
+      assert.deepEqual(s.events().slice(events).map((e) => [e['type'], strip(e)]), [['CARD_STATE', { from: 'STOP', to: 'readmitted', continuation: { ...act, stop: 'ci' } }], ['ATTEMPT_FINISHED', { n: 3, outcome: 'fail', cause: `continuation by ${BY}: ${act.reason}`, refutedBy: 'continuation' }]]);
+      s.attempt('sha-4');
+      await assert.rejects(s.reviewed(), /the two-decision review allowance is used \(3 decided\)/);
+      assert.equal(s.next()['stop']?.reason, 'review');
+      assert.equal(s.cli('card', 'continue', CARD, '--by', BY, '--reason', REASON, '--decisions', '1').status, 0);
+      assert.equal(s.next()['kind'], 'review');
+    });
+  }
+});
+
+test('T0-CONTINUE-CI-NOTICE acceptance 2: the notice is given exactly when the loop stops the new candidate for review, and with a base-sync reviewer it excepts the base-sync decision, which the loop then gives [R1] [R2] [R5]', async () => {
+  const rows: Array<[name: string, then: string, text: string, prepare: (s: Awaited<ReturnType<typeof setup>>) => void]> = [
+    ['a second pass is due on the current candidate only', 'stop review', notice(2), (s) => { s.configure({ secondPass: true }); s.seed(ledger(2, 'pass pass')); }],
+    ['an advisory block is last, and the command only completes the re-admission', 'stop review', notice(2), (s) => { s.seed(ledger(2, 'pass advisory')); s.go(); }],
+    ['a block recorded before mergeBlocking is last', 'stop review', notice(2), (s) => s.seed(ledger(2, 'pass old'))],
+    ['the last pass is on a candidate named new, and a second pass is due on it', 'stop review', notice(2), (s) => { s.configure({ secondPass: true }); s.seed((run) => { ledger(2, 'pass pass')(run); run['review'].invocations[1].candidateDigest = 'new'; }); }],
+    ['a block recorded before mergeBlocking is last, and its verdict names the commit new', 'stop review', notice(2), (s) => s.seed((run) => { ledger(2, 'pass old')(run); run['review'].lastVerdict.sha = 'new'; })],
+    ['a block is decision 4', 'stop review', notice(4), (s) => s.seed(ledger(4, 'block block block block'))],
+    ['a ruled pass follows a block as decision 2, and the deadline is past', 'stop review', notice(2), (s) => s.seed((run) => { ledger(2, 'block block ruled')(run); run['deadline'] = PAST; })],
+    ['the admitted count is used', 'stop review', notice(2), (s) => s.seed(ledger(2, 'pass block', 2))],
+    ['a base-sync reviewer is configured', 'stop review', notice(2, ', unless it gets the base-sync decision'), (s) => { s.configure({ baseSync: { command: ['x'], reviewer: 'x', timeoutMs: 1000 } }); s.seed(ledger(2, 'pass pass')); }],
+    ['the new candidate gets the base-sync decision', 'review', notice(2, ', unless it gets the base-sync decision'), (s) => { s.configure({ baseSync: { command: ['x'], reviewer: 'x', timeoutMs: 1000 } }); s.seed((run) => { ledger(2, 'pass pass')(run); Object.assign(run['candidate'], { digest: 'amended', baseSync: true }); }); }],
+    ['a merge-blocking block is the last decision', 'review', '', (s) => s.seed(ledger(2, 'pass block no-verdict'))],
+    ['one decision is used and one is in flight', 'review', '', (s) => s.seed(ledger(1, 'pass pending'))],
+    ['the admitted count leaves one', 'review', '', (s) => s.seed(ledger(2, 'pass pass', 3))],
+    ['an auth stop, whose candidate ships', 'stop ci', '', (s) => s.seed((run) => { ledger(3, 'pass block pass')(run); run['stop'].reason = 'auth'; })],
+    ['the reviewer runs inside the ship script', 'stop ci', '', (s) => { s.configure({ command: [] }, false); s.seed(ledger(2, 'pass pass')); }],
+  ];
+  for (const [name, then, text, prepare] of rows) {
+    await scenario((s) => {
+      prepare(s);
+      const r = s.continueCli();
+      const { continuation, readmitted, next } = JSON.parse(r.stdout || '{}');
+      const late = s.stored()['deadline'] === PAST ? `the card deadline ${PAST} has passed, so run \`aidlc goal extend ${s.goal.id} --until <iso> --by <who> --reason <text>\` and then ` : '';
+      assert.deepEqual([r.status, next], [0, `${late}\`aidlc card next ${CARD}\`${readmitted ? `; goal ${s.goal.id} is re-admitted (CARDS)` : ''}${text}`], `${name}: ${r.stderr}`);
+      if (continuation.stop.reason === 'ci') s.attempt('sha-2');
+      const d = s.next();
+      assert.equal([d['kind'], d['stop']?.reason].join(' ').trim(), then, `${name}: ${d['narration']}`);
+    });
+  }
+});

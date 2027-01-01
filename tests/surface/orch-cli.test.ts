@@ -566,7 +566,7 @@ test('repository config', () => {
 
 // T0-ORCH-AGREE-METRICS (issue 1145): `aidlc orch agree ITEM --metrics` writes one JSON line of counts to standard error before it runs orch.agree.command.
 const NON_ASCII = 'Non-ASCII: café, 字, 🙂';
-/** `agree --metrics` by S1 beside the claims `others` and the open goals `goals` (g-c terminal), with NON_ASCII added to T1-A; the run, the captured prompt and its UTF-8 bytes. */
+/** `agree --metrics` by S1 beside the claims `others` and the open goals `goals` (g-c terminal), with NON_ASCII added to T1-A; the root, the run, the captured prompt and its UTF-8 bytes. */
 async function metered(others: object[], goals: [id: string, cards: string[]][] = [], own: object = {}, mode = 'agree') {
   const root = agreeRoot(mode, { claims: [...others, mine(own)] });
   appendFileSync(path.join(root, 'specs', 'tasks', 'T1-A.md'), `${NON_ASCII}\n`);
@@ -574,7 +574,7 @@ async function metered(others: object[], goals: [id: string, cards: string[]][] 
   for (const [id, cards] of goals) addGoal(root, id, cards);
   const r = await lane(root, 'S1', 'agree', (own as { item?: string }).item ?? 'T1-A', '--metrics');
   const prompt = existsSync(path.join(root, 'prompt.txt')) ? readFileSync(path.join(root, 'prompt.txt'), 'utf8') : '';
-  return { r, prompt, bytes: Buffer.byteLength(prompt) };
+  return { root, r, prompt, bytes: Buffer.byteLength(prompt) };
 }
 const METRICS = (otherLanes: number, memberCards: number, promptBytes: number) => `${JSON.stringify({ otherLanes, memberCards, promptBytes })}\n`;
 test('agree --metrics: solo, grouped, bound and empty-goal attempts each write one line of counts, the size in UTF-8 bytes of the prompt sent', async () => {
@@ -586,6 +586,27 @@ test('agree --metrics: solo, grouped, bound and empty-goal attempts each write o
     assert.deepEqual([r.status, r.stderr, prompt.includes(NON_ASCII), bytes > prompt.length], [0, METRICS(otherLanes, memberCards, bytes), true, true]);
   }
 });
+// T0-ORCH-AGREE-OWN-GOAL: a member is no running card, and an open goal with only members is no other lane. Each row: the claims before `mine(own)`, the open goals, `own`, the running cards or the lines after the members, and `otherLanes`.
+const PAIR = { item: 'group:T1-A+T1-E', cards: ['T1-A', 'T1-E'] };
+const ownRows: [name: string, others: object[], goals: [string, string[]][], own: object, rest: string[], otherLanes: number][] = [
+  ['an open goal with only the member', [], [['g-own', ['T1-A']]], {}, [NO_LANE], 0],
+  ['the re-admitted goal that an earlier claim of the item binds', [claim('T1-A', { session: 'S1', goals: { 'T1-A': 'g-own' } })], [['g-own', ['T1-A']]], { generation: 2 }, [NO_LANE], 0],
+  ['an empty open goal beside it', [], [['g-own', ['T1-A']], ['g-planning', []]], {}, EMPTY('g-planning'), 1],
+  ['an open goal with the member and another card', [], [['g-own', ['T1-A', 'T1-E']]], {}, ['T1-E'], 1],
+  ['the same goal when the claim of the item binds it', [], [['g-own', ['T1-A', 'T1-E']]], { goals: { 'T1-A': 'g-own' } }, [NO_LANE], 0],
+  ['one open goal for each member of a group', [], [['g-1', ['T1-A']], ['g-2', ['T1-E']]], PAIR, [NO_LANE], 0],
+  ['another live claim with the member and another running card', [claim('group:T1-A+T1-B', { cards: ['T1-A', 'T1-B'], goals: { 'T1-A': 'g-own', 'T1-B': 'g-b' } })], [['g-own', ['T1-A']], ['g-b', ['T1-B']]], {}, ['T1-B'], 1],
+  ['another live claim with only a member, which does not say that no lane runs', [claim('T1-E', { at: NOW })], [], PAIR, [], 1],
+];
+for (const [name, others, goals, own, rest, otherLanes] of ownRows) {
+  test(`agree lists no member as a running card: ${name}`, async () => {
+    const { root, r, prompt, bytes } = await metered(others, goals, own);
+    const members = (own as { cards?: string[] }).cards ?? ['T1-A'];
+    const card = (kind: string, id: string) => [`== ${kind} ${id} ==`, readFileSync(path.join(root, 'specs', 'tasks', `${id}.md`), 'utf8')];
+    const want = [QUESTION, ...members.flatMap((id) => card('member', id)), ...rest.flatMap((x) => (x.startsWith('T1-') ? card('running', x) : [x])), REPLY].join('\n');
+    assert.deepEqual([r.status, r.stderr, prompt], [0, METRICS(otherLanes, members.length, bytes), want]);
+  });
+}
 test('agree --metrics: a stored replay, a manual verdict and a refused claim write no line; a command that fails after dispatch writes one', async () => {
   const replay = await lane(agreeRoot('agree', { claims: [mine()], verdicts: [VERDICT_A] }), 'S2', 'agree', 'T1-A', '--metrics');
   const manual = await lane(agreeRoot('agree', { claims: [mine()] }, []), 'S1', 'agree', 'T1-A', '--verdict', 'agree', '--reason', 'x', '--metrics');

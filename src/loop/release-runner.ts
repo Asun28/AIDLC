@@ -11,7 +11,7 @@ import { assertReleaseTransition, finalStateForTarget, nextAfterObserve, transit
 import { evaluateHealth, windowElapsed } from '../core/health.ts';
 import { makeStop } from '../core/stop.ts';
 import { checkAdmission } from '../core/deadlines.ts';
-import { approvalPacket } from '../core/authorization.ts';
+import { approvalPacket, requireAuthority, type AuthorityDecision } from '../core/authorization.ts';
 import { OperationRecord, ReleaseAttempt, addMs, sameLeaseOwner, type Goal, type HealthSignal, type Lease } from '../core/types.ts';
 import { executeOperation, healthReportOf, healthSignals, loadDeliveryOps, lookupOperation, operationCwd, resolveRoles, type OpsLoad, type OperationBinding } from '../delivery/ops.ts';
 import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
@@ -80,6 +80,11 @@ export function releaseOperationOf(record: OperationRecord, attempt: ReleaseAtte
   if (record.goalId !== attempt.goalId) return false;
   if (step) return record.idempotencyKey === releaseStepKey(attempt, step);
   return record.releaseAttempt === attempt.id || (Object.keys(RELEASE_STEP_KINDS) as ReleaseStep[]).some((s) => record.idempotencyKey === releaseStepKey(attempt, s));
+}
+
+/** The grants without those where exactly one of the two supplied configuration digests is empty: they conflict, and `requireAuthority` reads an empty one as absent. */
+function withoutEmptyConflict(grants: Goal['authorizations'], attempt: ReleaseAttempt): Goal['authorizations'] {
+  return grants.filter((a) => !(a.configDigest === '' && attempt.configDigest) && !(a.configDigest && attempt.configDigest === ''));
 }
 
 /** The statuses `aidlc release report` records, as exact strings. */
@@ -153,7 +158,7 @@ export class ReleaseRunner {
   private checkpoint(goal: Goal, attempt: ReleaseAttempt) {
     const prodEnv = this.defaultEnvironment('production');
     const prodAttempt = { ...attempt, environment: prodEnv };
-    const guard = this.guards(goal, prodAttempt, { stagingVerified: true });
+    const guard = this.guards(goal, prodAttempt, { stagingVerified: true, authorizations: withoutEmptyConflict(this.guards(goal, prodAttempt).authorizations ?? [], attempt) });
     const stopRec = assertReleaseTransition(prodAttempt, 'APPLY', guard);
     const recover = this.binding('recover');
     const packet = approvalPacket('production', guard.effects ?? {}, { evidence: attempt.evidence.map((e) => e.id), dataSteps: attempt.steps.map((s) => `${s.name}:${s.status}`), recoveryPlan: recover ? `bound operation ${recover.command.join(' ')}` : 'NOT CONFIGURED' });
@@ -175,7 +180,7 @@ export class ReleaseRunner {
     return {
       candidateVerified: Boolean(attempt.candidateDigest && attempt.sourceSha),
       providersConfigured: roles.ok,
-      authorizations: goal.authorizations,
+      authorizations: goal.authorizations.filter((a) => a.kind !== 'production' || (a.goalGeneration ?? 0) === goal.generation),
       effects: { candidateDigest: attempt.candidateDigest, sourceSha: attempt.sourceSha, configDigest: attempt.configDigest, environment: attempt.environment, operations: this.plannedRoles(attempt) },
       now: this.clock(),
       ...extra,
@@ -487,11 +492,15 @@ export class ReleaseRunner {
   private issue(goal: Goal, attempt: ReleaseAttempt, role: 'deploy' | 'recover', stepName: ReleaseStep, environment: string, phase: string): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
     const now = this.clock();
     const binding = this.binding(role);
-    const unauthorizedPublication = binding?.triggersPublication && !goal.authorizations.some((a) => a.kind === 'production' && a.environment === environment);
+    const { authorizations = [], effects } = this.guards(goal, attempt);
+    const unauthorizedPublication = binding?.triggersPublication && !authorizations.some((a) => a.kind === 'production' && a.environment === environment);
     const idempotencyKey = releaseStepKey(attempt, stepName);
     const directory = binding ? operationCwd(binding, this.repo.mainRoot) : undefined;
     const directoryExists = directory !== undefined && isDirectory(directory);
     const unproven = attempt.target === 'migration' && role === 'deploy';
+    const stagesProduction = stepName === 'stage-deploy' && !unproven && Boolean(environment) && this.isProduction(environment);
+    // The authority a new step needs at its admission: none for a staging deploy or a recovery that does not publish.
+    const needed = stepName !== 'apply-deploy' && !binding?.triggersPublication ? [] : role === 'recover' ? (['recovery', 'production'] as const) : (['production'] as const);
     // Read the step's ledger records and, only when there is none, record the intent, in one section of the environment lease
     // lock taken inside the attempt section, and only while the attempt holds that lease (the exit of `next` releases it under
     // the same two sections); the sections write nothing, and the command runs only after them.
@@ -499,17 +508,22 @@ export class ReleaseRunner {
     let recorded: OperationRecord | undefined;
     let held = false;
     let late = false;
+    let denied: AuthorityDecision | undefined;
     const admit = (): void => {
       matches = this.ops.list().filter((o) => releaseOperationOf(o, attempt, stepName));
       // A new deploy starts only before the attempt deadline; a recorded step still settles and a recovery still runs (issue 1293).
-      late = role === 'deploy' && checkAdmission(attempt.deadline, this.clock()).phase !== 'open';
-      if (!matches.length && binding && !unauthorizedPublication && directoryExists && !unproven && !late) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
+      const at = this.clock();
+      late = role === 'deploy' && checkAdmission(attempt.deadline, at).phase !== 'open';
+      const named = attempt.candidateDigest?.trim() && environment?.trim();
+      denied = needed.map((kind) => requireAuthority(named ? withoutEmptyConflict(authorizations, attempt) : [], kind, { ...effects, operations: [role] }, at)).find((d) => d.status === 'missing');
+      if (!matches.length && binding && !unauthorizedPublication && directoryExists && !unproven && !stagesProduction && !late && !denied) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
     };
     if (!environment) {
       // No environment: the section and the intent as before this card (an absent name throws in `resourceKeys.environment`, an
       // empty one fails the record's `target` schema), with no attempt section and no ownership check.
       held = true;
-      this.leases.update(resourceKeys.environment(environment), (lease) => {
+      if (needed.length) admit(); // refused for the missing name, with no lease key
+      else this.leases.update(resourceKeys.environment(environment), (lease) => {
         admit();
         return lease;
       });
@@ -527,14 +541,18 @@ export class ReleaseRunner {
     if (!binding) {
       return this.saveStop(attempt, makeStop('release-config', `operation ${role} is NOT CONFIGURED`, 'bind it in aidlc.ops.json', { at: now, global: false }), 'failed');
     }
+    if (stagesProduction) {
+      return this.saveStop(attempt, makeStop('release-config', `the staging deploy names ${environment}, which is a production environment`, 'start a new attempt and name a staging environment (aidlc release candidate --env), or correct environments in aidlc.ops.json', { at: now, global: false }), 'failed');
+    }
     if (unauthorizedPublication) {
-      return this.saveStop(attempt, makeStop('release-auth', `${role} triggers external publication and no production authority names ${environment}`, 'authorize before any tag/release action that publishes', { at: now, global: false }), attempt.disposition);
+      return this.saveStop(attempt, makeStop('release-auth', `${role} triggers external publication and no production authority names ${environment}`, 'authorize before any tag/release action that publishes', { at: now, global: false }), 'pending');
     }
     if (!directoryExists) {
       return this.saveStop(attempt, makeStop('release-config', `operation ${role} runs in ${directory}, which is not an existing directory`, 'create the directory or correct cwd in aidlc.ops.json', { at: now, global: false }), 'failed');
     }
     if (unproven) return this.migrationStop(attempt, now);
     if (late) return this.saveStop(attempt, makeStop('time', `attempt deadline ${attempt.deadline} reached before ${stepName} was issued`, 'hand off with the existing evidence; an extension must be explicit and recorded (aidlc goal extend)', { at: now, global: false }), 'failed');
+    if (denied?.status === 'missing') return this.saveStop(attempt, makeStop(denied.stopReason, denied.detail, 'start a new attempt; its candidate digest, environment, operation and configuration digest need unexpired authority of this goal generation', { at: now, global: false }), 'failed');
     const intent = recorded!;
     this.journal(goal.id).append({ type: 'OPERATION_INTENT', goalId: goal.id, generation: goal.generation, data: { operationId: intent.id, kind: intent.kind, target: environment, step: stepName } });
     const exec = executeOperation(binding, environment, { root: this.repo.mainRoot, runner: this.runner, idempotencyKey });
@@ -620,6 +638,16 @@ export class ReleaseRunner {
       default:
         return [];
     }
+  }
+
+  /**
+   * Whether `environment` has the lease file of `production` or of any name the configuration marks as production.
+   * `__proto__` counts as production: the configuration parser drops that key, so a mark on it never arrives.
+   */
+  private isProduction(environment: string): boolean {
+    const leaseOf = (name: string) => this.leases.file(resourceKeys.environment(name));
+    const marked = this.opsLoad.status === 'configured' ? Object.entries(this.opsLoad.config.environments).filter(([, e]) => e.production).map(([name]) => name) : [];
+    return ['production', '__proto__', ...marked].some((name) => leaseOf(name) === leaseOf(environment));
   }
 
   private defaultEnvironment(kind: 'staging' | 'production'): string {
