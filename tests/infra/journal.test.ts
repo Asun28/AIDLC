@@ -284,7 +284,7 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
     const j = history('proto-input', ['g']);
     assert.throws(() => j.seal('g', { goalId: 'g', actor: a, data: { x: JSON.parse('{"__proto__":{"i":1}}') } }, () => true), { code: 'SEAL_REFUSED' });
     // Names and texts that only hold the key name are hashed: they are sealed, and sealed over, with an ordinary event that holds them.
-    const data = { 'example"__proto__': 1, list: [{ v: '{"__proto__":1}' }] };
+    const data = { 'example"__proto__': 1, list: [null, { v: '{"__proto__":1}' }] };
     j.append({ type: 'NOTE', goalId: 'g', actor: a, data });
     assert.deepEqual(j.seal('g', { goalId: 'g', actor: a, data }, () => true).data, data);
     // A failed append can leave a whole event without its line feed (removePart); that history is sealed.
