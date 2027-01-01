@@ -1,0 +1,1 @@
+- T1-PRICE-COVERAGE: the read-only helper `bench/outcome/price-coverage.ts` shows the configured models without a price and, separately, the unpriced cost rows of one frozen usage snapshot, and marks a period with a gap or a read error as not comparable; `prices.json` and the stored costs are unchanged.

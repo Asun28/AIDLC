@@ -1,0 +1,1 @@
+- T0-CARD-PATH-QUOTED: `aidlc cards validate` reports `[CARD-LIST-QUOTED]` for each block-list item of `allow_paths` or `resources` that is one quoted string. The finding blocks a card that is neither merged nor superseded and warns on each other card.

@@ -70,6 +70,7 @@ function attemptAt(fx: Fx, state: 'STAGE' | 'APPLY' | 'RECOVER', goalId?: string
   if (!goalId) {
     writeCard(fx, { id: 'T1-HELLO', title: 'print hello' });
     goalId = goalForCards(fx, ['T1-HELLO'], { target }).id;
+    if (state === 'APPLY') fx.controller.report({ goalId, generation: 0, result: 'approved', data: { kind: 'production', by: 'release-manager', candidateDigest: 'c1', environment: 'production', operations: ['deploy'] } });
   }
   const attempt = ReleaseAttempt.parse({ id: `rel-${goalId}-1`, goalId, generation: 0, target, environment: target, state, candidateDigest: 'c1', sourceSha: 's1', startedAt: T0, deadline: addMs(T0, 12 * HOUR_MS), updatedAt: T0, ...overrides });
   fx.store.saveRelease(attempt);
@@ -205,6 +206,19 @@ test('a deploy whose result was recorded but whose attempt save was lost becomes
   });
 });
 
+test('APPLY expiry is checked again after waiting', () => {
+  inFixture((fx) => {
+    const { runner, runs } = countingRunner();
+    const { goalId, attempt } = attemptAt(fx, 'APPLY');
+    const goal = { ...fx.goal(goalId), authorizations: fx.goal(goalId).authorizations.map((a) => ({ ...a, expiresAt: addMs(fx.now(), MINUTE_MS) })) };
+    const other = fx.leases.claim('env:production', { operation: 'release:rel-other', now: fx.now() }).lease;
+    assert.equal(releaseRunner(fx, runner).next(goal, attempt).directive.kind, 'wait');
+    fx.leases.release('env:production', other.generation);
+    fx.advance(2 * MINUTE_MS);
+    assert.deepEqual([releaseRunner(fx, runner).next(goal, attempt).attempt.stop?.reason, runs, fx.ops.list({ goalId })], ['release-auth', {}, []]);
+  });
+});
+
 test('an interrupted production deploy and an interrupted recovery wait on their intended operation', () => {
   for (const [state, command, kind] of [['APPLY', 'deploy-cmd', 'deploy'], ['RECOVER', 'recover-cmd', 'rollback']] as const) {
     inFixture((fx) => {
@@ -214,7 +228,7 @@ test('an interrupted production deploy and an interrupted recovery wait on their
       assert.throws(() => release.next(fx.goal(goalId), attempt), new RegExp(`${command} interrupted`));
       const ops = fx.ops.list({ goalId, kind });
       assert.deepEqual(ops.map((o) => o.status), ['intended'], state);
-      for (let i = 0; i < 2; i++) assertReconcileWait(release.next(fx.goal(goalId), fx.store.getRelease(attempt.id)!).directive, attempt, [ops[0]!.id]);
+      for (let i = 0; i < 2; i++) assertReconcileWait(release.next({ ...fx.goal(goalId), authorizations: [] }, fx.store.getRelease(attempt.id)!).directive, attempt, [ops[0]!.id]);
       assert.equal(runs[command], 1, `${state}: ${command} ran once`);
     });
   }

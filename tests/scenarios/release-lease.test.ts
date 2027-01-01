@@ -9,14 +9,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { makeFixture, writeCard, goalForCards, driveCardToDone, opsConfigured, opsRunner, candidateShaFor, actorA, actorB, T0 } from './_harness.ts';
 import { ReleaseRunner, releaseOperationOf, type ReleaseDirective } from '../../src/loop/release-runner.ts';
-import { ReleaseAttempt, HOUR_MS, MINUTE_MS, addMs, type ActorIdentity, type HealthSignal, type Lease, type OperationStatus, type ReleaseState } from '../../src/core/types.ts';
+import { AuthorizationRecord, ReleaseAttempt, HOUR_MS, MINUTE_MS, addMs, type ActorIdentity, type HealthSignal, type Lease, type OperationStatus, type ReleaseState } from '../../src/core/types.ts';
 import { LeaseStore } from '../../src/coordination/lease.ts';
 import { OperationLedger } from '../../src/coordination/reconcile.ts';
 import type { StoreError } from '../../src/state/store.ts';
 import { cleanup } from '../infra/helpers.ts';
 import { makeStop } from '../../src/core/stop.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
-import type { OpsLoad } from '../../src/delivery/ops.ts';
+import { loadDeliveryOps, type OpsLoad } from '../../src/delivery/ops.ts';
 
 type Fx = ReturnType<typeof makeFixture>;
 type Deps = ConstructorParameters<typeof ReleaseRunner>[0];
@@ -137,12 +137,12 @@ test('a delivered production attempt releases the staging and the production lea
   });
 });
 
-test('T0-RELEASE-ATTEMPT-LEASE: a second attempt of this session waits on the environment until the first releases it', (t) => {
+test('T0-RELEASE-ATTEMPT-LEASE: a second attempt of this session waits on the environment until the first releases it; two staging targets progress while a contender waits', (t) => {
   inFixture(t, (fx) => {
     let [deploys, status] = [0, 'pending'];
     const runner = scriptedRunner({ 'deploy-cmd': () => ({ stdout: `ok id=dep${++deploys}`, exitCode: 0 }), 'status-cmd': () => ({ stdout: status, exitCode: 0 }) });
     const release = releaseRunner(fx, { runner, opsLoad: opsConfigured({ asyncDeploy: true }) });
-    const [a, b, c] = [stored(fx, 'STAGE'), stored(fx, 'STAGE', { candidateDigest: 'c2' }, 'T1-B'), stored(fx, 'STAGE', { environment: 'production' }, 'T1-C')];
+    const [a, b, c] = [stored(fx, 'STAGE'), stored(fx, 'STAGE', { candidateDigest: 'c2' }, 'T1-B'), stored(fx, 'STAGE', { environment: 'qa' }, 'T1-C')];
     const ops = (id: string) => fx.ops.list().filter((o) => o.releaseAttempt === id).map((o) => [o.providerOperationId, o.status]);
     step(fx, release, a.goalId, a.id);
     const lease = fx.leases.read(STAGING);
@@ -156,6 +156,37 @@ test('T0-RELEASE-ATTEMPT-LEASE: a second attempt of this session waits on the en
     step(fx, release, b.goalId, b.id);
     assert.deepEqual({ deploys, a: ops(a.id), b: ops(b.id) }, { deploys: 3, a: [['dep1', 'succeeded']], b: [['dep3', 'running']] });
   });
+});
+
+test('restored STAGE blocks reserved and second flagged names', (t) => {
+  /** One `next` of an attempt stored in STAGE; `settled` records its deploy as succeeded first. */
+  const restored = (overrides: Partial<ReleaseAttempt>, options: { publishes?: boolean; settled?: boolean } = {}) => {
+    let seen: unknown[] = [];
+    inFixture(t, (fx) => {
+      const ops = opsConfigured();
+      assert.ok(ops.status === 'configured');
+      // No entry marks `production`, and two entries call an alias of a production target staging. The file is read by the real
+      // loader, which drops the entry `__proto__`.
+      const environments = JSON.parse('{"Production":{"production":false},"prod-us":{"production":true},"live\\\\eu":{"production":false},"Live/EU":{"production":true},"__proto__":{"production":true}}');
+      for (const o of ops.config.operations) o.triggersPublication = options.publishes ?? false;
+      const file = path.join(fx.tmp, 'ops.json');
+      writeFileSync(file, JSON.stringify({ ...ops.config, environments }));
+      const opsLoad = loadDeliveryOps(fx.tmp, file);
+      assert.equal(opsLoad.status, 'configured');
+      const attempt = stored(fx, 'STAGE', overrides);
+      if (options.settled) record(fx, 1, { goalId: attempt.goalId, releaseAttempt: attempt.id, idempotencyKey: `${attempt.id}:stage-deploy:c1`, target: 'production', status: 'succeeded' });
+      const before = fx.ops.list().length;
+      let commands = 0;
+      const runner = scriptedRunner({ 'deploy-cmd': () => ({ stdout: `ok id=dep${++commands}`, exitCode: 0 }) });
+      const r = step(fx, releaseRunner(fx, { opsLoad, runner }), attempt.goalId, attempt.id);
+      seen = [r.attempt.stop?.reason ?? r.directive.kind, commands, fx.ops.list().length - before, fx.events(attempt.goalId).filter((e) => e.type === 'OPERATION_INTENT').length];
+    });
+    return seen;
+  };
+  for (const environment of ['production', 'PRODUCTION', 'prod-us', 'Live/EU', 'LIVE\\EU', '__PROTO__']) assert.deepEqual(restored({ environment }), ['release-config', 0, 0, 0], environment);
+  assert.deepEqual(restored({ environment: 'production', deadline: T0 }, { publishes: true }), ['release-config', 0, 0, 0], 'before the publication and deadline stops');
+  assert.deepEqual(restored({ environment: 'production', target: 'migration' }), ['capability', 0, 0, 0], 'a migration keeps its own refusal');
+  assert.deepEqual(restored({ environment: 'production' }, { settled: true }), ['stage', 0, 0, 0], 'a recorded deploy settles and is not issued again');
 });
 
 test('every terminal path passes the one exit', (t) => {
@@ -1005,6 +1036,43 @@ test('T0-RELEASE-STOP-ONE acceptance 2', () => {
   assert.deepEqual(matches, { state: ["state: 'STOP'"], stop: ["kind: 'stop', attemptId"] });
 });
 
+/** What one `next` gives for a production attempt stored in `state`, under a goal that holds exactly `grants`. */
+function granted(t: TestContext, state: ReleaseState, grants: Partial<AuthorizationRecord>[], generation = 0, extra: (fx: Fx) => Partial<Deps> = () => ({}), overrides: Partial<ReleaseAttempt> = {}): unknown[] {
+  const fx = makeFixture();
+  t.after(() => cleanup(fx.tmp));
+  const attempt = stored(fx, state, { target: 'production', ...overrides });
+  const authorizations = grants.map((g) => AuthorizationRecord.parse({ id: 'a1', kind: 'production', grantedBy: 'rm', grantedAt: T0, candidateDigest: 'c1', environment: 'production', operations: ['deploy'], ...g }));
+  const r = releaseRunner(fx, extra(fx)).next({ ...fx.goal(attempt.goalId), generation, authorizations }, attempt);
+  return [r.attempt.stop ? `${r.attempt.stop.reason} ${r.attempt.disposition}` : r.directive.kind, fx.ops.list().length];
+}
+
+test('old grants do not authorise a later generation', (t) => {
+  for (const [goalGeneration, goal, valid] of [[undefined, 0, true], [undefined, 1, false], [0, 1, false], [1, 1, true], [2, 1, false]] as const) {
+    for (const [state, refusal] of [['CHECKPOINT', 'checkpoint'], ['APPLY', 'release-auth failed']] as const) assert.deepEqual(granted(t, state, [{ goalGeneration }], goal), valid ? ['observe', 1] : [refusal, 0], `${state}: grant ${goalGeneration}, goal ${goal}`);
+  }
+});
+
+test('publishing recovery needs both grants independently', (t) => {
+  const publishing = () => ({ opsLoad: opsWith((ops) => ops.map((o) => ({ ...o, triggersPublication: true }))) });
+  const production = { operations: ['recover'] };
+  const recovery = { kind: 'recovery' as const, operations: [], recovery: { eligibleBaseline: 'v1', healthTrigger: '5xx', procedure: 'rollback', migrationCompatibility: 'none', windowMs: 1, owner: 'oncall' } };
+  assert.deepEqual(granted(t, 'RECOVER', [production, recovery], 0, publishing), ['recover', 1]);
+  for (const other of [{}, { ...recovery, recovery: undefined }, { ...recovery, candidateDigest: 'c2' }]) assert.deepEqual(granted(t, 'RECOVER', [production, other], 0, publishing), ['rollback-auth failed', 0]);
+  // A recovery resumed in RECOVER, and one that enters it from a failed apply: both carry the disposition `recovered` by then.
+  for (const [state, overrides] of [['RECOVER', { disposition: 'recovered' }], ['APPLY', { steps: [{ name: 'apply-deploy', status: 'failed' }] }]] as [ReleaseState, Partial<ReleaseAttempt>][]) {
+    for (const [grants, disposition] of [[[recovery], 'pending'], [[recovery, { ...production, goalGeneration: 1 }], 'pending'], [[recovery, {}], 'failed']] as const) assert.deepEqual(granted(t, state, [...grants], 0, publishing, overrides), [`release-auth ${disposition}`, 0]);
+  }
+  assert.deepEqual(granted(t, 'RECOVER', []), ['recover', 1], 'a recovery that does not publish');
+});
+
+test('the expiry boundary is inclusive when a lease clears', (t) => {
+  for (const [ms, expected] of [[0, ['observe', 1]], [1, ['release-auth failed', 0]]] as const) {
+    // The clock reads the later time only inside the lock section of the environment lease, and T0 before and after it.
+    const now = (fx: Fx) => ({ now: () => (existsSync(`${fx.leases.file(PRODUCTION)}.lock`) ? addMs(T0, MINUTE_MS + ms) : T0) });
+    assert.deepEqual(granted(t, 'APPLY', [{ expiresAt: addMs(T0, MINUTE_MS) }], 0, now), expected);
+  }
+});
+
 test('T0-MIGRATION-EVIDENCE-STOP acceptance 2: a migration attempt settles a deploy the ledger holds and runs its recovery', (t) => {
   inFixture(t, (fx) => {
     const staged = stored(fx, 'STAGE', { target: 'migration' });
@@ -1025,7 +1093,7 @@ test('T0-RELEASE-DEPLOY-ADMISSION acceptance 3: at the attempt deadline a deploy
 });
 
 test('T0-MIGRATION-CREDIT-WITHHELD acceptance 1: a delivered migration attempt stops the goal with no stage pass', async (t) => {
-  for (const data of [undefined, {}, { target: 'production' }]) {
+  for (const data of [undefined, {}]) {
     await t.test(data ? `release-result ${JSON.stringify(data)}` : 'next', (rt) => inFixture(rt, (fx) => {
       const { goalId, attemptId } = delivering(fx, 'migration', releaseRunner(fx));
       fx.store.saveRelease(ReleaseAttempt.parse({ ...fx.store.getRelease(attemptId)!, state: 'DONE', disposition: 'delivered' }));
@@ -1036,3 +1104,15 @@ test('T0-MIGRATION-CREDIT-WITHHELD acceptance 1: a delivered migration attempt s
     }));
   }
 });
+
+test('migration capability survives target refusal', (t) => inFixture(t, (fx) => {
+  const { goalId, attemptId } = delivering(fx, 'migration', releaseRunner(fx));
+  fx.store.saveRelease({ ...fx.store.getRelease(attemptId)!, state: 'DONE', disposition: 'delivered' });
+  const report = (data: Record<string, unknown>) => fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data });
+  const records = () => [fx.goal(goalId), fx.store.getRelease(attemptId), fx.events(goalId)];
+  const before = records();
+  assert.throws(() => report({ target: 'production' }), /^Error: target is /);
+  assert.deepEqual(records(), before);
+  report({});
+  assert.equal(fx.goal(goalId).stop?.reason, 'capability');
+}));

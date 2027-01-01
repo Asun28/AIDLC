@@ -1,0 +1,1 @@
+- T0-CHECK-TREE-QUIET (issue 1657): `npm run check:tree`, and so `npm run typecheck`, prints the failed, skipped and todo tests and the totals, not each passed test; its exit code and its test files stay the same.

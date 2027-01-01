@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { GENESIS_HASH, Journal, currentActor, resolveSessionId, setActorForTests, sha256 } from '../../src/state/journal.ts';
-import { StoreError } from '../../src/state/store.ts';
+import { StoreError, setLockObserverForTests } from '../../src/state/store.ts';
+import type { JournalEvent } from '../../src/core/types.ts';
 import { verifyAudit } from '../../src/audit/verifier.ts';
 import { actor, cleanup, failingFs, fsError, skipHostContract, tmpDir } from './helpers.ts';
 
@@ -222,5 +223,168 @@ describe('state/journal reads a journal as empty only on ENOENT (T0-JOURNAL-READ
       chmodSync(journalDir, 0o755);
     }
     assert.equal(j.readAll().length, 2);
+  });
+});
+
+describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)', () => {
+  const dir = tmpDir();
+  const a = actor('session-seal', 31);
+  after(() => cleanup(dir));
+  /** The bytes of `j`, and whether its append lock is there. */
+  const stored = (j: Journal): [string | undefined, boolean] => [j.exists() ? readFileSync(j.file, 'utf8') : undefined, existsSync(`${j.file}.append.lock`)];
+  /** A new journal with a valid chain of one event for each of `goals`, its lines then passed through `edit`. */
+  const history = (name: string, goals: Array<string | undefined>, edit?: (lines: string[]) => string[]): Journal => {
+    const j = Journal.forGoal(dir, name);
+    for (const goalId of goals) j.append({ type: 'NOTE', goalId, actor: a });
+    if (edit) writeFileSync(j.file, edit(readFileSync(j.file, 'utf8').trimEnd().split('\n')).map((l) => `${l}\n`).join(''), 'utf8');
+    return j;
+  };
+
+  it('acceptance 1 - only a verified history for one goal reaches the predicate [R1]', () => {
+    const ggg = ['g', 'g', 'g'];
+    const rows: Array<[string, Array<string | undefined>, ((lines: string[]) => string[])?, string?, string?]> = [
+      ['an empty goal id', ['', ''], undefined, '', ''],
+      ['a blank goal id', [' ', ' '], undefined, ' ', ' '],
+      ['an event of another goal', ggg, undefined, 'g', 'h'],
+      ['a missing journal', []],
+      ['an empty journal', ggg, () => []],
+      ['blank lines only', ggg, () => ['', ' ']],
+      ['a malformed earlier line', ggg, ([, ...rest]) => ['not json', ...rest]],
+      ['an earlier edit under an unchanged tail', ggg, ([x, ...rest]) => [x!.replace('"data":{}', '"data":{"i":9}'), ...rest]],
+      ['an earlier line with a field outside the schema', ggg, ([x, ...rest]) => [x!.replace('{', '{"extra":1,'), ...rest]],
+      ['an added __proto__ field', ggg, ([x, ...rest]) => [x!.replace('{', '{"__proto__":{"i":1},'), ...rest]],
+      ['a blank line between two events', ggg, ([x, ...rest]) => [x!, '', ...rest]],
+      ['a second goal id in one line', ggg, ([x, ...rest]) => [x!.replace('{', '{"goalId":"h",'), ...rest]],
+      ['a removed earlier line', ggg, ([x, , z]) => [x!, z!]],
+      ['a history of another goal', ['h', 'h']],
+      ['one earlier event of another goal', ['g', 'h', 'g']],
+      ['one earlier event with no goal', ['g', undefined, 'g']],
+    ];
+    for (const [name, goals, edit, goalId = 'g', eventGoal = 'g'] of rows) {
+      const j = history(name.replaceAll(' ', '-'), goals, edit);
+      const before = stored(j);
+      let calls = 0;
+      assert.throws(() => j.seal(goalId, { goalId: eventGoal, actor: a }, () => ++calls > 0), { code: 'SEAL_REFUSED', file: j.file }, name);
+      assert.deepEqual([calls, stored(j)], [0, before], name);
+    }
+  });
+
+  it('acceptance 1 - number, byte and nested __proto__ edits that decode to the hashed event [R1]', () => {
+    for (const [name, data, from, to] of [['1e400', null, 'null', '1e400'], ['invalid-utf8', '\uFFFD', '\uFFFD', '\xff'], ['nested-proto', {}, '{}', '{"__proto__":{"i":1}}']] as const) {
+      const j = Journal.forGoal(dir, name);
+      j.append({ type: 'NOTE', goalId: 'g', actor: a, data: { v: data } });
+      const [head, tail] = readFileSync(j.file, 'utf8').split(from) as [string, string];
+      writeFileSync(j.file, Buffer.concat([Buffer.from(head), Buffer.from(to, 'latin1'), Buffer.from(tail)]));
+      assert.equal(j.verify().ok, true, name);
+      assert.throws(() => j.seal('g', { goalId: 'g', actor: a }, () => assert.fail('called')), { code: 'SEAL_REFUSED' }, name);
+    }
+  });
+
+  it('acceptance 1 - a seal event with a __proto__ key, which its hash leaves out, is refused [R1]', () => {
+    const j = history('proto-input', ['g']);
+    assert.throws(() => j.seal('g', { goalId: 'g', actor: a, data: { x: JSON.parse('{"__proto__":{"i":1}}') } }, () => true), { code: 'SEAL_REFUSED' });
+    // Names and texts that only hold the key name are hashed: they are sealed, and sealed over, with an ordinary event that holds them.
+    const data = { 'example"__proto__': 1, list: [null, { v: '{"__proto__":1}' }] };
+    j.append({ type: 'NOTE', goalId: 'g', actor: a, data });
+    assert.deepEqual(j.seal('g', { goalId: 'g', actor: a, data }, () => true).data, data);
+    // A failed append can leave a whole event without its line feed (removePart); that history is sealed.
+    writeFileSync(j.file, readFileSync(j.file, 'utf8').trimEnd());
+    assert.equal(j.seal('g', { goalId: 'g', actor: a }, () => true).seq, 3);
+    assert.deepEqual(j.verify().problems, []);
+  });
+
+  it('acceptance 2 - seal decisions use one locked snapshot [R2]', async () => {
+    const fail = () => { throw new Error('refused by the caller'); };
+    for (const [name, verdict] of Object.entries<() => unknown>({ true: () => true, false: () => false, throw: fail, promise: () => Promise.resolve(true), rejection: () => Promise.reject(new Error('late')), truthy: () => 1 })) {
+      const j = history(name, ['g', 'g']);
+      // One more event lands after the call of the seal and before its lock.
+      setLockObserverForTests(() => {
+        setLockObserverForTests(undefined);
+        j.append({ type: 'GOAL_STATE', goalId: 'g', actor: a });
+      });
+      let between: JournalEvent[] = [];
+      let bytes: string | undefined;
+      // Inherited fields, which a spread of the input drops, and values that the stored line holds in another form.
+      const sealer = { ...a, role: 'not in the schema', toJSON: () => undefined };
+      const input = Object.create({ goalId: 'g', cardId: 'T0-A', generation: 2, actor: sealer, data: { entries: 1, at: new Date(0), none: undefined }, ts: '2026-09-11T10:00:00.000Z' }) as Parameters<Journal['seal']>[1];
+      const seal = () => j.seal('g', input, (events) => {
+        [between, bytes] = [j.readAll(), stored(j)[0]];
+        assert.deepEqual([events, events[2]?.type, stored(j)[1]], [between, 'GOAL_STATE', true], name);
+        events.length = 0;
+        return verdict() as boolean;
+      });
+      if (name === 'true') {
+        const event = seal();
+        const { hash, ...body } = event;
+        assert.deepEqual(body, { seq: 3, ts: '2026-09-11T10:00:00.000Z', type: 'MANIFEST_SEALED', goalId: 'g', cardId: 'T0-A', generation: 2, actor: a, data: { entries: 1, at: '1970-01-01T00:00:00.000Z' }, prevHash: between[2]!.hash });
+        assert.deepEqual(stored(j), [`${bytes}${JSON.stringify(event)}\n`, false]);
+        assert.deepEqual(j.verify(), { ok: true, events: 4, head: hash, problems: [] });
+        setActorForTests(sealer); // the actor of a seal whose input names none
+        j.seal('g', { goalId: 'g' }, () => true);
+        setActorForTests(undefined);
+        assert.deepEqual(j.verify().problems, []);
+      } else {
+        assert.throws(seal, name === 'throw' ? /^Error: refused by the caller$/ : { code: 'SEAL_REFUSED' }, name);
+        assert.deepEqual(stored(j), [bytes, false], name);
+      }
+    }
+    // A rejection that nobody handles fails this test here.
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+});
+
+describe('state/journal hashes an event as its line stores it (T0-JOURNAL-STORED-HASH)', () => {
+  const dir = tmpDir();
+  const a = { session: 's', pid: 7, processStart: '2026-09-11T00:00:00.000Z', host: 'h' };
+  const ts = '2026-09-11T10:00:00.000Z';
+  after(() => cleanup(dir));
+
+  it('acceptance 1 - an event whose input is not the stored form verifies, and so does the next append [R1] [R2]', () => {
+    const at = '1970-01-01T00:00:00.000Z';
+    const raw = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJSON;
+    const rows: Array<[string, Record<string, unknown>, Record<string, unknown>, typeof a?]> = [
+      ['a Date', { at: new Date(0) }, { at }],
+      ['a nested Date', { list: [{ at: new Date(0) }] }, { list: [{ at }] }],
+      ['a URL', { url: new URL('https://example.test/a') }, { url: 'https://example.test/a' }],
+      ['a Buffer', { bytes: Buffer.from('hi') }, { bytes: { type: 'Buffer', data: [104, 105] } }],
+      ['raw JSON numbers that decode to values JSON stores in another form', { big: raw('1e400'), zero: raw('-0') }, { big: null, zero: 0 }],
+      ['an actor key outside the schema', {}, {}, { ...a, role: 'x' } as typeof a],
+    ];
+    for (const [name, data, storedData, actorInput = a] of rows) {
+      const j = Journal.forGoal(dir, name.replaceAll(' ', '-'));
+      const event = j.append({ type: 'NOTE', actor: actorInput, data });
+      assert.deepEqual([event.data, event.actor], [storedData, a], name);
+      const next = j.append({ type: 'NOTE', actor: a });
+      assert.deepEqual(j.verify().problems, [], name);
+      assert.deepEqual(j.readAll(), [event, next], name);
+    }
+  });
+
+  it('acceptance 2 - plain events keep the lines that main wrote before this card [R3]', () => {
+    const j = Journal.forGoal(dir, 'plain');
+    j.append({ type: 'GOAL_CREATED', goalId: 'g', generation: 0, ts, actor: a, data: { b: [1.5, null, { z: true, a: 'é"\\\n' }], 2: -3, a: {}, 1: '' } });
+    j.append({ type: 'CARD_DISPATCHED', goalId: 'g', cardId: 'T0-A', generation: 2, ts, actor: a, data: { n: 1e21, list: [] } });
+    j.append({ type: 'NOTE', ts, actor: a });
+    assert.deepEqual(readFileSync(j.file, 'utf8').split('\n'), [
+      String.raw`{"seq":0,"ts":"2026-09-11T10:00:00.000Z","type":"GOAL_CREATED","goalId":"g","generation":0,"actor":{"session":"s","pid":7,"processStart":"2026-09-11T00:00:00.000Z","host":"h"},"data":{"1":"","2":-3,"b":[1.5,null,{"z":true,"a":"é\"\\\n"}],"a":{}},"prevHash":"0000000000000000000000000000000000000000000000000000000000000000","hash":"47d1667e6df9653c23126397899b3ba80dc85de8567a5f1a6dc531e3c899e640"}`,
+      String.raw`{"seq":1,"ts":"2026-09-11T10:00:00.000Z","type":"CARD_DISPATCHED","goalId":"g","cardId":"T0-A","generation":2,"actor":{"session":"s","pid":7,"processStart":"2026-09-11T00:00:00.000Z","host":"h"},"data":{"n":1e+21,"list":[]},"prevHash":"47d1667e6df9653c23126397899b3ba80dc85de8567a5f1a6dc531e3c899e640","hash":"cf5802904b544a7846b945105c8edbb9e579cafa426eb3773671140ab5eab9db"}`,
+      String.raw`{"seq":2,"ts":"2026-09-11T10:00:00.000Z","type":"NOTE","actor":{"session":"s","pid":7,"processStart":"2026-09-11T00:00:00.000Z","host":"h"},"data":{},"prevHash":"cf5802904b544a7846b945105c8edbb9e579cafa426eb3773671140ab5eab9db","hash":"db2d4d14dce2992668c93352783518618a33147c377f14655379553bda49bef5"}`,
+      '',
+    ]);
+  });
+
+  it('acceptance 3 - a BigInt, a cycle and an event the schema refuses throw, write nothing and leave no lock [R4]', () => {
+    const cycle: Record<string, unknown> = {};
+    cycle['self'] = cycle;
+    for (const [name, input, error] of [['bigint', { data: { n: 1n } }, TypeError], ['cycle', { data: cycle }, /./], ['schema', { generation: -1 }, { name: 'ZodError' }]] as const) {
+      const j = Journal.forGoal(dir, name);
+      const refused = () => assert.throws(() => j.append({ type: 'NOTE', actor: a, ...input }), error, name);
+      refused();
+      assert.equal(j.exists(), false, name);
+      j.append({ type: 'NOTE', actor: a });
+      const before = readFileSync(j.file);
+      refused();
+      assert.deepEqual([readFileSync(j.file), existsSync(`${j.file}.append.lock`)], [before, false], name);
+    }
   });
 });

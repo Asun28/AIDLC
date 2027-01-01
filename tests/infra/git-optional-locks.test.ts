@@ -26,8 +26,6 @@ function recorder(calls: Call[]): SyncRunner {
   };
 }
 
-const without = (env: NodeJS.ProcessEnv, key: string) => Object.fromEntries(Object.entries(env).filter(([k]) => k !== key));
-
 const probes: [string, (probe: GitProbe) => unknown, string[]][] = [
   ['status', (probe) => probe.status(cwd), ['status', '--porcelain=v1', '--untracked-files=all']],
   ['ignored', (probe) => probe.ignored(cwd), ['status', '--porcelain=v1', '--ignored', '--untracked-files=normal']],
@@ -60,10 +58,27 @@ describe('GitProbe read probes run git with GIT_OPTIONAL_LOCKS=0 (card T0-GIT-PR
           assert.equal(call!.options?.timeoutMs, 60_000);
           const env = call!.options?.env;
           assert.ok(env !== undefined, 'the runner is given an environment');
-          assert.equal(env['GIT_OPTIONAL_LOCKS'], '0');
-          assert.deepEqual(without(env, 'GIT_OPTIONAL_LOCKS'), without(process.env, 'GIT_OPTIONAL_LOCKS'));
+          assert.deepEqual(env, { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' });
         });
       });
     }
   }
+});
+
+/** The methods that are no read through `GitProbe.git`: the shared ones, `fetchBase`, the writes, and `leftoverFindings` with its own environment. */
+const NO_READ = ['constructor', 'git', 'must', 'answer', 'fetchBase', 'pinCandidate', 'removeWorktree', 'leftoverFindings'];
+
+test('T0-GIT-OFFLINE-DEFAULT acceptance 1: every read carries both settings and fetchBase carries neither [R1]', () => {
+  const settings = (name: string) => {
+    const calls: Call[] = [];
+    const probe = new GitProbe(recorder(calls)) as unknown as Record<string, (...args: unknown[]) => unknown>;
+    try { probe[name]!(cwd, 'a', 'b', ['c']); } catch { /* some methods refuse the empty answer of the recorder */ }
+    return calls.map(({ options }) => [options?.env?.['GIT_NO_LAZY_FETCH'], options?.env?.['GIT_ALLOW_PROTOCOL']]);
+  };
+  for (const name of Object.getOwnPropertyNames(GitProbe.prototype).filter((n) => !NO_READ.includes(n))) {
+    const found = settings(name);
+    assert.ok(found.length > 0, `${name} calls git`);
+    assert.deepEqual(found, found.map(() => ['1', '']), name);
+  }
+  assert.deepEqual(settings('fetchBase'), [[process.env['GIT_NO_LAZY_FETCH'], process.env['GIT_ALLOW_PROTOCOL']]]);
 });

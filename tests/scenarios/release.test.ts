@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { makeFixture, writeCard, goalForCards, driveCardToDone, opsConfigured, opsNotConfigured, opsRunner, candidateShaFor, T0 } from './_harness.ts';
@@ -240,6 +240,49 @@ test('Q17: a production checkpoint applies only with authority bound to candidat
     assert.equal(r.attempt.state, 'OBSERVE', `expected APPLY -> OBSERVE, got ${r.attempt.state}: ${r.directive.narration}`);
     assert.equal(r.attempt.environment, 'production');
     assert.equal(fx.ops.list({ goalId, kind: 'deploy' }).filter((o) => o.target === 'production').length, 1);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+/** Bindings with the staging name `staging` and the production names `prod-eu`, the default, and `live`. */
+function customOps(staging: string): OpsLoad {
+  const ops = opsConfigured();
+  assert.ok(ops.status === 'configured');
+  ops.config.environments = { [staging]: { production: false }, 'prod-eu': { production: true }, live: { production: true } };
+  return ops;
+}
+
+test('staging approval cannot override production identity', () => {
+  for (const environment of [undefined, 'production', 'PROD-EU', 'live']) {
+    const fx = makeFixture();
+    try {
+      const { goalId, attemptId } = toDeliver(fx, 'staging');
+      const runner = releaseRunner(fx, customOps('Production'));
+      const attempt = runner.setCandidate(fx.goal(goalId), fx.store.getRelease(attemptId)!, { candidateDigest: 'c1', sourceSha: candidateShaFor('T1-HELLO'), environment });
+      const name = environment ?? 'Production';
+      fx.controller.report({ goalId, generation: 0, result: 'approved', data: { kind: 'staging', by: 'user', candidateDigest: 'c1', environment: name } });
+      const r = runner.next(fx.goal(goalId), attempt);
+      assert.deepEqual([r.attempt.stop?.reason, r.attempt.environment, fx.ops.list({ goalId, kind: 'deploy' }), fx.leases.read(`env:${name.toLowerCase()}`)?.released], ['release-config', name, [], true], r.directive.narration);
+    } finally {
+      fx.cleanup();
+    }
+  }
+});
+
+test('the production checkpoint remains separate', () => {
+  const fx = makeFixture();
+  try {
+    const { goalId, attemptId } = toDeliver(fx, 'production');
+    const runner = releaseRunner(fx, customOps('staging'), () => []);
+    const attempt = runner.setCandidate(fx.goal(goalId), fx.store.getRelease(attemptId)!, { candidateDigest: 'c1', sourceSha: candidateShaFor('T1-HELLO') });
+    stagingAuth(fx, goalId, 'c1');
+    const targets = () => fx.ops.list({ goalId, kind: 'deploy' }).map((o) => o.target).sort();
+    const staged = runner.next(fx.goal(goalId), attempt).attempt;
+    const waiting = runner.next(fx.goal(goalId), runner.reportStep(fx.goal(goalId), staged, 'stage-verify', 'succeeded')).attempt;
+    assert.deepEqual([waiting.state, targets()], ['CHECKPOINT', ['staging']]);
+    fx.controller.report({ goalId, generation: 0, result: 'approved', data: { kind: 'production', by: 'release-manager', candidateDigest: 'c1', environment: 'prod-eu', operations: ['deploy'] } });
+    assert.deepEqual([runner.next(fx.goal(goalId), waiting).attempt.state, targets()], ['OBSERVE', ['prod-eu', 'staging']]);
   } finally {
     fx.cleanup();
   }
@@ -644,6 +687,84 @@ test('T0-RELEASE-RESULT-RAW-REFUSE acceptance 3', () => {
   } finally {
     fx.cleanup();
   }
+});
+
+/** A staging goal in DELIVER, a report of its attempt, and every stored goal, journal and attempt as bytes. */
+function reporting(t: TestContext) {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  const { goalId, attemptId } = toDeliver(fx, 'staging');
+  const report = (data: Record<string, unknown>) => fx.controller.report({ goalId, generation: 0, result: 'release-result', attemptId, data });
+  const records = () => [fx.paths.goals, fx.paths.journal, fx.paths.releases].flatMap((dir) => readdirSync(dir).map((f) => [f, readFileSync(path.join(dir, f), 'utf8')]));
+  return { fx, goalId, attemptId, own: fx.store.getRelease(attemptId)!, report, records };
+}
+const shapes = (key: string, value: unknown) => [{ [key]: value }, { attempt: { [key]: value } }, { [key]: value, attempt: {} }];
+
+test('foreign ownership and stale locked reads preserve records', (t) => {
+  const { fx, goalId, attemptId, own, report, records } = reporting(t);
+  const goal = fx.goal(goalId);
+  const other = fx.store.saveGoal({ ...goal, id: 'g-other' });
+  const write = (attempt: object, record = goal) => {
+    writeFileSync(path.join(fx.paths.releases, `${attemptId}.json`), JSON.stringify({ ...own, ...attempt }));
+    writeFileSync(fx.store.goalFile(goalId), JSON.stringify(record));
+  };
+  const update = fx.store.updateGoal.bind(fx.store);
+  // In the last row the goal file holds the record of the other goal, which owns the attempt.
+  for (const [wrong, record] of [[{ id: 'rel-other' }], [{ goalId: 'g-other' }], [{ generation: 1 }], [{ target: 'production' }], [{ goalId: 'g-other' }, other]] as [object, typeof goal?][]) {
+    const foreign = () => write({ state: 'DONE', disposition: 'delivered', ...wrong }, record);
+    foreign();
+    const before = records();
+    // The second pass is foreign only from the read under the goal lock on; the first pass never gets there.
+    for (const late of [false, true]) {
+      let locked = false;
+      fx.store.updateGoal = (...args) => ((locked = true), foreign(), update(...args));
+      if (late) write({});
+      assert.throws(() => report({}), /is not owned by goal/, JSON.stringify([wrong, record?.id, late]));
+      assert.deepEqual([locked, records()], [late, before], JSON.stringify([wrong, record?.id, late]));
+    }
+  }
+  // aidlc next replays an unreported terminal attempt: with the files of the last row it would report it for the other goal.
+  fx.store.updateGoal = update;
+  write({ goalId: 'g-other', state: 'DONE', disposition: 'recovered' }, other);
+  const before = records();
+  assert.throws(() => fx.controller.next(goalId), /holds goal g-other/);
+  assert.deepEqual(records(), before);
+});
+
+test('aidlc next keeps an attempt that another call opened after its read', (t) => {
+  const { fx, goalId, attemptId, own } = reporting(t);
+  const list = fx.store.listReleases.bind(fx.store);
+  const locked: boolean[] = [];
+  // The first read sees no attempt; the other call then opens and binds it. The second read is under the goal lock.
+  fx.store.listReleases = () => {
+    fx.store.listReleases = (id) => (locked.push(existsSync(`${fx.store.goalFile(goalId)}.lock`)), list(id));
+    fx.store.saveRelease({ ...own, candidateDigest: 'c1' });
+    return [];
+  };
+  assert.deepEqual([(fx.controller.next(goalId) as { attemptId?: string }).attemptId, locked[0], list(goalId).map((a) => a.candidateDigest)], [attemptId, true, ['c1']]);
+});
+
+test('raw patches cannot supply owned fields', (t) => {
+  const { own, report, records } = reporting(t);
+  const before = records();
+  for (const key of ['id', 'goalId', 'generation', 'target', 'state', 'disposition', 'steps', 'operations'] as const) {
+    for (const data of [...shapes(key, own[key]), ...shapes(key, undefined)]) assert.throws(() => report(data), new RegExp(`^Error: ${key} is `), JSON.stringify(data));
+  }
+  assert.deepEqual(records(), before);
+});
+
+test('candidate binding survives later reports', (t) => {
+  const { fx, attemptId, report, records } = reporting(t);
+  report({ environment: 'staging' });
+  const bound = { candidateDigest: 'c1', sourceSha: 's1', configDigest: 'f1', environment: 'staging' };
+  assert.equal(fx.store.getRelease(attemptId)!.environment, bound.environment);
+  fx.store.saveRelease({ ...fx.store.getRelease(attemptId)!, ...bound, state: 'STAGE' });
+  const before = records();
+  for (const key of Object.keys(bound)) {
+    for (const data of [...shapes(key, 'other'), ...shapes(key, undefined)]) assert.throws(() => report(data), new RegExp(`^Error: ${key} is `), JSON.stringify(data));
+  }
+  assert.deepEqual(records(), before);
+  assert.equal(report(bound).directive.kind, 'release', 'a report that repeats the stored values is accepted');
 });
 
 test('T0-DEPLOY-LOOKUP-FAILURE-TESTS acceptance 2: a status lookup that exits 1 and prints `succeeded` leaves the async staging deploy UNKNOWN and waits', () => {

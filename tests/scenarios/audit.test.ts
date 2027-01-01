@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { makeFixture, writeCard, goalForCards, driveCardToDone, candidateShaFor } from './_harness.ts';
 import { HOUR_MS, MINUTE_MS, addMs } from '../../src/core/types.ts';
@@ -227,17 +227,17 @@ test('T1-AUDIT-FACTS acceptance 4: aidlc audit verify --claim-full is BLOCKED na
     };
     shipWithFacts(after.id, 'T1-FACTS');
     sealed(fx, after.id);
-    const verify = (goalId: string, ...flags: string[]) => {
+    const verify = (exit: number, goalId: string, ...flags: string[]) => {
       const out = spawnSync(process.execPath, [MAIN, 'audit', 'verify', '--goal', goalId, ...flags, '--json'], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, AIDLC_SESSION: 'win-A' }, encoding: 'utf8', timeout: 60_000 });
-      assert.equal(out.status, 0, out.stderr);
+      assert.equal(out.status, exit, out.stderr);
       return (JSON.parse(out.stdout) as Array<{ level: string; fullyAuditedStatus: string; prerequisite?: string; findings: unknown[] }>)[0]!;
     };
     const claim = ['--claim-full', '--capture-boundary'];
-    const old = verify(before.id, ...claim);
+    const old = verify(2, before.id, ...claim);
     assert.equal(old.level, 'independently-verified', JSON.stringify(old.findings));
     assert.equal(old.fullyAuditedStatus, 'BLOCKED/capability');
     assert.equal(old.prerequisite, 'no re-derived fact for shipped card(s): T1-HELLO, T1-WORLD');
-    const withFacts = verify(after.id, ...claim);
+    const withFacts = verify(0, after.id, ...claim);
     const gh = (card: string, fact: string, value: string) => ({ severity: 'warn', code: 'FACT_UNVERIFIED', detail: `${card} ${fact}: recorded ${value}, not re-derived (gh)` });
     const ghFacts = (card: string) => [gh(card, 'pr 42 state', 'MERGED'), gh(card, 'mergeSha', merge), gh(card, 'headSha', head), gh(card, 'pr', '42')];
     assert.deepEqual(withFacts.findings, ghFacts('T1-FACTS'), 'git re-derived the commit, its tree and its place on main; no FACT_MISSING');
@@ -246,14 +246,14 @@ test('T1-AUDIT-FACTS acceptance 4: aidlc audit verify --claim-full is BLOCKED na
     assert.equal(withFacts.prerequisite, undefined);
     // T1-AUDIT-FACTS-2 acceptance 10 [R6]: plain verify names every shipped card without facts, and only those, in a mixed goal too.
     const missing = (card: string) => ({ severity: 'warn', code: 'FACT_MISSING', detail: `${card}: its merge result carries no facts` });
-    assert.deepEqual(verify(before.id).findings, [missing('T1-HELLO'), missing('T1-WORLD')]);
+    assert.deepEqual(verify(0, before.id).findings, [missing('T1-HELLO'), missing('T1-WORLD')]);
     writeCard(fx, { id: 'T1-MIXED', title: 'a merge with facts' });
     writeCard(fx, { id: 'T1-PLAIN', title: 'a merge without facts' });
     const mixed = goalForCards(fx, ['T1-MIXED', 'T1-PLAIN']);
     shipWithFacts(mixed.id, 'T1-MIXED');
     driveCardToDone(fx, mixed.id, 'T1-PLAIN');
-    assert.deepEqual(verify(mixed.id).findings, [...ghFacts('T1-MIXED'), missing('T1-PLAIN')]);
-    const mixedClaim = verify(mixed.id, ...claim);
+    assert.deepEqual(verify(0, mixed.id).findings, [...ghFacts('T1-MIXED'), missing('T1-PLAIN')]);
+    const mixedClaim = verify(2, mixed.id, ...claim);
     assert.deepEqual([mixedClaim.fullyAuditedStatus, mixedClaim.prerequisite], ['BLOCKED/capability', 'audit level is traceable; resolve blocking findings; no re-derived fact for shipped card(s): T1-PLAIN']);
   } finally {
     fx.cleanup();
@@ -469,4 +469,54 @@ test('T0-AUDIT-ALL-IN-SEQUENCE acceptance 1: aidlc audit verify --all audits a g
   rmSync(file);
   mkdirSync(file);
   assert.deepEqual(await run(), [1, [], ['first'], refusal(() => fx.journal(first).readAll())]);
+});
+
+const CLAIM = ['--claim-full', '--capture-boundary'];
+/** Distinct sealed goals of one state folder, each newer than the last, and `aidlc audit verify` on them. `unshipped` ships no card, so its claim needs no fact of a merge; the one card of `shipped` merged without facts. */
+function claimGoals(t: TestContext) {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  const seal = (goalId: string) => (sealed(fx, goalId), fx.advance(MINUTE_MS), goalId);
+  const unshipped = (id: string) => (writeCard(fx, { id, title: id }), seal(goalForCards(fx, [id]).id));
+  const shipped = () => seal(finishedGoal(fx));
+  const run = (...args: string[]) => runCliInProcess(['audit', 'verify', ...args], { cwd: fx.tmp, env: { ...process.env, AIDLC_STATE_DIR: fx.paths.root, GIT_CEILING_DIRECTORIES: path.dirname(fx.tmp) } });
+  return { fx, unshipped, shipped, run, status: async (...args: string[]) => (await run(...args)).status };
+}
+
+test('T0-AUDIT-FULL-EXIT acceptance 1: verified and inconclusive claims have different status [R1]', async (t) => {
+  const { unshipped, shipped, status } = claimGoals(t);
+  assert.equal(await status('--all', ...CLAIM), 2, 'no goal');
+  const verified = unshipped('T0-A');
+  unshipped('T0-B');
+  assert.equal(await status('--goal', verified, ...CLAIM), 0, 'one verified claim');
+  assert.equal(await status('--all', ...CLAIM), 0, 'two verified claims');
+  assert.equal(await status('--goal', verified, '--claim-full'), 2, 'no capture boundary');
+  assert.equal(await status('--goal', shipped(), ...CLAIM), 2, 'a shipped card without facts');
+});
+
+test('T0-AUDIT-FULL-EXIT acceptance 2: a blocking finding wins across goals [R2]', async (t) => {
+  const { fx, unshipped, shipped, status } = claimGoals(t);
+  unshipped('T0-A');
+  const middle = shipped();
+  unshipped('T0-B');
+  assert.equal(await status('--all', ...CLAIM), 2, 'an inconclusive claim between two verified ones');
+  rmSync(fx.journal(middle).file);
+  assert.equal(await status('--all', ...CLAIM), 1, 'a block between two verified claims');
+  assert.equal(await status('--all', '--claim-full'), 1, 'a block between two inconclusive claims');
+});
+
+test('T0-AUDIT-FULL-EXIT acceptance 3: both output modes preserve the claim evidence [R3]', async (t) => {
+  const { fx, unshipped, shipped, run } = claimGoals(t);
+  for (const [exit, ...flags] of [[2, ...CLAIM], [0]] as Array<[number, ...string[]]>) for (const [mode, text] of [['--json', '[]\n'], ['--no-json', '\n']] as const) assert.deepEqual(await run('--all', ...flags, mode), { status: exit, stdout: text, stderr: '' });
+  const a = unshipped('T0-A'), b = shipped(), prerequisite = 'no re-derived fact for shipped card(s): T1-HELLO', detail = 'T1-HELLO: its merge result carries no facts';
+  const check = async (exit: number, flags: string[], claims: string[], human: string[]) => {
+    const json = await run('--all', ...flags, '--json'), level = 'independently-verified';
+    assert.deepEqual([json.status, (JSON.parse(json.stdout) as Array<ReturnType<typeof verifyAudit>>).map((r) => [r.goalId, r.level, r.fullyAuditedStatus, r.prerequisite, r.findings])], [exit, [[b, level, claims[0], flags.length ? prerequisite : undefined, [{ severity: 'warn', code: 'FACT_MISSING', detail }]], [a, level, claims[1], undefined, []]]]);
+    const line = (id: string, i: number) => `${id}: level=${level} journal=${fx.events(id).length} events chain=ok manifest=sealed fully-audited=${human[i]}\n`;
+    assert.deepEqual(await run('--all', ...flags, '--no-json'), { status: exit, stdout: `${line(b, 0)}  warn  FACT_MISSING ${detail}\n${line(a, 1)}`, stderr: '' });
+  };
+  await check(2, CLAIM, ['BLOCKED/capability', 'verified'], [`BLOCKED/capability (${prerequisite})`, 'verified']);
+  await check(0, [], ['not-claimed', 'not-claimed'], ['not-claimed', 'not-claimed']);
+  rmSync(fx.journal(b).file);
+  assert.equal((await run('--all')).status, 1, 'plain verify with a block');
 });

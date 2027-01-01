@@ -6,10 +6,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadProjectConfig, resolveWorktreeRoot } from '../../src/config.ts';
+import { loadProjectConfig, ProjectConfig, resolveWorktreeRoot } from '../../src/config.ts';
 import { resolveRepoIdentity } from '../../src/state/paths.ts';
 import { queryDuckdb } from '../../bench/outcome/duckdb.ts';
 import { writeTables, type Row } from '../../bench/outcome/ingest.ts';
+import { priceCoverage } from '../../bench/outcome/price-coverage.ts';
 import { attribute, claudeUsage, codexUsage, priceOf, reviewLogUsage, type Prices } from '../../bench/outcome/usage.ts';
 import { tmpDir } from '../infra/helpers.ts';
 
@@ -220,13 +221,16 @@ test('T1-OUTCOME-USAGE acceptance 7: priceOf returns the list-price cost of a ro
   assert.equal(priceOf(claudeRow({ model: 'constructor' }), prices), null);
   assert.equal(priceOf({ ...logRow, model: 'model-a' }, prices), null);
   const stored = JSON.parse(readFileSync(path.join(root, 'bench', 'outcome', 'prices.json'), 'utf8')) as Prices;
-  assert.deepEqual(Object.keys(stored).sort(), ['claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5.6-sol', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-6.3-astra']);
+  assert.deepEqual(Object.keys(stored).sort(), ['claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5-6', 'gpt-5.6-sol', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-6.3-astra']);
   for (const [model, entry] of Object.entries(stored)) {
     assert.deepEqual([entry.input, entry.cacheRead, entry.cacheWrite, entry.cacheWriteLong, entry.output].map((price) => typeof price === 'number' && price > 0), [true, true, true, true, true], model);
     assert.deepEqual([entry.cacheWriteTier, entry.cacheWriteLongTier], model.startsWith('claude-') ? ['5 minutes', '1 hour'] : ['30 minutes', '12 hours'], model);
     assert.match(entry.source, /^https:\/\/\S+$/, model);
-    assert.equal(entry.date, ({ 'gpt-6.2-sol': '2026-12-06', 'gpt-6.3-astra': '2026-12-21' } as Record<string, string>)[model] ?? '2026-11-10', model);
+    assert.equal(entry.date, ({ 'gpt-6.2-sol': '2026-12-06', 'gpt-6.3-astra': '2026-12-21', 'claude-opus-5-6': '2027-01-01', 'claude-sonnet-5-6': '2027-01-01' } as Record<string, string>)[model] ?? '2026-11-10', model);
   }
+  const claude = { cacheWriteTier: '5 minutes', cacheWriteLongTier: '1 hour', source: 'https://platform.claude.com/docs/en/about-claude/pricing', date: '2027-01-01' };
+  assert.deepEqual(stored['claude-opus-5-6'], { input: 4, cacheRead: 0.2, cacheWrite: 5, cacheWriteLong: 8, output: 20, ...claude, note: 'Standard tier. The page lists Claude Opus 5.6; the id is the one the session logs carry.' });
+  assert.deepEqual(stored['claude-sonnet-5-6'], { input: 2, cacheRead: 0.1, cacheWrite: 2.5, cacheWriteLong: 4, output: 10, ...claude, note: 'Standard tier. The page lists Claude Sonnet 5.6; the id is the one the session logs carry.' });
   assert.deepEqual(stored['gpt-6.2-sol'], { input: 2, cacheRead: 0.1, cacheWrite: 2.5, cacheWriteLong: 5, output: 10, cacheWriteTier: '30 minutes', cacheWriteLongTier: '12 hours', source: 'https://developers.openai.com/api/docs/pricing', date: '2026-12-06', note: 'Standard tier, short context (up to 272K input tokens). The page lists the cache writes as 30m write and 12h write.' });
   assert.deepEqual(stored['gpt-6.3-astra'], { input: 8, cacheRead: 0.4, cacheWrite: 10, cacheWriteLong: 20, output: 40, cacheWriteTier: '30 minutes', cacheWriteLongTier: '12 hours', source: 'https://developers.openai.com/api/docs/pricing', date: '2026-12-21', note: 'Standard tier, short context (up to 272K input tokens). The page lists the cache writes as 30m write and 12h write.' });
 });
@@ -377,4 +381,55 @@ test('T0-OUTCOME-USAGE-DEDUP-COUNT acceptance 1: n Codex rows of a card and toke
       assert.deepEqual(q('SELECT source, rows, tokens, unpriced_rows FROM summary_usage_by_model_stage;'), [['claude-code', 1, 100, 0], ['codex', n, 100 * n, 0], ['review-log', 4 - n, 399 - 100 * n, 4 - n]].filter((row) => row[1] !== 0));
     }
   }
+});
+
+// Price coverage: pinned roles, commands and prices, so a later change of a default or of prices.json changes no result.
+const price: Prices[string] = { input: 3, cacheRead: 0.5, cacheWrite: 4, cacheWriteLong: 6, output: 15, cacheWriteTier: '5 minutes', cacheWriteLongTier: '1 hour', source: 'https://example.com/a', date: '2026-01-01' };
+const astra = ['codex', 'exec', '-m', 'gpt-6.3-astra'];
+const coverage = (input: Partial<Parameters<typeof priceCoverage>[0]>) => priceCoverage({ roles: [], config: ProjectConfig.parse({}), prices: { 'gpt-6.3-astra': price, 'model-a': price }, rows: [], errors: [], ...input });
+const costRow = (costUsd: unknown, extra: Row = {}): Row => ({ model: 'model-a', same_as_codex: false, costUsd, ...extra });
+
+test('T1-PRICE-COVERAGE acceptance 1: effective role and fallback IDs are distinct from aliases [R1]', () => {
+  const roles = [{ role: 'implementer' as const, model: 'claude-opus-5-6' }, { role: 'investigator' as const, model: 'claude-sonnet-5-6' }];
+  const config = ProjectConfig.parse({
+    preReview: { command: [], reviewer: 'deepseek-v4-pro', fallback: { command: ['claude', '-m', 'old', '--model', 'claude-sonnet-5-6', '--model-note', 'x--model', 'x'], reviewer: 'sonnet' } },
+    formalReview: { command: astra, reviewer: 'codex', fallback: { command: ['claude', '--model=claude-opus-5-6', '-p'], reviewer: 'opus' }, baseSync: { command: astra, reviewer: 'codex-base-sync' } },
+    orch: { agree: { command: ['codex', 'exec', '-'] } },
+  });
+  const sonnetR2 = { seat: 'preReview.fallback', reviewer: 'sonnet', model: 'claude-sonnet-5-6' };
+  const { models, disabled } = coverage({ roles, config }).configured;
+  assert.deepEqual(models, [
+    { model: 'claude-opus-5-6', priced: false, seats: [{ seat: 'implementer', reviewer: null, model: 'claude-opus-5-6' }, { seat: 'formalReview.fallback', reviewer: 'opus', model: 'claude-opus-5-6' }] },
+    { model: 'claude-sonnet-5-6', priced: false, seats: [{ seat: 'investigator', reviewer: null, model: 'claude-sonnet-5-6' }] },
+    { model: 'gpt-6.3-astra', priced: true, seats: [{ seat: 'formalReview', reviewer: 'codex', model: 'gpt-6.3-astra' }, { seat: 'formalReview.baseSync', reviewer: 'codex-base-sync', model: 'gpt-6.3-astra' }] },
+    { model: null, priced: false, seats: [{ seat: 'orch.agree', reviewer: null, model: null }] },
+  ]);
+  assert.deepEqual(disabled, [{ seat: 'preReview', reviewer: 'deepseek-v4-pro', model: null }, sonnetR2]);
+  // R2 on, an id that only begins with a priced id, and a flag with no value after it.
+  const enabled = coverage({ config: { ...config, preReview: { ...config.preReview, command: ['x', '-m', 'constructor'] }, formalReview: { ...config.formalReview, command: ['x', '--model=gpt-6.3-astra=custom'] }, orch: { ...config.orch, agree: { ...config.orch.agree, command: ['codex', '-m'] } } } }).configured;
+  assert.deepEqual(enabled.disabled, []);
+  assert.deepEqual(enabled.models.map(({ model, priced }) => [model, priced]), [['constructor', false], ['claude-sonnet-5-6', false], ['gpt-6.3-astra=custom', false], ['claude-opus-5-6', false], ['gpt-6.3-astra', true], [null, false]]);
+});
+
+test('T1-PRICE-COVERAGE acceptance 2: price gaps stay distinct from zero usage [R2]', () => {
+  const zero = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0 };
+  const rows = [{ ...zero, model: 'model-a' }, { ...zero, model: null }, { ...zero, model: 'model-a', inputTokens: null }].map((row) => costRow(priceOf(row, { 'model-a': price }), row));
+  const { observed } = coverage({ rows: [...rows, costRow(null, { model: undefined }), costRow(null, { same_as_codex: true }), costRow(5, { same_as_codex: true })] });
+  assert.deepEqual(observed, { eligible: 4, excluded: 2, priced: 1, unpriced: 3, unpricedRowModels: [null, 'model-a'], errors: 0, subtotalUsd: 0, totalUsd: null, coverage: 1 / 4 });
+  assert.throws(() => coverage({ rows: [{ model: 'model-a', costUsd: 1 }] }), /same_as_codex/);
+});
+
+test('T1-PRICE-COVERAGE acceptance 3: partial and empty coverage cannot imply savings [R3]', () => {
+  const config = ProjectConfig.parse({ formalReview: { command: astra } });
+  const sums = (input: Parameters<typeof coverage>[0]): unknown[] => {
+    const { observed: o, comparable } = coverage({ config, ...input });
+    return [o.subtotalUsd, o.coverage, o.totalUsd, comparable];
+  };
+  assert.deepEqual(sums({ rows: [costRow(2), costRow(null)] }), [2, 1 / 2, null, false]);
+  assert.deepEqual(sums({ rows: [costRow(null)] }), [null, 0, null, false]);
+  assert.deepEqual(sums({ rows: [] }), [null, null, null, false]);
+  assert.deepEqual(sums({ rows: [costRow(2)], errors: [{ source: 'codex', path: 'x', problem: 'not JSON' }] }), [2, 1, null, false]);
+  assert.deepEqual(sums({ rows: [costRow(2)], roles: [{ role: 'planner', model: 'claude-opus-5-6' }] }), [2, 1, 2, false]);
+  // Added as binary fractions in this order, the three amounts give 0.6000000000000001.
+  assert.deepEqual(sums({ rows: [costRow(0.1), costRow(0.2), costRow(0.3)] }), [0.6, 1, 0.6, true]);
 });

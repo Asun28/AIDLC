@@ -2,9 +2,10 @@
 // production authority (Q17): a `deploy` binding with `triggersPublication: true` is issued only when a production
 // authorization names the environment it deploys to.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { makeFixture, writeCard, goalForCards, driveCardToDone, opsConfigured, opsRunner, candidateShaFor } from './_harness.ts';
+import { test, type TestContext } from 'node:test';
+import { makeFixture, writeCard, goalForCards, driveCardToDone, opsConfigured, opsRunner, candidateShaFor, T0 } from './_harness.ts';
 import { ReleaseRunner } from '../../src/loop/release-runner.ts';
+import { AuthorizationRecord, ReleaseAttempt, HOUR_MS, addMs } from '../../src/core/types.ts';
 import type { OpsLoad } from '../../src/delivery/ops.ts';
 
 type Fx = ReturnType<typeof makeFixture>;
@@ -64,4 +65,39 @@ test('T1-SWEEP2-DUPLICATES acceptance 2: a publishing staging deploy is issued w
   } finally {
     fx.cleanup();
   }
+});
+
+/** One `next` of an attempt in STAGE on `qa` with a publishing deploy: its stop, and the commands and records it made. */
+function admitted(t: TestContext, grants: readonly Partial<AuthorizationRecord>[], overrides: Partial<ReleaseAttempt> = {}, cwd?: string) {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  writeCard(fx, { id: 'T1-HELLO', title: 'print hello' });
+  const goal = goalForCards(fx, ['T1-HELLO'], { target: 'production' });
+  const attempt = ReleaseAttempt.parse({ id: 'rel-1', goalId: goal.id, generation: 0, target: 'production', environment: 'qa', state: 'STAGE', candidateDigest: 'c1', configDigest: 'k1', startedAt: T0, deadline: addMs(T0, HOUR_MS), updatedAt: T0, ...overrides });
+  const authorizations = grants.map((g) => AuthorizationRecord.parse({ id: 'p1', kind: 'production', grantedBy: 'rm', grantedAt: T0, candidateDigest: 'c1', configDigest: 'k1', environment: 'qa', operations: ['deploy'], ...g }));
+  const opsLoad = publishingOps();
+  if (opsLoad.status === 'configured') opsLoad.config.operations[0]!.cwd = cwd;
+  let runs = 0;
+  const r = new ReleaseRunner({ paths: fx.paths, repo: fx.repo, store: fx.store, ops: fx.ops, leases: fx.leases, runner: (...call) => (runs++, opsRunner(...call)), opsLoad, now: fx.now, signals: () => [] }).next({ ...goal, authorizations }, attempt);
+  return { stop: r.attempt.stop?.reason, detail: r.attempt.stop?.detail, disposition: r.attempt.disposition, made: [runs, fx.ops.list().length] };
+}
+
+test('one production record covers the actual effect', (t) => {
+  const mismatches = [{ candidateDigest: 'c2' }, { environment: 'eu' }, { operations: ['recover'] }, { configDigest: 'k2' }, { configDigest: '' }, { expiresAt: addMs(T0, -1) }];
+  const unnamed = [undefined, '', ' '].flatMap((none) => [{ candidateDigest: none }, { environment: none }]);
+  for (const state of ['STAGE', 'APPLY'] as const) {
+    for (const [grants, overrides] of [...mismatches.map((g) => [[g], {}] as const), [[{ operations: [] }, { candidateDigest: 'c2' }], {}] as [Partial<AuthorizationRecord>[], object], ...unnamed.map((none) => [[none], none] as const), [[{}], { configDigest: '' }] as const]) {
+      const { stop, made } = admitted(t, grants, { state, ...overrides });
+      assert.deepEqual([stop, made], ['release-auth', [0, 0]], JSON.stringify([state, grants, overrides]));
+    }
+    for (const [grant, attempt] of [['k1', 'k1'], [undefined, 'k1'], ['k1', undefined], ['', undefined], ['', ''], [undefined, '']]) assert.deepEqual(admitted(t, [{ candidateDigest: 'c2' }, { configDigest: grant }], { state, configDigest: attempt }).made, [1, 1], `${state}: grant ${grant}, attempt ${attempt}`);
+  }
+  assert.deepEqual(admitted(t, [{ environment: 'production', configDigest: '' }], { state: 'CHECKPOINT' }), { stop: undefined, detail: undefined, disposition: 'pending', made: [0, 0] }, 'the checkpoint waits for a grant of this configuration');
+  assert.match(admitted(t, [{ configDigest: 'k2' }]).detail ?? '', /configuration digest differs/);
+});
+
+test('publication refusal precedes the missing directory', (t) => {
+  const expected = { stop: 'release-auth', detail: 'deploy triggers external publication and no production authority names qa', disposition: 'pending', made: [0, 0] };
+  for (const grants of [[], [{ environment: 'production' }], [{ goalGeneration: 1 }]]) assert.deepEqual(admitted(t, grants, {}, 'missing'), expected);
+  assert.deepEqual([admitted(t, [{ candidateDigest: 'c2' }], {}, 'missing').stop, admitted(t, [{ candidateDigest: 'c2' }], { deadline: T0 }).stop], ['release-config', 'time'], 'a grant that names qa leaves the earlier stops first');
 });

@@ -79,6 +79,21 @@ test('T0-RELEASE-TERMINAL-REPLAY acceptance 2, control: a staging attempt stored
   assert.deepEqual([goal.state, goal.stages.staging, stops(fx, goalId)], ['DONE', 'pass', 0]);
 }));
 
+test('a staging result never credits production', () => {
+  for (const [state, generation] of [['PREPARE', 0], ['DONE', 0], ['STOP', 0], ['DONE', 1]] as const) {
+    inFixture((fx) => {
+      const { goalId, attemptId } = toDeliver(fx, 'production');
+      const kept = fx.store.saveRelease({ ...fx.store.getRelease(attemptId)!, generation, target: 'staging', state, disposition: 'delivered', steps: [{ name: 'stage-verify', status: 'succeeded' }] });
+      const { stages } = fx.goal(goalId);
+      const kinds = [fx.controller.next(goalId).kind, fx.controller.next(goalId).kind];
+      // An attempt of another generation is no conflict: aidlc next opens the second attempt beside it.
+      const expected = generation ? [['release', 'release'], undefined, 0, 2] : [['stop', 'stop'], 'audit', 1, 1];
+      assert.deepEqual([kinds, fx.goal(goalId).stop?.reason, stops(fx, goalId), attempts(fx, goalId).length], expected, `${state} of generation ${generation}`);
+      assert.deepEqual([fx.goal(goalId).stages, reported(fx, goalId), fx.store.getRelease(attemptId)], [stages, [], kept]);
+    })();
+  }
+});
+
 test('T0-RELEASE-TERMINAL-REPLAY acceptance 3: a reported STOP/time attempt is not reported again after goal extend re-admits the goal in its generation [R2] [R5]', inFixture((fx) => {
   const { goalId, attemptId } = toDeliver(fx, 'staging');
   fx.store.saveRelease({ ...fx.store.getRelease(attemptId)!, state: 'STOP', disposition: 'failed', stop: makeStop('time', 'release attempt deadline reached', 'extend the goal', { at: fx.now(), global: false }) });

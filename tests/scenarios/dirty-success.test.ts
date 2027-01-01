@@ -16,7 +16,7 @@ import { scriptedRunner } from '../../src/probes/exec.ts';
 import type { Card, CardRun, Goal, JournalEvent } from '../../src/core/types.ts';
 
 const CARD = 'T0-DS';
-const HEAD = 'a'.repeat(40);
+const HEAD = 'a'.repeat(40), B = 'b'.repeat(40), BASE = 'c'.repeat(40);
 const PASS = '{"verdict":"pass","reasons":[],"axes":{"spec":{"verdict":"pass","reasons":[]},"standards":{"verdict":"pass","reasons":[]}}}\n';
 const T = '2026-09-11T00:00:00.000Z';
 
@@ -46,18 +46,19 @@ interface Ctx {
   run: () => CardRun;
   worktree: string;
   cardFile: string;
-  /** The scripted `git status` output and exit code; `probes` counts the status calls. */
-  git: { status: string; exit: number; probes: number };
+  /** The scripted HEAD and `git status` output, exit code and timeout; `probes` counts the status calls, `dods` the DoD runs. */
+  git: { head: string; status: string; exit: number; timedOut: boolean; probes: number; dods: number };
   patch: (change: (run: CardRun) => CardRun) => CardRun;
 }
 
 /** A card at BUILD with attempt 1 running and an existing worktree directory, driven by a runner on `ship`. */
-function atBuild(ship: 'github' | 'scaffold' | 'dry-run' = 'github', options: { tdd?: boolean } = {}): Ctx {
+function atBuild(ship: 'github' | 'scaffold' | 'dry-run' = 'github', options: { tdd?: boolean; gates?: string } = {}): Ctx {
+  const gate = (name: string, command: string[]) => ((options.gates ?? 'R2 R3').includes(name) ? command : []);
   const fx = makeFixture({
     config: {
-      gateRequired: true,
-      preReview: { command: ['fake-r2'], reviewer: 'fake-r2', rounds: 1, timeoutMs: 1000, onExhausted: 'stop', shell: false },
-      formalReview: { command: ['fake-p', '--schema', '{schema}', '{instructions}'], reviewer: 'primary', timeoutMs: 1000, shell: false },
+      gateRequired: (options.gates ?? 'R3').includes('R3'),
+      preReview: { command: gate('R2', ['fake-r2']), reviewer: 'fake-r2', rounds: 1, timeoutMs: 1000, onExhausted: 'stop', shell: false },
+      formalReview: { command: gate('R3', ['fake-p', '--schema', '{schema}', '{instructions}']), reviewer: 'primary', timeoutMs: 1000, shell: false, baseSync: { command: ['fake-p'], reviewer: 'codex-bs', timeoutMs: 1000, shell: false } },
     },
   });
   writeCard(fx, { id: CARD, title: 'dirty success', allowPaths: ['src/t0-ds.ts'], ...(options.tdd === false ? { tdd: false } : {}) });
@@ -71,17 +72,22 @@ function atBuild(ship: 'github' | 'scaffold' | 'dry-run' = 'github', options: { 
   assert.equal(r.directive.kind, 'build', r.directive.narration);
   const worktree = r.run.worktree!;
   mkdirSync(worktree, { recursive: true });
-  const git = { status: '', exit: 0, probes: 0 };
+  const git = { head: HEAD, status: '', exit: 0, timedOut: false, probes: 0, dods: 0 };
+  const dod = () => (git.dods++, { exitCode: 0, stdout: '', stderr: '' });
   const script = scriptedRunner({
-    'git rev-parse --verify HEAD': { stdout: `${HEAD}\n` },
-    'git status --porcelain=v1 --untracked-files=all': () => (git.probes++, { stdout: git.status, exitCode: git.exit, stderr: git.exit ? 'fatal: not a git repository' : '' }),
+    'git rev-parse --verify HEAD': () => ({ stdout: `${git.head}\n` }),
+    'git status --porcelain=v1 --untracked-files=all': () => (git.probes++, { stdout: git.status, exitCode: git.exit, timedOut: git.timedOut, stderr: git.exit ? 'fatal: not a git repository' : '' }),
     'git diff --numstat': { stdout: '0\t0\tsrc/t0-ds.ts\n' },
     'git diff --name-only': { stdout: 'src/t0-ds.ts\u0000' },
     'git diff': { stdout: 'diff --git a/src/t0-ds.ts b/src/t0-ds.ts\n+export const ds = 1;\n' },
     'fake-r2': { stdout: PASS },
     'fake-p': { stdout: PASS },
-    'node --test tests/t0-ds.test.ts': { exitCode: 0, stdout: '', stderr: '' },
-    "pwsh -NoProfile -Command $ErrorActionPreference='Stop'; $PSNativeCommandUseErrorActionPreference=$true; node --test tests/t0-ds.test.ts": { exitCode: 0, stdout: '', stderr: '' },
+    'node --test tests/t0-ds.test.ts': dod,
+    "pwsh -NoProfile -Command $ErrorActionPreference='Stop'; $PSNativeCommandUseErrorActionPreference=$true; node --test tests/t0-ds.test.ts": dod,
+    // B is a clean merge of a base commit into HEAD.
+    'git rev-list --first-parent': { stdout: `${B}\n` }, 'git log --first-parent': { stdout: '' }, 'git rev-list --parents -n 1': { stdout: `${B} ${HEAD} ${BASE}\n` },
+    'git merge-tree --write-tree': { stdout: `${BASE}\n` }, [`git rev-parse ${B}^{tree}`]: { stdout: `${BASE}\n` },
+    'git rev-parse --verify --quiet refs/remotes/origin/main^{commit}': { stdout: `${BASE}\n` }, 'git merge-base --is-ancestor': { stdout: '' },
   });
   const runner = new CardRunner({ paths: fx.paths, repo: fx.repo, config: { ...fx.config, shipPath: ship, ...(ship === 'github' ? { repository: 'o/r' } : {}) }, store: fx.store, leases: fx.leases, queue: fx.queue, ops: fx.ops, shipPath: new DryRunShipPath(['merged']), now: fx.now, runner: script });
   return {
@@ -144,6 +150,8 @@ function dirtyRefusal(c: Ctx, named: string[], more: boolean): (e: Error) => boo
     return true;
   };
 }
+
+const PROBE_FAILED = /the candidate probe of the worktree .* failed \(.*\).*nothing was recorded.*fresh clean read/;
 
 /** Run `body` with the first journal append of `event` throwing an injected error. */
 function failingAppend(event: string, body: () => unknown): unknown {
@@ -369,7 +377,7 @@ describe('T0-DIRTY-SUCCESS: every case outside R1 is recorded as before [R4] [R5
     ));
 
   for (const prior of ['absent', 'clean', 'dirty'] as const) {
-    it(`a probe whose git status exits 128 keeps the ${prior} prior candidate and records the success, or with none refuses it as binding none [acceptance 4]`, () =>
+    it(`a probe whose git status exits 128 refuses the success with the ${prior} prior candidate [acceptance 4]`, () =>
       withCtx(
         () => atBuild(),
         (c) => {
@@ -378,10 +386,8 @@ describe('T0-DIRTY-SUCCESS: every case outside R1 is recorded as before [R4] [R5
           c.git.status = ' M src/a.ts\n';
           c.git.exit = 128;
           if (prior === 'absent') return void (refused(c, () => attempt(c), /binds no candidate/), assert.equal(c.git.probes, 1, 'the probe runs'));
-          const saved = attempt(c);
+          refused(c, () => attempt(c), PROBE_FAILED);
           assert.equal(c.git.probes, 1, 'the probe runs');
-          assert.equal(saved.effort?.terminal, 'succeeded');
-          assert.deepEqual(saved.candidate, kept);
         },
       ));
   }
@@ -440,4 +446,62 @@ describe('T1-DOD-GATE-FIXTURES-SCAFFOLD: the loop-run DoD of the scaffold fixtur
         assert.deepEqual(dod?.ran === true ? [dod.ran, dod.exitCode, dod.expectedExit, dod.timedOut] : dod, [true, 0, 0, false]);
       },
     ));
+});
+
+describe('T0-ATTEMPT-PROBE-REQUIRED: a gated success needs the candidate probe of its own call', () => {
+  const prior = (dirty = false) => ({ sha: HEAD, dirty, untracked: dirty ? ['scratch.txt'] : [], digest: 'digest-prior' });
+
+  for (const gates of ['R2', 'R3']) {
+    it(`R2 only and R3 only reject prior evidence after a probe failure: ${gates} [acceptance 1]`, async () => {
+      for (const dirty of [false, true]) for (const failure of [{ exit: 128 }, { timedOut: true }]) {
+        await withCtx(() => atBuild('github', { gates }), (c) => {
+          c.patch((run) => ({ ...run, candidate: prior(dirty) }));
+          Object.assign(c.git, failure);
+          refused(c, () => attempt(c, { ...SUCCESS, candidateSha: B }), PROBE_FAILED);
+        });
+      }
+    });
+  }
+
+  it('probe failure leaves the repair open without new evidence [acceptance 2]', () =>
+    withCtx(atBuild, (c) => {
+      assert.match(String(failingAppend('ATTEMPT_FINISHED', () => attempt(c, { outcome: 'fail', cause: 'red' }))), /EIO: injected/);
+      c.patch((run) => ({ ...run, candidate: prior(), pendingRepair: { kind: 'merge-conflict', detail: 'conflicts with main', at: T } }));
+      c.git.exit = 128;
+      const before = bytes(c), started = ofType(c, 'ATTEMPT_STARTED').length, act = () => attempt(c, { ...SUCCESS, evidence: 'review:1. proof' });
+      assert.throws(act, PROBE_FAILED);
+      assert.equal(bytes(c), before, 'the run and its repair are unchanged');
+      assert.deepEqual(ofType(c, 'ATTEMPT_FINISHED').map((e) => e.data['outcome']), ['fail'], 'only the owed event is delivered');
+      assert.equal(ofType(c, 'ATTEMPT_STARTED').length, started);
+      refused(c, act, PROBE_FAILED);
+      assert.deepEqual([c.git.dods, fs.existsSync(path.join(c.fx.paths.evidence, c.goalId, 'attempts'))], [0, false], 'no DoD run and no artifact');
+    }));
+
+  for (const [used, baseSync] of [[1, undefined], [2, true]] as const) {
+    it(`a clean retry binds the fresh candidate: a clean merge into the passed one, ${used} decision(s) used [acceptance 3]`, () =>
+      withCtx(() => atBuild('github', { gates: 'R3' }), async (c) => {
+        const { effort } = c.run();
+        attempt(c);
+        await c.runner.formalReview(c.g(), c.card, c.run());
+        c.patch((run) => ({ ...run, effort, review: { ...run.review, substantiveDecisions: used } }));
+        Object.assign(c.git, { head: B, exit: 128 });
+        refused(c, () => attempt(c), PROBE_FAILED);
+        c.git.exit = 0;
+        const saved = attempt(c), dod = saved.effort?.attempts.at(-1)?.loopDod;
+        assert.deepEqual([saved.candidate?.sha, saved.candidate?.baseSync, dod?.ran && dod.commit], [B, baseSync, B]);
+        assert.equal(next(c).directive.kind, 'review', 'the pass of the prior candidate does not ship B');
+      }));
+  }
+
+  it('skipped probes and no-prior errors retain their contracts [acceptance 5]', async () => {
+    const row = (ship: 'github' | 'dry-run', gates: string, body: (c: Ctx) => void) => withCtx(() => atBuild(ship, { gates }), (c) => (c.patch((run) => ({ ...run, candidate: prior() })), (c.git.exit = 128), body(c)));
+    const kept = (c: Ctx) => assert.deepEqual([attempt(c).candidate, c.run().effort?.terminal], [prior(), 'succeeded']);
+    await row('dry-run', 'R2 R3', kept);
+    await row('github', '', kept);
+    await row('github', 'R2 R3', (c) => (rmSync(c.worktree, { recursive: true }), kept(c)));
+    await row('github', 'R2 R3', (c) => (c.patch((run) => ({ ...run, candidate: undefined })), refused(c, () => attempt(c, { ...SUCCESS, candidateSha: B }), /binds no candidate/)));
+    const prSummary = ['What', 'Why / Intent', 'How / Behaviour', 'System impact', 'Security', 'Tests and review', 'Risk', 'Ownership', 'Docs'].map((h) => `### ${h}\ntext\n`).join('');
+    await row('github', 'R2 R3', (c) => void refused(c, () => attempt(c, { ...SUCCESS, prSummary }), /--pr-summary refused: no probe/));
+    await row('github', 'R2 R3', (c) => (c.patch((run) => ({ ...run, pendingRepair: { kind: 'withdrawn', detail: 'a gap', at: T, candidateDigest: 'digest-prior' } })), refused(c, () => attempt(c), /is the withdrawn one/)));
+  });
 });

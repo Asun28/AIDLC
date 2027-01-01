@@ -1,0 +1,1 @@
+- T0-ORCH-REPLACED-CLAIM: `aidlc orch` counts a continued card as one lane, because a bound claim is no longer live when later claims name each of its running cards.

@@ -1,0 +1,1 @@
+- T0-GH-ACCOUNT-HTTP: a caller of `GhProbe.account` can ask for the response headers and gets the login, the HTTP status and the `Date`, `Retry-After`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` values from the one `gh api user` request; no caller asks for them yet.

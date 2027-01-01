@@ -1,0 +1,1 @@
+- T0-R3-PASS-REPLAY (issue 1727): `aidlc review r3` refuses a candidate that already holds its R3 pass under the same base and policy when no second pass is due, before it publishes, queues, reserves or runs a reviewer.

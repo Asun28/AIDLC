@@ -67,6 +67,7 @@ export const CARD_RULES = {
   noopDod: /^(echo|true|exit\s+0|rem|write-host)\b|^:(\s|$)/i,
   blockScalar: /^[|>][+\-]?[0-9]*\s*(#.*)?$/,
   fmGarbage: /^[^#\s:][^:]*$/,
+  quoted: /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')$/,
 };
 
 function parseList(fm: string, key: string): string[] | undefined {
@@ -166,7 +167,13 @@ export function parseCardText(text: string, file?: string, options: CardParseOpt
     findings.push({ sentinel: '[CARD-FM-COMMENT-CUT]', severity: active ? 'block' : 'warn', message: `${cut.key}: the comment "${cut.comment}" cuts "${cut.raw}" to "${cut.kept}"${fix}${quote}` });
   }
   // `scalar` keeps the quotes of a quoted value, so the loop would run a quoted dod_command as one string; both checks run before a schema failure returns (issue 1450).
-  if (/^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')$/.test(dod ?? '')) findings.push({ sentinel: '[CARD-DOD-QUOTED]', severity: active ? 'block' : 'warn', message: 'dod_command is one quoted string, and the loop runs it with its quotes; write it unquoted' });
+  if (CARD_RULES.quoted.test(dod ?? '')) findings.push({ sentinel: '[CARD-DOD-QUOTED]', severity: active ? 'block' : 'warn', message: 'dod_command is one quoted string, and the loop runs it with its quotes; write it unquoted' });
+  // `blockList` keeps the quotes of an item too, so a quoted path equals no changed file and overlaps no other card.
+  for (const key of ['allow_paths', 'resources']) {
+    for (const item of blockList(fm, key) ?? []) {
+      if (CARD_RULES.quoted.test(item)) findings.push({ sentinel: '[CARD-LIST-QUOTED]', severity: active ? 'block' : 'warn', message: `${key}: the item ${item} is read with its quotes; write it unquoted` });
+    }
+  }
   if (!parsed.success) return { error: 'card schema violation', findings };
   const card = parsed.data;
   // --- scaffold rule set ---------------------------------------------------------------
@@ -304,7 +311,9 @@ export function loadCardRegistry(dir: string, archiveDir?: string, options: Card
       const file = path.join(d, name);
       const result = parseCardText(readFileSync(file, 'utf8'), file, options);
       if ('error' in result) {
-        if (!archived) errors.push({ file, error: result.error, findings: result.findings });
+        // The command prints only the sentinels of an error entry, so its text names each quoted item.
+        const quoted = result.findings.filter((f) => f.sentinel === '[CARD-LIST-QUOTED]').map((f) => f.message);
+        if (!archived) errors.push({ file, error: [result.error, ...quoted].join('; '), findings: result.findings });
         continue;
       }
       if (archived) result.findings = [];

@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { queryDuckdb } from '../../bench/outcome/duckdb.ts';
 import { writeTables, type Row } from '../../bench/outcome/ingest.ts';
 import { cleanup, makeGoal, tmpDir } from '../infra/helpers.ts';
 
@@ -64,7 +65,7 @@ test('T1-AMBITION-LIVE-MEASURES acceptance 4: card families with their p50 and p
 });
 
 /** A state directory with one goal, a file under goals that is not JSON and one card run, and a registry with that card. */
-function runOutcome(args: string[], createdAt = '2026-06-01T00:00:00Z'): { status: number | null; stdout: string; stderr: string; out: string } {
+function runOutcome(args: string[], createdAt = '2026-06-01T00:00:00Z', nodeArgs: string[] = []): { status: number | null; stdout: string; stderr: string; out: string } {
   const dir = temp();
   const out = path.join(dir, 'out');
   put(path.join(dir, 'state', 'goals', 'g-a.json'), JSON.stringify(makeGoal('g-a', { createdAt })));
@@ -74,7 +75,7 @@ function runOutcome(args: string[], createdAt = '2026-06-01T00:00:00Z'): { statu
   for (const sub of ['claude', 'codex']) mkdirSync(path.join(dir, sub));
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AIDLC_|GIT_)/i.test(k) && k.toUpperCase() !== 'NODE_OPTIONS'));
   const fixed = ['--state', path.join(dir, 'state'), '--cards', path.join(dir, 'tasks'), '--out', out, '--claude-dir', path.join(dir, 'claude'), '--codex-dir', path.join(dir, 'codex'), '--duckdb', duckdb ?? 'duckdb', '--no-github', '--no-history'];
-  const r = spawnSync(process.execPath, [path.join(root, 'bench', 'outcome', 'run.ts'), ...fixed, ...args], { cwd: root, env, encoding: 'utf8', windowsHide: true });
+  const r = spawnSync(process.execPath, [...nodeArgs, path.join(root, 'bench', 'outcome', 'run.ts'), ...fixed, ...args], { cwd: root, env, encoding: 'utf8', windowsHide: true });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, out };
 }
 
@@ -171,4 +172,76 @@ test('T0-COHORT-GOAL-ERRORS acceptance 2: a goals path that exists and cannot be
   const state = stateWith(undefined);
   symlinkSync(path.join(state, 'goals'), path.join(state, 'goals'), 'junction');
   assert.deepEqual(inputOf(state), [0, [{ goal_rows: 0, read_errors: 1, warning: WARNING }], [0, 0], [['goals', null, 'READ_FAILED']]]);
+});
+
+/** The rows of `select` in the table directory `out`, after the SQL files `files` of bench/outcome in one DuckDB connection. */
+function goalCard(out: string, select: string, files = ['views/10-cards.sql', 'views/20-cost.sql', 'goal-card.sql']): Row[] {
+  return queryDuckdb(duckdb!, out, [...files.map((name) => readFileSync(path.join(root, 'bench', 'outcome', name), 'utf8')), select].join('\n'), select);
+}
+/** A table directory with the runs, given as [goalId, cardId], the usage rows and the error rows. */
+function snapshot(runKeys: (string | null)[][], usageRows: Row[], errors: { usage_errors?: Row[]; ingest_errors?: Row[] } = {}): string {
+  const out = temp();
+  writeTables({ cards: [], card_runs: runKeys.map(([goalId, cardId]) => ({ goalId, cardId })), review_decisions: [], findings: [], state_spans: [], attempts: [], ingest_errors: [], usage: usageRows, usage_errors: [], ...errors }, out);
+  return out;
+}
+const spent = (goalId: string | null, cardId: string | null, costUsd: number | null, rest: Row = {}): Row => ({ source: 'claude-code', goalId, cardId, costUsd, ...rest });
+const codex = (goalId: string | null, cardId: string, tokens = 15): Row => spent(goalId, cardId, 1, { source: 'codex', inputTokens: tokens - 5, outputTokens: 5 });
+/** A reviewer log of 15 tokens; its cost, which a real log never has, shows a sum that does not leave the log out. */
+const log = (goalId: string | null, cardId: string): Row => spent(goalId, cardId, 100, { source: 'review-log', totalTokens: 15 });
+
+test('duplicate runs cannot multiply the shared card', { skip }, () => {
+  const out = snapshot([['A', 'C'], ['A', 'C'], ['B', 'C'], ['B', 'C']], [spent('A', 'C', 2), spent('B', 'C', 5), spent(null, null, 3)]);
+  assert.deepEqual(goalCard(out, 'SELECT goalId, cardId, kind, cost_usd FROM goal_card_costs ORDER BY cost_usd;'), rows(['goalId', 'cardId', 'kind', 'cost_usd'], ['A', 'C', 'matched', 2], [null, null, 'null-key', 3], ['B', 'C', 'matched', 5]));
+  assert.deepEqual(goalCard(out, 'SELECT cost_usd, reconciled FROM goal_card_coverage;'), [{ cost_usd: 10, reconciled: true }]);
+});
+
+test('outer join preserves orphan and unobserved pairs', { skip }, () => {
+  const out = snapshot([['A', 'FREE'], ['A', 'NULLS'], ['A', 'NONE'], ['A', null], [null, 'C']], [spent('A', 'FREE', 0), spent('A', 'NULLS', null), spent('A', 'NULLS', null), spent('A', null, 0.2), spent('Z', 'C', 0.1), spent(null, 'C', 0.3)]);
+  const names = ['goalId', 'cardId', 'kind', 'rows', 'unpriced_rows', 'cost_usd'];
+  assert.deepEqual(goalCard(out, `SELECT ${names.join(', ')} FROM goal_card_costs ORDER BY goalId NULLS LAST, cardId NULLS LAST;`), rows(names,
+    ['A', 'FREE', 'matched', 1, 0, 0], ['A', 'NONE', 'unobserved', 0, 0, null], ['A', 'NULLS', 'matched', 2, 2, null], ['A', null, 'null-key', 1, 0, 0.2], ['Z', 'C', 'orphan', 1, 0, 0.1], [null, 'C', 'null-key', 1, 0, 0.3]));
+  const totals = ['eligible_rows', 'matched_rows', 'null_key_rows', 'orphan_rows', 'matched_usd', 'null_key_usd', 'orphan_usd', 'reconciled'];
+  assert.deepEqual(goalCard(out, `SELECT ${totals.join(', ')} FROM goal_card_coverage;`), rows(totals, [6, 3, 2, 1, 0, 0.5, 0.1, true]));
+  // As DOUBLE, the 2000 amounts summed over all rows and card by card differ by more than USD 0.000001.
+  const ids = Array.from({ length: 2000 }, (_, i) => `C${i % 20}`);
+  const many = snapshot(ids.map((id) => ['A', id]), ids.map((id) => spent('A', id, 1000000.1)));
+  assert.deepEqual(goalCard(many, 'SELECT min(c.cost_usd) AS low, max(c.cost_usd) AS high, any_value(t.cost_usd) AS total, bool_and(t.complete) AS complete FROM goal_card_costs c, goal_card_coverage t;'), [{ low: 100000010, high: 100000010, total: 2000000200, complete: true }]);
+});
+
+test('coverage survives empty detail and ambiguous log exclusion', { skip }, () => {
+  const gaps = ['null_key_rows', 'orphan_rows', 'unpriced_rows', 'ambiguous_rows', 'unobserved_pairs', 'usage_errors', 'ingest_errors'];
+  const coverage = (...given: Parameters<typeof snapshot>): Row => goalCard(snapshot(...given), `SELECT complete, ${gaps.join(', ')} FROM goal_card_coverage;`)[0]!;
+  const gap = (found: Row): Row => ({ complete: false, ...Object.fromEntries(gaps.map((name) => [name, 0])), ...found });
+  const runKeys = [['A', 'C'], ['B', 'C'], ['B', 'D']];
+  const clean = [codex('A', 'C'), log('A', 'C'), codex('B', 'D'), { ...log('B', 'D'), costUsd: null }, codex('A', 'C', 30), codex('B', 'C', 30), spent('B', 'C', 1, { inputTokens: 10, outputTokens: 5 })];
+  assert.deepEqual(coverage(runKeys, clean), gap({ complete: true }), 'clean: one token total on two cards, and one card in two goals with no log of the shared total');
+  assert.deepEqual(coverage([...runKeys, ['A', 'D']], clean.with(3, log('A', 'D'))), gap({ ambiguous_rows: 2, unobserved_pairs: 1 }), 'log of another goal, the only row of its run');
+  assert.deepEqual(coverage(runKeys, clean.with(1, log(null, 'C'))), gap({ ambiguous_rows: 2 }), 'log without an owner');
+  assert.deepEqual(coverage(runKeys, [...clean, spent('A', 'C', null)]), gap({ unpriced_rows: 1 }), 'unpriced');
+  assert.deepEqual(coverage([...runKeys, ['A', 'D']], clean), gap({ unobserved_pairs: 1 }), 'unobserved');
+  assert.deepEqual(coverage(runKeys, [...clean, spent(null, 'C', 1)]), gap({ null_key_rows: 1 }), 'null key');
+  assert.deepEqual(coverage(runKeys, [...clean, spent('Z', 'C', 1)]), gap({ orphan_rows: 1 }), 'orphan');
+  assert.deepEqual(coverage([], [], { usage_errors: [{ source: 'codex' }], ingest_errors: [{ source: 'card' }] }), gap({ usage_errors: 1, ingest_errors: 1 }), 'errors, no detail');
+  for (const table of ['usage_errors', 'ingest_errors']) assert.deepEqual(coverage(runKeys, clean, { [table]: [{ source: 'x' }] }), gap({ [table]: 1 }), table);
+  assert.deepEqual(coverage([], []), gap({}), 'empty');
+});
+
+test('the opt-in query reconciles one DuckDB snapshot', { skip }, () => {
+  const out = snapshot([['A', 'C'], ['B', 'C']], [codex('A', 'C'), log('A', 'C'), log('B', 'C')]);
+  const names = ['usage_rows', 'excluded_rows', 'eligible_rows', 'cost_usd', 'reconciled'];
+  assert.deepEqual(goalCard(out, `SELECT ${names.join(', ')} FROM goal_card_coverage;`), rows(names, [3, 1, 2, 101, true]));
+  const pair = ['goalId', 'rows', 'excluded_rows', 'ambiguous_rows', 'cost_usd'];
+  assert.deepEqual(goalCard(out, `SELECT ${pair.join(', ')} FROM goal_card_costs ORDER BY goalId;`), rows(pair, ['A', 1, 1, 2, 1], ['B', 1, 0, 1, 100]));
+  const legacy = "SELECT view_name, sql FROM duckdb_views() WHERE NOT internal AND NOT starts_with(view_name, 'goal_card_') ORDER BY view_name;";
+  assert.deepEqual(goalCard(out, legacy), goalCard(out, legacy, ['views/10-cards.sql', 'views/20-cost.sql']));
+  // run.ts prints summary_ views only, so its SQL is read where it starts DuckDB: a preload copies each input to `sent`, then calls the real spawnSync.
+  const sent = path.join(temp(), 'sent.sql');
+  const preload = path.join(temp(), 'preload.mjs');
+  put(preload, `import cp from 'node:child_process'; import { appendFileSync } from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+    const real = cp.spawnSync; cp.spawnSync = (bin, args, options) => (appendFileSync(${JSON.stringify(sent)}, String(options?.input ?? '')), real(bin, args, options)); syncBuiltinESMExports();`);
+  const run = runOutcome([], undefined, ['--import', pathToFileURL(preload).href]);
+  assert.equal(run.status, 0, run.stderr);
+  const sql = readFileSync(sent, 'utf8');
+  assert.deepEqual([sql.includes('VIEW summary_cost_by_stage'), /goal.card/i.test(sql)], [true, false], 'the SQL of run.ts holds the cost views and not goal-card.sql');
+  assert.deepEqual(goalCard(run.out, 'SELECT usage_rows, unobserved_pairs, cost_usd, complete FROM goal_card_coverage;'), [{ usage_rows: 0, unobserved_pairs: 1, cost_usd: null, complete: false }]);
 });
