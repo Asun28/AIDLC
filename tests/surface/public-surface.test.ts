@@ -31,9 +31,12 @@ function difference(exported: readonly string[], names: readonly string[]): { la
 
 /** Refuses exported names that are not the listed names in the same order; the error holds neither array, so a report stays short. */
 function checkNames(exported: readonly string[], names: readonly string[]): void {
+  let at = 0;
+  while (at < exported.length && exported[at] === names[at]) at++;
+  if (at === exported.length && at === names.length) return;
   const { lacks, notExported } = difference(exported, names);
   const message = `update ${LIST} and list it in the allow_paths of the card; names the list lacks: ${lacks.join(', ') || 'none'}; listed names not exported: ${notExported.join(', ') || 'none'}`;
-  assert.deepEqual(exported, names, message);
+  assert.fail(`${message}; exported ${exported.length}, listed ${names.length}, first mismatch at index ${at}`);
 }
 
 test('acceptance 1: the sorted runtime export names of src/index.ts equal the names of the list [R1] [R4]', () => {

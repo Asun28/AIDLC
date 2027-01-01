@@ -1,0 +1,1 @@
+- T0-SURFACE-SHORT-DIFF: the export check of `tests/surface/public-surface.test.ts` stays exact and ordered, and its failure names the list file, each differing name, both counts and the first mismatch index (from 0) without printing the two complete arrays.
