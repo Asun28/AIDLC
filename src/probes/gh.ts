@@ -96,7 +96,7 @@ function readAccountResponse(stdout: string, answered: boolean): { login?: strin
   if (status === undefined || /HTTP\/\d(?:\.\d)? [1-5]\d\d(?: [^\r\n]*)?\r?\n(?:[\w!#$%&'*+.^`|~-]+:[^\r\n]*\r?\n)*\r?\n/.test(body)) return undefined;
   const headers: Record<string, string> = {};
   for (const line of block.split(/\r?\n/).slice(0, -1)) {
-    const [, name = '', value = ''] = /^([\w!#$%&'*+.^`|~-]+):[ \t]*(.*?)(?:, \2)*[ \t]*$/.exec(line) ?? [];
+    const [, name = '', value = ''] = /^([\w!#$%&'*+.^`|~-]+):[ \t]*([^\r\n]*?)(?:, \2)*[ \t]*$/.exec(line) ?? [];
     const key = name.toLowerCase();
     const valid = ACCOUNT_HEADERS.get(key);
     if (!key || (valid && (!valid(value) || (headers[key] ?? value) !== value))) return undefined;
