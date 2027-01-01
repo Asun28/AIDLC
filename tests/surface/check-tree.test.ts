@@ -11,6 +11,7 @@ const root = path.resolve(import.meta.dirname, '..', '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 const scripts = () => (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
 
+const RUN = 'node --test --test-reporter=./scripts/quiet-reporter.ts ';
 const FILES = [
   'tests/core/goal-finished.test.ts',
   'tests/core/parse-guard.test.ts',
@@ -65,7 +66,7 @@ function unlisted(texts: Record<string, string>, listed: readonly string[]): str
 }
 
 test('acceptance 1: check:tree runs the twenty-four test files, and each exists [R2]', () => {
-  assert.equal(scripts()['check:tree'], `node --test ${FILES.join(' ')}`);
+  assert.equal(scripts()['check:tree'], `${RUN}${FILES.join(' ')}`);
   for (const file of FILES) assert.ok(existsSync(path.join(root, file)), file);
 });
 
@@ -90,7 +91,7 @@ test('acceptance 4: no test file with the whole-tree call form is outside check:
     const rel = `tests/${String(entry).replace(/\\/g, '/')}`;
     if (rel.endsWith('.ts')) texts[rel] = read(rel);
   }
-  const listed = scripts()['check:tree']!.replace(/^node --test /, '').split(' ');
+  const listed = scripts()['check:tree']!.replace(RUN, '').split(' ');
   const missing = unlisted(texts, listed);
   assert.deepEqual(missing, [], `add each file to check:tree in package.json and to the list of this test: ${missing.join(', ')}`);
 });
