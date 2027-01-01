@@ -281,7 +281,7 @@ test('T0-AUDIT-SEAL-CANDIDATE: spaces are significant and stale evidence is repl
   g.merge(' dA ', 'T0-A', 'OPERATION_INTENT', 'OPERATION_RESULT');
   g.retain('earlier', 'earlier-candidate', 'dOld', 'T0-A');
   // The last three name T0-A in another form, for which the audit finds no merge.
-  for (const [id, digest, card] of [['blank', ' \t'], ['final', 'dF'], ['card', 'dA', 'T0-A'], ['case', ' dF ', 't0-a'], ['spaced', ' dF ', ' T0-A'], ['merged', ' dA ', 't0-a ']] as Array<[string, string, string?]>) g.retain(id, 'health', digest, card);
+  for (const [id, digest, card] of [['blank', ' \t'], ['final', 'dF'], ['card', 'dA', 'T0-A'], ['case', ' dF ', 't0-a'], ['spaced', ' dF ', ' T0-A '], ['merged', ' dA ', 't0-a ']] as Array<[string, string, string?]>) g.retain(id, 'health', digest, card);
   const replace = async (id: string, digest: string, ...card: string[]) => assert.equal((await g.run(['evidence', 'retain', '--id', id, '--kind', 'health', '--content', id, '--candidate', digest, ...card])).status, 0, id);
   await refuse(g, ' dF ', unboundText(g.goalId, 'blank') + RETAIN_AGAIN);
   await replace('blank', ' dF ');
