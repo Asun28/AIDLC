@@ -86,3 +86,18 @@ A card with an interface check runs its own rows first and the shared flows once
 
 ## Approval
 Phase 1 of the roadmap in issue 1818, approved by the owner in the session of 2027-01-01T20:40Z.
+
+## Attempt evidence
+RED on a83cf727 with only the new test added: both tests of `tests/surface/ui-verify-reference.test.ts` fail, actual `[]`, expected `['references/rows-and-runs.md']`, because `SKILL.md` names no reference.
+
+`aidlc init` of this branch in a new empty directory below the user temp folder, outside each checkout: exit 0. Its output lists `+ .claude/skills/ui-verify/references/rows-and-runs.md`, and `cmp` finds that file equal to the template (1740 bytes). `SKILL.md` has 2995 bytes.
+
+The change adds no guard to product code. The checks of the new test, each against a changed file in `.claude/skills/ui-verify/`, restored after the run:
+
+| Change | Result |
+|---|---|
+| the reference is absent | fails |
+| the reference has 4801 bytes | fails |
+| the reference has 4800 bytes | passes |
+| the reference has one character that is not ASCII | fails |
+| `SKILL.md` names a second reference, which does not exist | fails |
