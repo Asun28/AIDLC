@@ -12,7 +12,7 @@ import { evaluateHealth, windowElapsed } from '../core/health.ts';
 import { makeStop } from '../core/stop.ts';
 import { checkAdmission } from '../core/deadlines.ts';
 import { approvalPacket, requireAuthority, type AuthorityDecision } from '../core/authorization.ts';
-import { OperationRecord, ReleaseAttempt, addMs, sameLeaseOwner, type Goal, type HealthSignal, type Lease } from '../core/types.ts';
+import { OperationRecord, ReleaseAttempt, addMs, goalFinished, sameLeaseOwner, type Goal, type HealthSignal, type Lease } from '../core/types.ts';
 import { executeOperation, healthReportOf, healthSignals, loadDeliveryOps, lookupOperation, operationCwd, resolveRoles, type OpsLoad, type OperationBinding } from '../delivery/ops.ts';
 import { OPEN_OPERATION_STATUSES, OPEN_PAST_INTENT_STATUSES, OperationLedger } from '../coordination/reconcile.ts';
 import { LeaseStore, resourceKeys } from '../coordination/lease.ts';
@@ -198,12 +198,14 @@ export class ReleaseRunner {
     return Boolean(lease && !lease.released && lease.operation === `release:${attempt.id}` && sameLeaseOwner(lease.owner, actor));
   }
 
-  /** Runs `body` inside the section of the attempt (`release-attempt:<attemptId>`), whose record is never written. */
-  private attemptSection(attempt: ReleaseAttempt, body: () => void): void {
-    this.leases.update(`release-attempt:${attempt.id}`, (current) => {
-      body();
+  /** Runs `body` inside the section of the attempt (`release-attempt:<attemptId>`), whose record is never written; with `goal`, inside the lock of its record too, which `body` gets as stored and which is not written. */
+  private attemptSection(attempt: ReleaseAttempt, body: (owner?: Goal) => void, goal?: Goal): void {
+    const section = (owner?: Goal) => void this.leases.update(`release-attempt:${attempt.id}`, (current) => {
+      body(owner);
       return current;
     });
+    if (!goal) return section();
+    this.store.updateGoal(goal.id, (owner) => (section(owner), owner!));
   }
 
   /**
@@ -213,9 +215,9 @@ export class ReleaseRunner {
    * environment, is intended, issued, running or UNKNOWN. `issue` admits a step under the same two sections. A section that throws
    * is named with the command that retries; a ledger that cannot be read keeps the leases not yet released.
    */
-  private releaseLeases(out: { attempt: ReleaseAttempt; directive: ReleaseDirective }): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
+  private releaseLeases(out: { attempt: ReleaseAttempt; directive: ReleaseDirective }, ended = false): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
     const { attempt, directive } = out;
-    if (attempt.state !== 'DONE' && attempt.state !== 'STOP') return out;
+    if (!ended && attempt.state !== 'DONE' && attempt.state !== 'STOP') return out;
     const retry = `\`aidlc release next ${attempt.id}\``;
     const failed: string[] = [];
     const kept: string[] = [];
@@ -489,6 +491,20 @@ export class ReleaseRunner {
     return this.step(goal, this.save({ ...attempt, steps, operations, evidence }));
   }
 
+  /**
+   * Why the stored goal and attempt admit no new deploy from this copy of `attempt`; undefined when they do. `reload`: the copy
+   * is not the stored attempt, so it settles nothing. `ended`: the leases of the attempt go back; a later call claims them again.
+   */
+  private deployRefusal(goal: Goal, owner: Goal | undefined, attempt: ReleaseAttempt): { detail: string; reload?: boolean; ended?: boolean } | undefined {
+    const bound = (a: ReleaseAttempt) => JSON.stringify([a.id, a.goalId, a.generation, a.target, a.state, a.environment, a.candidateDigest, a.sourceSha, a.configDigest, a.deadline, a.ownerGeneration, a.steps]);
+    const stored = this.store.getRelease(attempt.id);
+    const { goalId, generation, target } = stored ?? attempt;
+    const gone = !owner || goalFinished(owner) ? `goal ${goal.id} is ${owner ? `finished (${owner.state})` : 'missing'}`
+      : owner.id !== goalId || owner.generation !== generation || owner.target !== target ? `the attempt is not of the stored goal ${owner.id}, generation ${owner.generation}, target ${owner.target}` : undefined;
+    if (!stored || bound(stored) !== bound(attempt)) return { detail: `the stored attempt ${stored ? 'changed since it was read' : 'is missing'}`, reload: true, ended: Boolean(gone) || !stored || stored.state === 'DONE' || stored.state === 'STOP' };
+    return gone || owner?.writes !== goal.writes ? { detail: gone ?? `goal ${goal.id} changed since it was read`, ended: Boolean(gone) } : undefined;
+  }
+
   private issue(goal: Goal, attempt: ReleaseAttempt, role: 'deploy' | 'recover', stepName: ReleaseStep, environment: string, phase: string): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
     const now = this.clock();
     const binding = this.binding(role);
@@ -509,6 +525,7 @@ export class ReleaseRunner {
     let held = false;
     let late = false;
     let denied: AuthorityDecision | undefined;
+    let refusal: ReturnType<ReleaseRunner['deployRefusal']>;
     const admit = (): void => {
       matches = this.ops.list().filter((o) => releaseOperationOf(o, attempt, stepName));
       // A new deploy starts only before the attempt deadline; a recorded step still settles and a recovery still runs (issue 1293).
@@ -516,28 +533,31 @@ export class ReleaseRunner {
       late = role === 'deploy' && checkAdmission(attempt.deadline, at).phase !== 'open';
       const named = attempt.candidateDigest?.trim() && environment?.trim();
       denied = needed.map((kind) => requireAuthority(named ? withoutEmptyConflict(authorizations, attempt) : [], kind, { ...effects, operations: [role] }, at)).find((d) => d.status === 'missing');
-      if (!matches.length && binding && !unauthorizedPublication && directoryExists && !unproven && !stagesProduction && !late && !denied) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
+      if (!matches.length && !refusal && binding && !unauthorizedPublication && directoryExists && !unproven && !stagesProduction && !late && !denied) recorded = this.ops.recordIntent({ kind: RELEASE_STEP_KINDS[stepName], goalId: goal.id, releaseAttempt: attempt.id, target: environment, candidateDigest: attempt.candidateDigest, idempotencyKey, ownerGeneration: attempt.ownerGeneration ?? 0, timeoutMs: binding.timeoutMs, effects: binding.effects, externallyVisible: binding.externallyVisible }, now);
     };
     if (!environment) {
       // No environment: the section and the intent as before this card (an absent name throws in `resourceKeys.environment`, an
       // empty one fails the record's `target` schema), with no attempt section and no ownership check.
       held = true;
-      if (needed.length) admit(); // refused for the missing name, with no lease key
+      if (role === 'deploy') refusal = this.deployRefusal(goal, this.store.getGoal(goal.id), attempt);
+      if (needed.length || refusal) admit(); // refused for the missing name or a stale record, with no lease key
       else this.leases.update(resourceKeys.environment(environment), (lease) => {
         admit();
         return lease;
       });
     } else {
-      this.attemptSection(attempt, () => {
+      this.attemptSection(attempt, (owner) => {
+        if (role === 'deploy') refusal = this.deployRefusal(goal, owner, attempt);
         this.leases.update(resourceKeys.environment(environment), (lease) => {
           held = this.ownLease(lease, attempt);
           if (held) admit();
           return lease;
         });
-      });
+      }, role === 'deploy' ? goal : undefined);
     }
     if (!held) return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `environment:${environment}`, narration: `The environment lease of attempt ${attempt.id} on ${environment} was released before ${stepName} was recorded, so nothing was issued; run \`aidlc release next ${attempt.id}\`.` } };
-    if (matches.length) return this.settleStep(goal, attempt, stepName, matches, now);
+    if (matches.length && !refusal?.reload) return this.settleStep(goal, attempt, stepName, matches, now);
+    if (refusal) return this.releaseLeases({ attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `owner:${goal.id}`, narration: `${stepName} was not issued and nothing was saved: ${refusal.detail}. Run \`aidlc next --goal ${goal.id}\`.` } }, refusal.ended);
     if (!binding) {
       return this.saveStop(attempt, makeStop('release-config', `operation ${role} is NOT CONFIGURED`, 'bind it in aidlc.ops.json', { at: now, global: false }), 'failed');
     }

@@ -1,0 +1,1 @@
+- T0-DEPLOY-ACTIVE-GOAL (issue 1726): `aidlc release next` starts no new STAGE or APPLY deploy when the stored goal is missing, finished, replaced or changed, or when the stored attempt is missing or differs from the copy it read; it waits, saves nothing and names the reason and `aidlc next --goal <id>`.
