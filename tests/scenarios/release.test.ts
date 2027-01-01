@@ -703,15 +703,15 @@ const shapes = (key: string, value: unknown) => [{ [key]: value }, { attempt: { 
 test('foreign ownership and stale locked reads preserve records', (t) => {
   const { fx, goalId, attemptId, own, report, records } = reporting(t);
   const goal = fx.goal(goalId);
-  fx.store.saveGoal({ ...goal, id: 'g-other' });
-  const write = (attempt: object, id = goalId) => {
+  const other = fx.store.saveGoal({ ...goal, id: 'g-other' });
+  const write = (attempt: object, record = goal) => {
     writeFileSync(path.join(fx.paths.releases, `${attemptId}.json`), JSON.stringify({ ...own, ...attempt }));
-    writeFileSync(fx.store.goalFile(goalId), JSON.stringify({ ...goal, id }));
+    writeFileSync(fx.store.goalFile(goalId), JSON.stringify(record));
   };
   const update = fx.store.updateGoal.bind(fx.store);
   // In the last row the goal file holds the record of the other goal, which owns the attempt.
-  for (const [wrong, id] of [[{ id: 'rel-other' }], [{ goalId: 'g-other' }], [{ generation: 1 }], [{ target: 'production' }], [{ goalId: 'g-other' }, 'g-other']] as [object, string?][]) {
-    const foreign = () => write({ state: 'DONE', disposition: 'delivered', ...wrong }, id);
+  for (const [wrong, record] of [[{ id: 'rel-other' }], [{ goalId: 'g-other' }], [{ generation: 1 }], [{ target: 'production' }], [{ goalId: 'g-other' }, other]] as [object, typeof goal?][]) {
+    const foreign = () => write({ state: 'DONE', disposition: 'delivered', ...wrong }, record);
     foreign();
     const before = records();
     // The second pass is foreign only from the read under the goal lock on; the first pass never gets there.
@@ -719,10 +719,16 @@ test('foreign ownership and stale locked reads preserve records', (t) => {
       let locked = false;
       fx.store.updateGoal = (...args) => ((locked = true), foreign(), update(...args));
       if (late) write({});
-      assert.throws(() => report({}), /is not owned by goal/, JSON.stringify([wrong, id, late]));
-      assert.deepEqual([locked, records()], [late, before], JSON.stringify([wrong, id, late]));
+      assert.throws(() => report({}), /is not owned by goal/, JSON.stringify([wrong, record?.id, late]));
+      assert.deepEqual([locked, records()], [late, before], JSON.stringify([wrong, record?.id, late]));
     }
   }
+  // aidlc next replays an unreported terminal attempt: with the files of the last row it would report it for the other goal.
+  fx.store.updateGoal = update;
+  write({ goalId: 'g-other', state: 'DONE', disposition: 'recovered' }, other);
+  const before = records();
+  assert.throws(() => fx.controller.next(goalId), /holds goal g-other/);
+  assert.deepEqual(records(), before);
 });
 
 test('raw patches cannot supply owned fields', (t) => {

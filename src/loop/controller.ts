@@ -289,6 +289,7 @@ export class GoalController {
 
   private nextInScope(goalId: string): Directive {
     let goal = this.mustGoal(goalId);
+    if (goal.id !== goalId) throw new Error(`the record of goal ${goalId} holds goal ${goal.id}: aidlc next writes nothing; repair the record by hand`);
     this.completeOwed(goal);
     const now = this.clock();
 
