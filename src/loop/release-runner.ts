@@ -290,7 +290,7 @@ export class ReleaseRunner {
 
     // Reconcile first.
     const unresolved = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && OPEN_PAST_INTENT_STATUSES.includes(o.status));
-    // Once the ledger holds an operation of the attempt, a STAGE or APPLY copy is compared after each read of it and before that read decides anything; `issue` compares again under the locks.
+    // Once the ledger holds an operation of the attempt, a STAGE or APPLY copy is compared after each read of it, before that read decides anything, and after each status lookup, before the next one; `issue` compares again under the locks.
     const staleCopy = () => (['STAGE', 'APPLY'].includes(attempt.state) && this.ops.list({ goalId: goal.id }).some((o) => releaseOperationOf(o, attempt)) ? [this.deployRefusal(goal, this.store.getGoal(goal.id), attempt)].find((r) => r?.reload) : undefined);
     let stale = staleCopy();
     if (stale) return this.refuseDeploy(goal, attempt, stale);
@@ -300,6 +300,7 @@ export class ReleaseRunner {
       const looked = lookupOperation(binding, op.providerOperationId, this.repo.mainRoot, this.runner);
       const reconciled = this.ops.reconcile(op.id, () => (looked.status === 'UNKNOWN' ? { status: 'UNKNOWN', detail: looked.detail } : { status: looked.status, providerOperationId: op.providerOperationId }), now);
       this.journal(goal.id).append({ type: 'OPERATION_RECONCILED', goalId: goal.id, generation: goal.generation, data: { operationId: op.id, status: reconciled.status } });
+      if ((stale = staleCopy())) return this.refuseDeploy(goal, attempt, stale);
     }
     // Sync step statuses from the (possibly reconciled) operation ledger.
     const syncedSteps = attempt.steps.map((s) => {
