@@ -111,7 +111,7 @@ export function runningMembers(claim: OrchClaim, status: Readonly<Record<string,
   return claim.cards.filter((id) => ((goal) => goal === undefined || status[goal] !== 'terminal')(Object.hasOwn(claim.goals, id) ? claim.goals[id] : undefined));
 }
 
-/** Unended claims with a running member (`runningMembers`) that no later claim names, ended or not; an unbound claim lives below `ttlMs` (spec R24). */
+/** Unended claims with a running member (`runningMembers`) that no later claim names, ended or not; an unbound claim lives below `ttlMs`. */
 export function liveClaims(ledger: Pick<OrchLedger, 'claims'>, now: string, ttlMs: number, status: Readonly<Record<string, GoalStatus>>): OrchClaim[] {
   return ledger.claims.filter((c, i) => {
     if (c.ended) return false;
