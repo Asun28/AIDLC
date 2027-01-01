@@ -1,0 +1,1 @@
+- T0-JOURNAL-STORED-HASH: `Journal.append` hashes an event as its line stores it, so an append of a date, another value with a JSON form of its own, or an actor with an extra key keeps the chain valid for `Journal.verify`.
