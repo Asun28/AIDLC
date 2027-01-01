@@ -198,14 +198,14 @@ export class ReleaseRunner {
     return Boolean(lease && !lease.released && lease.operation === `release:${attempt.id}` && sameLeaseOwner(lease.owner, actor));
   }
 
-  /** Runs `body` inside the section of the attempt (`release-attempt:<attemptId>`), whose record is never written; with `goal`, inside the lock of its record too, which `body` gets as stored and which is not written. */
-  private attemptSection(attempt: ReleaseAttempt, body: (owner?: Goal) => void, goal?: Goal): void {
-    const section = (owner?: Goal) => void this.leases.update(`release-attempt:${attempt.id}`, (current) => {
-      body(owner);
+  /** Runs `body` inside the section of the attempt (`release-attempt:<attemptId>`), whose record is never written; with `goal`, inside the lock of its record too, which is not written either. */
+  private attemptSection(attempt: ReleaseAttempt, body: () => void, goal?: Goal): void {
+    const section = () => void this.leases.update(`release-attempt:${attempt.id}`, (current) => {
+      body();
       return current;
     });
     if (!goal) return section();
-    this.store.updateGoal(goal.id, (owner) => (section(owner), owner!));
+    this.store.updateGoal(goal.id, (owner) => (section(), owner!));
   }
 
   /**
@@ -289,11 +289,11 @@ export class ReleaseRunner {
     if (attempt.state === 'DONE') return { attempt, directive: { kind: 'done', attemptId: attempt.id, disposition: attempt.disposition, narration: `Release attempt ${attempt.disposition}.` } };
 
     // Reconcile first.
-    const ledger = this.ops.list({ goalId: goal.id });
-    const unresolved = ledger.filter((o) => o.releaseAttempt === attempt.id && OPEN_PAST_INTENT_STATUSES.includes(o.status));
-    // A copy that is not the stored attempt looks up and settles no operation of it; `issue` compares again under the locks.
-    const refusal = ledger.some((o) => releaseOperationOf(o, attempt)) && ['STAGE', 'APPLY'].includes(attempt.state) ? this.deployRefusal(goal, this.store.getGoal(goal.id), attempt) : undefined;
-    if (refusal?.reload) return this.refuseDeploy(goal, attempt, refusal);
+    const unresolved = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && OPEN_PAST_INTENT_STATUSES.includes(o.status));
+    // Once the ledger holds an operation of the attempt, a STAGE or APPLY copy is compared after each read of it and before that read decides anything; `issue` compares again under the locks.
+    const staleCopy = () => (['STAGE', 'APPLY'].includes(attempt.state) && this.ops.list({ goalId: goal.id }).some((o) => releaseOperationOf(o, attempt)) ? [this.deployRefusal(goal, this.store.getGoal(goal.id), attempt)].find((r) => r?.reload) : undefined);
+    let stale = staleCopy();
+    if (stale) return this.refuseDeploy(goal, attempt, stale);
     for (const op of unresolved) {
       const binding = this.binding(op.kind === 'deploy' ? 'deploy' : op.kind === 'rollback' ? 'recover' : op.kind === 'migrate' ? 'migration-apply' : 'status');
       if (!binding || !op.providerOperationId) continue;
@@ -309,12 +309,14 @@ export class ReleaseRunner {
       const st: (typeof s)['status'] = op.status === 'succeeded' ? 'succeeded' : op.status === 'failed' || op.status === 'cancelled' ? 'failed' : op.status === 'UNKNOWN' ? 'UNKNOWN' : 'running';
       return st === s.status ? s : { ...s, status: st };
     });
-    if (JSON.stringify(syncedSteps) !== JSON.stringify(attempt.steps)) attempt = this.save({ ...attempt, steps: syncedSteps });
     const still = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && ['issued', 'running'].includes(o.status));
+    const unknown = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && OPEN_OPERATION_STATUSES.includes(o.status));
+    stale = staleCopy();
+    if (stale) return this.refuseDeploy(goal, attempt, stale);
+    if (JSON.stringify(syncedSteps) !== JSON.stringify(attempt.steps)) attempt = this.save({ ...attempt, steps: syncedSteps });
     const settledAt = this.clock();
     if (still.length && Date.parse(settledAt) < Date.parse(attempt.deadline)) return { attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `operations:${still.map((o) => o.id).join(',')}`, narration: 'Provider operations still running; wait on the known operation ids.' } };
     // An `intended` operation is one of unknown outcome: its command may have run before the process ended.
-    const unknown = this.ops.list({ goalId: goal.id }).filter((o) => o.releaseAttempt === attempt.id && OPEN_OPERATION_STATUSES.includes(o.status));
     if (unknown.length) return this.unknownOutcome(goal, attempt, unknown, settledAt);
 
     // Environment ownership for external mutation states.
@@ -496,9 +498,8 @@ export class ReleaseRunner {
   }
 
   /**
-   * Why the stored goal and attempt admit no new deploy from this copy of `attempt`; undefined when they do. `reload`: the copy
-   * is not the stored attempt, so it settles nothing. `ended`: the leases of the attempt go back, that of its stored environment
-   * included, except where an operation is open; a later call claims them again.
+   * Why the stored goal and attempt admit no new deploy from this copy of `attempt`. `reload`: the copy is not the stored attempt, so it
+   * settles nothing. `ended`: the leases go back, the one of the stored environment included, except where an operation is open.
    */
   private deployRefusal(goal: Goal, owner: Goal | undefined, attempt: ReleaseAttempt): { detail: string; reload?: boolean; ended?: { environment?: string } } | undefined {
     const bound = (a: ReleaseAttempt) => JSON.stringify([a.id, a.goalId, a.generation, a.target, a.state, a.environment, a.candidateDigest, a.sourceSha, a.configDigest, a.deadline, a.ownerGeneration, a.steps]);
@@ -510,7 +511,6 @@ export class ReleaseRunner {
     return gone || owner?.writes !== goal.writes ? { detail: gone ?? `goal ${goal.id} changed since it was read`, ended: gone ? {} : undefined } : undefined;
   }
 
-  /** The wait of a refused deploy. It saves nothing. */
   private refuseDeploy(goal: Goal, attempt: ReleaseAttempt, { detail, ended }: { detail: string; ended?: { environment?: string } }): { attempt: ReleaseAttempt; directive: ReleaseDirective } {
     return this.releaseLeases({ attempt, directive: { kind: 'wait', attemptId: attempt.id, on: `owner:${goal.id}`, narration: `No deploy was issued and nothing was saved: ${detail}. Run \`aidlc next --goal ${goal.id}\`.` } }, ended);
   }
@@ -538,6 +538,7 @@ export class ReleaseRunner {
     let refusal: ReturnType<ReleaseRunner['deployRefusal']>;
     const admit = (): void => {
       matches = this.ops.list().filter((o) => releaseOperationOf(o, attempt, stepName));
+      if (role === 'deploy') refusal = this.deployRefusal(goal, this.store.getGoal(goal.id), attempt);
       // A new deploy starts only before the attempt deadline; a recorded step still settles and a recovery still runs (issue 1293).
       const at = this.clock();
       late = role === 'deploy' && checkAdmission(attempt.deadline, at).phase !== 'open';
@@ -556,8 +557,7 @@ export class ReleaseRunner {
         return lease;
       });
     } else {
-      this.attemptSection(attempt, (owner) => {
-        if (role === 'deploy') refusal = this.deployRefusal(goal, owner, attempt);
+      this.attemptSection(attempt, () => {
         this.leases.update(resourceKeys.environment(environment), (lease) => {
           held = this.ownLease(lease, attempt);
           if (held) admit();
