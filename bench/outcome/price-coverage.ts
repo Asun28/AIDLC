@@ -12,7 +12,8 @@ const seatsOf = (stage: string, primary: Command, others: Record<string, Command
   Object.entries({ [stage]: primary, ...others }).flatMap(([seat, cmd]) => {
     if (!cmd) return [];
     const at = cmd.command.findLastIndex((arg) => /^(-m|--model)(=|$)/.test(arg));
-    return [{ seat, reviewer: cmd.reviewer ?? null, model: at === -1 ? null : (cmd.command[at]!.split('=')[1] ?? cmd.command[at + 1] ?? null) }];
+    const [, ...inline] = (cmd.command[at] ?? '').split('=');
+    return [{ seat, reviewer: cmd.reviewer ?? null, model: at === -1 ? null : inline.length > 0 ? inline.join('=') : (cmd.command[at + 1] ?? null) }];
   });
 
 /** `errors`: the usage_errors and ingest_errors rows of the snapshot. `rows`: the rows of its `usage` view, which carry `same_as_codex` and the stored `costUsd`. */
