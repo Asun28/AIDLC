@@ -1,7 +1,7 @@
 ---
 id: T0-TEST-STEADY
 title: "Two tests no longer depend on unrelated files or on the speed of the PC (issue 1772)"
-status: todo
+status: merged
 branch: T0-TEST-STEADY
 worktree: D:\wt\AIDLC\T0-TEST-STEADY
 allow_paths:
