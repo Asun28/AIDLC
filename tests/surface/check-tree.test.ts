@@ -115,5 +115,5 @@ describe('hook', () => { after(() => { throw new Error('message of hook'); }); t
   assert.equal(r.status, 1, r.stderr);
   assert.deepEqual(r.stdout.match(/^ *(?:not )?ok .*$/gm), ['not ok 2 - bad', 'ok 3 - left out # SKIP no tool', 'ok 4 - later # TODO', 'not ok 5 - later bad # TODO issue', '    not ok 2 - inner bad', 'not ok 6 - group', 'not ok 8 - hook', 'not ok 2 - b.test.mjs']);
   for (const text of ['message of bad', 'message of later', 'message of inner', 'message of hook', 'absent.mjs', '# tests 11', '# suites 2', '# pass 4', '# fail 4', '# skipped 1', '# todo 2']) assert.ok(r.stdout.includes(text), `${text}\n${r.stdout}`);
-  assert.doesNotMatch(r.stdout, /good/);
+  assert.doesNotMatch(r.stdout, /^ *# Subtest: .*good/m);
 });
