@@ -1,7 +1,7 @@
 ---
 id: T1-OUTCOME-GOAL-CARD
 title: "Reconcile one usage snapshot by goal and card"
-status: todo
+status: merged
 branch: T1-OUTCOME-GOAL-CARD
 worktree: D:\wt\AIDLC\T1-OUTCOME-GOAL-CARD
 allow_paths:
