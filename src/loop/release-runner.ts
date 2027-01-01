@@ -626,11 +626,14 @@ export class ReleaseRunner {
     }
   }
 
-  /** Whether `environment` has the lease file of `production` or of any name the configuration marks as production. */
+  /**
+   * Whether `environment` has the lease file of `production` or of any name the configuration marks as production.
+   * `__proto__` counts as production: the configuration parser drops that key, so a mark on it never arrives.
+   */
   private isProduction(environment: string): boolean {
     const leaseOf = (name: string) => this.leases.file(resourceKeys.environment(name));
     const marked = this.opsLoad.status === 'configured' ? Object.entries(this.opsLoad.config.environments).filter(([, e]) => e.production).map(([name]) => name) : [];
-    return ['production', ...marked].some((name) => leaseOf(name) === leaseOf(environment));
+    return ['production', '__proto__', ...marked].some((name) => leaseOf(name) === leaseOf(environment));
   }
 
   private defaultEnvironment(kind: 'staging' | 'production'): string {

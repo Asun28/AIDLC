@@ -72,7 +72,7 @@ the previous owner's operations are reconciled.
 
 `aidlc release next` starts no staging deploy on a production environment. It stops with `release-config` before the intent, and before the publication, directory and deadline checks. A migration attempt keeps its own stops. A staging deploy that the ledger already holds still settles.
 
-- Production names are `production`, in any configuration, and each name that `environments` marks `production: true`.
+- Production names are `production` and `__proto__` (a key the parser drops), in any configuration, and each name that `environments` marks `production: true`.
 - Two names of one lease file are one environment: letter case and `\` against `/` do not count. A staging entry for an alias of a production name does not make it staging.
 - aidlc cannot recognise a production target under any other name. Limit at the provider what the staging credential can reach.
 

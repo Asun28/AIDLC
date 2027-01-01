@@ -16,7 +16,7 @@ import type { StoreError } from '../../src/state/store.ts';
 import { cleanup } from '../infra/helpers.ts';
 import { makeStop } from '../../src/core/stop.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
-import type { OpsLoad } from '../../src/delivery/ops.ts';
+import { loadDeliveryOps, type OpsLoad } from '../../src/delivery/ops.ts';
 
 type Fx = ReturnType<typeof makeFixture>;
 type Deps = ConstructorParameters<typeof ReleaseRunner>[0];
@@ -163,11 +163,16 @@ test('restored STAGE blocks reserved and second flagged names', (t) => {
   const restored = (overrides: Partial<ReleaseAttempt>, options: { publishes?: boolean; settled?: boolean } = {}) => {
     let seen: unknown[] = [];
     inFixture(t, (fx) => {
-      const opsLoad = opsConfigured();
-      assert.ok(opsLoad.status === 'configured');
-      // No entry marks `production`, and two entries call an alias of a production target staging.
-      opsLoad.config.environments = { Production: { production: false }, 'prod-us': { production: true }, 'live\\eu': { production: false }, 'Live/EU': { production: true } };
-      for (const o of opsLoad.config.operations) o.triggersPublication = options.publishes ?? false;
+      const ops = opsConfigured();
+      assert.ok(ops.status === 'configured');
+      // No entry marks `production`, and two entries call an alias of a production target staging. The file is read by the real
+      // loader, which drops the entry `__proto__`.
+      const environments = JSON.parse('{"Production":{"production":false},"prod-us":{"production":true},"live\\\\eu":{"production":false},"Live/EU":{"production":true},"__proto__":{"production":true}}');
+      for (const o of ops.config.operations) o.triggersPublication = options.publishes ?? false;
+      const file = path.join(fx.tmp, 'ops.json');
+      writeFileSync(file, JSON.stringify({ ...ops.config, environments }));
+      const opsLoad = loadDeliveryOps(fx.tmp, file);
+      assert.equal(opsLoad.status, 'configured');
       const attempt = stored(fx, 'STAGE', overrides);
       if (options.settled) record(fx, 1, { goalId: attempt.goalId, releaseAttempt: attempt.id, idempotencyKey: `${attempt.id}:stage-deploy:c1`, target: 'production', status: 'succeeded' });
       const before = fx.ops.list().length;
@@ -178,7 +183,7 @@ test('restored STAGE blocks reserved and second flagged names', (t) => {
     });
     return seen;
   };
-  for (const environment of ['production', 'PRODUCTION', 'prod-us', 'Live/EU', 'LIVE\\EU']) assert.deepEqual(restored({ environment }), ['release-config', 0, 0, 0], environment);
+  for (const environment of ['production', 'PRODUCTION', 'prod-us', 'Live/EU', 'LIVE\\EU', '__PROTO__']) assert.deepEqual(restored({ environment }), ['release-config', 0, 0, 0], environment);
   assert.deepEqual(restored({ environment: 'production', deadline: T0 }, { publishes: true }), ['release-config', 0, 0, 0], 'before the publication and deadline stops');
   assert.deepEqual(restored({ environment: 'production', target: 'migration' }), ['capability', 0, 0, 0], 'a migration keeps its own refusal');
   assert.deepEqual(restored({ environment: 'production' }, { settled: true }), ['stage', 0, 0, 0], 'a recorded deploy settles and is not issued again');
