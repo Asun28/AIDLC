@@ -11,6 +11,7 @@ import { hostName } from '../../src/state/paths.ts';
 import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 
+for (const name of Object.keys(process.env).filter((n) => /^GIT_/i.test(n))) delete process.env[name]; // such a name can set an option or move git off the fixture
 type Stored = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 const CARD = 'T1-CC';
