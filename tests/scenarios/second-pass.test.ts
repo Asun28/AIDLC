@@ -18,6 +18,7 @@ import { runSync, scriptedRunner, type SyncRunner } from '../../src/probes/exec.
 import { formatReviewStats, summarizeReviews } from '../../src/review/stats.ts';
 
 type Invocation = CardRun['review']['invocations'][number];
+for (const name of Object.keys(process.env).filter((n) => /^GIT_/i.test(n))) delete process.env[name]; // such a name can set an option or move git off the fixture
 process.env['HOME'] = process.env['XDG_CONFIG_HOME'] = path.join(import.meta.dirname, 'no-git-settings'); // absent: git reads no settings of the user
 const CARD = 'T0-TWO';
 const FILE = 'src/t0-two.ts';
@@ -448,10 +449,10 @@ test('T0-REVIEW-EVIDENCE-IDS acceptance 1: a run stores each R3 id as r3:<stem> 
 });
 
 test('T0-R3-PASS-REPLAY acceptance 2: a pass arriving after admission releases the slot [R2]', async () => {
-  const rows: [typeof ON, Partial<Invocation> | undefined, Partial<Invocation>, RegExp][] = [ // the configuration, the record before the call, the pass that lands, the refusal
-    [OFF, { policyHash: 'an earlier policy' }, {}, /already holds its R3 pass/],
-    [OFF, undefined, {}, /a formal decision was recorded since the delta was collected/],
-    [ON, {}, { secondPass: true }, /the second pass changed since the review was prepared/],
+  const rows: [typeof ON, Partial<Invocation>[], Partial<Invocation>, RegExp][] = [ // the configuration, the records before the call, the pass that lands, the refusal
+    [OFF, [{ policyHash: 'an earlier policy' }], {}, /already holds its R3 pass/],
+    [OFF, [], {}, /a formal decision was recorded since the delta was collected/],
+    [ON, [{}], { secondPass: true }, /the second pass changed since the review was prepared/],
   ];
   for (const [config, earlier, other, wanted] of rows) {
     await withRepo(config, async (fx) => {
@@ -460,13 +461,12 @@ test('T0-R3-PASS-REPLAY acceptance 2: a pass arriving after admission releases t
       await decide(fx, runner, goalId, run, commitCandidate(fx, 1), 1);
       const pass = fx.store.getCardRun(goalId, CARD)!.review.invocations[0]!;
       const record = (invocations: Invocation[]) => fx.store.updateCardRun(goalId, CARD, (latest) => ({ ...latest!, review: { ...latest!.review, invocations } }));
-      const old = earlier ? [{ ...pass, ...earlier }] : [];
-      let landed = record(old);
+      let landed = record(earlier.map((change) => ({ ...pass, ...change })));
       const retained = () => fs.readdirSync(path.join(fx.tmp, '.review')).map((f) => [f, fs.readFileSync(path.join(fx.tmp, '.review', f), 'utf8')]);
       const [files, events, admit] = [retained(), fx.events(goalId), fx.queue.admit.bind(fx.queue)];
       fx.queue.admit = (...args) => {
         const admitted = admit(...args);
-        landed = record([...old, { ...pass, ...other, invocationId: 'r3:other-window' }]);
+        landed = record([...landed.review.invocations, { ...pass, ...other, invocationId: 'r3:other-window' }]);
         return admitted;
       };
       await assert.rejects(review(fx, runner, goalId, landed), wanted);
