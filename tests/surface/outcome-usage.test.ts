@@ -391,7 +391,7 @@ test('T1-PRICE-COVERAGE acceptance 1: effective role and fallback IDs are distin
   const config = ProjectConfig.parse({
     preReview: { command: [], reviewer: 'deepseek-v4-pro', fallback: { command: ['claude', '-m', 'old', '--model', 'claude-sonnet-5-6', '--model-note', 'x--model', 'x'], reviewer: 'sonnet' } },
     formalReview: { command: astra, reviewer: 'codex', fallback: { command: ['claude', '--model=claude-opus-5-6', '-p'], reviewer: 'opus' }, baseSync: { command: astra, reviewer: 'codex-base-sync' } },
-    orch: { agree: { command: ['codex', 'exec', '-m'] } },
+    orch: { agree: { command: ['codex', 'exec', '-'] } },
   });
   const sonnetR2 = { seat: 'preReview.fallback', reviewer: 'sonnet', model: 'claude-sonnet-5-6' };
   const { models, disabled } = coverage({ roles, config }).configured;
@@ -402,8 +402,10 @@ test('T1-PRICE-COVERAGE acceptance 1: effective role and fallback IDs are distin
     { model: null, priced: false, seats: [{ seat: 'orch.agree', reviewer: null, model: null }] },
   ]);
   assert.deepEqual(disabled, [{ seat: 'preReview', reviewer: 'deepseek-v4-pro', model: null }, sonnetR2]);
-  const enabled = coverage({ config: { ...config, preReview: { ...config.preReview, command: ['x', '-m', 'constructor'] } } }).configured;
-  assert.deepEqual([enabled.disabled, enabled.models.slice(0, 2).map(({ model, priced }) => [model, priced])], [[], [['constructor', false], ['claude-sonnet-5-6', false]]]);
+  // R2 on, an id that only begins with a priced id, and a flag with no value after it.
+  const enabled = coverage({ config: { ...config, preReview: { ...config.preReview, command: ['x', '-m', 'constructor'] }, formalReview: { ...config.formalReview, command: ['x', '--model=gpt-6.3-astra=custom'] }, orch: { ...config.orch, agree: { ...config.orch.agree, command: ['codex', '-m'] } } } }).configured;
+  assert.deepEqual(enabled.disabled, []);
+  assert.deepEqual(enabled.models.map(({ model, priced }) => [model, priced]), [['constructor', false], ['claude-sonnet-5-6', false], ['gpt-6.3-astra=custom', false], ['claude-opus-5-6', false], ['gpt-6.3-astra', true], [null, false]]);
 });
 
 test('T1-PRICE-COVERAGE acceptance 2: price gaps stay distinct from zero usage [R2]', () => {
