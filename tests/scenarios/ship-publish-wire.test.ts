@@ -178,3 +178,13 @@ test('T0-SHIP-GITLEAKS acceptance 2 - with github.publishAtReview false an R3 re
   }
   assert.equal(ProjectConfig.parse(JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'aidlc.config.json'), 'utf8'))).github.publishAtReview, false);
 });
+
+test('T0-R3-PASS-REPLAY acceptance 1 - replay refuses before an enabled publisher [R1]', async (t) => {
+  const s = atReview(t);
+  await s.review();
+  s.patch((run) => ({ ...run, publish: undefined }));
+  const effects = () => [s.calls.length, s.fx.queue.list(), s.stored(), s.reviewed.n, s.fx.events(s.goalId)];
+  const before = effects();
+  await assert.rejects(s.review(), /already holds its R3 pass .*no second pass is due.*aidlc card next T1-PW/);
+  assert.deepEqual(effects(), before, 'no publication, queue entry, reservation, reviewer call or event');
+});
