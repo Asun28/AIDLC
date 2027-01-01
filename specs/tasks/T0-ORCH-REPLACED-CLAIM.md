@@ -1,7 +1,7 @@
 ---
 id: T0-ORCH-REPLACED-CLAIM
 title: "Count a card that was claimed again as one lane (issue 1790)"
-status: todo
+status: merged
 branch: T0-ORCH-REPLACED-CLAIM
 worktree: D:\wt\AIDLC\T0-ORCH-REPLACED-CLAIM
 allow_paths:
