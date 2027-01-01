@@ -185,8 +185,9 @@ export class Journal {
         data: input.data ?? {},
         prevHash,
       };
-      const hash = sha256(canonicalJson(body));
-      const event = JournalEvent.parse({ ...body, hash });
+      // The hash covers the event as `verify` reads it from its line: JSON values, without the keys the schema drops.
+      const stored = JournalEvent.omit({ hash: true }).parse(JSON.parse(JSON.stringify(body)));
+      const event: JournalEvent = { ...stored, hash: sha256(canonicalJson(stored)) };
       // A last event with no line feed after it gets one first, so the two do not share a line.
       const text = `${before.length > 0 && before.at(-1) !== 10 ? '\n' : ''}${JSON.stringify(event)}\n`;
       try {
