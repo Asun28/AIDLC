@@ -1,7 +1,7 @@
 ---
 id: T1-REPEAT-RESULTS
 title: "Separate redundant reads from required polling"
-status: todo
+status: merged
 branch: T1-REPEAT-RESULTS
 worktree: D:\wt\AIDLC\T1-REPEAT-RESULTS
 allow_paths:
