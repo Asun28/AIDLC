@@ -2,7 +2,7 @@ import { resourcesDisjoint } from './arc.ts';
 import { resourceConflict } from './path-match.ts';
 import { quotedText } from './quoted-text.ts';
 import { baselineEffort } from './roles.ts';
-import type { Card, CardId, EffortLevel, OrchClaim, OrchHold, OrchItem, OrchLedger } from './types.ts';
+import { goalEnded, leaseLive, type Card, type CardId, type CardRun, type EffortLevel, type Goal, type Lease, type OrchClaim, type OrchDirective, type OrchHold, type OrchItem, type OrchLedger } from './types.ts';
 
 /**
  * Orchestrator decisions (plans/orchestrator.md, card T1-ORCH-LANES): `laneTarget` gives the number of lanes to keep
@@ -119,6 +119,23 @@ export function liveClaims(ledger: Pick<OrchLedger, 'claims'>, now: string, ttlM
     if (bound.every((g) => g === undefined)) return Date.parse(now) - Date.parse(c.at) < ttlMs;
     return runningMembers(c, status).some((id) => !ledger.claims.slice(i + 1).some((later) => later.cards.includes(id)));
   });
+}
+
+type Read<T> = T | { unreadable: string } | undefined;
+const readable = <T extends object>(read: Read<T>): T[] => (read === undefined || 'unreadable' in read ? [] : [read as T]);
+/**
+ * The `unattended` entry of a goal from the records of `readWatch` (src/state/board.ts) and the live claims, or undefined. The goal is open, no lease of it
+ * or its cards is live, and its last update or lease renewal is more than 60 minutes before `now`. A record that cannot be read is named and proves neither.
+ */
+export function unattendedGoal({ goal, runs, leases }: { goal: Goal | { unreadable: string }; runs: ReadonlyMap<CardId, Read<Pick<CardRun, 'updatedAt'>>>; leases: { label: string; lease: Read<Pick<Lease, 'released' | 'expiresAt' | 'heartbeatAt'>> }[] }, claims: OrchClaim[], now: string): NonNullable<OrchDirective['unattended']>[number] | undefined {
+  const held = leases.flatMap(({ lease }) => readable(lease));
+  if ('unreadable' in goal || goalEnded(goal) || held.some((l) => leaseLive(l, now))) return undefined;
+  const updatedAt = [...[...runs.values()].flatMap(readable).map((r) => r.updatedAt), ...held.map((l) => l.heartbeatAt)].reduce((last, at) => (Date.parse(at) > Date.parse(last) ? at : last), goal.updatedAt);
+  if (Date.parse(now) - Date.parse(updatedAt) <= 60 * 60_000) return undefined;
+  const claim = claims.findLast((c) => Object.values(c.goals).includes(goal.id));
+  const failed = (card: string | null, record: 'lease' | 'run', read: Read<object>) => (read && 'unreadable' in read ? [{ card, record }] : []);
+  const unreadable = [...leases.flatMap(({ label, lease }) => failed(label === 'goal' ? null : label, 'lease', lease)), ...[...runs].flatMap(([card, run]) => failed(card, 'run', run))];
+  return { goal: goal.id, cards: goal.cards, claim: claim ? { item: claim.item, generation: claim.generation } : null, updatedAt, unreadable, show: `aidlc goal status ${goal.id}` };
 }
 
 /** The ready item with id `id` when each of its cards is disjoint with every running claim member (`runningMembers`) and every goal card, else the failed check. Its `detail` is `readyCause` for `ready`, and for `disjoint` the first member and busy card that conflict and their rule. */
