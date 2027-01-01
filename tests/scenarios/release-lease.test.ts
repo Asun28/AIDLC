@@ -1131,6 +1131,8 @@ test('rejected deployment preserves outstanding work', (t) => {
     ['the goal of a stored attempt that goes on has ended', (fx, a) => (finish(fx, a), fx.store.saveRelease({ ...a, state: 'CHECKPOINT' })), 'wait', true],
     ['an operation of another attempt is open', (fx, a) => (finish(fx, a), record(fx, 1, { goalId: 'g-other', status: 'running' })), 'wait', false],
     ['a running step of an ended goal is looked up', (fx, a) => (finish(fx, a), fx.ops.markIssued(record(fx, 1, { goalId: a.goalId, releaseAttempt: a.id, idempotencyKey: `${a.id}:stage-deploy:c1`, status: 'running' }), 'dep1', T0)), 'stage', false],
+    ['the stored attempt goes on while its running step is looked up', (fx, a) => (fx.store.saveRelease(Object.assign(a, { steps: [{ name: 'stage-deploy', status: 'running', operationId: fx.ops.markIssued(record(fx, 1, { goalId: a.goalId, releaseAttempt: a.id, status: 'running' }), 'dep1', T0).id }] })),
+      fx.ops.reconcile = ((reconcile) => (...call) => (fx.store.saveRelease({ ...a, state: 'CHECKPOINT' }), reconcile(...call)))(fx.ops.reconcile.bind(fx.ops))), 'wait', false],
     ['the ledger holds the step of an ended goal', (fx, a) => (finish(fx, a), record(fx, 1, { goalId: a.goalId, idempotencyKey: `${a.id}:stage-deploy:c1`, status: 'succeeded' })), 'stage', false],
   ];
   for (const [label, change, kind, back, kept = false] of cases) inFixture(t, (fx) => {
