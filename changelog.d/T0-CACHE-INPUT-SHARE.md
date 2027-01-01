@@ -1,0 +1,1 @@
+- T0-CACHE-INPUT-SHARE: `bench/outcome/run.ts` prints the new view `summary_cache_by_stage`: per source, model and stage, the share of the input tokens read from the cache and the share of the rows with any cache read, without duplicated Codex sessions and rows with contradicting counts. No existing view, table or price changes.
