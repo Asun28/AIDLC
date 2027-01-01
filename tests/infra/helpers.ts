@@ -177,6 +177,9 @@ export function skipHostContract(t: { skip(message: string): void }, reason: str
   t.skip(message);
 }
 
+// A GIT_ name of the parent (a hook sets GIT_DIR and GIT_INDEX_FILE) moves git off its `cwd`. Each test file that imports this module drops them here, once, for its own git calls, the code under test and their children.
+for (const name of Object.keys(process.env)) if (name.toUpperCase().startsWith('GIT_') && name.toUpperCase() !== 'GIT_CONFIG_NOSYSTEM') delete process.env[name];
+
 let gitConfig: string | undefined;
 /**
  * The configuration file that the `git` helper reads instead of those of the system and the user. The empty `excludesFile` also turns off the default ignore file.
