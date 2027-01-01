@@ -51,3 +51,39 @@ Decision D34 of 2027-01-01, under the owner's delegation of 2027-01-01T08:57Z. C
 - `git config --type=bool` gives one word for each form of a boolean and fails for `input`. It needs no list of forms.
 - On a machine without a system configuration, the test cannot show that the helper leaves it out. The Windows runs show it.
 - No changelog fragment: only tests change, as in T0-TEST-GIT-ENV-ISOLATION.
+
+## Attempt evidence
+
+Attempt 1, 2027-01-01, Windows 11, git 2.56.1, Node 22.23.1. The system and the user configuration of this PC set `core.autocrlf` true.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | tests/infra/git-helper-config.test.ts, each of the 6 rows | RED at d495bd08: 6 of 6 fail with AssertionError. Final form: 6 of 6 pass |
+| 2 | The same rows: no key, `true`, a key with no value, `false`, `input`, and `input` with a later `true` | pass |
+| 3 | The same rows, `changed: ['', '']` | pass |
+| 4 | tests/infra/git.test.ts and tests/surface/test-git-helper.test.ts, no change | pass, in the DoD |
+| 5 | The 26 files that import `git` of helpers.ts, and the new test file, in three parts | 543 tests: 534 pass, 0 fail, 9 skipped (no symbolic link right, a file system that folds case, a git that knows `--no-lazy-fetch`) |
+| 6 | `npm run typecheck` | exit 0, 490 of 490 tree checks pass |
+
+Two points differ from the text of Decisions. Both follow from R2 and R3, and each has a test.
+
+- The helper reads the value with `--type=bool-or-str`, not `--type=bool`. With `input` in the system file and `true` in the user file, git uses `true`, but `--type=bool` stops on the first value.
+- The helper reads the value with a `GIT_DIR` that is no repository. Without it, a temp folder inside a repository gave the value of that repository, and plain git saw the worktree of the helper as changed.
+
+Guard sweep, each form on its own copy; the unchanged copy passes 6 of 6:
+
+| Loosened form | Rows that fail |
+|---|---|
+| no configuration file; system file read; user file read; empty `GIT_CONFIG_GLOBAL`; no `excludesFile` line | all 6, for each form |
+| no `GIT_DIR`, started in the current folder or in the temp folder | all 6, for each form |
+| always `false` / always `true` / always `input` | 2, 3, 5, 6 / 1, 4, 5 / 1, 2, 3, 4, 6 |
+| `--type=bool` / no type | 5, 6 / 3 |
+| exit status not read / an unset key taken as `input` | 1 / 1 |
+| value read at each call | equivalent: while the machine keeps one value, each read gives the same value |
+
+Forms outside the requirements, tried by hand:
+
+- A value from an `include`, `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` reaches the helper.
+- A value from `includeIf "gitdir:"` does not reach the helper, because it holds for some folders and not for the machine.
+- A value that git refuses, such as `maybe`, stops the helper with the message of git.
+- Not verified: a repository with a symbolic link on a Windows PC where links are allowed and the system file sets `core.symlinks` false. This PC allows no link.
