@@ -81,19 +81,21 @@ test('T0-GH-ACCOUNT-LIMIT acceptance 1: only the three listed forms of the gh li
     ['secondary', 403, SECONDARY, [LEFT, RETRY]], ['secondary', 403, SECONDARY, [LEFT, RESET]], ['secondary', 429, SECONDARY, [NONE]],
     ['unspecified', 403, undefined, [LEFT, RETRY]], ['unspecified', 403, undefined, [`Retry-After: ${DATE}`]], ['unspecified', 429, undefined, []], ['unspecified', 429, 'Slow down', [NONE]],
     [undefined, 403, DENIED, [LEFT, RESET]], [undefined, 403, DENIED, [NONE, RETRY]], [undefined, 403, undefined, [LEFT, RESET]], [undefined, 403, undefined, ['Retry-After: 0']], [undefined, 403, undefined, []],
-    [undefined, 403, `${DENIED}: ${PRIMARY}`, [NONE]], [undefined, 403, 'see HTTP 429', [RETRY]], [undefined, 502, PRIMARY, [NONE, RETRY]], [undefined, 503, undefined, [RETRY]],
+    [undefined, 403, `${DENIED}: ${PRIMARY}`, [NONE]], [undefined, 403, 'see HTTP 429', [RETRY]], [undefined, 502, PRIMARY, [NONE, RETRY]], [undefined, 503, undefined, [RETRY]], [undefined, 529, undefined, [NONE, RETRY]],
   ];
   for (const [limit, status, message, headers] of rows) {
     const r = fail(status, message, headers);
     assert.deepEqual([r.limit, 'limit' in r, r.unavailable, r.http?.status], [limit, limit !== undefined, 'gh api user exit 1', status], JSON.stringify([status, message, headers]));
   }
-  const lines: Array<[string | undefined, string]> = [['primary', `* Request\r\ngh: ${PRIMARY} (HTTP 403)\r\ngh: a second line\r\n`], [undefined, `gh: ${DENIED} (HTTP 403)\ngh: ${PRIMARY} (HTTP 403)\n`], [undefined, `gh: ${PRIMARY} (HTTP 429)\n`], [undefined, `gh: ${PRIMARY}\nmore (HTTP 403)\n`], ['primary', `x gh: ${DENIED} (HTTP 403)\ngh: ${PRIMARY} (HTTP 403)\n`], [undefined, '']];
+  const lines: Array<[string | undefined, string]> = [['primary', `* Request\r\ngh: ${PRIMARY} (HTTP 403)\r\ngh: a second line\r\n`], [undefined, `gh: ${DENIED} (HTTP 403)\ngh: ${PRIMARY} (HTTP 403)\n`], [undefined, `gh: ${PRIMARY} (HTTP 429)\n`], [undefined, `gh: ${PRIMARY}\nmore (HTTP 403)\n`], ['primary', `x gh: ${DENIED} (HTTP 403)\ngh: ${PRIMARY} (HTTP 403)\n`], [undefined, ''],
+    ['primary', `gh:x\ngh: ${PRIMARY} (HTTP 403)\n`], ['primary', `gh: ${PRIMARY}\u2028more\u2029(HTTP 1) (HTTP 403)\n`], [undefined, `gh: ${PRIMARY} (HTTP 403) more\n`], [undefined, `gh: ${PRIMARY}(HTTP 403)\n`], [undefined, `gh: ${PRIMARY.toLowerCase()} (HTTP 403)\n`], [undefined, `gh: ${SECONDARY} (HTTP 403)\u2028\n`],
+    ...['gh: HTTP 429', 'gh: HTTP 403 ', 'gh: HTTP 403 more', 'gh: (HTTP 403)', 'HTTP 403', 'gh:HTTP 403', 'gh: http 403'].map((line): [undefined, string] => [undefined, `${line}\n`])];
   for (const [limit, stderr] of lines) assert.equal(fail(403, '', [NONE, RETRY], { stderr }).limit, limit, JSON.stringify(stderr));
 });
 
 test('T0-GH-ACCOUNT-LIMIT acceptance 2: a rejected token, a timeout, an unread response and a call without headers name no limit', () => {
-  for (const r of [fail(403, PRIMARY, [NONE], { exitCode: 4 }), fail(403, PRIMARY, [NONE], { exitCode: 4, timedOut: true }), fail(401, 'Bad credentials', [RETRY]), fail(401, undefined, [NONE])]) assert.deepEqual([r.login, 'unavailable' in r, 'limit' in r], [undefined, false, false]);
+  for (const r of [fail(403, PRIMARY, [NONE], { exitCode: 4 }), fail(403, PRIMARY, [NONE], { exitCode: 4, timedOut: true }), fail(401, 'Bad credentials', [RETRY]), fail(401, undefined, [NONE]), read('', { exitCode: 1, stderr: 'gh: Bad credentials (HTTP 401)' })]) assert.deepEqual([r.login, 'unavailable' in r, 'limit' in r], [undefined, false, false]);
   const stderr = `gh: ${PRIMARY} (HTTP 403)`, refused = output({ status: 'HTTP/2.0 403 X', headers: [NONE] });
-  for (const r of [fail(403, PRIMARY, [NONE], { timedOut: true }), fail(403, PRIMARY, [NONE], { exitCode: null }), fail(403, PRIMARY, [NONE], { exitCode: 2 }), read(refused + refused, { exitCode: 1, stderr }), probe({ exitCode: 1, stderr }).gh.account('wt')]) assert.deepEqual([typeof r.unavailable, 'limit' in r], ['string', false]);
+  for (const r of [fail(403, PRIMARY, [NONE], { timedOut: true }), fail(403, PRIMARY, [NONE], { exitCode: null }), fail(403, PRIMARY, [NONE], { exitCode: 2 }), fail(401, 'Bad credentials', [NONE], { exitCode: 2 }), read(refused + refused, { exitCode: 1, stderr }), probe({ exitCode: 1, stderr }).gh.account('wt')]) assert.deepEqual([typeof r.unavailable, 'limit' in r], ['string', false]);
   assert.doesNotMatch(JSON.stringify(fail(403, PRIMARY, [NONE])), /exceeded|Support/);
 });
