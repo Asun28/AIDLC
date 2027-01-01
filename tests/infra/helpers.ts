@@ -179,23 +179,19 @@ export function skipHostContract(t: { skip(message: string): void }, reason: str
 
 let gitConfig: string | undefined;
 /**
- * The configuration file that the `git` helper reads beside that of the repository: no ignore file, and the `core.autocrlf` of this machine.
- * Code under test starts git with the settings of the machine, and a helper with another `core.autocrlf` can see each file it checks out as changed.
+ * The configuration file that the `git` helper reads instead of those of the system and the user. The empty `excludesFile` also turns off the default ignore file.
+ * Code under test starts git with the `core.autocrlf` of the machine, and `input` fits each value of it. Where no attribute sets the line ends, the helper checks a file out with the bytes of the repository,
+ * which git sees as unchanged with every value, and it sees the CRLF that a git with `true` checks out as unchanged. A value that a test sets in its repository wins.
  */
 function gitConfigFile(): string {
   if (gitConfig === undefined) {
-    // `bool-or-str` and not `bool`, which fails on an `input` in one file also where a later file sets true. Exit 1: the key is not set.
-    // Only `git config` obeys `GIT_CONFIG`. The `GIT_DIR` that is no repository keeps out the value of a repository around the current folder.
-    const { status, stdout, stderr, error } = spawnSync('git', ['config', '--type=bool-or-str', '--get', 'core.autocrlf'], { env: { ...process.env, GIT_CONFIG: undefined, GIT_DIR: os.devNull }, encoding: 'utf8', windowsHide: true });
-    const value = status === 1 ? 'false\n' : String(stdout);
-    assert.match(value, /^(true|false|input)\n$/i, `core.autocrlf of this machine: ${error ?? (stderr || value)}`);
     gitConfig = path.join(tmpDir('aidlc-git-config-'), 'config');
-    writeFileSync(gitConfig, `[core]\n\tautocrlf = ${value}\texcludesFile =\n`);
+    writeFileSync(gitConfig, '[core]\n\tautocrlf = input\n\texcludesFile =\n');
   }
   return gitConfig;
 }
 
-/** Runs git in `cwd` with a fixed test identity, signing off and no setting of the system or the user but `core.autocrlf`, asserts exit 0, and returns its trimmed stdout. */
+/** Runs git in `cwd` with a fixed test identity, signing off and no setting of the system or the user, asserts exit 0, and returns its trimmed stdout. */
 export function git(cwd: string, args: string[]): string {
   // A parent's GIT_ name (a hook sets GIT_INDEX_FILE, GIT_AUTHOR_NAME) moves git off `cwd`; Windows reads the names in any case.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GIT_')));
