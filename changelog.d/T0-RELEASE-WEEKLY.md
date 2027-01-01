@@ -1,0 +1,1 @@
+- T0-RELEASE-WEEKLY: each Monday morning in New Zealand a workflow opens a release pull request with the next version, the digest and the README check list, when a card is new. Its merge creates the tag and the GitHub release after the required checks pass.
