@@ -38,8 +38,8 @@ Decision D44. Implementation approved by the owner in the session of 2027-01-01T
 | Item | Proof | Result |
 |---|---|---|
 | 1 | `T1-OUTCOME-USAGE acceptance 8, 10 and 11` | RED on 7a3c7a74, then pass: 900 of 1400, `summary_cache_share` unchanged |
-| 2 | `T0-CACHE-INPUT-SHARE acceptance 2` | RED on 7a3c7a74, then pass |
+| 2 | `T0-CACHE-INPUT-SHARE acceptance 2` | RED on 7a3c7a74, and on 4523987f for the repair (ids with other white space, absent Codex writes, absent or negative output), then pass |
 | 3 | `COST_VIEWS`, `T1-OUTCOME-GITHUB-2 acceptance 12` | RED on 7a3c7a74, then pass |
-| 4 | `# skipped` of the DoD output | 0, DuckDB ran |
-| 5 | 35 wrong versions of the view, each alone, the ten of item 5 included; also each other bound, filter and sort key | each fails acceptance 2; the unchanged copy passes |
+| 4 | `# skipped` of the DoD output | 0 in the tree checks and in the four test files, DuckDB ran |
+| 5 | 49 wrong versions of the view, each alone, the ten of item 5 included; also each other bound, filter and sort key | each fails acceptance 2; the unchanged copy passes |
 | 6 | `git diff origin/main -- bench/outcome` | the R4 sentences are in README.md; 20-cost.sql only gains lines |

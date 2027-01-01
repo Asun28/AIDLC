@@ -395,7 +395,7 @@ test('T0-CACHE-INPUT-SHARE acceptance 2: summary_cache_by_stage leaves duplicate
   const rows = [
     // The issue's example: the file of 1000 input tokens twice, the one of 400 once. Then one session in two models, ids with a tab or a line feed at one end, and absent, negative or too large counts.
     codex('a', [200, 800, 12]), codex(' a ', [200, 800, 12]), codex('b', [300, 100, 12]),
-    codex('c', [1, 9, 0], 'x2'), codex('c', [1, 9, 0], 'x3'), codex('h', [1, 9, 0], 'x2'), codex('h\t', [1, 9, 0], 'x2'), codex('i', [1, 9, 0], 'x2'), codex('\ni', [1, 9, 0], 'x2'),
+    codex('c', [1, 9, 0], 'x2'), codex('c', [1, 9, 0], 'x3'), codex('h', [1, 9, 0], 'x2'), codex('h \t', [1, 9, 0], 'x2'), codex('i', [1, 9, 0], 'x2'), codex('\n i', [1, 9, 0], 'x2'),
     codex('d', [5, 5, 6], 'x2'), codex('e', [5, 5, -1], 'x2'), codex('f', [-5, 10, 0], 'x2'), codex('j', [6, 4, null], 'x2'), codex('k', [6, 4, 0], 'x2', 'review', null), codex('l', [6, 4, 0], 'x2', 'review', -1),
     codex('g', [6, 4, 0], 'x1', 'unattributed'),
     claude([100, 300, 100, 100]), claude([200, 0, 0]), claude([null, 1, 1]), claude([1, null, 1]), claude([1, 1, null]), claude([1, -1, 1]), claude([-1, 5, 5]), claude([0, 0, 0]), claude([1, 1, 1, 2]), claude([1, 1, 1, -1]), claude([1, 1, 1, null]), claude([1, 1, 1], 'implement', 'c1', null), claude([1, 1, 1], 'implement', 'c1', -1), claude([1, 1, 1], 'review', 'c2'),

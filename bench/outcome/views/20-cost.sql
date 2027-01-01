@@ -41,15 +41,17 @@ GROUP BY source, model ORDER BY source, model;
 
 -- How much of the input came from the cache, per source, model and stage. An observation is a rollout file of Codex with its last
 -- totals, or a request row of Claude Code. The input is inputTokens + cacheReadTokens; Claude Code adds cacheWriteTokens, which
--- Codex holds in inputTokens. No sum holds a Codex file without a sessionId or with one that another file has, or a row whose
--- counts are absent, negative, all zero or contradict each other; only the writes of Codex may be absent. Neither share alone shows a saving.
+-- Codex holds in inputTokens. No sum holds a Codex file without a sessionId or with one that another file has (white space at
+-- its ends removed as String.trim does), or a row with an absent, negative or contradicting count, output included, or without
+-- input. Codex has no count of 1-hour writes. Neither share alone shows a saving.
 CREATE OR REPLACE VIEW summary_cache_by_stage AS
 WITH counted AS (
-  SELECT *, count(*) OVER (PARTITION BY source, trim(sessionId)) AS files, inputTokens + cacheReadTokens + CASE source WHEN 'codex' THEN 0 ELSE cacheWriteTokens END AS total
+  SELECT *, regexp_replace(sessionId, '^[\s\v\pZ\x{FEFF}]+|[\s\v\pZ\x{FEFF}]+$', '', 'g') AS session, count(*) OVER (PARTITION BY source, session) AS files,
+    inputTokens + cacheReadTokens + CASE source WHEN 'codex' THEN 0 ELSE cacheWriteTokens END AS total
   FROM usage WHERE source IN ('codex', 'claude-code')
 ), judged AS (
-  SELECT *, coalesce(inputTokens >= 0 AND cacheReadTokens >= 0 AND total > 0 AND CASE source
-    WHEN 'codex' THEN files = 1 AND trim(sessionId) <> '' AND coalesce(cacheWriteTokens, 0) BETWEEN 0 AND inputTokens
+  SELECT *, coalesce(inputTokens >= 0 AND cacheReadTokens >= 0 AND outputTokens >= 0 AND total > 0 AND CASE source
+    WHEN 'codex' THEN files = 1 AND session <> '' AND cacheWriteTokens BETWEEN 0 AND inputTokens
     ELSE cacheWrite1hTokens BETWEEN 0 AND cacheWriteTokens END, false) AS ok
   FROM counted
 )
