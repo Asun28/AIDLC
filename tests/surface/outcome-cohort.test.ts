@@ -196,12 +196,16 @@ test('duplicate runs cannot multiply the shared card', { skip }, () => {
 });
 
 test('outer join preserves orphan and unobserved pairs', { skip }, () => {
-  const out = snapshot([['A', 'FREE'], ['A', 'NULLS'], ['A', 'NONE'], ['A', null], [null, 'C']], [spent('A', 'FREE', 0), spent('A', 'NULLS', null), spent('A', 'NULLS', null), spent('A', null, 0.2), spent('Z', 'C', 0.1), spent(null, 'C', 0.3)]); // 0.2 + 0.1 + 0.3 and the sum by kind (0.2 + 0.3) + 0.1 differ in the last bit
+  const out = snapshot([['A', 'FREE'], ['A', 'NULLS'], ['A', 'NONE'], ['A', null], [null, 'C']], [spent('A', 'FREE', 0), spent('A', 'NULLS', null), spent('A', 'NULLS', null), spent('A', null, 0.2), spent('Z', 'C', 0.1), spent(null, 'C', 0.3)]);
   const names = ['goalId', 'cardId', 'kind', 'rows', 'unpriced_rows', 'cost_usd'];
   assert.deepEqual(goalCard(out, `SELECT ${names.join(', ')} FROM goal_card_costs ORDER BY goalId NULLS LAST, cardId NULLS LAST;`), rows(names,
     ['A', 'FREE', 'matched', 1, 0, 0], ['A', 'NONE', 'unobserved', 0, 0, null], ['A', 'NULLS', 'matched', 2, 2, null], ['A', null, 'null-key', 1, 0, 0.2], ['Z', 'C', 'orphan', 1, 0, 0.1], [null, 'C', 'null-key', 1, 0, 0.3]));
   const totals = ['eligible_rows', 'matched_rows', 'null_key_rows', 'orphan_rows', 'matched_usd', 'null_key_usd', 'orphan_usd', 'reconciled'];
   assert.deepEqual(goalCard(out, `SELECT ${totals.join(', ')} FROM goal_card_coverage;`), rows(totals, [6, 3, 2, 1, 0, 0.5, 0.1, true]));
+  // As DOUBLE, the 2000 amounts summed over all rows and card by card differ by more than USD 0.000001.
+  const ids = Array.from({ length: 2000 }, (_, i) => `C${i % 20}`);
+  const many = snapshot(ids.map((id) => ['A', id]), ids.map((id) => spent('A', id, 1000000.1)));
+  assert.deepEqual(goalCard(many, 'SELECT min(c.cost_usd) AS low, max(c.cost_usd) AS high, any_value(t.cost_usd) AS total, bool_and(t.complete) AS complete FROM goal_card_costs c, goal_card_coverage t;'), [{ low: 100000010, high: 100000010, total: 2000000200, complete: true }]);
 });
 
 test('coverage survives empty detail and ambiguous log exclusion', { skip }, () => {
