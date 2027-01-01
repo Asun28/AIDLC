@@ -390,14 +390,15 @@ test('T0-CACHE-INPUT-SHARE acceptance 2: summary_cache_by_stage leaves duplicate
   const sql = `CREATE TABLE card_runs (cardId VARCHAR, mergeVerified BOOLEAN); CREATE TABLE cards (id VARCHAR, superseded_by VARCHAR); CREATE TABLE card_family (id VARCHAR, last_card VARCHAR);\n${readFileSync(path.join(root, 'bench', 'outcome', 'views', '20-cost.sql'), 'utf8')}`;
   const select = 'SELECT * FROM summary_cache_by_stage;';
   type Counts = [input: number | null, read: number | null, write: number | null, hour?: number | null];
-  const codex = (sessionId: string | null, [inputTokens, cacheReadTokens, cacheWriteTokens]: Counts, model = 'x1', stage = 'review'): Row => ({ source: 'codex', sessionId, model, stage, inputTokens, cacheReadTokens, cacheWriteTokens, costUsd: 1 });
-  const claude = ([inputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens = 0]: Counts, stage = 'implement', model = 'c1'): Row => ({ source: 'claude-code', sessionId: 'b', model, stage, inputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens, costUsd: 1 });
+  const codex = (sessionId: string | null, [inputTokens, cacheReadTokens, cacheWriteTokens]: Counts, model = 'x1', stage = 'review', outputTokens: number | null = 0): Row => ({ source: 'codex', sessionId, model, stage, inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, costUsd: 1 });
+  const claude = ([inputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens = 0]: Counts, stage = 'implement', model = 'c1', outputTokens: number | null = 0): Row => ({ source: 'claude-code', sessionId: 'b', model, stage, inputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens, outputTokens, costUsd: 1 });
   const rows = [
-    // The issue's example: the file of 1000 input tokens twice, the one of 400 once. Then one session in two models, two files without an id, and writes outside the input.
+    // The issue's example: the file of 1000 input tokens twice, the one of 400 once. Then one session in two models, ids with a tab or a line feed at one end, and absent, negative or too large counts.
     codex('a', [200, 800, 12]), codex(' a ', [200, 800, 12]), codex('b', [300, 100, 12]),
-    codex('c', [1, 9, 0], 'x2'), codex('c', [1, 9, 0], 'x3'), codex(null, [1, 9, 0], 'x2'), codex(' ', [1, 9, 0], 'x2'), codex('d', [5, 5, 6], 'x2'), codex('e', [5, 5, -1], 'x2'), codex('f', [-5, 10, 0], 'x2'),
-    codex('g', [6, 4, null], 'x1', 'unattributed'),
-    claude([100, 300, 100, 100]), claude([200, 0, 0]), claude([null, 1, 1]), claude([1, null, 1]), claude([1, 1, null]), claude([1, -1, 1]), claude([-1, 5, 5]), claude([0, 0, 0]), claude([1, 1, 1, 2]), claude([1, 1, 1, -1]), claude([1, 1, 1, null]), claude([1, 1, 1], 'review', 'c2'),
+    codex('c', [1, 9, 0], 'x2'), codex('c', [1, 9, 0], 'x3'), codex('h', [1, 9, 0], 'x2'), codex('h\t', [1, 9, 0], 'x2'), codex('i', [1, 9, 0], 'x2'), codex('\ni', [1, 9, 0], 'x2'),
+    codex('d', [5, 5, 6], 'x2'), codex('e', [5, 5, -1], 'x2'), codex('f', [-5, 10, 0], 'x2'), codex('j', [6, 4, null], 'x2'), codex('k', [6, 4, 0], 'x2', 'review', null), codex('l', [6, 4, 0], 'x2', 'review', -1),
+    codex('g', [6, 4, 0], 'x1', 'unattributed'),
+    claude([100, 300, 100, 100]), claude([200, 0, 0]), claude([null, 1, 1]), claude([1, null, 1]), claude([1, 1, null]), claude([1, -1, 1]), claude([-1, 5, 5]), claude([0, 0, 0]), claude([1, 1, 1, 2]), claude([1, 1, 1, -1]), claude([1, 1, 1, null]), claude([1, 1, 1], 'implement', 'c1', null), claude([1, 1, 1], 'implement', 'c1', -1), claude([1, 1, 1], 'review', 'c2'),
     { source: 'review-log', model: 'x1', stage: 'review', totalTokens: 999 },
   ];
   const view = (order: Row[]): unknown[][] => {
@@ -405,13 +406,15 @@ test('T0-CACHE-INPUT-SHARE acceptance 2: summary_cache_by_stage leaves duplicate
     return queryDuckdb(duckdb!, dir, `${sql}\n${select}\n`, select).map((row) => Object.values(row));
   };
   const expected = [
-    ['claude-code', 'c1', 'implement', 'request row', 11, 2, 9, 1, 300, 700, 100, 2, 300 / 700, 1 / 2],
+    ['claude-code', 'c1', 'implement', 'request row', 13, 2, 11, 1, 300, 700, 100, 2, 300 / 700, 1 / 2],
     ['claude-code', 'c2', 'review', 'request row', 1, 1, 0, 1, 1, 3, 1, 1, 1 / 3, 1],
     ['codex', 'x1', 'review', 'rollout file', 3, 1, 2, 1, 100, 400, 12, 1, 100 / 400, 1],
-    ['codex', 'x1', 'unattributed', 'rollout file', 1, 1, 0, 1, 4, 10, null, 1, 4 / 10, 1],
-    ...[['x2', 6], ['x3', 1]].map(([model, n]) => ['codex', model, 'review', 'rollout file', n, 0, n, 0, null, null, null, null, null, null]),
+    ['codex', 'x1', 'unattributed', 'rollout file', 1, 1, 0, 1, 4, 10, 0, 1, 4 / 10, 1],
+    ...[['x2', 11], ['x3', 1]].map(([model, n]) => ['codex', model, 'review', 'rollout file', n, 0, n, 0, null, null, null, null, null, null]),
   ];
   assert.deepEqual([view(rows), view([...rows].reverse()), view([])], [expected, expected, []]);
+  // A single file whose id is absent or only white space, each kind that String.trim removes.
+  for (const id of [null, '', ' ', '\t', '\v', '\u00a0', '\u2028', '\ufeff']) assert.deepEqual(view([codex(id, [1, 9, 0])]), [['codex', 'x1', 'review', 'rollout file', 1, 0, 1, 0, null, null, null, null, null, null]], JSON.stringify(id));
 });
 
 // Price coverage: pinned roles, commands and prices, so a later change of a default or of prices.json changes no result.
