@@ -26,7 +26,7 @@ const DIRECT_GIT: Record<string, number> = {
   'src/probes/toolchain.ts': 2, 'src/review/bench.ts': 6, 'src/review/mutants.ts': 2, 'src/review/pre-review.ts': 2, 'src/review/repro.ts': 1, 'src/state/paths.ts': 2,
 };
 
-const OFFLINE = ['GIT_NO_LAZY_FETCH=1', 'GIT_ALLOW_PROTOCOL='];
+const OFFLINE = Object.entries({ GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' });
 
 const CHILD_PROCESS = new Set(['node:child_process', 'child_process']);
 const SHELL_STRING_EXPORTS = new Set(['exec', 'execSync']);
@@ -37,6 +37,9 @@ const bare = (e: ts.Expression): ts.Expression =>
 
 /** The text of a string or no-substitution template literal, else none. */
 const literal = (n: ts.Node | undefined): string | undefined => (n && ts.isStringLiteralLike(n) ? n.text : undefined);
+
+/** The name of a property, none for a computed name that is no literal. */
+const keyText = (k: ts.PropertyName): string | undefined => (ts.isIdentifier(k) ? k.text : ts.isComputedPropertyName(k) ? literal(bare(k.expression)) : literal(k));
 
 /** Whether `e`, without wrappers, is the identifier `name`. */
 const isName = (e: ts.Expression, name: string): boolean => { const b = bare(e); return ts.isIdentifier(b) && b.text === name; };
@@ -82,7 +85,6 @@ function shellRefusals(file: string, text: string): string[] {
     ts.forEachChild(n, params);
   };
   params(sf);
-  const keyText = (k: ts.PropertyName): string | undefined => (ts.isIdentifier(k) ? k.text : ts.isComputedPropertyName(k) ? literal(bare(k.expression)) : literal(k));
   /** Any member named `shell` (a value, a shorthand, a method or an accessor), except a value that is the literal `false`. */
   const isShell = (p: ts.ObjectLiteralElementLike): boolean =>
     !ts.isSpreadAssignment(p) && keyText(p.name) === 'shell' && !(ts.isPropertyAssignment(p) && p.initializer.kind === ts.SyntaxKind.FalseKeyword);
@@ -104,16 +106,23 @@ function realTimeReads(file: string, text: string): string[] {
   });
 }
 
-/** A call with the literal `git` before its last argument, unless an object in the call sets both of `OFFLINE`. */
-function directGit(file: string, text: string): string[] {
-  const settings = (n: ts.Node): string[] => [...(ts.isPropertyAssignment(n) ? [`${n.name.getText()}=${literal(n.initializer)}`] : []), ...n.getChildren().flatMap(settings)];
-  return lines(file, text, (n) => (ts.isCallExpression(n) && n.arguments.slice(0, -1).some((a) => literal(bare(a)) === 'git') && !OFFLINE.every((s) => settings(n).includes(s)) ? n : undefined));
+/** The value of `key` in the object literal `e`; none when a later spread or computed name can replace it. */
+function valueIn(e: ts.Expression | undefined, key: string): ts.Expression | undefined {
+  const o = e && bare(e);
+  const last = o && ts.isObjectLiteralExpression(o) ? o.properties.findLast((p) => ts.isSpreadAssignment(p) || [key, undefined].includes(keyText(p.name))) : undefined;
+  return last && ts.isPropertyAssignment(last) && keyText(last.name) === key ? bare(last.initializer) : undefined;
 }
 
-/** The script files under `<root>/<dir>`, as posix paths from the root, with their text. */
-function tree(dir: 'src' | 'tests' | 'scripts' | 'bench' | 'eval'): [string, string][] {
+/** A call with the literal `git` first or before its last argument, unless the `env` of an argument sets both of `OFFLINE`. */
+function directGit(file: string, text: string): string[] {
+  const offline = (a: ts.Expression): boolean => OFFLINE.every(([key, value]) => literal(valueIn(valueIn(a, 'env'), key)) === value);
+  return lines(file, text, (n) => (ts.isCallExpression(n) && n.arguments.some((a, i) => literal(bare(a)) === 'git' && (i === 0 || i < n.arguments.length - 1)) && !n.arguments.some(offline) ? n : undefined));
+}
+
+/** The `.ts` files under `<root>/<dir>`, or those that `ext` matches, as posix paths from the root, with their text. */
+function tree(dir: 'src' | 'tests' | 'scripts' | 'bench' | 'eval', ext = /\.ts$/): [string, string][] {
   return readdirSync(path.join(root, dir), { recursive: true }).map((e) => `${dir}/${String(e).replace(/\\/g, '/')}`)
-    .filter((f) => /\.[cm]?[jt]s$/.test(f)).map((f) => [f, readFileSync(path.join(root, f), 'utf8')]);
+    .filter((f) => ext.test(f)).map((f) => [f, readFileSync(path.join(root, f), 'utf8')]);
 }
 
 test('acceptance 1: no file under src/ refuses R1 or R2, and the real-time list equals the test files that read the clock [R1] [R2] [R3] [R4]', () => {
@@ -128,8 +137,9 @@ test('acceptance 1: no file under src/ refuses R1 or R2, and the real-time list 
 });
 
 test('T0-GIT-OFFLINE-DEFAULT acceptance 3: each file has the number of direct git calls that its list names, no more and no fewer [R3]', () => {
-  const found = (['src', 'scripts', 'bench', 'eval'] as const).flatMap(tree).map(([f, t]) => [f, directGit(f, t).length] as const).filter(([, n]) => n > 0);
-  assert.ok(tree('eval').some(([f]) => f.endsWith('.mjs')), 'the walk reads each script extension');
+  const files = (['src', 'scripts', 'bench', 'eval'] as const).flatMap((dir) => tree(dir, /\.[cm]?[jt]s$/));
+  const found = files.map(([f, t]) => [f, directGit(f, t).length] as const).filter(([, n]) => n > 0);
+  assert.ok(files.some(([f]) => f.endsWith('.mjs')), 'the walk reads each script extension');
   assert.deepEqual(Object.fromEntries(found), DIRECT_GIT);
 });
 
@@ -175,6 +185,12 @@ test('acceptance 2: each refused form of section Forms reports <fixture>:<line>,
     [directGit, "runner('git', args, { env: { GIT_NO_LAZY_FETCH: '1' } });", true],
     [directGit, "runner('git', args, { env: { GIT_NO_LAZY_FETCH: '0', GIT_ALLOW_PROTOCOL: '' } }); // GIT_NO_LAZY_FETCH: '1'", true],
     [directGit, "runner('git', args, { env: { ...env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } });", false],
+    [directGit, "spawnSync('git');", true],
+    [directGit, "runner('git', args, { env: flag ? { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } : process.env });", true],
+    [directGit, "runner('git', args, { env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', ...process.env } });", true],
+    [directGit, "runner('git', args, { env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', [key]: '' } });", true],
+    [directGit, "runner('git', args, { env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' }, ...opts });", true],
+    [directGit, "runner('git', args, { ...opts, 'env': ({ 'GIT_NO_LAZY_FETCH': '1' as const, ['GIT_ALLOW_PROTOCOL']: (``) }) });", false],
     [directGit, "runner('gh', ['git']); check(fact, 'git'); // spawnSync('git', args)", false],
     [realTimeReads, 'const t = Date.now();', true],
     [realTimeReads, 'const d = new Date();', true],

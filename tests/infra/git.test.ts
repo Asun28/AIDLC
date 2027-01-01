@@ -243,7 +243,7 @@ describe('probes/git (evidence probes with a scripted runner)', () => {
     for (const args of [['init', '-q', '-b', 'main'], ['config', 'uploadpack.allowFilter', 'true'], ['add', 'a.txt'], ['commit', '-qm', 'base'], ['checkout', '-qb', 'card']]) git(src, args);
     const card = commit('card\n2\n3\n'), tip = (git(src, ['checkout', '-q', 'main']), commit('1\n2\nbase\n'));
     const merge = (git(src, ['checkout', '-q', 'card']), git(src, ['merge', '-q', '--no-edit', 'main']), git(src, ['rev-parse', 'HEAD']));
-    git(path.dirname(src), ['clone', '-q', '--no-local', '--filter=blob:none', '--no-checkout', src, clone]);
+    git(path.dirname(src), ['clone', '-q', '-o', 'origin', '--no-local', '--filter=blob:none', '--no-checkout', src, clone]);
     const missing = () => spawnSync('git', ['cat-file', '-e', `${tip}:a.txt`], { cwd: clone, windowsHide: true, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } }).status !== 0;
     assert.deepEqual([missing(), probe.cleanMergeParent(clone, merge, card), missing()], [true, undefined, true], 'the base blob is missing, gives no parent, and stays missing');
     // T0-GIT-OFFLINE-DEFAULT acceptance 2 [R2]: two reads that had no wrapper; the explicit sync still reaches the remote.
