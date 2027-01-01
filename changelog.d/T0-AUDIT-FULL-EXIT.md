@@ -1,0 +1,1 @@
+- T0-AUDIT-FULL-EXIT (issue 1728): `aidlc audit verify --claim-full` exits 1 for a blocking finding, 2 for an empty or inconclusive result without a block, and 0 only for a non-empty set of verified claims; `audit verify` without `--claim-full` keeps its exit status.
