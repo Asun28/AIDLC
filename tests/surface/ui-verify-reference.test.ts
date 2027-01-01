@@ -19,4 +19,17 @@ for (const tree of ['templates/claude', '.claude']) {
       assert.ok(bytes.every((b) => b < 0x80), `${rel} must be ASCII`);
     }
   });
+
+  test(`T0-UI-VERIFY-STATE-ROWS acceptance 1: the section State events of ${tree} has the seven events, each with an action and an assertion [R1]`, () => {
+    const text = readFileSync(path.join(root, tree, 'skills', 'ui-verify', 'references', 'rows-and-runs.md'), 'utf8');
+    const sections = text.split(/^## /m).filter((s) => s.startsWith('State events\n'));
+    assert.equal(sections.length, 1, 'one section State events');
+    const rows = sections[0]!.split('\n').filter((l) => l.startsWith('|')).map((l) => l.split('|').slice(1, -1).map((c) => c.trim()));
+    assert.deepEqual(rows.slice(0, 2), [['Event', 'What to do', 'What to assert'], ['---', '---', '---']]);
+    assert.deepEqual(rows.slice(2).map((r) => r[0]), [
+      'Created again', 'Process ended', 'Closed and opened again', 'Overview or lost focus',
+      'Left with open input', 'Large text', 'Refused or absent',
+    ]);
+    for (const row of rows.slice(2)) assert.ok(row.length === 3 && row.every((c) => c !== ''), `incomplete row: ${row.join(' | ')}`);
+  });
 }
