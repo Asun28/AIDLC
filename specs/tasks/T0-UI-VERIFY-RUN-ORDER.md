@@ -10,13 +10,14 @@ allow_paths:
   - .claude/skills/ui-verify/SKILL.md
   - .claude/skills/ui-verify/references/rows-and-runs.md
   - tests/surface/ui-verify-reference.test.ts
+  - docs/OPERATIONS.md
   - changelog.d/T0-UI-VERIFY-RUN-ORDER.md
   - specs/tasks/T0-UI-VERIFY-RUN-ORDER.md
 dod_command: npm run typecheck && node --test tests/surface/ui-verify-reference.test.ts tests/surface/templates.test.ts tests/surface/mirror.test.ts tests/surface/prose.test.ts tests/infra/init.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
-  - R1. The skill `ui-verify` shall have the file `references/rows-and-runs.md`, in ASCII and at most 4800 bytes, and `SKILL.md` shall name it and stay within 3000 bytes.
+  - R1. The skill `ui-verify` shall have the file `references/rows-and-runs.md`, in ASCII and at most 4800 bytes, `SKILL.md` shall name it and stay within 3000 bytes, and the Setup list of docs/OPERATIONS.md shall name its path.
   - R2. The reference shall state the order of the table below, and shall say that the rule of the section "Keep it" alone decides which earlier capture still counts.
   - R3. When a run fails, the reference shall allow one repeat without a change, ask to keep both results, and ask for a diagnosis before a third run.
   - R4. The reference shall ask for exactly one cause of the table below for each failed run, and shall say that a row that passed only on the repeat names the first failure and its cause beside its verdict.
@@ -29,13 +30,13 @@ acceptance:
   - 3. tests/infra/init.test.ts passes with no line changed, and Attempt evidence shows that `aidlc init` in an empty directory outside the worktree writes the reference. [R1] [dod arm 2]
   - 4. The reference states each point of R2 to R6 once, with both tables (reviewer-verified against the diff). [R2] [R3] [R4] [R5] [R6]
   - 5. The diff of SKILL.md removes the two sentences, adds the pointer and changes no other rule (reviewer-verified against the diff). [R7]
-  - 6. Typecheck and tree checks pass, and the changelog fragment has its form. [R1] [dod arm 1] [dod arm 2]
+  - 6. Typecheck and tree checks pass, with tests/surface/readme.test.ts unchanged, and the changelog fragment has its form. [R1] [dod arm 1] [dod arm 2]
 depends_on: []
 budget: 110
 tdd: true
-sweep: "Main at c2e5ce90: `git grep -l ui-verify -- tests` gives three files. templates.test.ts:337 and :1414 read the cap, the description and the Drive item; init.test.ts:29 lists SKILL.md; card-close-cleanup.test.ts:1506 uses the path only. `git grep -i 'job object'` and `'device recorder'` give nothing below tests/, so no test holds the two sentences of R7. src/scaffold/init.ts:215 copies the whole skills tree, so init needs no change."
+sweep: "Main at c2e5ce90: `git grep -l ui-verify -- tests` gives three files. templates.test.ts:337 and :1414 read the cap, the description and the Drive item; init.test.ts:29 lists SKILL.md; card-close-cleanup.test.ts:1506 uses the path only. `git grep -i 'job object'` and `'device recorder'` give nothing below tests/, so no test holds the two sentences of R7. src/scaffold/init.ts:215 copies the whole skills tree, so init needs no change. readme.test.ts:153 compares the Setup list of docs/OPERATIONS.md with the paths that init writes and does not hold the name ui-verify, so the list needs the new path."
 forbid:
-  - a change below src/ or docs/, or to a test file that exists
+  - a change below src/, or to a test file that exists, or below docs/ beyond one line in the Setup list of docs/OPERATIONS.md that names the new reference
   - a sentence that lets a card skip a check that the skill or card-loop.md asks for today
   - the name of a project, a device or a person in the skill text
 non_goals:
@@ -81,7 +82,7 @@ A card with an interface check runs its own rows first and the shared flows once
 ## Notes for the lane
 - Suggested pointer, as item 6 of "Evidence per acceptance item": "Before the first run read `references/rows-and-runs.md`: order, repeats, causes."
 - Write the test in the new file, so that the card shares no test file with a running card. Read the files at run time and compare no sentence of the text.
-- Lines: about 32 for each copy of the reference, 8 for each SKILL.md, 24 for the test, 1 for the fragment. Use at most 2600 of the 4800 bytes: T0-UI-VERIFY-STATE-ROWS adds its table to the same file.
+- Lines: about 32 for each copy of the reference, 8 for each SKILL.md, 24 for the test, 1 for the fragment, 1 for the Setup list. Use at most 2600 of the 4800 bytes: T0-UI-VERIFY-STATE-ROWS adds its table to the same file.
 - No device run is needed. Nobody reviewed this draft.
 
 ## Approval
