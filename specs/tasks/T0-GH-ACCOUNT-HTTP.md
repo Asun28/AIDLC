@@ -1,7 +1,7 @@
 ---
 id: T0-GH-ACCOUNT-HTTP
 title: "`GhProbe.account` can read the response headers of its one lookup (issues 1691 and 1693)"
-status: todo
+status: merged
 branch: T0-GH-ACCOUNT-HTTP
 worktree: D:\wt\AIDLC\T0-GH-ACCOUNT-HTTP
 allow_paths:
