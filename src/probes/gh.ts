@@ -84,7 +84,7 @@ const isHttpDate = (v: string): boolean => / \d{4} /.test(v) && new Date(v).toUT
 const isCount = (v: string): boolean => /^\d{1,15}$/.test(v);
 /** The response headers `account` may return, by lower-case name, each with the check of its value. */
 const ACCOUNT_HEADERS = new Map([['date', isHttpDate], ['retry-after', (v: string) => isCount(v) || isHttpDate(v)], ['x-ratelimit-remaining', isCount], ['x-ratelimit-reset', isCount]]);
-/** `headers` holds the values as GitHub sent them, by lower-case name; an absent header has no key. */
+/** `headers` holds each value as GitHub sent it, by lower-case name; equal values that gh joined with `, ` stand once, and an absent header has no key. */
 type AccountHttp = { status: number; headers: Record<string, string> };
 /**
  * Reads the output of `gh api user -q .login -i`, in which gh ends the status line with LF and each header with CRLF. The first
@@ -93,10 +93,10 @@ type AccountHttp = { status: number; headers: Record<string, string> };
  */
 function readAccountResponse(stdout: string, answered: boolean): { login?: string; http: AccountHttp } | undefined {
   const [, status, block = '', body = ''] = /^HTTP\/\d\.\d ([2-5]\d\d)(?: [^\r\n]*)?\r?\n((?:[^\r\n]+\r?\n)*)\r?\n([^]*)$/.exec(stdout) ?? [];
-  if (status === undefined || /HTTP\/\d(?:\.\d)? \d{3}(?: [^\r\n]*)?\r?\n(?:[\w!#$%&'*+.^`|~-]+:[^\r\n]*\r?\n)*\r?\n/.test(body)) return undefined;
+  if (status === undefined || /HTTP\/\d(?:\.\d)? [1-5]\d\d(?: [^\r\n]*)?\r?\n(?:[\w!#$%&'*+.^`|~-]+:[^\r\n]*\r?\n)*\r?\n/.test(body)) return undefined;
   const headers: Record<string, string> = {};
   for (const line of block.split(/\r?\n/).slice(0, -1)) {
-    const [, name = '', value = ''] = /^([\w!#$%&'*+.^`|~-]+):[ \t]*(.*?)[ \t]*$/.exec(line) ?? [];
+    const [, name = '', value = ''] = /^([\w!#$%&'*+.^`|~-]+):[ \t]*(.*?)(?:, \2)*[ \t]*$/.exec(line) ?? [];
     const key = name.toLowerCase();
     const valid = ACCOUNT_HEADERS.get(key);
     if (!key || (valid && (!valid(value) || (headers[key] ?? value) !== value))) return undefined;
