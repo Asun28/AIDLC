@@ -321,7 +321,7 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
   let lost: Error | undefined;
   try {
     // The formal review is never fanned out: one exhaustive pass per decision.
-    panel = await runReviewPanel({ runner, command: cfg.command, perspectives: [], promptFor, vars: { schema, cwd, base: baseRef, head: candidateSha, card: card.id, ...(effort ? { effort } : {}) }, cwd, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir, fileStem, head: candidateSha, reviewer: cfg.reviewer, changedPaths, changedLines, policyHash: hash });
+    panel = await runReviewPanel({ runner, command: cfg.command, perspectives: [], promptFor, vars: { schema, cwd, base: baseRef, head: candidateSha, card: card.id, ...(effort ? { effort } : {}) }, cwd, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir, fileStem, head: candidateSha, reviewer: cfg.reviewer, changedPaths, changedLines, policyHash: hash, codexExec: /(?:^|[\\/])codex(?:\.\w+)?$/i.test(cfg.command[0] ?? '') && cfg.command.includes('exec') });
   } catch (err) {
     if (reviewerRan) lost = err as Error;
     else {
