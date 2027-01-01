@@ -265,9 +265,9 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
     }
   });
 
-  it('acceptance 2 - seal decisions use one locked snapshot [R2]', () => {
+  it('acceptance 2 - seal decisions use one locked snapshot [R2]', async () => {
     const fail = () => { throw new Error('refused by the caller'); };
-    for (const [name, verdict] of Object.entries<() => unknown>({ true: () => true, false: () => false, throw: fail, promise: () => Promise.resolve(true), truthy: () => 1 })) {
+    for (const [name, verdict] of Object.entries<() => unknown>({ true: () => true, false: () => false, throw: fail, promise: () => Promise.resolve(true), rejection: () => Promise.reject(new Error('late')), truthy: () => 1 })) {
       const j = history(name, ['g', 'g']);
       // One more event lands after the call of the seal and before its lock.
       setLockObserverForTests(() => {
@@ -276,7 +276,9 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
       });
       let between: JournalEvent[] = [];
       let bytes: string | undefined;
-      const seal = () => j.seal('g', { goalId: 'g', actor: a, data: { entries: 1 } }, (events) => {
+      // Inherited fields, which a spread of the input drops.
+      const input = Object.create({ goalId: 'g', cardId: 'T0-A', generation: 2, actor: a, data: { entries: 1 }, ts: '2026-09-11T10:00:00.000Z' }) as Parameters<Journal['seal']>[1];
+      const seal = () => j.seal('g', input, (events) => {
         [between, bytes] = [j.readAll(), stored(j)[0]];
         assert.deepEqual([events, events[2]?.type, stored(j)[1]], [between, 'GOAL_STATE', true], name);
         events.length = 0;
@@ -284,13 +286,16 @@ describe('state/journal seals one verified snapshot (T0-JOURNAL-SEAL-SNAPSHOT)',
       });
       if (name === 'true') {
         const event = seal();
-        assert.deepEqual([event.type, event.goalId, event.seq, event.prevHash], ['MANIFEST_SEALED', 'g', 3, between[2]!.hash]);
+        const { hash, ...body } = event;
+        assert.deepEqual(body, { seq: 3, ts: '2026-09-11T10:00:00.000Z', type: 'MANIFEST_SEALED', goalId: 'g', cardId: 'T0-A', generation: 2, actor: a, data: { entries: 1 }, prevHash: between[2]!.hash });
         assert.deepEqual(stored(j), [`${bytes}${JSON.stringify(event)}\n`, false]);
-        assert.equal(j.verify().ok, true);
+        assert.deepEqual(j.verify(), { ok: true, events: 4, head: hash, problems: [] });
       } else {
         assert.throws(seal, name === 'throw' ? /^Error: refused by the caller$/ : { code: 'SEAL_REFUSED' }, name);
         assert.deepEqual(stored(j), [bytes, false], name);
       }
     }
+    // A rejection that nobody handles fails this test here.
+    await new Promise((resolve) => setImmediate(resolve));
   });
 });

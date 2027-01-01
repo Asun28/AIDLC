@@ -158,14 +158,17 @@ export class Journal {
    * refused with `LOCKED`. A held lock refuses after the 2 s deadline with `LOCKED` (a lock file that cannot be read at that
    * moment gives its read error instead) and nothing is appended; an error of the head read or the append (after `removePart`) is rethrown once
    * `withLock` has ended the section as it ends any section that throws. A lock file left behind for any reason refuses
-   * later appends until an operator removes it. `headFor` is for `seal` alone: it gives the head from the bytes read inside the section, or throws to refuse.
+   * later appends until an operator removes it.
    */
-  append(input: AppendInput, headFor = (before: Buffer) => this.headOf(this.readRawLines(before))): JournalEvent {
+  append(input: AppendInput): JournalEvent {
+    return withLock(`${this.file}.append`, this.section(input, (before) => this.headOf(this.readRawLines(before))), { rank: 'journal' });
+  }
+
+  /** The body of the section of `append` and `seal`, with the actor resolved: `headFor` gives the head from the bytes read inside the section, or throws to refuse. */
+  private section(input: AppendInput, headFor: (before: Buffer) => { seq: number; hash: string }): () => JournalEvent {
     mkdirSync(path.dirname(this.file), { recursive: true });
     const actor = input.actor ?? currentActor();
-    let event: JournalEvent | undefined;
-    const record = `${this.file}.append`;
-    withLock(record, () => {
+    return () => {
       const before = this.readBytes();
       const { seq, hash: prevHash } = headFor(before);
       const body = {
@@ -180,7 +183,7 @@ export class Journal {
         prevHash,
       };
       const hash = sha256(canonicalJson(body));
-      event = JournalEvent.parse({ ...body, hash });
+      const event = JournalEvent.parse({ ...body, hash });
       // A last event with no line feed after it gets one first, so the two do not share a line.
       const text = `${before.length > 0 && before.at(-1) !== 10 ? '\n' : ''}${JSON.stringify(event)}\n`;
       try {
@@ -189,8 +192,8 @@ export class Journal {
         this.removePart(before.length, Buffer.from(text), err as Error);
         throw err;
       }
-    }, { rank: 'journal' });
-    return event!;
+      return event;
+    };
   }
 
   /**
@@ -201,15 +204,20 @@ export class Journal {
   seal(goalId: string, input: Omit<AppendInput, 'type'>, accept: (events: JournalEvent[]) => boolean): JournalEvent {
     const refuse = (why: string): never => { throw new StoreError('SEAL_REFUSED', this.file, why); };
     if (goalId.trim() === '' || input.goalId !== goalId) refuse('the goal id is blank or is not the goal id of the seal event');
-    return this.append({ ...input, type: 'MANIFEST_SEALED' }, (before) => {
+    const { cardId, generation, data, actor, ts } = input;
+    return withLock(`${this.file}.append`, this.section({ type: 'MANIFEST_SEALED', goalId, cardId, generation, data, actor, ts }, (before) => {
       const lines = this.readRawLines(before);
       const { problems, head } = this.verifyLines(lines);
       if (problems[0]) refuse(`non-blank line ${problems[0].line}: ${problems[0].problem}`);
       const events = lines.map((line, idx) => this.parseLine(line, idx + 1));
       if (events.length === 0 || events.some((e) => e.goalId !== goalId)) refuse(`the journal is empty or holds an event that does not name goal ${goalId}`);
-      if (accept(events) !== true) refuse('the caller did not accept the journal with true');
+      const answer: unknown = accept(events);
+      if (answer !== true) {
+        void Promise.allSettled([answer]); // handles the rejection of a promise, which would end the process
+        refuse('the caller did not accept the journal with true');
+      }
       return { seq: lines.length - 1, hash: head };
-    });
+    }), { rank: 'journal' });
   }
 
   /** After a failed append of `text` at byte `length`, in its section: remove the start of `text` it left, unless only the last line feed is missing. That whole event, other bytes and every byte before `length` stay. */
