@@ -28,6 +28,7 @@ const accepted: Array<[string, ZodType, unknown, unknown]> = [
     { kind: 'dispatch', cpuBusy: 40, lanes: { target: 2, running: 0, free: 2 }, items: [{ id: 'card:T1-A', kind: 'card', cards: ['T1-A'], model: 'opus', effort: 'medium' }], holds: [], reasons: [] }],
   ['(j) a wait with free 0', OrchDirective, directive('wait', 0, []), { kind: 'wait', cpuBusy: 40, lanes: { target: 2, running: 2, free: 0 }, items: [], holds: [], reasons: [] }],
   ['(k) an idle with free 1', OrchDirective, directive('idle', 1, []), { kind: 'idle', cpuBusy: 40, lanes: { target: 2, running: 1, free: 1 }, items: [], holds: [], reasons: [] }],
+  ['(n) a directive with an unattended goal', OrchDirective, { ...directive('wait', 0, []), unattended: [{ goal: 'g-1', cards: [], claim: null, updatedAt: T, unreadable: [{ card: null, record: 'lease' }], show: 'aidlc goal status g-1' }] }, { ...directive('wait', 0, []), unattended: [{ goal: 'g-1', cards: [], claim: null, updatedAt: T, unreadable: [{ card: null, record: 'lease' }], show: 'aidlc goal status g-1' }] }],
   ['(l) cpuBusy 0', OrchDirective, { ...directive('wait', 0, []), cpuBusy: 0 }, { kind: 'wait', cpuBusy: 0, lanes: { target: 2, running: 2, free: 0 }, items: [], holds: [], reasons: [] }],
   ['(m) cpuBusy 100', OrchDirective, { ...directive('wait', 0, []), cpuBusy: 100 }, { kind: 'wait', cpuBusy: 100, lanes: { target: 2, running: 2, free: 0 }, items: [], holds: [], reasons: [] }],
 ];
@@ -55,6 +56,7 @@ const refused: Array<[string, ZodType, unknown, string]> = [
   ['item: effort extreme', OrchItem, { ...item, effort: 'extreme' }, 'effort'],
   ['item: empty model', OrchItem, { ...item, model: '' }, 'model'],
   ['item: kind pair (guard sweep)', OrchItem, { ...item, kind: 'pair' }, 'kind'],
+  ['directive: unattended goal with an unreadable goal record', OrchDirective, { ...directive('wait', 0, []), unattended: [{ goal: 'g-1', cards: [], claim: null, updatedAt: T, unreadable: [{ card: null, record: 'goal' }], show: 'aidlc goal status g-1' }] }, 'unattended.0.unreadable.0.record'],
   ['directive: cpuBusy 100.1', OrchDirective, { ...directive('wait', 0, []), cpuBusy: 100.1 }, 'cpuBusy'],
   ['directive: cpuBusy -0.1', OrchDirective, { ...directive('wait', 0, []), cpuBusy: -0.1 }, 'cpuBusy'],
   ['directive: target 0', OrchDirective, { ...directive('wait', 0, []), lanes: { target: 0, running: 0, free: 0 } }, 'lanes.target'],
