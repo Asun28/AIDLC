@@ -1,7 +1,7 @@
 ---
 id: T0-CACHE-INPUT-SHARE
 title: "A new view `summary_cache_by_stage` shows how much input came from the prompt cache, without duplicated sessions (issue 1815)"
-status: todo
+status: merged
 branch: T0-CACHE-INPUT-SHARE
 worktree: D:\wt\AIDLC\T0-CACHE-INPUT-SHARE
 allow_paths: [bench/outcome/views/20-cost.sql, bench/outcome/README.md, tests/surface/outcome-usage.test.ts, tests/surface/outcome-github.test.ts, changelog.d/T0-CACHE-INPUT-SHARE.md, specs/tasks/T0-CACHE-INPUT-SHARE.md]
@@ -33,13 +33,3 @@ non_goals: ["A hit rate per request of Codex, a collector, and a claim of a savi
 Decision D44. Implementation approved by the owner in the session of 2027-01-01T20:26Z. PR text: `Closes #1815`. Draft: `tests.patch` and `source.patch` in `_local/orch-2027-01-01/cards-D44/T0-CACHE-INPUT-SHARE/`.
 - **`cost_usd` in place of a weighted input with fixed weights** (comment of 2027-01-01T20:37Z). A cache read costs 0.05 of fresh input for claude-opus-5-6 and gpt-6.3-astra and 0.1 for gpt-6-astra (bench/outcome/prices.json), so one fixed weight is wrong by a factor of 2. `costUsd` of each row uses the price of its model.
 - **One column `excluded`.** The issue asks for total minus valid. The cap of 120 lines counts this card.
-
-## Attempt evidence
-| Item | Proof | Result |
-|---|---|---|
-| 1 | `T1-OUTCOME-USAGE acceptance 8, 10 and 11` | RED on 7a3c7a74, then pass: 900 of 1400, `summary_cache_share` unchanged |
-| 2 | `T0-CACHE-INPUT-SHARE acceptance 2` | RED on 7a3c7a74, and on 4523987f for the repair (ids with other white space, absent Codex writes, absent or negative output), then pass |
-| 3 | `COST_VIEWS`, `T1-OUTCOME-GITHUB-2 acceptance 12` | RED on 7a3c7a74, then pass |
-| 4 | `# skipped` of the DoD output | 0 in the tree checks and in the four test files, DuckDB ran |
-| 5 | 49 wrong versions of the view, each alone, the ten of item 5 included; also each other bound, filter and sort key | each fails acceptance 2; the unchanged copy passes |
-| 6 | `git diff origin/main -- bench/outcome` | the R4 sentences are in README.md; 20-cost.sql only gains lines |
