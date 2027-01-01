@@ -1119,12 +1119,13 @@ test('migration capability survives target refusal', (t) => inFixture(t, (fx) =>
 
 test('rejected deployment preserves outstanding work', (t) => {
   const finish = (fx: Fx, a: ReleaseAttempt) => fx.store.saveGoal({ ...fx.goal(a.goalId), state: 'STOP' });
-  const cases: [string, (fx: Fx, a: ReleaseAttempt) => unknown, string, boolean][] = [
+  const cases: [string, (fx: Fx, a: ReleaseAttempt) => unknown, string, boolean, boolean?][] = [
     ['the stored attempt goes on', (fx, a) => fx.store.saveRelease({ ...a, state: 'CHECKPOINT' }), 'wait', false],
     ['the stored attempt goes on in the later generation of its goal', (fx, a) => (fx.store.saveGoal({ ...fx.goal(a.goalId), generation: 1 }), fx.store.saveRelease({ ...a, generation: 1 })), 'wait', false],
     ['the stored attempt is done', (fx, a) => fx.store.saveRelease({ ...a, state: 'DONE' }), 'wait', true],
     ['the stored attempt is stopped', (fx, a) => fx.store.saveRelease({ ...a, state: 'STOP' }), 'wait', true],
     ['the stored attempt stopped in APPLY with its other lease', (fx, a) => (fx.store.saveRelease({ ...a, state: 'STOP', environment: 'production' }), hold(fx, 'production', `release:${a.id}`)), 'wait', true],
+    ['the stored attempt stopped with an operation open on its other environment', (fx, a) => (fx.store.saveRelease({ ...a, state: 'STOP', environment: 'production' }), hold(fx, 'production', `release:${a.id}`), record(fx, 1, { goalId: a.goalId, releaseAttempt: a.id, target: 'production', status: 'running' })), 'wait', true, true],
     ['the stored attempt is missing', (fx, a) => rmSync(fx.store.releaseFile(a.id)), 'wait', true],
     ['the goal has ended', finish, 'wait', true],
     ['the goal of a stored attempt that goes on has ended', (fx, a) => (finish(fx, a), fx.store.saveRelease({ ...a, state: 'CHECKPOINT' })), 'wait', true],
@@ -1132,11 +1133,11 @@ test('rejected deployment preserves outstanding work', (t) => {
     ['a running step of an ended goal is looked up', (fx, a) => (finish(fx, a), fx.ops.markIssued(record(fx, 1, { goalId: a.goalId, releaseAttempt: a.id, idempotencyKey: `${a.id}:stage-deploy:c1`, status: 'running' }), 'dep1', T0)), 'stage', false],
     ['the ledger holds the step of an ended goal', (fx, a) => (finish(fx, a), record(fx, 1, { goalId: a.goalId, idempotencyKey: `${a.id}:stage-deploy:c1`, status: 'succeeded' })), 'stage', false],
   ];
-  for (const [label, change, kind, back] of cases) inFixture(t, (fx) => {
+  for (const [label, change, kind, back, kept = false] of cases) inFixture(t, (fx) => {
     const attempt = stored(fx, 'STAGE');
     change(fx, attempt);
     const records = fx.ops.list().length;
     const r = releaseRunner(fx, { opsLoad: opsConfigured({ asyncDeploy: true }) }).next(fx.goal(attempt.goalId), attempt);
-    assert.deepEqual([r.directive.kind, released(fx, STAGING), held(fx, PRODUCTION), fx.ops.list().length], [kind, back, false, records], `${label}: ${r.directive.narration}`);
+    assert.deepEqual([r.directive.kind, released(fx, STAGING), held(fx, PRODUCTION), fx.ops.list().length], [kind, back, kept, records], `${label}: ${r.directive.narration}`);
   });
 });
