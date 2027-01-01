@@ -92,5 +92,5 @@ test('release admission observes the actual three lock files', (t) => {
   const runner: typeof opsRunner = (...call) => (during = locks.map((file) => existsSync(`${file}.lock`)), opsRunner(...call));
   const seen = observed(() => void new ReleaseRunner({ paths: fx.paths, repo: fx.repo, store: fx.store, ops: fx.ops, leases: fx.leases, runner, opsLoad: opsConfigured(), now: fx.now, signals: () => [] }).next(goal, attempt));
   assert.deepEqual(seen.filter(([, held]) => held.length === 2).map(([lock, held]) => [...held, label(lock)]), [locks.map((file, i) => `${path.basename(file)} ${i ? '-' : 'goal record'}`)]);
-  assert.deepEqual(during, [false, false, false], 'the command runs after the sections');
+  assert.deepEqual([during, fx.store.getGoal(goal.id)], [[false, false, false], goal], 'the command runs after the sections, and none of them writes the goal');
 });

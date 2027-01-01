@@ -499,7 +499,7 @@ test('stale and finished owners cannot admit deployment', () => {
     const [goal, before, file] = [fx.goal(goalId), fx.store.getRelease(attempt.id), fx.store.goalFile(goalId)];
     if (change) writeFileSync(file, JSON.stringify({ ...goal, ...change })); else rmSync(file);
     const r = releaseRunner(fx, runner).next(goal, attempt);
-    assert.deepEqual([r.directive.kind, runs, fx.ops.list(), fx.store.getRelease(attempt.id), fx.leases.read(`env:${attempt.environment}`)?.released, [reason, `aidlc next --goal ${goalId}`].every((part) => r.directive.narration.includes(part))], ['wait', {}, [], before, reason !== 'changed since it was read', true], `${state} ${JSON.stringify(change)}: ${r.directive.narration}`);
+    assert.deepEqual([r.directive.kind, runs, fx.ops.list(), fx.store.getRelease(attempt.id), fx.store.getGoal(goalId), fx.leases.read(`env:${attempt.environment}`)?.released, [reason, `aidlc next --goal ${goalId}`].every((part) => r.directive.narration.includes(part))], ['wait', {}, [], before, change && { ...goal, ...change }, reason !== 'changed since it was read', true], `${state} ${JSON.stringify(change)}: ${r.directive.narration}`);
   });
 });
 
@@ -511,7 +511,7 @@ test('changed attempt requires reload before intent', () => {
     const add = () => settled && record(fx, 1, { goalId, releaseAttempt: settled === true || settled === 'kept' || settled === 'synced' ? undefined : attempt.id, idempotencyKey: keyOf(attempt, state === 'STAGE' ? 'stage-deploy' : 'apply-deploy'), status: settled === 'intended' || settled === 'expired' ? 'intended' : settled === 'running' ? 'running' : 'succeeded' });
     const id = (!late || settled === 'kept') && add();
     if (id && settled === 'running') fx.ops.markIssued(id, 'dep1', T0);
-    const [file, list] = [fx.store.releaseFile(attempt.id), fx.ops.list.bind(fx.ops)];
+    const [file, list, goal] = [fx.store.releaseFile(attempt.id), fx.ops.list.bind(fx.ops), fx.goal(goalId)];
     let [records, read] = [list(), 0];
     if (settled === 'expired') fx.advance(48 * HOUR_MS);
     const copy = id && settled === 'synced' ? { ...attempt, steps: [{ name: state === 'STAGE' ? 'stage-deploy' : 'apply-deploy', status: 'running' as const, operationId: id }] } : attempt;
@@ -520,7 +520,7 @@ test('changed attempt requires reload before intent', () => {
     const write = () => void (late && settled !== 'kept' && add() && (records = list()), change ? writeFileSync(file, text) : rmSync(file));
     // A late change and its operation land after that read of the ledger: 2 is the first comparison, 3 and 4 the reads before the second one, 5 that one, 6 the read under the locks.
     if (late) fx.ops.list = (filter) => [list(filter), ++read === late && write()][0] as OperationRecord[]; else write();
-    const r = releaseRunner(fx, runner).next(fx.goal(goalId), copy);
-    assert.deepEqual([r.directive.kind, runs, list(), fx.store.getRelease(attempt.id), [`the stored attempt ${change ? 'changed' : 'is missing'}`, `aidlc next --goal ${goalId}`].every((part) => r.directive.narration.includes(part))], ['wait', {}, records, before, true], `${state} ${environment} ${settled} ${late} ${JSON.stringify(change)}: ${r.directive.narration}`);
+    const r = releaseRunner(fx, runner).next(goal, copy);
+    assert.deepEqual([r.directive.kind, runs, list(), fx.store.getRelease(attempt.id), fx.goal(goalId), [`the stored attempt ${change ? 'changed' : 'is missing'}`, `aidlc next --goal ${goalId}`].every((part) => r.directive.narration.includes(part))], ['wait', {}, records, before, goal, true], `${state} ${environment} ${settled} ${late} ${JSON.stringify(change)}: ${r.directive.narration}`);
   });
 });

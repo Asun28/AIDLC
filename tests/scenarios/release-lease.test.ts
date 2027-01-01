@@ -1119,6 +1119,8 @@ test('migration capability survives target refusal', (t) => inFixture(t, (fx) =>
 
 test('rejected deployment preserves outstanding work', (t) => {
   const finish = (fx: Fx, a: ReleaseAttempt) => fx.store.saveGoal({ ...fx.goal(a.goalId), state: 'STOP' });
+  let [before, records]: [ReleaseAttempt | undefined, ReturnType<Fx['ops']['list']>] = [undefined, []]; // what is stored, also as the first lookup of a row leaves it while `next` runs
+  const lookup = (fx: Fx, a: ReleaseAttempt) => (fx.ops.reconcile = ((reconcile) => (...call) => (assert.equal(before?.state, 'STAGE', 'one lookup'), before = fx.store.saveRelease({ ...a, state: 'CHECKPOINT' }), [reconcile(...call), records = fx.ops.list()][0] as (typeof records)[number]))(fx.ops.reconcile.bind(fx.ops)));
   const cases: [string, (fx: Fx, a: ReleaseAttempt) => unknown, string, boolean, boolean?][] = [
     ['the stored attempt goes on', (fx, a) => fx.store.saveRelease({ ...a, state: 'CHECKPOINT' }), 'wait', false],
     ['the stored attempt goes on in the later generation of its goal', (fx, a) => (fx.store.saveGoal({ ...fx.goal(a.goalId), generation: 1 }), fx.store.saveRelease({ ...a, generation: 1 })), 'wait', false],
@@ -1131,15 +1133,17 @@ test('rejected deployment preserves outstanding work', (t) => {
     ['the goal of a stored attempt that goes on has ended', (fx, a) => (finish(fx, a), fx.store.saveRelease({ ...a, state: 'CHECKPOINT' })), 'wait', true],
     ['an operation of another attempt is open', (fx, a) => (finish(fx, a), record(fx, 1, { goalId: 'g-other', status: 'running' })), 'wait', false],
     ['a running step of an ended goal is looked up', (fx, a) => (finish(fx, a), fx.ops.markIssued(record(fx, 1, { goalId: a.goalId, releaseAttempt: a.id, idempotencyKey: `${a.id}:stage-deploy:c1`, status: 'running' }), 'dep1', T0)), 'stage', false],
-    ['the stored attempt goes on while its running step is looked up', (fx, a) => (fx.store.saveRelease(Object.assign(a, { steps: [{ name: 'stage-deploy', status: 'running', operationId: fx.ops.markIssued(record(fx, 1, { goalId: a.goalId, releaseAttempt: a.id, status: 'running' }), 'dep1', T0).id }] })),
-      fx.ops.reconcile = ((reconcile) => (...call) => (fx.store.saveRelease({ ...a, state: 'CHECKPOINT' }), reconcile(...call)))(fx.ops.reconcile.bind(fx.ops))), 'wait', false],
+    ['the stored attempt goes on while its running step is looked up', (fx, a) => (fx.store.saveRelease(Object.assign(a, { steps: [{ name: 'stage-deploy', status: 'running', operationId: fx.ops.markIssued(record(fx, 1, { goalId: a.goalId, releaseAttempt: a.id, status: 'running' }), 'dep1', T0).id }] })), lookup(fx, a)), 'wait', false],
+    ['the stored attempt goes on while the first of its two running operations is looked up', (fx, a) => ([1, 2].forEach((n) => fx.ops.markIssued(record(fx, n, { goalId: a.goalId, releaseAttempt: a.id, status: 'running' }), `dep${n}`, T0)), lookup(fx, a)), 'wait', false],
     ['the ledger holds the step of an ended goal', (fx, a) => (finish(fx, a), record(fx, 1, { goalId: a.goalId, idempotencyKey: `${a.id}:stage-deploy:c1`, status: 'succeeded' })), 'stage', false],
   ];
   for (const [label, change, kind, back, kept = false] of cases) inFixture(t, (fx) => {
     const attempt = stored(fx, 'STAGE');
     change(fx, attempt);
-    const records = fx.ops.list().length;
-    const r = releaseRunner(fx, { opsLoad: opsConfigured({ asyncDeploy: true }) }).next(fx.goal(attempt.goalId), attempt);
-    assert.deepEqual([r.directive.kind, released(fx, STAGING), held(fx, PRODUCTION), fx.ops.list().length], [kind, back, kept, records], `${label}: ${r.directive.narration}`);
+    const goal = fx.goal(attempt.goalId);
+    [before, records] = [fx.store.getRelease(attempt.id), fx.ops.list()];
+    const r = releaseRunner(fx, { opsLoad: opsConfigured({ asyncDeploy: true }) }).next(goal, attempt);
+    if (kind === 'stage') [before, records] = [JSON.parse(JSON.stringify({ ...r.attempt, steps: [{ name: 'stage-deploy', status: 'succeeded', operationId: records[0]!.id }] })), records.map((o) => ({ ...fx.ops.get(o.id)!, status: 'succeeded' }))];
+    assert.deepEqual([r.directive.kind, released(fx, STAGING), held(fx, PRODUCTION), fx.ops.list(), fx.store.getRelease(attempt.id), fx.goal(goal.id)], [kind, back, kept, records, before, goal], `${label}: ${r.directive.narration}`);
   });
 });
