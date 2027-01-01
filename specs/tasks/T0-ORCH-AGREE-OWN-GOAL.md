@@ -1,7 +1,7 @@
 ---
 id: T0-ORCH-AGREE-OWN-GOAL
 title: "`aidlc orch agree` does not list a member of the item as a running card"
-status: todo
+status: merged
 branch: T0-ORCH-AGREE-OWN-GOAL
 worktree: D:\wt\AIDLC\T0-ORCH-AGREE-OWN-GOAL
 allow_paths:
