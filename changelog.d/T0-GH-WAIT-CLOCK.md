@@ -1,0 +1,1 @@
+- T0-GH-WAIT-CLOCK: `githubRetry` in `src/core/limit-reset.ts` computes the first safe UTC instant for each of three retries after a GitHub request limit, from Retry-After, the reset and the server date; no command calls it yet.
