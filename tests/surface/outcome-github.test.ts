@@ -723,6 +723,8 @@ function linksAndWeeks(tables: Record<string, Row[]>): { links: Row[]; weeks: Ro
 }
 const bugfix = (id: string, ...mentions: string[]): Row => ({ id, status: 'merged', diagnosis: true, mentions });
 const merge = (number: number, day: number, sha: string | null): Row => prRow(number, `b${number}`, String(number).padStart(40, 'e'), at(day), sha);
+/** What a row of outcome_links holds of a merged pull request. */
+const pull = (pr: number, day: number, merge_sha: string | null, ...cards: string[]): Row => ({ pr, cards, merged_at: at(day), head_sha: String(pr).padStart(40, 'e'), merge_sha });
 
 test('T0-ESCAPE-PAIRS acceptance 1: distinct earlier links preserve one weekly mention [R1] [R2] [R4]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
   // T0-X names T1-A twice and T1-B once. T1-C shares the pull request of T1-A, and a second run of T1-A names it too.
@@ -731,28 +733,33 @@ test('T0-ESCAPE-PAIRS acceptance 1: distinct earlier links preserve one weekly m
     card_runs: [runOf('T1-A', 1), { ...runOf('T1-A', 1), goalId: 'g2' }, runOf('T1-C', 1), runOf('T1-B', 2), runOf('T0-X', 3)],
     prs: [merge(1, 5, sha40('1')), merge(2, 6, sha40('2')), merge(3, 7, sha40('3'))],
   });
-  const source = { kind: 'diagnosis', source_key: 'T0-X', source_cards: ['T0-X'], source_pr: 3, source_at: at(7), source_head_sha: '3'.padStart(40, 'e'), source_merge_sha: sha40('3') };
+  const source = { kind: 'diagnosis', source_key: 'T0-X', source_at: at(7), source_pulls: [pull(3, 7, sha40('3'), 'T0-X')], not_earlier: [], ambiguity: 'unique' };
   assert.deepEqual(links, [
-    { ...source, refs: ['T1-A', 'T1-C'], target_cards: ['T1-A', 'T1-C'], target_pr: 1, target_at: at(5), target_head_sha: '1'.padStart(40, 'e'), target_merge_sha: sha40('1'), ambiguity: 'unique' },
-    { ...source, refs: ['T1-B'], target_cards: ['T1-B'], target_pr: 2, target_at: at(6), target_head_sha: '2'.padStart(40, 'e'), target_merge_sha: sha40('2'), ambiguity: 'unique' },
+    { ...source, refs: ['T1-A', 'T1-C'], target: pull(1, 5, sha40('1'), 'T1-A', 'T1-C') },
+    { ...source, refs: ['T1-B'], target: pull(2, 6, sha40('2'), 'T1-B') },
   ]);
   assert.deepEqual(weeks, [{ week: '2026-01-05', merged_cards: 4, bugfix_cards: 1, reverts: 0, mentions_a_merged_card: 1 }]);
 });
 
 test('T0-ESCAPE-PAIRS acceptance 2: full revert identity and unresolved cases stay unlabelled [R1] [R3]', { skip: duckdb === undefined ? 'no duckdb binary' : false }, () => {
   const { links } = linksAndWeeks({
-    cards: [bugfix('T0-P', 'T1-TWICE', 'T1-LATE', 'T1-NOSHA', 'T1-NONE', 'T1-SPLIT'), bugfix('T0-Q', 'T1-A'), bugfix('T0-R', 'T1-A'), bugfix('T0-T', 'T1-A'), { ...bugfix('T0-S', 'T1-A'), diagnosis: false }],
-    card_runs: [runOf('T1-A', 1), runOf('T1-TWICE', 2), runOf('T1-TWICE', 3), runOf('T1-LATE', 4), runOf('T1-LATE', 6), runOf('T1-SPLIT', 1), runOf('T1-SPLIT', 4), runOf('T1-NOSHA', 5), runOf('T0-P', 6), runOf('T0-R', 10), runOf('T0-R', 11), runOf('T0-S', 6), runOf('T0-T', 12)],
-    // Pull request 1 is listed twice, as when it moves to the next page during the read.
-    prs: [merge(1, 5, sha40('1')), merge(1, 5, sha40('1')), merge(2, 5, sha40('2')), merge(3, 6, sha40('2')), merge(4, 10, sha40('4')), merge(5, 5, null), merge(6, 10, sha40('a')), prRow(7, 'open', null, null, sha40('7')), merge(10, 8, sha40('8')), merge(11, 9, sha40('9')), merge(12, 9, null)],
+    cards: [bugfix('T0-P', 'T1-TWICE', 'T1-LATE', 'T1-NOSHA', 'T1-NONE', 'T1-SPLIT', 'T1-SPLIT-2'), bugfix('T0-Q', 'T1-A'), bugfix('T0-R', 'T1-A'), bugfix('T0-T', 'T1-A'), { ...bugfix('T0-S', 'T1-A'), diagnosis: false }],
+    card_runs: [runOf('T1-A', 1), runOf('T1-TWICE', 2), runOf('T1-TWICE', 3), runOf('T1-LATE', 4), runOf('T1-LATE', 6), runOf('T1-SPLIT', 1), runOf('T1-SPLIT', 4), runOf('T1-SPLIT-2', 1), runOf('T1-SPLIT-2', 4), runOf('T1-NOSHA', 5), runOf('T0-P', 6), runOf('T0-R', 10), runOf('T0-R', 11), runOf('T0-S', 6), runOf('T0-T', 12)],
+    // Pull requests 1 and 6 are listed again as they were earlier in the read: not merged, or without a merge sha.
+    prs: [{ ...merge(1, 5, null), mergedAt: null }, merge(1, 5, null), { ...merge(6, 10, null), mergedAt: null }, merge(1, 5, sha40('1')), merge(2, 5, sha40('2')), merge(3, 6, sha40('2')), merge(4, 10, sha40('4')), merge(5, 5, null), merge(6, 10, sha40('a')), prRow(7, 'open', null, null, sha40('7')), merge(10, 8, sha40('8')), merge(11, 9, sha40('9')), merge(12, 9, null)],
     // In order: one earlier merge; two pull requests with one merge sha; a merge at the same time; a short sha; a head sha;
     // the merge sha GitHub gives an unmerged pull request; a revert commit that is the merge commit of two pull requests; a revert commit of no pull request; no date.
     reverts: [revertOf('a', sha40('1'), at(10)), revertOf('b', sha40('2'), at(10)), revertOf('c', sha40('4'), at(10)), revertOf('d', '1111111', at(10)), revertOf('e', '1'.padStart(40, 'e'), at(10)), revertOf('f', sha40('7'), at(10)), revertOf('2', sha40('1'), at(10)), revertOf('3', sha40('8'), at(10)), { ...revertOf('0', sha40('1'), at(10)), date: null }],
   });
-  assert.deepEqual(links.map((l) => [l['source_key'], l['source_pr'], (l['refs'] as string[]).join(), l['target_pr'], l['ambiguity']]), [
-    ['T0-P', 6, 'T1-LATE', null, 'not_earlier'], ['T0-P', 6, 'T1-NONE', null, 'unmatched'], ['T0-P', 6, 'T1-SPLIT', 1, 'repeated'], ['T0-P', 6, 'T1-TWICE', 2, 'repeated'], ['T0-P', 6, 'T1-TWICE', 3, 'repeated'], ['T0-P', 6, 'T1-NOSHA', 5, 'missing_sha'],
-    ['T0-Q', null, 'T1-A', null, 'not_earlier'], ['T0-R', 10, 'T1-A', 1, 'repeated'], ['T0-T', 12, 'T1-A', 1, 'missing_sha'],
-    [sha40('0'), null, sha40('1'), null, 'not_earlier'], [sha40('2'), 2, sha40('1'), 1, 'repeated'], [sha40('3'), null, sha40('8'), 10, 'unique'], [sha40('a'), 6, sha40('1'), 1, 'unique'], [sha40('b'), null, sha40('2'), 2, 'repeated'], [sha40('b'), null, sha40('2'), 3, 'repeated'],
-    [sha40('c'), null, sha40('4'), null, 'not_earlier'], [sha40('d'), null, '1111111', null, 'unmatched'], [sha40('e'), null, '1'.padStart(40, 'e'), null, 'unmatched'], [sha40('f'), null, sha40('7'), null, 'unmatched'],
+  const prsOf = (list: unknown): string => (list as Row[]).map((p) => p['pr']).join();
+  assert.deepEqual(links.map((l) => [l['source_key'], prsOf(l['source_pulls']), (l['refs'] as string[]).join(), (l['target'] as Row | null)?.['pr'] ?? null, prsOf(l['not_earlier']), l['ambiguity']]), [
+    ['T0-P', '6', 'T1-LATE', null, '4,6', 'not_earlier'], ['T0-P', '6', 'T1-NONE', null, '', 'unmatched'], ['T0-P', '6', 'T1-SPLIT,T1-SPLIT-2', 1, '4', 'repeated'], ['T0-P', '6', 'T1-TWICE', 2, '', 'repeated'], ['T0-P', '6', 'T1-TWICE', 3, '', 'repeated'], ['T0-P', '6', 'T1-NOSHA', 5, '', 'missing_sha'],
+    ['T0-Q', '', 'T1-A', null, '1', 'not_earlier'], ['T0-R', '10,11', 'T1-A', 1, '', 'repeated'], ['T0-T', '12', 'T1-A', 1, '', 'missing_sha'],
+    [sha40('0'), '', sha40('1'), null, '1', 'not_earlier'], [sha40('2'), '2,3', sha40('1'), 1, '', 'repeated'], [sha40('3'), '', sha40('8'), 10, '', 'unique'], [sha40('a'), '6', sha40('1'), 1, '', 'unique'], [sha40('b'), '', sha40('2'), 2, '', 'repeated'], [sha40('b'), '', sha40('2'), 3, '', 'repeated'],
+    [sha40('c'), '', sha40('4'), null, '4', 'not_earlier'], [sha40('d'), '', '1111111', null, '', 'unmatched'], [sha40('e'), '', '1'.padStart(40, 'e'), null, '', 'unmatched'], [sha40('f'), '', sha40('7'), null, '', 'unmatched'],
   ]);
+  // The pull requests of a repeated source and the ones that are not earlier keep every field.
+  const twice = links.find((l) => l['source_key'] === 'T0-R');
+  assert.deepEqual([twice?.['source_at'], twice?.['source_pulls']], [at(8), [pull(10, 8, sha40('8'), 'T0-R'), pull(11, 9, sha40('9'), 'T0-R')]]);
+  assert.deepEqual(links[0]?.['not_earlier'], [pull(4, 10, sha40('4'), 'T1-LATE', 'T1-SPLIT', 'T1-SPLIT-2'), pull(6, 10, sha40('a'), 'T0-P', 'T0-S', 'T1-LATE')]);
 });
