@@ -1,7 +1,7 @@
 ---
 id: T0-SHIP-REQUEST-SHA
 title: "Match an explicit candidate SHA to the head before ordinary shipment"
-status: todo
+status: merged
 branch: T0-SHIP-REQUEST-SHA
 worktree: D:\wt\AIDLC\T0-SHIP-REQUEST-SHA
 allow_paths:
