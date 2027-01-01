@@ -4,7 +4,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { computeTier, loadCardRegistry, MAX_CODE_CARD_BUDGET, parseCardText, renderCard, validateRegistry, type CardFinding } from '../../src/artifacts/card.ts';
 import { contractDigests } from '../../src/core/contract.ts';
-import { tmpDir } from '../infra/helpers.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
+import { git, tmpDir } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
 function templateCard(overrides: Partial<Record<string, string>> = {}, extraFm = ''): string {
@@ -106,6 +107,15 @@ test('a block-list item of allow_paths or resources that is one quoted string is
   assert.deepEqual(both('"src/foo.ts"', {}, 'superseded_by: T1-BAR'), texts('warn', '"src/foo.ts"'), 'superseded');
   for (const item of ['src/foo.ts', '"src/a b".ts', 'src/"a b"', "'src/a b'.ts", "src/'a b'", '"src/a" "src/b"', "'src/a' 'src/b'"]) assert.deepEqual(both(item), [], item);
   for (const list of ['["src/foo.ts"]', `['"src/foo.ts"']`]) assert.deepEqual(found({ allow_paths: list, resources: list }), [], `inline ${list}`);
+});
+
+test('cards validate names the field and the quoted item of a card that also fails the schema', async () => {
+  const repo = tmpDir('aidlc-card-quoted-');
+  git(repo, ['init', '-q']);
+  mkdirSync(path.join(repo, 'specs/tasks'), { recursive: true });
+  writeFileSync(path.join(repo, 'specs/tasks/T1-FOO.md'), templateCard({ dod_command: '', allow_paths: '\n  - "src/foo.ts"' }));
+  const r = await runCliInProcess(['cards', 'validate'], { cwd: repo, env: { ...process.env, AIDLC_STATE_DIR: tmpDir('aidlc-card-quoted-state-') } });
+  assert.deepEqual([r.status, JSON.parse(r.stdout).errors], [1, ['T1-FOO.md: card schema violation; allow_paths: the item "src/foo.ts" is read with its quotes; write it unquoted [CARD-SCHEMA] [CARD-LIST-QUOTED]']]);
 });
 
 test('more than five allow_paths requires a sweep', () => {
