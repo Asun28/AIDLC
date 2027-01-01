@@ -205,16 +205,34 @@ test('a deploy whose result was recorded but whose attempt save was lost becomes
   });
 });
 
+const APPLY_GRANT = { kind: 'production', by: 'release-manager', candidateDigest: 'c1', environment: 'production', operations: ['deploy'] };
+
+test('APPLY expiry is checked again after waiting', () => {
+  inFixture((fx) => {
+    const { runner, runs } = countingRunner();
+    const { goalId, attempt } = attemptAt(fx, 'APPLY');
+    fx.controller.report({ goalId, generation: 0, result: 'approved', data: APPLY_GRANT });
+    const goal = { ...fx.goal(goalId), authorizations: fx.goal(goalId).authorizations.map((a) => ({ ...a, expiresAt: addMs(fx.now(), MINUTE_MS) })) };
+    const other = fx.leases.claim('env:production', { operation: 'release:rel-other', now: fx.now() }).lease;
+    assert.equal(releaseRunner(fx, runner).next(goal, attempt).directive.kind, 'wait');
+    fx.leases.release('env:production', other.generation);
+    fx.advance(2 * MINUTE_MS);
+    assert.equal(releaseRunner(fx, runner).next(goal, attempt).attempt.stop?.reason, 'release-auth');
+    assert.deepEqual([runs, fx.ops.list({ goalId })], [{}, []]);
+  });
+});
+
 test('an interrupted production deploy and an interrupted recovery wait on their intended operation', () => {
   for (const [state, command, kind] of [['APPLY', 'deploy-cmd', 'deploy'], ['RECOVER', 'recover-cmd', 'rollback']] as const) {
     inFixture((fx) => {
       const { runner, runs } = countingRunner([command]);
       const release = releaseRunner(fx, runner);
       const { goalId, attempt } = attemptAt(fx, state);
+      fx.controller.report({ goalId, generation: 0, result: 'approved', data: APPLY_GRANT });
       assert.throws(() => release.next(fx.goal(goalId), attempt), new RegExp(`${command} interrupted`));
       const ops = fx.ops.list({ goalId, kind });
       assert.deepEqual(ops.map((o) => o.status), ['intended'], state);
-      for (let i = 0; i < 2; i++) assertReconcileWait(release.next(fx.goal(goalId), fx.store.getRelease(attempt.id)!).directive, attempt, [ops[0]!.id]);
+      for (let i = 0; i < 2; i++) assertReconcileWait(release.next({ ...fx.goal(goalId), authorizations: [] }, fx.store.getRelease(attempt.id)!).directive, attempt, [ops[0]!.id]);
       assert.equal(runs[command], 1, `${state}: ${command} ran once`);
     });
   }
