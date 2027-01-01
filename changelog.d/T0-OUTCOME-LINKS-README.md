@@ -1,0 +1,1 @@
+- T0-OUTCOME-LINKS-README: `bench/outcome/README.md` describes the rows, columns and `ambiguity` values of the view `outcome_links` and gives a DuckDB command that prints its rows as JSON.
