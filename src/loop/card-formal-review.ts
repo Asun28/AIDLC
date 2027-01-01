@@ -149,6 +149,11 @@ function cancelOtherReviewerRequest(deps: FormalReviewDeps, goal: Goal, card: Ca
   }
 }
 
+/** The arguments of `codex exec` (alias `e`), joined with NUL: top-level options of codex-cli 0.179.0 with their values, then the subcommand. `-i` and `--image` take every argument up to the next option. */
+// A form this does not know is no `codex exec`: its output keeps the quota rule.
+const CODEX_EXEC = /^(?:--(?:approve-for-me|cloud|dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|no-alt-screen|no-daemon|oss|search|strict-config|worktree|yolo)\0|-[acCmps](?:\0(?!-)[^\0]*|[^\0]+)\0|--(?:add-dir|ask-for-approval|cd|config|disable|enable|env|local-provider|model|profile|remote|remote-auth-token-env|sandbox)(?:\0(?!-)|=)[^\0]*\0|(?:-i|--image)(?:\0(?!-)[^\0]*)+\0(?=-)|(?:-i|--image=)[^\0]+\0)*e(?:xec)?(?:\0|$)/;
+const isCodexExec = ([cmd = '', ...args]: string[]): boolean => /(?:^|[\\/])codex(?:\.(?:exe|cmd))?$/i.test(cmd) && CODEX_EXEC.test(args.join('\0'));
+
 /**
  * R3 as a command: run the formal reviewer on the committed candidate, write the candidate-bound
  * verdict file the ship paths read (`.review/<card>.json`) and record the decision through the
@@ -323,7 +328,7 @@ export async function formalReview(deps: FormalReviewDeps, goal: Goal, card: Car
   let lost: Error | undefined;
   try {
     // The formal review is never fanned out: one exhaustive pass per decision.
-    panel = await runReviewPanel({ runner, command: cfg.command, perspectives: [], promptFor, vars: { schema, cwd, base: baseRef, head: candidateSha, card: card.id, ...(effort ? { effort } : {}) }, cwd, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir, fileStem, head: candidateSha, reviewer: cfg.reviewer, changedPaths, changedLines, policyHash: hash });
+    panel = await runReviewPanel({ runner, command: cfg.command, perspectives: [], promptFor, vars: { schema, cwd, base: baseRef, head: candidateSha, card: card.id, ...(effort ? { effort } : {}) }, cwd, timeoutMs: cfg.timeoutMs, shell: cfg.shell, reviewDir, fileStem, head: candidateSha, reviewer: cfg.reviewer, changedPaths, changedLines, policyHash: hash, codexExec: isCodexExec(cfg.command) });
   } catch (err) {
     if (reviewerRan) lost = err as Error;
     else {
