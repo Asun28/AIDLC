@@ -508,7 +508,7 @@ test('changed attempt requires reload before intent', () => {
   for (const [state, environment] of [['STAGE', 'staging'], ['APPLY', 'production'], ['APPLY', ''], ['STAGE', undefined]] as const) for (const [settled, late] of [[false, false], [true, false], ['running', false], ['synced', false], ['intended', false], ['expired', false], [false, true], [true, true]] as const) for (const change of changes) inFixture((fx) => {
     const { goalId, attempt } = attemptAt(fx, state, undefined, { environment });
     const { runner, runs } = countingRunner();
-    const id = settled && record(fx, 1, { goalId, releaseAttempt: settled === true ? undefined : attempt.id, idempotencyKey: keyOf(attempt, state === 'STAGE' ? 'stage-deploy' : 'apply-deploy'), status: settled === 'intended' || settled === 'expired' ? 'intended' : 'succeeded' });
+    const id = settled && record(fx, 1, { goalId, releaseAttempt: settled === true || settled === 'synced' ? undefined : attempt.id, idempotencyKey: keyOf(attempt, state === 'STAGE' ? 'stage-deploy' : 'apply-deploy'), status: settled === 'intended' || settled === 'expired' ? 'intended' : 'succeeded' });
     if (id && settled === 'running') fx.ops.markRunning(fx.ops.markIssued(id, 'dep1', T0).id, T0);
     const [file, records, list] = [fx.store.releaseFile(attempt.id), fx.ops.list(), fx.ops.list.bind(fx.ops)];
     if (settled === 'expired') fx.advance(48 * HOUR_MS);
@@ -516,8 +516,8 @@ test('changed attempt requires reload before intent', () => {
     const text = JSON.stringify({ ...copy, ...change });
     const before = change && ReleaseAttempt.parse(JSON.parse(text));
     const write = () => (change ? writeFileSync(file, text) : rmSync(file));
-    // A late change lands while the step runs, at its first read of the ledger.
-    if (late) fx.ops.list = (filter) => (fx.ops.list = list, write(), list(filter)); else write();
+    // A late change lands after the first check of the step, at its second read of the ledger.
+    if (late) fx.ops.list = (first) => (fx.ops.list = (second) => (fx.ops.list = list, write(), list(second)), list(first)); else write();
     const r = releaseRunner(fx, runner).next(fx.goal(goalId), copy);
     assert.deepEqual([r.directive.kind, runs, list(), fx.store.getRelease(attempt.id), [`the stored attempt ${change ? 'changed' : 'is missing'}`, `aidlc next --goal ${goalId}`].every((part) => r.directive.narration.includes(part))], ['wait', {}, records, before, true], `${state} ${environment} ${settled} ${late} ${JSON.stringify(change)}: ${r.directive.narration}`);
   });
