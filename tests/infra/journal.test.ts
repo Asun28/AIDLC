@@ -341,11 +341,13 @@ describe('state/journal hashes an event as its line stores it (T0-JOURNAL-STORED
 
   it('acceptance 1 - an event whose input is not the stored form verifies, and so does the next append [R1] [R2]', () => {
     const at = '1970-01-01T00:00:00.000Z';
+    const raw = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJSON;
     const rows: Array<[string, Record<string, unknown>, Record<string, unknown>, typeof a?]> = [
       ['a Date', { at: new Date(0) }, { at }],
       ['a nested Date', { list: [{ at: new Date(0) }] }, { list: [{ at }] }],
       ['a URL', { url: new URL('https://example.test/a') }, { url: 'https://example.test/a' }],
       ['a Buffer', { bytes: Buffer.from('hi') }, { bytes: { type: 'Buffer', data: [104, 105] } }],
+      ['raw JSON numbers that decode to values JSON stores in another form', { big: raw('1e400'), zero: raw('-0') }, { big: null, zero: 0 }],
       ['an actor key outside the schema', {}, {}, { ...a, role: 'x' } as typeof a],
     ];
     for (const [name, data, storedData, actorInput = a] of rows) {
