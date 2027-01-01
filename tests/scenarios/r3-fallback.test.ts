@@ -1113,3 +1113,85 @@ for (const [row, setup, formalEnd] of [
     }
   });
 }
+
+const CODEX = ['codex', 'exec', '--output-schema', '{schema}'];
+/** The wording of codex-cli 0.179.0, each with the name it complains about. */
+const STARTUP: Array<(name: string) => string> = [
+  (name) => `Error: unknown configuration field \`${name}\` for -c/--config. Use a dedicated flag or set the key in config.toml.\n`,
+  (name) => `error: unexpected argument '--${name}' found\n\nUsage: codex exec [OPTIONS] [PROMPT]\n`,
+  (name) => `Windows sandbox setup failed: ${name}\n`,
+];
+const QUOTED = "error: unexpected argument '--quota_window' found\n";
+
+/** A card at R3 whose primary (or the reviewer `opts` adds) runs `command` and always gives `reply`. `step` runs one review and asks for the next move. */
+async function withCodex(reply: Partial<ExecReceipt>, command: string[] | undefined, body: (s: Awaited<ReturnType<typeof atReview>> & { runs: () => number; step: (run: CardRun) => ReturnType<typeof stepOf> }) => Promise<void>, opts: Parameters<typeof atReview>[1] = { formalReview: { command: command ?? CODEX } }) {
+  let runs = 0;
+  const s = await atReview(true, { ...opts, script: { [(command ?? CODEX)[0]!]: () => (runs++, reply) } });
+  try {
+    await body({ ...s, runs: () => runs, step: (run) => stepOf(s, run) });
+  } finally {
+    s.fx.cleanup();
+  }
+}
+async function stepOf(s: Awaited<ReturnType<typeof atReview>>, run: CardRun) {
+  const f = await s.runner.formalReview(s.g(), s.card, run);
+  const last = f.run.review.invocations.at(-1)!;
+  return { f, last, next: s.runner.next(s.g(), s.card, f.run), pool: s.fx.queue.pool(s.fx.queue.list().find((q) => q.reviewer === last.reviewer)!.pool, s.fx.now()) };
+}
+
+test('Codex startup diagnostics on either stream do not hold a pool or switch reviewer [R1] [R2] [R3]', async () => {
+  const rows: Array<[Partial<ExecReceipt>, string[]?]> = STARTUP.flatMap((text) => ['quota_window', 'color_mode'].flatMap((name) => [[{ stdout: text(name) }], [{ stderr: text(name) }]] as Array<[Partial<ExecReceipt>]>));
+  rows.push([{ stderr: 'unknown field quota_window' }], [{ stdout: '\n  ERROR:  Sandbox Setup FAILED in quota folder' }], [{ stderr: 'error:unexpected argument quota' }]);
+  rows.push([{ stdout: 'Starting.\n', stderr: QUOTED }], [{ stdout: QUOTED, stderr: HOLD_60 }], [{ stderr: QUOTED }, ['C:\\bin\\Codex.exe', 'exec']], [{ stderr: QUOTED }, ['/opt/codex', 'exec']]);
+  for (const [reply, command] of rows) await withCodex({ exitCode: 2, ...reply }, command, async (s) => {
+    let run = s.run;
+    for (const attempt of [1, 2]) {
+      const { f, last, next, pool } = await s.step(run);
+      const label = `${JSON.stringify([reply, command])} attempt ${attempt}: ${next.directive.narration}`;
+      assert.deepEqual([f.classified.outcome, f.classified.runStatus, last.outcome, last.holdUntil, pool.resetAt, pool.active], ['no-verdict', 'tool_error', 'no-verdict', undefined, undefined, []], label);
+      assert.deepEqual([f.run.review.noVerdictRetriesUsed, f.run.review.substantiveDecisions], [attempt, 0], label);
+      assert.ok(readFileSync(f.logRef!, 'utf8').endsWith(`## stdout\n${reply.stdout ?? ''}\n## stderr\n${reply.stderr ?? ''}`), label);
+      assert.deepEqual([next.directive.kind, reviewerOf(next.directive)], attempt === 1 ? ['review', 'primary'] : ['stop', undefined], label);
+      run = next.run;
+    }
+    assert.deepEqual([s.runs(), s.calls], [2, []]);
+  });
+});
+
+test('a Codex fallback and a Codex base-sync reviewer read a startup diagnostic the same way [R1] [R3]', async () => {
+  const cx = { ...FALLBACK, command: CODEX, reviewer: 'cx' };
+  for (const opts of [{ fallback: cx }, { formalReview: { baseSync: cx } }]) await withCodex({ exitCode: 2, stderr: QUOTED }, CODEX, async (s) => {
+    s.primary.push(HOLD_60);
+    const due = opts.fallback ? (await s.step(s.run)).next.run : s.fx.store.saveCardRun({ ...s.run, candidate: { ...s.run.candidate!, baseSync: true }, review: { ...s.run.review, substantiveDecisions: 2 } });
+    const { last, pool } = await s.step(due);
+    assert.deepEqual([last.reviewer, last.outcome, last.holdUntil, pool.resetAt, s.runs()], ['cx', 'no-verdict', undefined, undefined, 1], JSON.stringify(opts));
+  }, opts);
+});
+
+test('authentic quota fixtures still dispatch backup with the recorded delay [R4] [R2]', async () => {
+  const rows: Array<[Partial<ExecReceipt>, number, string[]?]> = [[{ stderr: HOLD_60 }, 60_000], [{ stdout: HOLD_120 }, 120_000], [{ stderr: 'Error: quota exceeded\n' }, 900_000]];
+  // Text that only discusses a startup error, and the same error from a command that is not `codex exec`.
+  for (const text of [`The log says ${QUOTED}`, `Notes of the review.\n${QUOTED}`, `"${QUOTED}"`, 'Unknown fields of the quota table\n']) rows.push([{ stdout: text }, 900_000], [{ stderr: text }, 900_000]);
+  for (const command of [['codex', 'review'], ['my-codex', 'exec'], ['codex-wrapper', 'exec']]) rows.push([{ stderr: QUOTED }, 900_000, command]);
+  for (const [reply, delay, command] of rows) await withCodex({ exitCode: 1, ...reply }, command, async (s) => {
+    const { last, next, pool } = await s.step(s.run);
+    const until = addMs(s.fx.now(), delay);
+    assert.deepEqual([last.outcome, last.holdUntil, pool.resetAt, reviewerOf(next.directive)], ['quota-hold', until, until, 'backup'], JSON.stringify([reply, command]));
+    await s.step(next.run);
+    assert.deepEqual([s.runs(), s.calls], [1, ['backup']]);
+  });
+});
+
+test('timeouts and successful verdicts retain precedence [R5]', async () => {
+  const rows: Array<[Partial<ExecReceipt>, string, string]> = [
+    [{ timedOut: true, exitCode: 1, stderr: QUOTED }, 'no-verdict', 'timeout'],
+    [{ exitCode: 0, stdout: PASS, stderr: QUOTED }, 'pass', 'success'],
+    [{ exitCode: 1, stdout: PASS, stderr: QUOTED }, 'quota-hold', 'tool_error'],
+    [{ exitCode: 0, stderr: QUOTED }, 'quota-hold', 'tool_error'],
+    [{ exitCode: null, signal: 'SIGTERM', stderr: QUOTED }, 'quota-hold', 'tool_error'],
+  ];
+  for (const [reply, outcome, runStatus] of rows) await withCodex(reply, CODEX, async (s) => {
+    const { f } = await s.step(s.run);
+    assert.deepEqual([f.classified.outcome, f.classified.runStatus], [outcome, runStatus], JSON.stringify(reply));
+  });
+});
