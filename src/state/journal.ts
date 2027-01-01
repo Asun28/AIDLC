@@ -161,13 +161,37 @@ export class Journal {
    * later appends until an operator removes it.
    */
   append(input: AppendInput): JournalEvent {
+    return this.appendAfter(input, (before) => this.headOf(this.readRawLines(before)));
+  }
+
+  /**
+   * Append one `MANIFEST_SEALED` event of `goalId` as `append` does, when the journal as read inside the section holds at least one event,
+   * verifies, names `goalId` in every event, and `accept` then answers `true` for those events. Anything else is refused with `SEAL_REFUSED`,
+   * a promise too, which is not awaited; a throw of `accept` is rethrown; nothing is appended. `accept` runs inside the section, so it takes no lock.
+   */
+  seal(goalId: string, input: Omit<AppendInput, 'type'>, accept: (events: JournalEvent[]) => boolean): JournalEvent {
+    const refuse = (why: string): never => { throw new StoreError('SEAL_REFUSED', this.file, why); };
+    if (goalId.trim() === '' || input.goalId !== goalId) refuse('the goal id is blank or is not the goal id of the seal event');
+    return this.appendAfter({ ...input, type: 'MANIFEST_SEALED' }, (before) => {
+      const lines = this.readRawLines(before);
+      const { problems, head } = this.verifyLines(lines);
+      if (problems[0]) refuse(`non-blank line ${problems[0].line}: ${problems[0].problem}`);
+      const events = lines.map((line, idx) => this.parseLine(line, idx + 1));
+      if (events.length === 0 || events.some((e) => e.goalId !== goalId)) refuse(`the journal is empty or holds an event that does not name goal ${goalId}`);
+      if (accept(events) !== true) refuse('the caller did not accept the journal with true');
+      return { seq: lines.length - 1, hash: head };
+    });
+  }
+
+  /** The append of `append` and `seal`: `headFor` gives the head to chain to from the bytes read inside the section, or throws to refuse. */
+  private appendAfter(input: AppendInput, headFor: (before: Buffer) => { seq: number; hash: string }): JournalEvent {
     mkdirSync(path.dirname(this.file), { recursive: true });
     const actor = input.actor ?? currentActor();
     let event: JournalEvent | undefined;
     const record = `${this.file}.append`;
     withLock(record, () => {
       const before = this.readBytes();
-      const { seq, hash: prevHash } = this.headOf(this.readRawLines(before));
+      const { seq, hash: prevHash } = headFor(before);
       const body = {
         seq: seq + 1,
         ts: input.ts ?? nowIso(),
@@ -204,7 +228,10 @@ export class Journal {
   }
 
   verify(): JournalVerification {
-    const lines = this.readRawLines();
+    return this.verifyLines(this.readRawLines());
+  }
+
+  private verifyLines(lines: string[]): JournalVerification {
     const problems: Array<{ line: number; problem: string }> = [];
     let prevHash = GENESIS_HASH;
     let expectedSeq = 0;
