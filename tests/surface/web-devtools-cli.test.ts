@@ -15,6 +15,9 @@ import { WebError, webDeps } from '../../src/delivery/web.ts';
 import { runCliInProcess as runCli } from '../infra/cli-inprocess.ts';
 import { tmpDir } from '../infra/helpers.ts';
 
+for (const name of Object.keys(process.env).filter((n) => /^GIT_/i.test(n))) delete process.env[name]; // such a name can set an option or move git off the fixture
+process.env['HOME'] = process.env['XDG_CONFIG_HOME'] = path.join(import.meta.dirname, 'no-git-settings'); // absent: git reads no settings of the user
+
 const NOW = Date.parse('2026-11-30T10:00:00.000Z');
 const BASE = process.pid >= 700_000 && process.pid < 900_000 ? 300_000 : 700_000;
 const DAEMON = BASE + 1;
