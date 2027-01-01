@@ -3,7 +3,6 @@
  * that only read, and calls the model again when the last one has ended. The prompt cache of a subagent ends 5 minutes after
  * its last model call, so three waits of 3 minutes in one message make the next call write the whole context again. A call
  * that starts late is refused: the model is called at once, reads its cache and sends the call again.
- *
  * This protects no data, so every event it cannot judge runs: a main session, whose cache lasts longer, and a call whose
  * message is not found in the subagent's transcript.
  */
@@ -19,7 +18,7 @@ const TAIL_BYTES = 1_048_576;
 /** Why the shell call of a subagent is refused, or undefined when it runs. `now` is in milliseconds. */
 export function lateCall(event: HookEvent, now: number): string | undefined {
   const { agent_id: agent, tool_use_id: id, transcript_path: session } = event;
-  if (typeof agent !== 'string' || !/^[\w-]+$/.test(agent) || typeof id !== 'string' || typeof session !== 'string' || event.tool_input?.['run_in_background'] === true) return undefined;
+  if (typeof agent !== 'string' || !/^[\w-]+$/.test(agent) || typeof id !== 'string' || !id || typeof session !== 'string' || event.tool_input?.['run_in_background'] === true) return undefined;
   try {
     const waited = now - sentAt(path.join(session.slice(0, -'.jsonl'.length), 'subagents', `agent-${agent}.jsonl`), id);
     if (!(waited > LATE_CALL_MS)) return undefined;
@@ -29,7 +28,7 @@ export function lateCall(event: HookEvent, now: number): string | undefined {
   }
 }
 
-/** When the assistant message that holds the tool call `id` was written to `transcript`; NaN when its end does not hold it. Throws on a record or a time of another form. */
+/** When the assistant message that holds the tool call `id` was written to `transcript`; NaN when its end does not hold it. */
 function sentAt(transcript: string, id: string): number {
   const fd = openSync(transcript, 'r');
   try {
@@ -37,11 +36,10 @@ function sentAt(transcript: string, id: string): number {
     const tail = Buffer.alloc(Math.min(size, TAIL_BYTES));
     const read = readSync(fd, tail, 0, tail.length, size - tail.length);
     for (const line of tail.toString('utf8', 0, read).split('\n')) {
-      if (!line.includes(id)) continue;
-      const record = JSON.parse(line) as { type?: unknown; timestamp?: unknown; message: { content: { type?: unknown; id?: unknown }[] } };
-      if (record.type !== 'assistant' || !record.message.content.some((c) => c.type === 'tool_use' && c.id === id)) continue;
-      const at = Date.parse(String(record.timestamp));
-      return new Date(at).toISOString() === record.timestamp ? at : NaN;
+      try {
+        const record = JSON.parse(line) as { type?: unknown; timestamp: string; message: { content: { type?: unknown; id?: unknown }[] } };
+        if (record.type === 'assistant' && record.message.content.some((c) => c.type === 'tool_use' && c.id === id) && new Date(record.timestamp).toISOString() === record.timestamp) return Date.parse(record.timestamp);
+      } catch { /* A cut line or a record of another form: the message can still follow. */ }
     }
     return NaN;
   } finally {
