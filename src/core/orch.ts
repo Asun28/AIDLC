@@ -132,7 +132,7 @@ export function unattendedGoal({ goal, runs, leases }: { goal: Goal | { unreadab
   const claim = claims.findLast((c) => Object.values(c.goals).includes(goal.id));
   const failed = (card: string | null, record: 'lease' | 'run', read: Read<object>) => (read && 'unreadable' in read ? [{ card, record }] : []);
   const unreadable = [...leases.flatMap(({ label, lease }) => failed(label === 'goal' ? null : label, 'lease', lease)), ...[...runs].flatMap(([card, run]) => failed(card, 'run', run))];
-  return { goal: goal.id, cards: goal.cards, claim: claim ? { item: claim.item, generation: claim.generation } : null, updatedAt, unreadable, show: /^[\w.:-]+$/.test(goal.id) ? `aidlc goal status ${goal.id}` : null };
+  return { goal: goal.id, cards: goal.cards, claim: claim ? { item: claim.item, generation: claim.generation } : null, updatedAt, unreadable, show: /^\w[\w.:-]*$/.test(goal.id) ? `aidlc goal status ${goal.id}` : null };
 }
 
 /** The ready item with id `id` when each of its cards is disjoint with every running claim member (`runningMembers`) and every goal card, else the failed check. Its `detail` is `readyCause` for `ready`, and for `disjoint` the first member and busy card that conflict and their rule. */

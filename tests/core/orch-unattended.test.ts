@@ -29,6 +29,7 @@ const rows: [name: string, row: Row, want?: Partial<NonNullable<OrchDirective['u
   ['U11 a goal in state DONE that is not marked terminal', { cards: [['expired']], change: { state: 'DONE' } }],
   ['an id with a space gets no command', { cards: [], change: { id: 'g bad' } }, { goal: 'g bad', show: null }],
   ['an id with a shell character gets no command', { cards: [], change: { id: 'g;x' } }, { goal: 'g;x', show: null }],
+  ['an id that reads as an option gets no command', { cards: [], change: { id: '--json' } }, { goal: '--json', show: null }],
   ['a goal record that cannot be read any more', { goal: 'unreadable' }],
   ['U12 a card claimed again', { cards: [['expired']], claims: [MINE, claim('group:T1-A+T1-B', 1, { 'T1-A': 'g-1', 'T1-B': 'g-2' }), claim('T1-A', 4, { 'T1-A': 'g-1' })] }, { claim: { item: 'T1-A', generation: 4 } }],
   ['U13 a live goal lease, as after a takeover', { cards: [['expired']], own: 'live' }],
