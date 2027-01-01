@@ -1597,3 +1597,73 @@ test('T0-REMOVED-CARD-RUNS acceptance 4: verify-before-done skips a run whose ca
   store.saveGoal(Goal.parse({ ...revised, revision: 2, revisions: [...revised.revisions, revision(2, {})], cards: ['T1-NEW', 'T1-OLD'] }));
   assert.deepEqual(stop().sort(), ['T1-NEW', 'T1-OLD']);
 });
+
+const LATE_NOW = '2027-01-01T12:10:00.000Z';
+const LATE_REASON = 'This call did not run. Its message was sent 121 s ago: the shell calls of one message run one after another, and the prompt cache of a subagent ends 5 minutes after its last model call. Send this call again in your next message. A message that waits holds one tool call.';
+
+/** A record of a subagent's transcript, `ago` seconds before `now`: the assistant message that holds the call `toolu_2`, unless `fields` say otherwise. */
+function lateRecord(ago: number, fields: Record<string, unknown> = {}, now = LATE_NOW): string {
+  return JSON.stringify({ type: 'assistant', timestamp: addMs(now, -ago * 1000), message: { content: [{ type: 'tool_use', id: 'toolu_2', name: 'Bash' }] }, ...fields });
+}
+
+/** The event of the call `toolu_2` of subagent `a1`, whose transcript holds `lines`. */
+function lateEvent(cwd: string, lines: string[], fields: Partial<HookEvent> = {}): HookEvent {
+  mkdirSync(path.join(cwd, 'session', 'subagents'), { recursive: true });
+  writeFileSync(path.join(cwd, 'session', 'subagents', 'agent-a1.jsonl'), lines.join('\n') + '\n');
+  return { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'sleep 170' }, cwd, agent_id: 'a1', tool_use_id: 'toolu_2', transcript_path: path.join(cwd, 'session.jsonl'), ...fields };
+}
+
+test('T0-HOOK-LATE-CALL acceptance 1: a shell call of a subagent that starts more than 120 s after its message is refused, and every other call runs [R1] [R2]', () => {
+  const { cwd, env } = envWithState();
+  const result = JSON.stringify({ type: 'user', timestamp: addMs(LATE_NOW, -1000), message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'ended' }] } });
+  const late = [lateRecord(121), result];
+  const rows: [name: string, refused: boolean, lines: string[], fields?: Partial<HookEvent>][] = [
+    ['121 s', true, late],
+    ['121 s, PowerShell', true, late, { tool_name: 'PowerShell' }],
+    ['the id in a later record of another type', true, [...late, lateRecord(1, { type: 'progress' })]],
+    ['the id in an earlier record of another type', true, [lateRecord(1, { type: 'progress' }), ...late]],
+    ['120 s', false, [lateRecord(120), result]],
+    ['a file tool', false, late, { tool_name: 'Write', tool_input: { file_path: 'notes.txt', content: 'x' } }],
+    ['a call in the background', false, late, { tool_input: { command: 'sleep 170', run_in_background: true } }],
+    ['a main session', false, late, { agent_id: undefined }],
+    ['an agent id that is no file name', false, late, { agent_id: 'x/../agent-a1' }],
+    ['another call', false, late, { tool_use_id: 'toolu_3' }],
+    ['no call id', false, late, { tool_use_id: '' }],
+    ['a call id that is no text', false, late, { tool_use_id: 2 }],
+    ['the refused call, sent again', false, [...late, lateRecord(1, { message: { content: [{ type: 'tool_use', id: 'toolu_3', name: 'Bash' }] } })], { tool_use_id: 'toolu_3' }],
+    ['no transcript path', false, late, { transcript_path: undefined }],
+    ['no transcript', false, late, { transcript_path: path.join(cwd, 'other.jsonl') }],
+    ['a message without a time', false, [lateRecord(121, { timestamp: undefined })]],
+    ['a message that is no JSON', false, [lateRecord(121).slice(1)]],
+    ['a message before the last 1 MiB', false, [lateRecord(121), 'x'.repeat(1_048_576)]],
+    ['a message in the last 1 MiB', true, ['x'.repeat(1_048_576), lateRecord(121)]],
+  ];
+  for (const [name, refused, lines, fields] of rows) {
+    const r = dispatchHook(lateEvent(cwd, lines, fields), { cwd, env, now: LATE_NOW });
+    assert.deepEqual(r, refused ? { exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: LATE_REASON } }) } : { exitCode: 0 }, name);
+  }
+});
+
+test('T0-HOOK-LATE-CALL acceptance 2: the block of a guard stands before the refusal of a late call [R3]', () => {
+  const { cwd, env } = envWithState();
+  for (const command of ['git push --force', 'echo 1 | python -']) {
+    const event = (ago: number) => lateEvent(cwd, [lateRecord(ago)], { tool_input: { command } });
+    const early = dispatchHook(event(1), { cwd, env, now: LATE_NOW });
+    assert.equal(early.exitCode, 2, command);
+    assert.deepEqual(dispatchHook(event(600), { cwd, env, now: LATE_NOW }), early, command);
+  }
+});
+
+test('T0-HOOK-LATE-CALL acceptance 3: the hook process refuses by its own clock, and both implementer copies and the guide state the rule [R1] [R4]', () => {
+  const root = path.resolve(import.meta.dirname, '..', '..');
+  const { cwd, env } = envWithState();
+  const run = (ago: number) => spawnSync(process.execPath, [path.join(root, 'bin', 'aidlc-hook.js')], { cwd, env: { ...process.env, ...env }, input: JSON.stringify(lateEvent(cwd, [lateRecord(ago, {}, nowIso())])), encoding: 'utf8', windowsHide: true });
+  const late = run(600);
+  assert.equal(late.status, 0, late.stderr);
+  assert.match(late.stdout, /"permissionDecision":"deny","permissionDecisionReason":"This call did not run\. Its message was sent 6\d\d s ago/);
+  const early = run(0);
+  assert.deepEqual([early.status, early.stdout], [0, ''], early.stderr);
+  const text = (file: string) => readFileSync(path.join(root, file), 'utf8').replace(/\s+/g, ' ');
+  for (const dir of ['.claude', 'templates/claude']) assert.ok(text(`${dir}/agents/implementer.md`).includes('A message that waits holds one tool call, and a wait takes at most 4 minutes'), dir);
+  assert.ok(text('docs/OPERATIONS.md').includes('starts more than 120 seconds after its message and no guard blocks it, the hook refuses the call'));
+});
