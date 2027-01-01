@@ -28,13 +28,13 @@ requirements:
   - R3. IF the goal lease, or a lease or a run record of a card, cannot be read, THEN `unreadable` shall name the kind of record and the card, null for the goal lease. Such a record counts neither as a live lease nor as an update or a renewal.
   - R4. `aidlc orch --brief` shall print `unattendedCount`, the number of entries, in place of the list.
   - R5. `kind`, `cpuBusy`, `lanes`, `items`, `holds` and `reasons` shall be those of main for the same records, with no file written by the command.
-  - R6. Step 9 of the `orch` skill shall tell the session, in both copies, to look at `unattended` before it waits, and when to take a goal over and when to ask the owner, as rows S1 to S4 of the table state.
-  - R7. `docs/OPERATIONS.md` (Orchestrator) shall describe (a) the two conditions, (b) the entry, (c) the count in the brief view and (d) that the list changes no lane count, claim, lease or goal and gives no right to act on a goal. `docs/ARCHITECTURE.md` shall name `unattendedCount` in its sentence on the brief view.
+  - R6. Step 9 of the `orch` skill shall tell the session, in both copies, to look at `unattended` before it waits, to report each goal to the owner and to act on none without the owner, as rows S1 to S4 of the table state.
+  - R7. `docs/OPERATIONS.md` (Orchestrator) shall describe (a) the two conditions, (b) the entry, (c) the count in the brief view, (d) that the list changes no lane count, claim, lease or goal and gives no right to act on a goal, and (e) that a takeover of the goal leaves its claim with the old session, and the command that ends the claim. `docs/ARCHITECTURE.md` shall name `unattendedCount` in its sentence on the brief view.
 acceptance:
   - 1. tests/core/orch-unattended.test.ts :: rows U1 to U16, each with its complete entry or no entry [R1] [R2] [R3] [dod arm 2]
   - 2. tests/surface/orch-cli.test.ts :: an old open goal is in the full output and counted in the brief one, no file changes, and the other fields equal those without the goal's age [R4] [R5] [dod arm 2]
-  - 3. tests/surface/templates.test.ts :: the two copies of the orch skill are equal, and step 9 holds each sentence of rows S1 to S4 once, in order [R6] [dod arm 2]
-  - 4. Reviewer-verified against the diff - step 9, the four statements of R7 and the sentence of `docs/ARCHITECTURE.md`. [R6] [R7]
+  - 3. tests/surface/templates.test.ts :: the two copies of the orch skill are equal, and step 9 holds the sentences of rows S1 to S4 once, in order, and no other rule on `unattended` [R6] [dod arm 2]
+  - 4. Reviewer-verified against the diff - step 9, the five statements of R7 and the sentence of `docs/ARCHITECTURE.md`. [R6] [R7]
   - 5. Typecheck and tree checks pass. [R1] [dod arm 1]
   - 6. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff - the fragment states the change in one line. [R1] [dod arm 2]
 depends_on: ["T0-ORCH-AGREE-OWN-GOAL", "T0-ORCH-REPLACED-CLAIM"]
@@ -80,9 +80,9 @@ Step 9 of the skill:
 | Row | Goal on the list | The session |
 |---|---|---|
 | S1 | a lane that this session still runs | skips it |
-| S2 | the item of its claim names each of its cards, `unreadable` is empty, its deadline is not past, and no card is held or has a stop other than `ownership` | takes the goal over, and each expired card lease of another session, then starts a fresh lane that runs `aidlc next` only |
-| S3 | any other, or a takeover exits 1 | starts no lane and asks the owner once: take over, extend or cancel |
-| S4 | each | extends or cancels the goal, or continues a card, only on the owner's instruction or under a delegation that the record names |
+| S2 | any other | reports the entry to the owner once and asks |
+| S3 | any other | starts no lane and takes over, extends, cancels, continues or releases nothing, except on the owner's instruction or under a delegation of the owner |
+| S4 | an item that another session claimed | step 5 starts no later member card, and the owner is asked |
 
 ## Decisions
 Decision D20 of 2027-01-01, under the owner's delegation of 2027-01-01T08:57Z. Option as in issue 1762. Checked again by decision D24 on b46cda8b, changed by decision D33 on 418685db.
@@ -95,3 +95,4 @@ Decision D20 of 2027-01-01, under the owner's delegation of 2027-01-01T08:57Z. O
 - Changed before the start: R6, which allowed a takeover of each goal on the list. A goal without a claim, or with a card that the claim does not name, can be the work of the owner in another window. `aidlc orch hold` on one card of a group leaves the claim of the group live. A goal past its deadline, or with a card stopped for review, stops at the next `aidlc next`; then `aidlc orch` offers the card again, and a second goal starts with a new deadline and new review allowances, without the owner's extension or ruling.
 - `docs/ARCHITECTURE.md` was added before the start: its sentence on `--brief` names `holdCount` as the only change of the directive.
 - PR text: `Closes #1762`.
+- Changed by decision D45 of 2027-01-01, under the owner's delegation of 2027-01-01T19:25Z, after four R3 blocks: step 9 takes over no goal. It replaces the R6 rule of D33. A takeover leaves the claim with the old session, and a session that is only quiet for 60 minutes could lose its goal.
