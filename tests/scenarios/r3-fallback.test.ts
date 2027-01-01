@@ -1142,7 +1142,7 @@ async function stepOf(s: Awaited<ReturnType<typeof atReview>>, run: CardRun) {
 test('Codex startup diagnostics on either stream do not hold a pool or switch reviewer [R1] [R2] [R3]', async () => {
   const rows: Array<[Partial<ExecReceipt>, string[]?]> = STARTUP.flatMap((text) => ['quota_window', 'color_mode'].flatMap((name) => [[{ stdout: text(name) }], [{ stderr: text(name) }]] as Array<[Partial<ExecReceipt>]>));
   rows.push([{ stderr: 'unknown field quota_window' }], [{ stdout: '\n  ERROR:  Sandbox Setup FAILED in quota folder' }], [{ stderr: 'error:unexpected argument quota' }]);
-  rows.push([{ stdout: 'Starting.\n', stderr: QUOTED }], [{ stdout: QUOTED, stderr: HOLD_60 }], [{ stderr: QUOTED }, ['C:\\bin\\Codex.exe', 'exec']], [{ stderr: QUOTED }, ['/opt/codex', 'exec']], [{ stderr: QUOTED }, ['codex', '--strict-config', '-m', 'review', '--profile=x', 'e', 'review']]);
+  rows.push([{ stdout: 'Starting.\n', stderr: QUOTED }], [{ stdout: QUOTED, stderr: HOLD_60 }], [{ stderr: QUOTED }, ['C:\\bin\\Codex.exe', 'exec']], [{ stderr: QUOTED }, ['/opt/codex', 'exec']], [{ stderr: QUOTED }, ['codex', '--strict-config', '-m', 'review', '--profile=x-m', 'e', 'review']]);
   for (const [reply, command] of rows) await withCodex({ exitCode: 2, ...reply }, command, async (s) => {
     let run = s.run;
     for (const attempt of [1, 2]) {
