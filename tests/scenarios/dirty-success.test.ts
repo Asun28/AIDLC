@@ -58,7 +58,7 @@ function atBuild(ship: 'github' | 'scaffold' | 'dry-run' = 'github', options: { 
     config: {
       gateRequired: (options.gates ?? 'R3').includes('R3'),
       preReview: { command: gate('R2', ['fake-r2']), reviewer: 'fake-r2', rounds: 1, timeoutMs: 1000, onExhausted: 'stop', shell: false },
-      formalReview: { command: gate('R3', ['fake-p', '--schema', '{schema}', '{instructions}']), reviewer: 'primary', timeoutMs: 1000, shell: false },
+      formalReview: { command: gate('R3', ['fake-p', '--schema', '{schema}', '{instructions}']), reviewer: 'primary', timeoutMs: 1000, shell: false, baseSync: { command: ['fake-p'], reviewer: 'codex-bs', timeoutMs: 1000, shell: false } },
     },
   });
   writeCard(fx, { id: CARD, title: 'dirty success', allowPaths: ['src/t0-ds.ts'], ...(options.tdd === false ? { tdd: false } : {}) });
