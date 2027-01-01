@@ -48,3 +48,21 @@ Decision D37 of 2027-01-01, under the owner's delegation of 2027-01-01T08:57Z. C
 - The test that starts the child runs no git of its own.
 - On Linux and macOS git does not read `git_dir`, so that test can fail only on Windows.
 - No changelog fragment: only tests change, as in T0-TEST-GIT-ENV-ISOLATION.
+
+## Attempt evidence
+On Windows. "New tests" are the five tests of item 1.
+
+| Item | Proof | Result |
+|---|---|---|
+| 1 | New tests at 3a1c106c, with the tests alone | 5 fail, each on its assertion. `GIT_DIR` and `git_dir`: `git add -A: fatal: this operation must be run in a work tree`. The other three: the fixture commit fails. |
+| 1 | New tests with the two start lines | 5 pass, 0 fail |
+| 1 | Start of a process by an import of the file (R1, "before its first git call"), seen with a wrapper of `node:child_process` | none |
+| 2 | No line for `GIT_` | `GIT_DIR`, `git_dir` and `GIT_CONFIG_COUNT` fail; the other two pass |
+| 2 | Case-sensitive filter | only `git_dir` fails |
+| 2 | No `HOME` | only `HOME` fails |
+| 2 | No `XDG_CONFIG_HOME` | only `XDG_CONFIG_HOME` fails |
+| 3 | The whole file in one process that inherits `GIT_DIR`, `GIT_CONFIG_COUNT` with an ignore file for every path, and a user hook that refuses each commit | 54 pass, 0 fail |
+| 3, 5 | `dod_command` | the DoD record of the attempt |
+| 4 | `git diff --numstat origin/main...HEAD -- tests/surface/review-bench.test.ts` | 22 added, 0 removed |
+
+Guard: the filter `/^GIT_/i`. Its looser forms above fail a test. A filter that removes more names, such as `/^GIT/i`, fails no test: R1 does not say which names stay.
