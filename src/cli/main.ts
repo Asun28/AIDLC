@@ -2008,16 +2008,17 @@ function evidenceCommands({ program, g, fileArg }: Cli): void {
       const sealed = ev.seal({ ...mf, models: goalRec.roleProfiles.map((p) => ({ role: p.role, provider: p.provider, model: p.model })) }, (sealing) => {
         const bound = sealing.entries.filter((e) => CANDIDATE_BOUND_KINDS.includes(e.kind));
         const unbound = bound.filter((e) => !e.candidateDigest?.trim()).map((e) => e.id);
-        if (unbound.length) throw new Error(`manifest of ${id} holds evidence of a candidate-bound kind with no candidate digest: ${unbound.join(', ')}; ${sealing.seal ? 'this sealed manifest cannot accept replacement evidence; its audit level remains at most traceable' : 'retain each again with --candidate <digest>, then seal'}`);
+        const noDigest = unbound.length ? [`manifest of ${id} holds evidence of a candidate-bound kind with no candidate digest: ${unbound.join(', ')}; ${sealing.seal ? 'this sealed manifest cannot accept replacement evidence; its audit level remains at most traceable' : 'retain each again with --candidate <digest>, then seal'}`] : [];
         // The comparison of `verifyAudit`, on the verified events that the seal event follows; it takes no lock.
         const event = Journal.forGoal(c.paths.journal, id).seal(id, { goalId: id, generation: goalRec.generation, data: { entries: sealing.entries.length, finalSha: o.finalSha, finalCandidateDigest: o.finalDigest } }, (events) => {
           const stale = bound.filter((e) => {
             // An id that names a merged card in another letter case or with outer spaces is refused: the audit finds no merge for it.
             const card = (e.cardId ?? '').trim().toUpperCase();
             const merged = mergeDigests(events, card);
-            return merged.length ? card !== e.cardId || !merged.includes(e.candidateDigest!) : e.candidateDigest !== o.finalDigest;
+            return (merged.length > 0 && card !== e.cardId) || (!!e.candidateDigest?.trim() && !(merged.length ? merged : [o.finalDigest]).includes(e.candidateDigest));
           }).map((e) => e.id);
-          if (stale.length) throw new Error(`manifest of ${id} holds evidence whose candidate digest is not exactly one that its card merged, or --final-digest when the journal holds no succeeded merge of its card: ${stale.join(', ')}; ${sealing.seal ? 'this sealed manifest cannot accept replacement evidence, and its seal stays as it is' : 'retain each again with the matching --candidate <digest> and the exact --card <id>, or with --kind earlier-candidate, then seal'}`);
+          const mismatch = stale.length ? [`manifest of ${id} holds evidence whose candidate digest is not exactly one that its card merged, or --final-digest when the journal holds no succeeded merge of its card: ${stale.join(', ')}; ${sealing.seal ? 'this sealed manifest cannot accept replacement evidence, and its seal stays as it is' : 'retain each again with the matching --candidate <digest> and the exact --card <id>, or with --kind earlier-candidate, then seal'}`] : [];
+          if (noDigest.length || mismatch.length) throw new Error([...noDigest, ...mismatch].join('\n'));
           return true;
         });
         return { journalHead: event.hash, journalEvents: event.seq + 1, finalSha: o.finalSha, finalCandidateDigest: o.finalDigest, now, host: { node: process.version, platform: process.platform, aidlc: '0.2.0' } };
