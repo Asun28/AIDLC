@@ -1,0 +1,1 @@
+- T0-R3-REVIEWER-RECORD: `bench/reviewer.json` records each change of the primary R3 reviewer with its bench verdict or the owner decision to go without a run, and a test refuses a missing or stale record.
