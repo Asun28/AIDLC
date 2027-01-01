@@ -12,6 +12,7 @@ import { CardRunner } from '../../src/loop/card-runner.ts';
 import { scriptedRunner } from '../../src/probes/exec.ts';
 
 for (const name of Object.keys(process.env).filter((n) => /^GIT_/i.test(n))) delete process.env[name]; // such a name can set an option or move git off the fixture
+process.env['HOME'] = process.env['XDG_CONFIG_HOME'] = path.join(import.meta.dirname, 'no-git-settings'); // absent: git reads no settings of the user
 type Stored = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const MAIN = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 const CARD = 'T1-CC';
@@ -260,6 +261,8 @@ test('T0-CONTINUE-CI-NOTICE acceptance 2: the notice is given exactly when the l
     ['a second pass is due on the current candidate only', 'stop review', notice(2), (s) => { s.configure({ secondPass: true }); s.seed(ledger(2, 'pass pass')); }],
     ['an advisory block is last, and the command only completes the re-admission', 'stop review', notice(2), (s) => { s.seed(ledger(2, 'pass advisory')); s.go(); }],
     ['a block recorded before mergeBlocking is last', 'stop review', notice(2), (s) => s.seed(ledger(2, 'pass old'))],
+    ['the last pass is on a candidate named new, and a second pass is due on it', 'stop review', notice(2), (s) => { s.configure({ secondPass: true }); s.seed((run) => { ledger(2, 'pass pass')(run); run['review'].invocations[1].candidateDigest = 'new'; }); }],
+    ['a block recorded before mergeBlocking is last, and its verdict names the commit new', 'stop review', notice(2), (s) => s.seed((run) => { ledger(2, 'pass old')(run); run['review'].lastVerdict.sha = 'new'; })],
     ['a block is decision 4', 'stop review', notice(4), (s) => s.seed(ledger(4, 'block block block block'))],
     ['a ruled pass follows a block as decision 2, and the deadline is past', 'stop review', notice(2), (s) => s.seed((run) => { ledger(2, 'block block ruled')(run); run['deadline'] = PAST; })],
     ['the admitted count is used', 'stop review', notice(2), (s) => s.seed(ledger(2, 'pass block', 2))],
