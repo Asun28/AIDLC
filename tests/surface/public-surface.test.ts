@@ -1,6 +1,7 @@
 // Card T0-PUBLIC-SURFACE-LIST: the runtime export names of `src/index.ts` equal the committed list, so a new or removed public name is a reviewed change of that list.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import * as lib from '../../src/index.ts';
@@ -28,12 +29,47 @@ function difference(exported: readonly string[], names: readonly string[]): { la
   return { lacks: exported.filter((n) => !inList.has(n)), notExported: names.filter((n) => !inExports.has(n)) };
 }
 
-test('acceptance 1: the sorted runtime export names of src/index.ts equal the names of the list [R1] [R4]', () => {
-  const exported = Object.keys(lib).sort();
-  const names = listed();
+/** Refuses exported names that are not the listed names in the same order; the error holds neither array, so a report stays short. */
+function checkNames(exported: readonly string[], names: readonly string[]): void {
   const { lacks, notExported } = difference(exported, names);
   const message = `update ${LIST} and list it in the allow_paths of the card; names the list lacks: ${lacks.join(', ') || 'none'}; listed names not exported: ${notExported.join(', ') || 'none'}`;
   assert.deepEqual(exported, names, message);
+}
+
+test('acceptance 1: the sorted runtime export names of src/index.ts equal the names of the list [R1] [R4]', () => {
+  checkNames(Object.keys(lib).sort(), listed());
+});
+
+const thousand = Array.from({ length: 1000 }, (_, i) => `name${String(i).padStart(4, '0')}`);
+test('a middle removal from 1000 names omits the 999 unchanged names', () => {
+  const removed = thousand.toSpliced(500, 1);
+  const fault = (lacks: string, notExported: string, end: string) => ({ actual: undefined, expected: undefined, message: `update ${LIST} and list it in the allow_paths of the card; names the list lacks: ${lacks}; listed names not exported: ${notExported}; ${end}` });
+  assert.throws(() => checkNames(removed, thousand), fault('none', 'name0500', 'exported 999, listed 1000, first mismatch at index 500'));
+  assert.throws(() => checkNames(thousand, removed), fault('name0500', 'none', 'exported 1000, listed 999, first mismatch at index 500'));
+  assert.throws(() => checkNames(['a', 'b', 'x', 'y'], ['a', 'c', 'd', 'x']), fault('b, y', 'c, d', 'exported 4, listed 4, first mismatch at index 1'));
+});
+
+test('order and prefix failures survive scalar comparison', () => {
+  const long = 'n'.repeat(20_000);
+  const cases: [string, string, number][] = [['a b', 'a c', 1], ['a b', 'a a b', 1], ['a a b', 'a b', 1], ['a b c', 'a c b', 1], ['a', 'a b', 1], ['a b', 'a', 1], [`${long}a`, `${long}b`, 0]];
+  for (const [exported, names, at] of cases.map(([e, n, i]) => [e.split(' '), n.split(' '), i] as const)) {
+    assert.throws(() => assert.deepEqual(exported, names), assert.AssertionError);
+    assert.throws(() => checkNames(exported, names), new RegExp(`exported ${exported.length}, listed ${names.length}, first mismatch at index ${at}$`));
+  }
+  for (const same of [[], ['a', 'b'], thousand]) checkNames([...same], same);
+});
+
+test('a single missing export retains an identifiable failure', () => {
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const [short, deep] = ['checkNames', 'assert.deepEqual'].map((check) => {
+    const fixture = `import { test } from 'node:test'; import assert from 'node:assert/strict'; const LIST = '${LIST}'; ${difference} ${checkNames}
+      const names = Array.from({ length: 1000 }, (_, i) => 'name' + String(i).padStart(4, '0')); test('export names', () => ${check}(names.toSpliced(500, 1), names));`;
+    const r = spawnSync(process.execPath, ['--test-reporter=tap', '--input-type=module', '-e', fixture], { env, encoding: 'utf8', timeout: 120_000 });
+    assert.deepEqual([r.status, r.stdout.match(/^not ok .*$/gm)], [1, ['not ok 1 - export names']], `${r.error} ${r.stderr}`);
+    return r.stdout;
+  });
+  assert.deepEqual([...new Set(short!.match(/name\d{4}/g))], ['name0500']);
+  assert.ok(Buffer.byteLength(short!) < Buffer.byteLength(deep!), `${short!.length} against ${deep!.length}`);
 });
 
 test('acceptance 2: difference returns the names the list lacks and the listed names not exported [R1]', () => {
