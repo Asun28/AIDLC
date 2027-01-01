@@ -24,9 +24,10 @@ requirements:
   - R3. When B succeeds before the append lock and A has no successful merge, the seal of A shall fail without changing the manifest or adding a seal event, preserving B and refusing a broken chain.
   - R4. The guide shall document (a) merge precedence and exact matching, (b) correcting unsealed evidence and (c) the limit of the two-file guarantee.
   - R5. `docs/ARCHITECTURE.md` (the evidence store, `EvidenceStore.seal`) shall name `Journal.seal` as the append of the `MANIFEST_SEALED` event and as the holder of the journal lock.
+  - R6. When candidate-bound evidence names a card with a successful merge in another letter case or with outer spaces, the CLI shall refuse the seal by ID, whatever digest the evidence has.
 acceptance:
   - 1. tests/scenarios/seal-binding.test.ts :: a known card mismatch cannot use the final fallback [R1] [dod arm 2]
-  - 2. tests/scenarios/seal-binding.test.ts :: spaces are significant and stale evidence is replaceable [R2] [dod arm 2]
+  - 2. tests/scenarios/seal-binding.test.ts :: spaces are significant and stale evidence is replaceable [R2] [R6] [dod arm 2]
   - 3. tests/scenarios/seal-binding.test.ts :: a late successful merge invalidates the pending seal [R3] [dod arm 2]
   - 4. The revised documentation covers each stated condition (reviewer-verified against the diff). [R4]
   - 5. Typecheck and tree checks pass. [R1] [dod arm 1]
@@ -57,4 +58,5 @@ Decision D14 of 2027-01-01, under the owner's delegation of 2027-01-01T08:57Z. O
 - Run the skill verify-card-run-writes only if its coverage record names a changed file.
 - R5, acceptance 7 and docs/ARCHITECTURE.md come from decision D26 of 2027-01-01, under the same delegation: the change makes that sentence false. The budget rises from 98 to 110. The counted draft has 97 lines with this change, and 13 are left for rows or repairs that the review asks for. The ceiling of the issue is 120.
 - The refusal of a new seal for a stored manifest with a digest that its card did not merge is the purpose of R1 and R2. `aidlc audit verify` already blocks such a manifest. A sealed one keeps its seal and its audit result. The pull request says this.
+- R6 was added before the first attempt: `aidlc audit verify` compares card ids exactly, so evidence of T0-A under the name `t0-a` took the final digest although T0-A had merged another one, and the goal read `independently-verified`. The verifier stays as it is. The final draft has 100 lines.
 - PR text: `Closes #1730`.
