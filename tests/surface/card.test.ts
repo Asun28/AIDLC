@@ -5,7 +5,7 @@ import path from 'node:path';
 import { computeTier, loadCardRegistry, MAX_CODE_CARD_BUDGET, parseCardText, renderCard, validateRegistry, type CardFinding } from '../../src/artifacts/card.ts';
 import { contractDigests } from '../../src/core/contract.ts';
 import { runCliInProcess } from '../infra/cli-inprocess.ts';
-import { git, tmpDir } from '../infra/helpers.ts';
+import { tmpDir } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 
 function templateCard(overrides: Partial<Record<string, string>> = {}, extraFm = ''): string {
@@ -111,10 +111,10 @@ test('a block-list item of allow_paths or resources that is one quoted string is
 
 test('cards validate names the field and the quoted item of a card that also fails the schema', async () => {
   const repo = tmpDir('aidlc-card-quoted-');
-  git(repo, ['init', '-q']);
   mkdirSync(path.join(repo, 'specs/tasks'), { recursive: true });
   writeFileSync(path.join(repo, 'specs/tasks/T1-FOO.md'), templateCard({ dod_command: '', allow_paths: '\n  - "src/foo.ts"' }));
-  const r = await runCliInProcess(['cards', 'validate'], { cwd: repo, env: { ...process.env, AIDLC_STATE_DIR: tmpDir('aidlc-card-quoted-state-') } });
+  // GIT_DIR names a folder that is no repository, so no git setting or parent repository decides what the command reads.
+  const r = await runCliInProcess(['cards', 'validate'], { cwd: repo, env: { ...process.env, GIT_DIR: repo, AIDLC_STATE_DIR: tmpDir('aidlc-card-quoted-state-') } });
   assert.deepEqual([r.status, JSON.parse(r.stdout).errors], [1, ['T1-FOO.md: card schema violation; allow_paths: the item "src/foo.ts" is read with its quotes; write it unquoted [CARD-SCHEMA] [CARD-LIST-QUOTED]']]);
 });
 
