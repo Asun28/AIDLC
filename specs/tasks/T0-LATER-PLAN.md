@@ -64,3 +64,28 @@ Decision D42 of 2027-01-01, under the owner's delegation of 2027-01-01T19:25Z. O
 
 ## Notes for the lane
 - Draft: `draft.patch` beside this card in `_local/orch-2027-01-01/cards-D42/T0-LATER-PLAN/`, 26 lines without the fragment. The five first test files of the DoD pass with it, and `aidlc plan check` gives the same output. Nobody reviewed it.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | Section 10 of both copies: the example item and the sentence "A plan without such a promise has no item" | id, source, owner, cohort, metric, pass mark, deadline and register each occur once in the example |
+| 2 | The last paragraph of section 10 in both copies | one deadline, UTC date for local run records, owner decision for a change and R3 for a dropped check, each stated once |
+| 3 | tests/surface/mirror.test.ts in the DoD | pass, no new exception |
+| 4 | tests/surface/plan.test.ts and tests/surface/templates.test.ts in the DoD, `git diff --name-only origin/main` | pass, no file below tests/ changed |
+| 5 | `node bin/aidlc.js plan check <file>` before and after, compared with `cmp` | equal, output below |
+| 6 | The DoD command: typecheck, prose.test.ts and changelog-fragments.test.ts | pass |
+
+Item 5, for plans/_TEMPLATE.md and for templates/plans/_TEMPLATE.md. All four outputs are this text, here on one line for each gate, and each exit code is 1:
+
+```text
+overall: needs-clarification
+1 files named: fail, no files listed under "Files that change"
+2 order of work: fail, no ordered steps
+3 no open markers: pass
+4 proof stated: fail, no proof (tests/screenshots/measurements) declared
+5 risks considered: skip, no risks listed (soft)
+6 existing files resolve: pass
+7 task split present: fail, T1/T2 plan has no card rows in the task split table
+```
+
+A copy of the old and of the new template, each with the same file, step, proof and card rows filled in, gives equal output too: `admit`, exit 0. The diff changes no code that reads a plan, so a plan made from the old template is read as before.
