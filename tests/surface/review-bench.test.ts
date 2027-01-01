@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ReviewBenchCase } from '../../src/core/types.ts';
 import { formatBenchReport, loadBenchCases, runReviewBench, type ReviewBenchOptions } from '../../src/review/bench.ts';
 import { compareBenchReports } from '../../src/review/bench.ts';
+import { trialRange } from '../../src/core/trial-compare.ts';
 import { loadEvals } from '../../src/evals/runner.ts';
 import { renderCard } from '../../src/artifacts/card.ts';
 import { matchedLessons } from '../../src/artifacts/lessons.ts';
@@ -1412,5 +1413,78 @@ test('T0-BENCH-CASE-KIND-COMPARE acceptance 1: a case id that is a bug case in o
     assert.deepEqual(compareBenchReports(writeSaved(dir, 'bugs.json', five), writeSaved(dir, 'cleans.json', {}, five)), { verdict: 'inconclusive', reason: 'the case kinds differ for 5 cases: "a", "b\\"q", "c" and 2 more' }, 'the bound of three ids');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+type Side = [bugs: Array<Record<string, boolean>>, cleans: Array<Record<string, boolean>>, edit?: (report: any) => void];
+/** One record per trial: true for the next `size` of the n ids of a ring, so equal sums of sizes give equal counts per id. */
+const ring = (prefix: string, n: number, sizes: number[], at = 0) => sizes.map((size) => {
+  const on = Array.from({ length: size }, () => at++ % n);
+  return Object.fromEntries(Array.from({ length: n }, (_, i) => [`${prefix}${i}`, on.includes(i)]));
+});
+/** A saved report of these trials; `edit` changes it before the write. */
+function writeTrials([bugs, cleans, edit]: Side): string {
+  const dir = tmpDir('aidlc-rcheck-');
+  const runs = bugs.map((bug, i) => JSON.parse(readFileSync(writeSaved(dir, 'report.json', bug, cleans[i]), 'utf8')));
+  const rate = (key: string) => trialRange(runs.map((r) => r.totals[key]));
+  const report = { ...runs[0], trialResults: runs.flatMap((r) => r.trialResults[0]), summary: { trials: runs.length, recall: rate('recall'), falseBlockRate: rate('falseBlockRate'), noVerdict: 0, errors: 0 } };
+  edit?.(report);
+  writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report));
+  return path.join(dir, 'report.json');
+}
+const check = (...args: string[]) => spawnSync(process.execPath, [path.join(repoRoot, 'bench', 'reviewer-check.ts'), ...args], { encoding: 'utf8', windowsHide: true });
+function screened(before: Side, after: Side) {
+  const files = [writeTrials(before), writeTrials(after)] as const;
+  const { status, stdout, stderr } = check(...files);
+  const { sha256: hashes, ...result } = JSON.parse(stdout || '{}');
+  assert.deepEqual([status, stderr, hashes], [result.screen === 'inspect' ? 0 : 2, '', { before: sha256(readFileSync(files[0])), after: sha256(readFileSync(files[1])) }]);
+  return result;
+}
+const [MISSES, BLOCKS] = ['a case has more misses', 'a case has more false blocks'];
+const ROSE = { increasedMisses: [], increasedFalseBlocks: [] };
+const EQUAL = 'no-measurable-difference';
+
+test('recall wins but separate and touching false-block ranges both hold', () => {
+  const summary = (recall: number, median: number, min: number, max: number) => ({ trials: 3, recall: { median: recall, min: recall, max: recall }, falseBlockRate: { median, min, max }, noVerdict: 0, errors: 0 });
+  for (const [low, suffix, ids] of [[2, '', ['c0']], [3, '; the false-block rate is worse: 0.30 to 0.50 after, 0.00 to 0.20 before', ['c0', 'c1']]] as const) {
+    assert.deepEqual(screened([ring('b', 20, [14, 14, 14]), ring('c', 10, [0, 1, 2])], [ring('b', 20, [15, 15, 15]), ring('c', 10, [low, 4, 5])]), {
+      verdict: 'better', reason: `recall 0.75 to 0.75 after, 0.70 to 0.70 before: the ranges do not overlap${suffix}`, screen: 'hold', causes: [BLOCKS],
+      summary: { before: summary(0.7, 0.1, 0, 0.2), after: summary(0.75, 0.4, low / 10, 0.5) }, increasedMisses: [], increasedFalseBlocks: [...ids, 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'],
+    });
+  }
+});
+
+test('offsetting swaps, incomplete trials and a worse verdict hold', () => {
+  const swap = (v: boolean): Side => [Array(3).fill({ z: v, a: v, m: !v, n: !v }), Array(3).fill({ y: !v, d: !v, p: v, q: v })];
+  const side = (trials: number, bugs: object, cleans: object = { c: false, d: true }): Side => [Array(trials).fill(bugs), Array(trials).fill(cleans)];
+  const [inconclusive, unequal] = ['the verdict is inconclusive', 'the trial counts differ'];
+  for (const [before, after, verdict, causes, rose] of [
+    [swap(true), swap(false), EQUAL, [MISSES, BLOCKS], { increasedMisses: ['a', 'z'], increasedFalseBlocks: ['d', 'y'] }],
+    [side(4, { a: true }), side(3, { a: true }), EQUAL, [unequal], ROSE],
+    [side(2, { a: true }), side(3, { a: true }), 'inconclusive', [inconclusive, unequal, BLOCKS], { ...ROSE, increasedFalseBlocks: ['d'] }],
+    [side(3, { a: true }), side(3, { A: true }), 'inconclusive', [inconclusive], ROSE],
+    [side(3, { a: true }), side(3, {}, {}), 'inconclusive', [inconclusive], ROSE],
+    [side(3, { a: true }), side(3, { a: false }), 'worse', ['the verdict is worse', MISSES], { ...ROSE, increasedMisses: ['a'] }],
+  ] as const) {
+    const { reason: _reason, summary: _summary, ...rest } = screened(before, after);
+    assert.deepEqual(rest, { verdict, screen: 'hold', causes, ...rose });
+  }
+});
+
+test('reordered and improved pairs reach inspect, invalid files fail', () => {
+  const before: Side = [ring('b', 10, [4, 4, 5, 5]), ring('c', 10, [0, 0, 3, 3])];
+  const reverse: Side[2] = (r) => { for (const list of [r.cases, ...r.trialResults.map((t: any) => t.cases)]) list.reverse(); };
+  const pairs: Array<[Side, string]> = [[before, EQUAL], [[before[0], before[1], reverse], EQUAL], [[ring('b', 10, [3, 3, 6, 6]), ring('c', 10, [1, 1, 2, 2])], EQUAL], [[ring('b', 10, [8, 8, 8, 8]), ring('c', 10, [0, 0, 0, 0])], 'better']];
+  for (const [after, verdict] of pairs) {
+    const { reason: _reason, summary: _summary, ...rest } = screened(before, after);
+    assert.deepEqual(rest, { verdict, screen: 'inspect', causes: [], ...ROSE });
+  }
+  const good = writeTrials(before);
+  const text = readFileSync(good, 'utf8');
+  const bad = [text.slice(1), Buffer.from(text, 'utf16le'), '{"verdict":"pass"}', text.replace('"trialResults"', '"trials"'), text.replaceAll('"id":"b2"', '"id":"b1"')].map((data, i) => { const file = path.join(path.dirname(good), `bad${i}.json`); writeFileSync(file, data); return file; });
+  const calls = [...bad, path.dirname(good), `${good}x`].flatMap((file) => [[file, good], [good, file]].map((args) => [args, file] as const));
+  for (const [args, named] of [...calls, ...[[], [good], [good, good, good]].map((args) => [args, 'usage: '] as const)]) {
+    const { status, stdout, stderr } = check(...args);
+    assert.deepEqual([status, stdout, stderr.includes(named)], [1, '', true], `${named}: ${stderr}`);
   }
 });
