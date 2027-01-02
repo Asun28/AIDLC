@@ -1514,7 +1514,7 @@ describe('the orch skill (T1-ORCH-SKILL)', () => {
   test('acceptance 2: O1 to O9 lie once each in order in Orchestrator loop, L1 to L4 in Lane procedure, which names neither claim nor agree [R2] [R3]', () => {
     for (const file of COPIES) {
       const text = bytesOf(file).toString('utf8');
-      assert.equal(/^9\. (.*)$/m.exec(text)?.[1], LOOP.slice(8).join(' '), `${file}: step 9 holds its sentences in order and no other text`);
+      assert.deepEqual([sectionOf(text, 'Orchestrator loop').split(' 9. ').slice(1).join(' 9. ').trim(), text.split(/unattended/i).length], [LOOP.slice(8).join(' '), LOOP.join(' ').split(/unattended/i).length], `${file}: step 9, to the end of its section, holds its sentences in order and no other text, and no other line names unattended`);
       for (const [heading, statements] of [['Orchestrator loop', LOOP], ['Lane procedure', LANE]] as const) {
         const section = sectionOf(text, heading);
         const at = statements.map((s) => section.indexOf(s));
