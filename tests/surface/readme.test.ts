@@ -4,6 +4,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { hookNamesFor } from '../../src/hooks/entry.ts';
 import { HOOK_NAMES, type HookName } from '../../src/hooks/index.ts';
 import { initProject } from '../../src/scaffold/init.ts';
+import { runCliInProcess } from '../infra/cli-inprocess.ts';
 import { tmpDir } from '../infra/helpers.ts';
 import { changelogSince010 } from '../infra/changelog.ts';
 import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -191,6 +192,7 @@ const UNKNOWN = (name: string) => `unknown profile ${JSON.stringify(name)}; prof
 const NEEDS_MODEL = '--profile claude-github needs --reviewer-model <id>: the profile names no reviewer model';
 const BAD_MODEL = (m: string) => `--reviewer-model <id> must start with a letter or digit and hold only letters, digits and the characters . _ : @ / - (got ${JSON.stringify(m)})`;
 const NEEDS_PROFILE = '--reviewer-model needs --profile';
+/** A child process of `bin/aidlc.js`: each command that this file runs keeps one. */
 const initCli = (...args: string[]) => spawnSync(process.execPath, [fileURLToPath(new URL('../../bin/aidlc.js', import.meta.url)), ...args], { encoding: 'utf8', windowsHide: true });
 
 test('T1-INIT-PROFILE acceptance 1: init with the profile writes provider claude-code, shipPath github, gateRequired true and the named reviewer model, and every other key as without it', () => {
@@ -297,21 +299,24 @@ test('T0-INIT-NO-HOOKS-HELP acceptance 1: init --help describes --no-hooks as do
   assert.ok(help.includes(option), help);
 });
 
+/** The refusals and the written configs of `init` below run in this process (card T0-README-TEST-INPROC): `check:tree` runs this file in each DoD. */
+const initInProcess = (...args: string[]) => runCliInProcess(['init', ...args], { cwd: process.cwd() });
+
 /** Card T0-INIT-SHIP-PATH-VALIDATION: the refusal of a `--ship-path` the config schema does not accept (R1). */
 const BAD_SHIP_PATH = (value: string) => `aidlc: init: --ship-path must be scaffold, github or dry-run, not ${JSON.stringify(value)}\n`;
 const listing = (target: string) => (existsSync(target) ? readdirSync(target) : 'absent');
 
-test('T0-INIT-SHIP-PATH-VALIDATION acceptance 1: init exits 1 with the R1 text for a --ship-path that is not a ship path, with or without --dry-run, and an absent or empty target stays so [R1]', () => {
+test('T0-INIT-SHIP-PATH-VALIDATION acceptance 1: init exits 1 with the R1 text for a --ship-path that is not a ship path, with or without --dry-run, and an absent or empty target stays so [R1]', async () => {
   for (const [value, dry] of [['githbu', false], ['githbu', true], ['', false], ['', true], ['GitHub', false], [' github', false]] as const) {
     for (const target of [freshTarget(), tmpDir('aidlc-ship-path-')]) {
       const before = listing(target);
-      const r = initCli('init', target, '--ship-path', value, ...(dry ? ['--dry-run'] : []));
+      const r = await initInProcess(target, '--ship-path', value, ...(dry ? ['--dry-run'] : []));
       assert.deepEqual([r.status, r.stdout, r.stderr, listing(target)], [1, '', BAD_SHIP_PATH(value), before], JSON.stringify([value, dry, before]));
     }
   }
 });
 
-test('T0-INIT-SHIP-PATH-VALIDATION acceptance 2: each ship path, no --ship-path, and --ship-path over the profile write the config as on main [R2]', () => {
+test('T0-INIT-SHIP-PATH-VALIDATION acceptance 2: each ship path, no --ship-path, and --ship-path over the profile write the config as on main [R2]', async () => {
   const rows: Array<[args: string[], shipPath: string]> = [
     ...['scaffold', 'github', 'dry-run'].map((p): [string[], string] => [['--ship-path', p], p]),
     [[], 'dry-run'],
@@ -319,7 +324,7 @@ test('T0-INIT-SHIP-PATH-VALIDATION acceptance 2: each ship path, no --ship-path,
   ];
   for (const [args, shipPath] of rows) {
     const target = freshTarget();
-    const r = initCli('init', target, '--json', ...args);
+    const r = await initInProcess(target, '--json', ...args);
     assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
     assert.equal(loadProjectConfig(target).config.shipPath, shipPath, args.join(' '));
   }
@@ -330,23 +335,23 @@ const BAD_CARDS_DIR = (value: string) => `aidlc: init: --cards-dir must not be b
 const digest = (target: string) => (existsSync(target) ? createHash('sha256').update(JSON.stringify((readdirSync(target, { recursive: true }) as string[]).sort().map((f) => [f, statSync(path.join(target, f)).isFile() ? readFileSync(path.join(target, f), 'base64') : '']))).digest('hex') : 'absent');
 
 for (const value of ['', '   ', '\t\n']) {
-  test(`T0-INIT-CARDS-DIR-VALIDATION acceptance 1: init exits 1 with the R1 text for --cards-dir ${JSON.stringify(value)}, with or without --dry-run, and an absent target stays absent and an initialized one byte-identical, also with --force [R1]`, () => {
+  test(`T0-INIT-CARDS-DIR-VALIDATION acceptance 1: init exits 1 with the R1 text for --cards-dir ${JSON.stringify(value)}, with or without --dry-run, and an absent target stays absent and an initialized one byte-identical, also with --force [R1]`, async () => {
     const initialized = tmpDir('aidlc-cards-dir-');
     initProject({ target: initialized });
     for (const dry of [[], ['--dry-run']]) {
       for (const [target, force] of [[freshTarget(), []], [initialized, []], [initialized, ['--force']]] as const) {
         const before = digest(target);
-        const r = initCli('init', target, '--cards-dir', value, ...dry, ...force);
+        const r = await initInProcess(target, '--cards-dir', value, ...dry, ...force);
         assert.deepEqual([r.status, r.stdout, r.stderr, digest(target)], [1, '', BAD_CARDS_DIR(value), before], JSON.stringify([value, dry, target === initialized, force]));
       }
     }
   });
 }
 
-test('T0-INIT-CARDS-DIR-VALIDATION acceptance 2: no --cards-dir and each accepted one, an untrimmed one included, write that cardsDir and its card template as on main [R2]', () => {
+test('T0-INIT-CARDS-DIR-VALIDATION acceptance 2: no --cards-dir and each accepted one, an untrimmed one included, write that cardsDir and its card template as on main [R2]', async () => {
   for (const [args, cardsDir] of [[[], 'specs/tasks'], [['--cards-dir', 'specs/tasks'], 'specs/tasks'], [['--cards-dir', 'docs/cards'], 'docs/cards'], [['--cards-dir', ' docs/cards'], ' docs/cards']] as const) {
     const target = freshTarget();
-    const r = initCli('init', target, '--json', ...args);
+    const r = await initInProcess(target, '--json', ...args);
     assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
     assert.deepEqual([loadProjectConfig(target).config.cardsDir, existsSync(path.join(target, cardsDir, '_TEMPLATE.md'))], [cardsDir, true], args.join(' '));
   }
