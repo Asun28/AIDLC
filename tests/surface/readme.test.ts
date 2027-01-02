@@ -300,7 +300,7 @@ test('T0-INIT-NO-HOOKS-HELP acceptance 1: init --help describes --no-hooks as do
 });
 
 /** The refusals and the written configs of `init` below run in this process (card T0-README-TEST-INPROC): `check:tree` runs this file in each DoD. */
-const initInProcess = (...args: string[]) => runCliInProcess(['init', ...args], { cwd: process.cwd() });
+const initInProcess = (...args: string[]) => runCliInProcess(args, { cwd: process.cwd() });
 
 /** Card T0-INIT-SHIP-PATH-VALIDATION: the refusal of a `--ship-path` the config schema does not accept (R1). */
 const BAD_SHIP_PATH = (value: string) => `aidlc: init: --ship-path must be scaffold, github or dry-run, not ${JSON.stringify(value)}\n`;
@@ -310,7 +310,7 @@ test('T0-INIT-SHIP-PATH-VALIDATION acceptance 1: init exits 1 with the R1 text f
   for (const [value, dry] of [['githbu', false], ['githbu', true], ['', false], ['', true], ['GitHub', false], [' github', false]] as const) {
     for (const target of [freshTarget(), tmpDir('aidlc-ship-path-')]) {
       const before = listing(target);
-      const r = await initInProcess(target, '--ship-path', value, ...(dry ? ['--dry-run'] : []));
+      const r = await initInProcess('init', target, '--ship-path', value, ...(dry ? ['--dry-run'] : []));
       assert.deepEqual([r.status, r.stdout, r.stderr, listing(target)], [1, '', BAD_SHIP_PATH(value), before], JSON.stringify([value, dry, before]));
     }
   }
@@ -324,7 +324,7 @@ test('T0-INIT-SHIP-PATH-VALIDATION acceptance 2: each ship path, no --ship-path,
   ];
   for (const [args, shipPath] of rows) {
     const target = freshTarget();
-    const r = await initInProcess(target, '--json', ...args);
+    const r = await initInProcess('init', target, '--json', ...args);
     assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
     assert.equal(loadProjectConfig(target).config.shipPath, shipPath, args.join(' '));
   }
@@ -341,7 +341,7 @@ for (const value of ['', '   ', '\t\n']) {
     for (const dry of [[], ['--dry-run']]) {
       for (const [target, force] of [[freshTarget(), []], [initialized, []], [initialized, ['--force']]] as const) {
         const before = digest(target);
-        const r = await initInProcess(target, '--cards-dir', value, ...dry, ...force);
+        const r = await initInProcess('init', target, '--cards-dir', value, ...dry, ...force);
         assert.deepEqual([r.status, r.stdout, r.stderr, digest(target)], [1, '', BAD_CARDS_DIR(value), before], JSON.stringify([value, dry, target === initialized, force]));
       }
     }
@@ -351,7 +351,7 @@ for (const value of ['', '   ', '\t\n']) {
 test('T0-INIT-CARDS-DIR-VALIDATION acceptance 2: no --cards-dir and each accepted one, an untrimmed one included, write that cardsDir and its card template as on main [R2]', async () => {
   for (const [args, cardsDir] of [[[], 'specs/tasks'], [['--cards-dir', 'specs/tasks'], 'specs/tasks'], [['--cards-dir', 'docs/cards'], 'docs/cards'], [['--cards-dir', ' docs/cards'], ' docs/cards']] as const) {
     const target = freshTarget();
-    const r = await initInProcess(target, '--json', ...args);
+    const r = await initInProcess('init', target, '--json', ...args);
     assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
     assert.deepEqual([loadProjectConfig(target).config.cardsDir, existsSync(path.join(target, cardsDir, '_TEMPLATE.md'))], [cardsDir, true], args.join(' '));
   }
