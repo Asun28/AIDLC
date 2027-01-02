@@ -31,3 +31,18 @@ non_goals: ["A text that is not committed. The check reads HEAD, as the pull req
 PR text: `Closes #1837`.
 - **The count test stays.** Its `BASELINE` is 925 and main has 917 such lines, so up to eight new ids pass it. A line that changes and keeps its id never changes the count, and the pull request step refuses it.
 - **The step in CI stays.** It alone covers a checkout without `origin/main`.
+
+## Attempt evidence
+| item | proof | result |
+|---|---|---|
+| 1 | `node --test tests/surface/source-comment-references.test.ts`, test `acceptance 1`; also with HEAD on the merge base and with the refs `""` and `--fork-point` | RED with the script of main: exit 0 and no output where `src/b.ts:1: T0-NEW` is expected. GREEN with the change. Also green with `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_WORK_TREE` and `GIT_DIFF_OPTS` set in the parent |
+| 2 | the same file, test `acceptance 2`, in this linked worktree and in a clone without `origin/main` | passes in both; the clone prints `no origin/main here: the pull request step makes this check` through the reporter of `check:tree` |
+| 3 | `node --test tests/surface/card-id-comment-ci.test.ts`, unchanged | pass 3, fail 0 |
+| 4 | trial commits on a detached HEAD: `// T0-SEEDED` in src/core/effort.ts, then a change of src/core/router.ts | `npm run check:tree` exit 1, `src/core/effort.ts:247: T0-SEEDED`; count test passes (918 of 925); the script without an argument exits 0 |
+| 5 | eight wrong versions, each alone, against both test files | each fails a test, see the guard sweep |
+
+Guard sweep, the wrong version and the test that fails:
+- the ref not used; `!ref` in place of `ref === undefined`; the tip of the ref in place of the merge base; no `--end-of-options` before the ref; no check of an absent `origin/main`; no check of an absent `.git`; a helper that always gives null: `T0-CARD-ID-COMMENT-BRANCH acceptance 1`.
+- the merge base also without an argument: the three tests of `tests/surface/card-id-comment-ci.test.ts`.
+
+By hand in throwaway repositories: a branch behind three commits of main that add ids, a detached HEAD, a linked worktree and an unreachable remote give only the reference of the branch; `-x`, an absent ref and a shallow clone without a merge base give exit 2.
