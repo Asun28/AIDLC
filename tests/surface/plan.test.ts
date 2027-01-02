@@ -157,6 +157,8 @@ test('readiness fails a task split row whose card or dependency is no card id, a
   assert.deepEqual(split('| T1-X | T1-W | W2 | 420 | 202 added | 1344 |'), refused('depends_on "420" of "T1-X"'));
   for (const deps of ['T1-W (merged)', 'none', 'T1-W T1-V', 'EXECUTOR']) assert.deepEqual(split(`| T1-X | MUST | x | T0-A, ${deps} | W1 | - |`), refused(`depends_on "${deps}" of "T1-X"`), deps);
   assert.deepEqual(split('| T1-X | MUST | x | - | - | - |', '| T1-low | MUST | y | T1-X | - | - |'), refused('card "T1-low"'));
+  const long = 'x'.repeat(90);
+  assert.deepEqual(split(`| T1-${long}\u009b | MUST | x | ${long}\u009b | - | - |`), refused(`card "T1-${long}\\u009b", depends_on "${long}\\u009b" of "T1-${long}\\u009b"`));
   const five = 'card "T1-low", depends_on "a" of "T1-low", depends_on "b" of "T1-low", depends_on "c" of "T1-X", depends_on "d" of "T1-X"';
   assert.deepEqual(split('| T1-low | MUST | x | a, b | - | - |', '| T1-X | MUST | y | c, d | - | - |'), refused(five));
   assert.deepEqual(split('| T1-low | MUST | x | a, b | - | - |', '| T1-X | MUST | y | c, d, e, f | - | - |'), refused(`${five} and 2 more`));
