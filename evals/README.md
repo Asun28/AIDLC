@@ -45,7 +45,8 @@ checks that exit 0/1. No model-graded opinions.
   checked.
 - Case keys: a case file with a key that the case or one of its checks
   does not know is refused at load, before any case runs, naming the
-  file, the place in the case and the key.
+  file, the place in the case and the key. A check with no known `type` is
+  refused at its `type`, and its keys are not named.
 - Case ids: `aidlc evals run` refuses a case file whose id an earlier
   file of the directory has, naming both files and the id. Use `--trials`
   to repeat a case.

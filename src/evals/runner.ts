@@ -101,14 +101,6 @@ export function protectedDirsFor(dir: string): string[] {
   return [resolveStatePaths(dir).root, path.join(resolveRepoIdentity(dir).mainRoot, '.aidlc')];
 }
 
-/** The problems of one schema issue, each after its place. A check with no known `type` also gives its keys that no check type has. */
-function problemsOf(issue: z.core.$ZodIssue): string[] {
-  const unknown = (at: PropertyKey[], keys: string[]) => keys.map((k) => `${at.join('.') || '(case)'}: Unrecognized key: ${quotedText(k)}`);
-  if (issue.code === 'unrecognized_keys') return unknown(issue.path, issue.keys);
-  const keys = issue.code === 'invalid_union' ? Object.keys(issue.input as object).filter((k) => !EvalCheck.options.some((o) => Object.hasOwn(o.shape, k))) : [];
-  return [`${issue.path.join('.') || '(case)'}: ${issue.message}`, ...unknown(issue.path.slice(0, -1), keys)];
-}
-
 /**
  * Reads the cases of `dir`; a case file whose real path is inside one of `protectedDirs` (default: `protectedDirsFor(dir)`)
  * is refused before it is read.
@@ -124,8 +116,11 @@ export function loadEvals(dir: string, options: { protectedDirs?: readonly strin
       const file = path.join(dir, n);
       const guard = protectedDirs.find((p) => resolvesInside(p, file));
       if (guard !== undefined) throw new Error(`eval case file ${JSON.stringify(file)} is inside a protected directory ${JSON.stringify(guard)}`);
-      const parsed = EvalCase.safeParse(JSON.parse(readFileSync(file, 'utf8')), { reportInput: true });
-      if (!parsed.success) throw new Error(`eval case file ${JSON.stringify(file)}: ${parsed.error.issues.flatMap(problemsOf).join('; ')}`, { cause: parsed.error });
+      const parsed = EvalCase.safeParse(JSON.parse(readFileSync(file, 'utf8')));
+      if (!parsed.success) {
+        const problems = parsed.error.issues.map((i) => `${i.path.join('.') || '(case)'}: ${i.code === 'unrecognized_keys' ? `Unrecognized key: ${i.keys.map((k) => quotedText(k, Infinity)).join(', ')}` : i.message}`);
+        throw new Error(`eval case file ${quotedText(file, Infinity)}: ${problems.join('; ')}`);
+      }
       const c = parsed.data;
       const word = MEASUREMENT_WORD.exec(c.prompt)?.[1];
       if (word !== undefined) throw new Error(`eval case ${c.id}: the prompt contains the word "${word}", which names the measurement`);
