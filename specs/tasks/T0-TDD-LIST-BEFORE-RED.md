@@ -1,7 +1,7 @@
 ---
 id: T0-TDD-LIST-BEFORE-RED
 title: "The implementer reads the list of missed faults before RED, and the list names a test that changed after its first failing run and a hand-written reader of text (issue 1834)"
-status: todo
+status: merged
 branch: T0-TDD-LIST-BEFORE-RED
 worktree: D:\wt\AIDLC\T0-TDD-LIST-BEFORE-RED
 allow_paths: [.claude/skills/tdd/SKILL.md, templates/claude/skills/tdd/SKILL.md, .claude/skills/tdd/references/missed-faults.md, templates/claude/skills/tdd/references/missed-faults.md, tests/surface/tdd-reference.test.ts, changelog.d/T0-TDD-LIST-BEFORE-RED.md, specs/tasks/T0-TDD-LIST-BEFORE-RED.md]
