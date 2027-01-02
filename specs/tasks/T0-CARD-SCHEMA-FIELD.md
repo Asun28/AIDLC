@@ -1,7 +1,7 @@
 ---
 id: T0-CARD-SCHEMA-FIELD
 title: "cards validate names the field of each schema error"
-status: todo
+status: merged
 branch: T0-CARD-SCHEMA-FIELD
 worktree: D:\wt\AIDLC\T0-CARD-SCHEMA-FIELD
 allow_paths:
