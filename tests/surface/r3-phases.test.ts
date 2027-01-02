@@ -12,8 +12,10 @@ const run = (invocations: Over[], over: Over = {}) => cardRun({ review: { invoca
 const phases = (...invocations: Over[]) => [...r3Phases(run(invocations)).entries.values()].map((e) => e.phase).join(' ');
 
 test('a wait, a first pass, a block of the second pass and a repair stay apart', () => {
-  const out = r3Phases(run([inv('w', 'quota-hold'), inv('p', 'pass'), inv('s', 'block', 'A', { secondPass: true }), inv('r', 'pass', 'B')]));
+  const kept = { decision: 2, mergeBlocking: true, candidateSha: 'c1', policyHash: 'h1', effort: 'high' };
+  const out = r3Phases(run([inv('w', 'quota-hold'), inv('p', 'pass'), inv('s', 'block', 'A', { secondPass: true, ...kept }), inv('r', 'pass', 'B')]));
   assert.deepEqual([...out.entries].map(([id, e]) => [id, e.phase]), [['w', 'undecided'], ['p', 'first'], ['s', 'second-pass'], ['r', 'repair']]);
+  assert.deepEqual(out.entries.get('s'), { phase: 'second-pass', outcome: 'block', candidateDigest: 'A', reviewer: 'codex', ...kept });
   assert.equal(out.first, 'pass');
   const none = { pass: 0, block: 0, undecided: 0 };
   assert.deepEqual(out.counts, { first: { ...none, pass: 1 }, repair: { ...none, pass: 1 }, 'after-pass': none, 'second-pass': { ...none, block: 1 }, 'base-sync': none, repeat: none, ruling: none, undecided: { ...none, undecided: 1 } });
@@ -23,7 +25,7 @@ for (const [name, expected, ...invocations] of [
   ['no review', ''],
   ['three reviews without a decision', 'undecided undecided undecided', inv('1', 'pending'), inv('2', 'no-verdict', 'A', { secondPass: true }), inv('3', 'quota-hold', 'A', { baseSync: true, ruled: true })],
   ['a block, a wait and two repairs', 'first undecided repair repair', inv('1', 'block'), inv('2', 'no-verdict', 'B'), inv('3', 'block', 'B'), inv('4', 'pass', 'C')],
-  ['a second request on the blocked candidate', 'first repair', inv('1', 'block'), inv('2', 'block')],
+  ['two more requests on the blocked candidate', 'first repair repair', inv('1', 'block'), inv('2', 'block'), inv('3', 'pass')],
   ['a new candidate after a pass', 'first after-pass repair', inv('1', 'pass'), inv('2', 'block', 'B'), inv('3', 'pass', 'C')],
   ['a block on the passed candidate without the mark of a second pass', 'first after-pass', inv('1', 'pass'), inv('2', 'block')],
   ['a pass again on a passed candidate', 'first after-pass repeat', inv('1', 'pass'), inv('2', 'pass', 'B'), inv('3', 'pass')],
