@@ -21,7 +21,7 @@ runs its cards through the goal loop, the card loop, the DoD and R3.
 6. On disagree (exit 2), start no lane: the cards are held.
 7. If `aidlc orch agree` exits 1, run `aidlc orch release ITEM --generation N` and start no lane.
 8. When a lane ends, or every 10 minutes, run `aidlc orch --brief` again.
-9. On `wait` or `idle`, wait, then run `aidlc orch --brief` again; only the owner ends this loop.
+9. When `unattended` is not empty or `unattendedCount` is above 0, before you wait, run `aidlc orch` and read each entry of `unattended`. Skip the goal of a lane that this session still runs. Report each other entry to the owner once, with its `goal`, `cards`, `claim`, `updatedAt`, `unreadable` and `show`, and ask what to do with the goal. Start no lane for that goal, and take over, extend, cancel, continue or release nothing of it, except on the owner's instruction or under a delegation of the owner. Step 5 does not apply to an item that another session claimed: ask the owner about its later member cards. On `wait` or `idle`, wait, then run `aidlc orch --brief` again; only the owner ends this loop.
 
 ## Lane procedure
 The orchestrator gives the lane ITEM, CARD, the claim generation N, the model, the
