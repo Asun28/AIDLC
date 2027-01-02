@@ -1,7 +1,7 @@
 ---
 id: T0-EVAL-VARIANT-OLD-KEY
 title: "a variant run gives no note for a case that differs only by an unknown key"
-status: todo
+status: merged
 branch: T0-EVAL-VARIANT-OLD-KEY
 worktree: D:\wt\AIDLC\T0-EVAL-VARIANT-OLD-KEY
 allow_paths:
