@@ -38,7 +38,7 @@ test('a mention names its review only when exactly one block has its decision nu
   assert.deepEqual(id(block('1', 1, 'a'), block('2', 2, 'b')), ['1', '2']);
   assert.deepEqual(id(block('1', 1, 'a'), block('1b', 1, 'a'), block('2', 2, 'a')), [null, null]);
   assert.deepEqual(id(block('1', undefined, 'a'), block('2', 2, 'b', { outcome: 'pass' })), [null, null]);
-  assert.equal(trace([finding('F1', 'x', { candidateSha: undefined })], [block('1', 1, undefined)]).findings[0]!.raised!.invocationId, null);
+  for (const sha of [undefined, '', ' \t']) assert.equal(trace([finding('F1', 'x', { candidateSha: sha })], [block('1', 1, sha)]).findings[0]!.raised!.invocationId, null, JSON.stringify(sha));
 });
 
 test('a stored severity that the reason does not give is marked, a missing one stays missing, and an equal identity is only a hint', () => {

@@ -19,7 +19,7 @@ const count = (mentions: Mention[]) =>
 /** Each finding that R3 raised or raised again, with one mention for each R3 reason that the record holds of it, and the counts of these mentions. Only a link of the record makes a repeat. */
 export function r3FindingTrace(run: Pick<CardRun, 'goalId' | 'cardId' | 'findings' | 'review'>) {
   const mention = (m: { reason: string; round: number; candidateSha?: string }): Mention => {
-    const blocks = run.review.invocations.filter((i) => i.outcome === 'block' && i.decision === m.round && i.candidateSha !== undefined && i.candidateSha === m.candidateSha);
+    const blocks = run.review.invocations.filter((i) => i.outcome === 'block' && i.decision === m.round && i.candidateSha?.trim() && i.candidateSha === m.candidateSha);
     return { severity: findingSeverity(m.reason), origin: originOf(m.reason), round: m.round, invocationId: blocks.length === 1 ? blocks[0]!.invocationId : null };
   };
   const findings = run.findings.flatMap((f) => {
