@@ -1,0 +1,1 @@
+- T0-TDD-CACHED-RESULT: step 2 of "The loop" in the skill `tdd` now says "A cached result is no run: force one." A second call of the same command can return the same cached result, so the implementer forces a new run (issue 1818).
