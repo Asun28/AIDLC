@@ -28,8 +28,8 @@ function receipt(command: string, args: string[], over: Partial<ExecReceipt>): E
 describe('toolchainReport (card T0-DOCTOR-PROBE-TIMEOUT)', () => {
   test('acceptance 1: a tool that never exits is ended at the bound and reported as unknown, not MISSING', { timeout: 20_000 }, async (t) => {
     const hanging: Runner = (_command, _args, options) =>
-      // A runner given no bound (the rule of main) still ends the child at 16 s, so that rule fails the assertions, not the run.
-      run(process.execPath, ['-e', HANG], { ...options, timeoutMs: options?.timeoutMs ?? 16_000 });
+      // A runner given no bound (absent or 0) still ends the child at 16 s, so that rule fails the assertions, not the run.
+      run(process.execPath, ['-e', HANG], { ...options, timeoutMs: options?.timeoutMs || 16_000 });
     // Each pid comes from the spawn: on a busy machine a child can be ended before it runs its first line.
     const spawned = t.mock.method(childProcess, 'spawn');
     t.after(() => (spawned.mock.restore(), syncBuiltinESMExports()));
