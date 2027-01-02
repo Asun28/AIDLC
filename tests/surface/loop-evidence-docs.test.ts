@@ -25,6 +25,10 @@ const I1 = [
   "   bound of 540000 ms or less, run it with the shell tool's timeout at its",
   '   10-minute maximum (600000 ms). With a larger bound, run it in the',
   '   background and await its end.',
+  '   After a loop DoD that failed, name the test that failed. Give `--progress`',
+  '   with your next attempt only once that test passes, and name the test in',
+  '   `--evidence`. Two failed loop DoDs in a row with a wrong exit code and no',
+  '   `--progress` stop the card, also when different tests failed.',
 ];
 
 /** E1 stands once, under `## Unreleased` with no heading between, with an empty line directly before and after it. */
