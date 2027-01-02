@@ -121,6 +121,8 @@ test('cards validate prints, for a card that fails the schema, the message of ea
     [{ allow_paths: 'src/foo.ts' }, 'depends_on: [T1-foo]', 'allow_paths: Too small: expected array to have >=1 items; depends_on.0: card id must match ^T\\d+-[A-Z0-9]+(-[A-Z0-9]+)*$ [CARD-SCHEMA] [CARD-SCHEMA]'],
     [{ dod_command: '', allow_paths: '\n  - "src/foo.ts"' }, '', 'dod_command: Invalid input: expected string, received undefined; allow_paths: the item "src/foo.ts" is read with its quotes; write it unquoted [CARD-SCHEMA] [CARD-LIST-QUOTED]'],
     [{ status: 'done' }, 'tier: 7\nno colon here', `front-matter line without a colon: "no colon here"; tier "7" is not S, 1 or 0; ${status} [CARD-FM-GARBAGE] [CARD-TIER-BADVALUE] [CARD-SCHEMA]`],
+    // A terminal acts on a raw control character, and JSON leaves U+009B raw; other text that is not ASCII stays as written.
+    [{ dod_command: '', allow_paths: '\n  - "src/für\u001b[2J\u0007\u009b31m.ts"' }, 'tier: 7号\u001b[2J\u0007\u009b31m\nno colon é 中文 🚀 \u001b]52;c;QQ\u0007\u009b31m\u202e\u2028', 'front-matter line without a colon: "no colon é 中文 🚀 \\u001b]52;c;QQ\\u0007\\u009b31m\\u202e\\u2028"; tier "7号\\u001b[2J\\u0007\\u009b31m" is not S, 1 or 0; dod_command: Invalid input: expected string, received undefined; allow_paths: the item "src/für\\u001b[2J\\u0007\\u009b31m.ts" is read with its quotes; write it unquoted [CARD-FM-GARBAGE] [CARD-TIER-BADVALUE] [CARD-SCHEMA] [CARD-LIST-QUOTED]'],
   ];
   for (const [fields, extra, text] of rows) {
     for (const dir of dirs) writeFileSync(path.join(dir, 'T1-FOO.md'), templateCard(fields, extra));
@@ -130,6 +132,7 @@ test('cards validate prints, for a card that fails the schema, the message of ea
     const plain = await runCliInProcess(['cards', 'validate', '--no-json'], { cwd: repo, env });
     assert.deepEqual([plain.status, plain.stdout], [1, `ERROR ${error}\ncheck-cards: FAIL\n`]);
   }
+  assert.match(loadCardRegistry(dirs[0]!).errors[0]!.findings[0]!.message, /"no colon é 中文 🚀 \u001b\]52;c;QQ\u0007\u009b31m\u202e\u2028"$/); // the findings keep the text of the file
 });
 
 test('more than five allow_paths requires a sweep', () => {
