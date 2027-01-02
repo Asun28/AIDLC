@@ -81,3 +81,13 @@ test('both implementer agents run a successful attempt with the 10-minute shell 
     assert.ok(lines[step3 + 1 + I1.length]?.startsWith('4. Never edit test files'), `${file}: step 4 follows I1`);
   }
 });
+
+test('T0-BLOCK-CAUSE acceptance 1: step 4 of both implementer copies defines the seven causes and the fix task, and both card-loop copies point at step 4 [R1] [R2] [R5]', () => {
+  for (const dir of ['.claude', 'templates/claude']) {
+    const text = read(`${dir}/agents/implementer.md`);
+    const step4 = text.slice(text.indexOf('\n4. '), text.indexOf('\n5. '));
+    assert.deepEqual([...step4.matchAll(/`([a-z-]+)`:/g)].map((m) => m[1]), ['not-run', 'no-test', 'blind-input', 'blind-test', 'environment', 'contract', 'reader-only'], dir);
+    assert.match(step4, /fix task is one whose marker is set \(`AIDLC_FIX_TASK`/, dir);
+    assert.ok(read(`${dir}/skills/aidlc-loop/card-loop.md`).includes('implementer.md step 4'), dir);
+  }
+});
