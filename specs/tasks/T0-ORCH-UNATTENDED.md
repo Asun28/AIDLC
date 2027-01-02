@@ -1,7 +1,7 @@
 ---
 id: T0-ORCH-UNATTENDED
 title: "Report the open goals that no session works on (issue 1762)"
-status: todo
+status: merged
 branch: T0-ORCH-UNATTENDED
 worktree: D:\wt\AIDLC\T0-ORCH-UNATTENDED
 allow_paths:
