@@ -1,7 +1,7 @@
 ---
 id: T0-EVAL-UNKNOWN-KEY
 title: "Refuse a key that an eval case or its check does not know"
-status: todo
+status: merged
 branch: T0-EVAL-UNKNOWN-KEY
 worktree: D:\wt\AIDLC\T0-EVAL-UNKNOWN-KEY
 allow_paths:
