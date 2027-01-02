@@ -681,6 +681,30 @@ test('T1-EVAL-VARIANT card rule: a case whose prompt or checks differ at the var
   assert.deepEqual(same.cases.map((c) => c.note), [undefined]);
 });
 
+test('T0-EVAL-VARIANT-OLD-KEY: a key that the case schema does not know, in the copy at the ref, gives no note; another prompt, other checks or a check with an unknown key gives it [R1] [R2]', async () => {
+  const check = { type: 'command', command: ['node', '-e', 'ok'] };
+  const known = { id: 'k', prompt: 'do it', checks: [check] };
+  const note = 'the prompt or checks differ at the ref; both sides ran the HEAD copy';
+  const copies: Array<[Record<string, unknown>, string | undefined]> = [
+    [{ ...known, owner: 'x' }, undefined],
+    [{ allowedTool: [], tags: { a: 1 }, ...known }, undefined],
+    [{ ...known, owner: 'x', prompt: 'do that' }, note],
+    [{ ...known, owner: 'x', checks: [{ ...check, expectExit: 1 }] }, note],
+    [{ ...known, checks: [{ ...check, owner: 'x' }] }, note],
+  ];
+  for (const [copy, expected] of copies) {
+    const { cwd, evalsDir } = setup();
+    mkdirSync(evalsDir);
+    for (const text of [copy, known]) {
+      writeFileSync(path.join(evalsDir, 'k.json'), JSON.stringify(text));
+      git(cwd, 'add', 'evals');
+      git(cwd, 'commit', '-q', '-m', 'case');
+    }
+    const report = await runTrials(loadEvals(evalsDir), new MockProvider(), { cwd, trials: 1, variant: 'HEAD~1', runner, dir: evalsDir });
+    assert.deepEqual(report.cases.map((c) => [c.id, c.note]), [['k', expected]], JSON.stringify(copy));
+  }
+});
+
 test('T1-EVAL-VARIANT R5 (R3 decision 1, trials-in-main-checkout): --trials 2 --skip-model runs each check in a temporary checkout of HEAD, removed after the run, and a command check that writes a file leaves the working tree unchanged', async () => {
   const { cwd } = twoCommits();
   const seen: Array<{ cwd: string; stateDir?: string }> = [];
