@@ -495,7 +495,8 @@ test('R3 F1 (decision 2): through the CLI, an argv of another devtools command i
   assert.deepEqual({ status: r.status, help: r.stdout.startsWith('Usage: aidlc web devtools stop') }, { status: 0, help: true });
 });
 
-for (const [flag, shows] of [['--version', '0.2.0\n'], ['-V', '0.2.0\n'], ['--help', 'Usage: aidlc web devtools run'], ['-h', 'Usage: aidlc web devtools run']] as const) {
+const VERSION = (JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'package.json'), 'utf8')) as { version: string }).version;
+for (const [flag, shows] of [['--version', `${VERSION}\n`], ['-V', `${VERSION}\n`], ['--help', 'Usage: aidlc web devtools run'], ['-h', 'Usage: aidlc web devtools run']] as const) {
   test(`R3 F1 (decision 2): through the CLI, ${flag} before the tool name is read by aidlc and the tool does not run [R22]`, async () => {
     const { repo, env, id } = cliSession();
     const r = await runCliInProcess(['web', 'devtools', 'run', id, flag, 'navigate_page', '--json'], { cwd: repo, env });

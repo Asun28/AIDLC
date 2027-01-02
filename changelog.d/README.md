@@ -23,5 +23,7 @@ The line matches `^- <id>( \([^()\n]+\))?: \S`.
 
 ## Unreleased changes
 
-The changes not yet released are the Unreleased section of
-`CHANGELOG.md` and the files in `changelog.d/`.
+The newest digest in `docs/releases/` names the last commit it covers. The
+changes not yet released are the files added here after that commit. Before
+the first digest they are the Unreleased section of `CHANGELOG.md` and every
+file here. A release moves no file and no entry.

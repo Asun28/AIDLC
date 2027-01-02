@@ -133,7 +133,7 @@ Values are defaults. A shorter admission limit, set with `aidlc goal new --limit
 - [docs/REQUIREMENTS-TRACEABILITY.md](docs/REQUIREMENTS-TRACEABILITY.md): plan requirements mapped to code and tests.
 - [docs/plans/PLAN-aidlc-loop.md](docs/plans/PLAN-aidlc-loop.md): the plan this implementation follows.
 - [docs/LESSONS.md](docs/LESSONS.md): rules learned from past cards.
-- [CHANGELOG.md](CHANGELOG.md) and `changelog.d/`: changes by release.
+- [CHANGELOG.md](CHANGELOG.md) and `changelog.d/`: changes by release. After 0.2.0, `docs/releases/<version>.md` is the digest of a release.
 
 ## Development
 
