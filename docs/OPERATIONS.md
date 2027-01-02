@@ -51,6 +51,7 @@ node bin/aidlc.js doctor
 .claude/skills/secure-api-review/SKILL.md
 .claude/skills/smallest-change/SKILL.md
 .claude/skills/tdd/SKILL.md
+.claude/skills/tdd/references/missed-faults.md
 .claude/skills/ui-verify/SKILL.md
 .claude/skills/ui-verify/references/rows-and-runs.md
 .claude/skills/web-devtools/SKILL.md
