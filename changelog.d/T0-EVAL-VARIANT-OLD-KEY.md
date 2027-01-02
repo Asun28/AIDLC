@@ -1,0 +1,1 @@
+- T0-EVAL-VARIANT-OLD-KEY: `aidlc evals run --variant <ref>` no longer reports that the prompt or checks of a case differ when the copy at the ref differs only by unknown keys of the case itself. An unknown key inside a check is still reported.
