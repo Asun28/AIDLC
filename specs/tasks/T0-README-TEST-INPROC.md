@@ -1,7 +1,7 @@
 ---
 id: T0-README-TEST-INPROC
 title: "readme.test.ts runs 39 of its aidlc init calls in the test process, so the typecheck of each DoD is shorter"
-status: todo
+status: merged
 branch: T0-README-TEST-INPROC
 worktree: D:\wt\AIDLC\T0-README-TEST-INPROC
 allow_paths:
