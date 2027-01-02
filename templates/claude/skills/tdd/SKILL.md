@@ -60,7 +60,7 @@ each external operation its own function so a mock returns one shape
    `aidlc card attempt <id> --outcome success` that ends the attempt (scaffold
    ship path: `aidlc card red <id>`).
 2. GREEN: the least code inside `allow_paths` that passes; nothing
-   speculative for a later test.
+   speculative for a later test. A cached result is no run: force one.
 3. One slice per cycle. Refactoring is review work (R2/R3 findings), not
    part of the cycle.
 4. Before the first review, go through `references/missed-faults.md`. For
