@@ -8,11 +8,11 @@ Choose the cheapest kind of check that can fail for the fault you fear. A check 
 
 | The change touches | This check decides | Device or browser run |
 |---|---|---|
-| A rule, a calculation, a text that code builds | Unit test | None, unless it changes what a page shows |
+| A rule, a calculation, a text that code builds | Unit test | None, unless `ui-verify` applies |
 | Stored data, schema, delete, restore | Test on the real database engine, with data of the version before | One restore before a release |
 | What a page keeps, loads, shows, offers or hides | Test of the page state | Own rows for each such page, with the state events of `ui-verify` |
 | Layout, keyboard, focus, text size | Row that compares bounds. For focus: row that names the element with the focus | Always |
-| Only text, colour or a picture | Row for the event "Large text" | No other state event |
+| Only text, colour or a picture | Row for the event "Large text" | No other event of the list in `ui-verify` |
 | A page of the system: permission, file choice, share, camera | Row on a device | Always |
 | A document or file that leaves the app | Test that reads the file back and compares it with the input | One row that opens it |
 | A dependency, a platform version, the build | Full suite in CI | Each shared flow once |
@@ -20,7 +20,7 @@ Choose the cheapest kind of check that can fail for the fault you fear. A check 
 
 - A device row does not replace a unit test. It is slower and shows less of the cause.
 - A unit test does not replace a device row for layout, system pages or the end of a process.
-- IF a change needs a device or browser run, THEN name that run in an acceptance item of the card. The skill `ui-verify` starts on such an item.
+- The last column is a minimum. The card, `ui-verify` and the verify skill of the project can each ask for more, also for a file whose page looks the same. Name each run that you choose here in an acceptance item of the card.
 - IF no check in the table can fail for your fault, THEN say so in the plan and open an issue.
 
 ## 2. When a model explores and when a fixed check decides
@@ -29,14 +29,14 @@ A model may walk through a new page and propose rows before its rows are written
 A model may not:
 - pass a row, a card or a release in place of a check that can decide it. The formal review is one more gate and replaces no check;
 - choose from a picture where a check taps or clicks;
-- repeat a step until it passes;
+- repeat an action that had no effect, or repeat a run until it passes;
 - change what a check expects, except to match a requirement that it names.
 
 Rules for an exploration:
 1. Set a time limit before it starts. Thirty minutes for one page is a first value.
 2. Use made-up data, no account, and a copy of the device state.
 3. Repeat each finding with fixed steps. Without that it is a note and not a fault.
-4. Turn each repeated finding into an issue on the same day, or into a row or a test that the card already covers.
+4. A fault on a page that the card added or changed belongs to that card. Open an issue for each other repeated finding on the same day.
 5. Count the findings that were real and the ones that were not.
 
 ## 3. Order of a device session
@@ -45,7 +45,7 @@ Rules for an exploration:
 3. IF several sessions share the device, THEN claim it with card, process and planned end. One session has it at a time.
 4. Run the flows in the order of `ui-verify`.
 5. After a failure keep the record that `ui-verify` names. Diagnose after step 7, when the device is free.
-6. Put back data and settings, and compare them.
+6. Put back data and settings, and compare them as `ui-verify` says.
 7. Release the claim directly after that. Another session may take a claim only when its process has ended.
 
 ## 4. How to sort a failure
@@ -53,7 +53,7 @@ Answer in this order and stop at the first answer that fits.
 
 | Question | If yes |
 |---|---|
-| Is the run green, but no check ran, or the report is older than the run? | It is no result. Force a new run |
+| Did no check run, or is it not shown that the report started after the run did? | The report does not count. A green run is then no result: force a new run. For a failed run, go to the next question |
 | Did the device, its connection, the recorder or the host fail? | `environment` |
 | Did the app crash, hang or throw an uncaught error in the run? | `product`, also when each row passed. The app only hung, and the record shows an overloaded host: `environment` |
 | Did the flow start from another state than it needs? | The app lost or changed that state: `product`. Otherwise: `order` |
@@ -65,15 +65,17 @@ Answer in this order and stop at the first answer that fits.
 A cause needs a sign in the record. "It passed the second time" is not a sign.
 
 ## 5. When to repeat
+Repeat a failed run at most once without a change, whatever the causes of the two runs are. Write a diagnosis before a third run.
+
 | Situation | Repeat |
 |---|---|
 | Green, but it is no result | Force a new run. It does not count as a repeat |
 | `environment`, and the sign is gone | Once |
 | `order` | Once, from the right start state |
 | `product` or `check`, not repaired yet | No. The result is known |
-| `unknown` | Once. Then write a diagnosis before a third run |
-| A new shared flow | Two green runs, and one red run on a planted fault. These are no repeats |
-| Green on the repeat | Keep both results. The first one still needs its cause |
+| `unknown` | Once |
+| A new shared flow | Two green runs from its start state, and one red run on a planted fault that breaks a requirement. These are no repeats |
+| Green on the repeat | Keep both results. The verdict names the first failure and its cause |
 
 ## 6. Evidence that stays
 - One run line for each run, also for a failed one.
