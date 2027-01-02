@@ -88,3 +88,24 @@ The file then has 4789 of 4800 bytes. Its SHA-256 is `c7e25d135c87b4ca88019994ae
 
 ## How we see that it does not work
 After 20 cards with interface rows: a flow that follows the rules still fails because of a fixed pause or an old place. Or the evidence of no card names a read, a difference or a start time. Then the text is not used, and the section leaves the file.
+
+## Attempt evidence
+| Item | Proof | Result |
+|---|---|---|
+| 1 | `ui-verify-reference.test.ts`, acceptance 1, both trees. RED at bba418a3 with the test alone: pass 4, fail 2, because the section is absent | pass |
+| 2 | `ui-verify-reference.test.ts`, the tests of the two earlier cards; `git diff --numstat` removes no line of the file | pass |
+| 3 | `git diff`: 9 lines added in each tree, 0 removed; `diff` of the section against the block above: equal | pass |
+| 4 | The table below | 5 of 5 |
+| 5 | `dod_command`: the typecheck with the tree checks, then the six test files | pass |
+
+| Fault | Rule | Words that forbid it |
+|---|---|---|
+| 1 | Wait | read until the expected state shows or a limit ends |
+| 2 | Action | find the target in a new read just before the action: a keyboard that opens or closes moves it |
+| 3 | Absence | Show once that the check finds the text |
+| 4 | Data put back | before you delete the saved copy, flush to storage, restart and compare |
+| 5 | Fresh result | a report counts only if it started after the run did and ran at least one check |
+
+Guard sweep, in a copy of both trees: 10 of 10 wrong files fail acceptance 1.
+- Digest removed: a changed word in `State events` and a missing last line feed pass, so the digest is needed.
+- Order check or text check removed: `equivalent:` the digest refuses every other file. The two checks stay for their messages.

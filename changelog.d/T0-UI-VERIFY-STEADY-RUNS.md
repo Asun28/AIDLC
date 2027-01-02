@@ -1,0 +1,1 @@
+- T0-UI-VERIFY-STEADY-RUNS: the reference `references/rows-and-runs.md` of the `ui-verify` skill has the section "Reads, actions and data". Its eight rules say how a check waits, acts, proves an absence, puts data back and counts a result, what a new or repaired flow shows, and what a failed run keeps.

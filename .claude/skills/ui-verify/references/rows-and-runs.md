@@ -21,6 +21,15 @@ it becomes a follow-up issue.
 For "Process ended", use the command that the project's verify skill names for an end by the system: a
 forced stop by the user can also delete saved state.
 A project can add events in its own verify skill, and drops an event only with a reason written there.
+## Reads, actions and data
+- Wait: read until the expected state shows or a limit ends, not for a fixed time or until the page is still. A time in the requirement is the limit. Take all facts of a row from one read. Log each read's time.
+- Action: find the target in a new read just before the action: a keyboard that opens or closes moves it. Then wait for a difference from that read. Without one the row fails: do not act again.
+- Absence: assert something present in the same read. If the text can still come, read until the limit ends. Show once that the check finds the text.
+- Data put back: before you delete the saved copy, flush to storage, restart and compare. Read a changed setting back.
+- Fresh result: a report counts only if it started after the run did and ran at least one check.
+- New shared flow: show two green runs from its start state, and one red run on a planted fault that breaks a requirement. A model gives no verdict that a fixed check can give.
+- Repair: change how a flow gets there. Change what it expects only to match a requirement, and name it.
+- Failed run: keep the page, the picture, the log and the host load. Release the device, then diagnose.
 ## Order
 | Step | What runs |
 |---|---|
