@@ -1,7 +1,7 @@
 ---
 id: T0-PROGRESS-AFTER-RED
 title: "Tell the implementer when to give --progress after a failed loop DoD (issue 1827)"
-status: todo
+status: merged
 branch: T0-PROGRESS-AFTER-RED
 worktree: D:\wt\AIDLC\T0-PROGRESS-AFTER-RED
 allow_paths:
