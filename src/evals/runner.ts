@@ -513,7 +513,7 @@ function differsAt(cases: EvalCase[], dir: string, commit: string, cwd: string):
     const shown = git(['show', `${commit}:./${rel ? `${rel}/` : ''}${name}`], cwd);
     if (shown?.exitCode !== 0) continue;
     try {
-      const c = EvalCase.safeParse(JSON.parse(shown.stdout));
+      const c = EvalCase.strip().safeParse(JSON.parse(shown.stdout)); // an unknown key of the case itself makes no difference
       if (c.success) there.set(c.data.id, c.data);
     } catch {
       // a copy that is not JSON is no copy
