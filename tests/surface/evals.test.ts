@@ -6,6 +6,7 @@ import os, { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspect } from 'node:util';
 import { EvalCase, formatTrials, loadEvals, lostCaseWarning, realPathRule, removeDir, runEval, runSuite, runTrials, type EvalTrialsReport, type TrialFigures } from '../../src/evals/runner.ts';
 import { MockProvider } from '../../src/providers/mock.ts';
 import { ClaudeApiProvider, type ClaudeMessagesClient } from '../../src/providers/claude-api.ts';
@@ -864,6 +865,34 @@ test('T0-EVAL-PATTERN-PREFLIGHT acceptance 1: loadEvals refuses a pattern that d
   writeCases(path.join(cwd, 'multi'), [['m.json', { id: 'm', checks: [{ type: 'output-matches', pattern: '^second$' }, { type: 'ran-command', pattern: '^npm test$' }] }]]);
   const provider = new MockProvider({ implementer: [{ text: 'first\nsecond', toolCalls: [{ name: 'Bash', input: { command: 'cd app\nnpm test' } }] }] });
   assert.deepEqual((await runEval(loadEvals(path.join(cwd, 'multi'))[0]!, provider, { cwd, runner })).checks.map((x) => x.ok), [true, true]);
+});
+
+test('T0-EVAL-UNKNOWN-KEY: loadEvals refuses a key that the case or one of its ten check types does not know, naming the file, the place and the key, and loads every known key [R1] [R2] [R3]', () => {
+  const dir = tempDir('aidlc-evals-');
+  const file = path.join(dir, 'k.json');
+  const checks: Record<string, unknown>[] = [
+    { type: 'command', command: ['node', '-e', 'ok'], expectExit: 1, cwd: '.', timeoutMs: 1 }, { type: 'contains', file: 'a', text: 'x' }, { type: 'not-contains', file: 'a', text: 'x' },
+    { type: 'output-matches', pattern: 'x' }, { type: 'json-field', path: 'a', equals: 1 }, { type: 'read-file', path: 'a' }, { type: 'used-skill', name: 'tdd' },
+    { type: 'ran-command', pattern: 'x' }, { type: 'not-ran-command', pattern: 'x' }, { type: 'not-wrote-path', pattern: 'x' },
+  ];
+  const known = { id: 'k', dimension: 'policy', prompt: 'do it', allowedTools: [], role: 'reviewer', effort: 'low', checks, origin: 'x' };
+  const load = (change: Record<string, unknown>) => {
+    writeFileSync(file, JSON.stringify({ ...known, ...change }));
+    return loadEvals(dir, { protectedDirs: [] });
+  };
+  const refuses = (change: Record<string, unknown>, problems: string) => {
+    assert.throws(() => load(change), (err: Error) => (assert.equal(err.message, `eval case file ${JSON.stringify(file)}: ${problems}`), !/do it|\u009b/.test(inspect(err))));
+  };
+  assert.deepEqual(load({}), [known]);
+  refuses({ allowedTool: [] }, '(case): Unrecognized key: "allowedTool"');
+  for (const [n, check] of checks.entries()) refuses({ checks: checks.with(n, { ...check, extra: 1 }) }, `checks.${n}: Unrecognized key: "extra"`);
+  refuses({ prompt: undefined, promt: 'do it' }, 'prompt: Invalid input: expected string, received undefined; (case): Unrecognized key: "promt"');
+  const long = 'k'.repeat(81);
+  refuses({ [`${long}1`]: 1, '\u001b[2J\u009b': 1 }, `(case): Unrecognized key: "${long}1", "\\u001b[2J\\u009b"`);
+  refuses({ checks: [{ typ: 'contains', file: 'a', text: 'x' }] }, `checks.0.type: Invalid discriminator value. Expected ${checks.map((c) => `'${String(c.type)}'`).join(' | ')}`);
+  const odd = path.join(dir, `a\u009b${long}.json`);
+  writeFileSync(odd, '[]');
+  assert.throws(() => load({}), { message: `eval case file ${JSON.stringify(odd).replace('\u009b', '\\u009b')}: (case): Invalid input: expected object, received array` });
 });
 
 test('T0-EVAL-PATTERN-PREFLIGHT acceptance 2: after a valid a.json, a b.json with the pattern [ stops the run before any provider call; evals run exits 1 naming it and runs no check, also with --skip-model or --trials [R1] [R3]', async () => {
