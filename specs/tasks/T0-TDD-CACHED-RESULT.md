@@ -1,7 +1,7 @@
 ---
 id: T0-TDD-CACHED-RESULT
 title: "The tdd skill says that a cached test result is no run and asks for a forced run"
-status: todo
+status: merged
 branch: T0-TDD-CACHED-RESULT
 worktree: D:\wt\AIDLC\T0-TDD-CACHED-RESULT
 allow_paths:
