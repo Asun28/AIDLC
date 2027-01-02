@@ -109,13 +109,26 @@ test('a block-list item of allow_paths or resources that is one quoted string is
   for (const list of ['["src/foo.ts"]', `['"src/foo.ts"']`]) assert.deepEqual(found({ allow_paths: list, resources: list }), [], `inline ${list}`);
 });
 
-test('cards validate names the field and the quoted item of a card that also fails the schema', async () => {
-  const repo = tmpDir('aidlc-card-quoted-');
+test('cards validate prints, for a card that fails the schema, the message of each finding with the field it names', async () => {
+  const repo = tmpDir('aidlc-card-schema-');
   mkdirSync(path.join(repo, 'specs/tasks'), { recursive: true });
-  writeFileSync(path.join(repo, 'specs/tasks/T1-FOO.md'), templateCard({ dod_command: '', allow_paths: '\n  - "src/foo.ts"' }));
   // GIT_DIR names a folder that is no repository, so no git setting or parent repository decides what the command reads.
-  const r = await runCliInProcess(['cards', 'validate'], { cwd: repo, env: { ...process.env, GIT_DIR: repo, AIDLC_STATE_DIR: tmpDir('aidlc-card-quoted-state-') } });
-  assert.deepEqual([r.status, JSON.parse(r.stdout).errors], [1, ['T1-FOO.md: card schema violation; allow_paths: the item "src/foo.ts" is read with its quotes; write it unquoted [CARD-SCHEMA] [CARD-LIST-QUOTED]']]);
+  const env = { ...process.env, GIT_DIR: repo, AIDLC_STATE_DIR: tmpDir('aidlc-card-schema-state-') };
+  const status = 'status: Invalid option: expected one of "todo"|"in-progress"|"in-review"|"merged"';
+  const rows: Array<[Record<string, string>, string, string]> = [
+    [{ status: 'done' }, 'budget: 150 lines', `${status}; budget: Invalid input: expected number, received NaN [CARD-SCHEMA] [CARD-SCHEMA]`],
+    [{ allow_paths: 'src/foo.ts' }, 'depends_on: [T1-foo]', 'allow_paths: Too small: expected array to have >=1 items; depends_on.0: card id must match ^T\\d+-[A-Z0-9]+(-[A-Z0-9]+)*$ [CARD-SCHEMA] [CARD-SCHEMA]'],
+    [{ dod_command: '', allow_paths: '\n  - "src/foo.ts"' }, '', 'dod_command: Invalid input: expected string, received undefined; allow_paths: the item "src/foo.ts" is read with its quotes; write it unquoted [CARD-SCHEMA] [CARD-LIST-QUOTED]'],
+    [{ status: 'done' }, 'tier: 7\nno colon here', `front-matter line without a colon: "no colon here"; tier "7" is not S, 1 or 0; ${status} [CARD-FM-GARBAGE] [CARD-TIER-BADVALUE] [CARD-SCHEMA]`],
+  ];
+  for (const [fields, extra, text] of rows) {
+    writeFileSync(path.join(repo, 'specs/tasks/T1-FOO.md'), templateCard(fields, extra));
+    const error = `T1-FOO.md: card schema violation; ${text}`;
+    const json = await runCliInProcess(['cards', 'validate'], { cwd: repo, env });
+    assert.deepEqual([json.status, JSON.parse(json.stdout).errors], [1, [error]]);
+    const plain = await runCliInProcess(['cards', 'validate', '--no-json'], { cwd: repo, env });
+    assert.deepEqual([plain.status, plain.stdout], [1, `ERROR ${error}\ncheck-cards: FAIL\n`]);
+  }
 });
 
 test('more than five allow_paths requires a sweep', () => {
