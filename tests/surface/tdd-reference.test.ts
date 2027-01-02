@@ -6,34 +6,47 @@ import { CARD_ID_REGEX } from '../../src/core/types.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const CAP = 3500;
+/** The end of SKILL.md from "The loop" on, compared whole: a heading or a line between the steps would change what step 4 says. */
+const LOOP = `1. RED: the test fails for the right reason (the assertion, not a typo
+   or a missing import). Receipt: \`--red-receipt "<sha>:<test>"\` on the
+   \`aidlc card attempt <id> --outcome success\` that ends the attempt (scaffold
+   ship path: \`aidlc card red <id>\`).
+2. GREEN: the least code inside \`allow_paths\` that passes; nothing
+   speculative for a later test.
+3. One slice per cycle. Refactoring is review work (R2/R3 findings), not
+   part of the cycle.
+4. Before the first review, go through \`references/missed-faults.md\`. For
+   each entry that fits your diff, put the command and its result, or why
+   it does not apply, in \`--evidence\` of the \`aidlc card attempt\`.
+A wrong test is corrected with evidence and re-run RED, never weakened,
+skipped or deleted to go green.
+
+Adapted from mattpocock/skills (MIT, (c) 2026 Matt Pocock); notice in
+docs/THIRD-PARTY-NOTICES.md.
+`;
 
 for (const tree of ['templates/claude', '.claude']) {
-  const skill = path.join(root, tree, 'skills', 'tdd');
+  const read = (...file: string[]) => readFileSync(path.join(root, tree, 'skills', 'tdd', ...file), 'latin1');
 
   test(`T0-TDD-MISSED-FAULTS acceptance 1: step 4 of The loop in ${tree} names the reference and asks for the record [R4]`, () => {
-    const loop = readFileSync(path.join(skill, 'SKILL.md'), 'utf8').split('\n## The loop\n')[1]?.split(/\n#{1,2} /)[0] ?? '';
-    const step = /\n4\. ([^]*?)\n(?! )/.exec(loop)?.[1]?.replace(/\s+/g, ' ');
-    assert.equal(step, 'Before the first review, go through `references/missed-faults.md`. For each entry that fits your diff, put the command and its result, or why it does not apply, in `--evidence` of the `aidlc card attempt`.');
+    assert.deepEqual(read('SKILL.md').split('\n## The loop\n').slice(1), [LOOP]);
   });
 
   test(`T0-TDD-MISSED-FAULTS acceptance 2: the reference of ${tree} is ASCII, within its cap, with at most 10 whole entries of two or more cards and the rules for a change [R1] [R2] [R3]`, () => {
-    const bytes = readFileSync(path.join(skill, 'references', 'missed-faults.md'));
-    assert.ok(bytes.length <= CAP, `${bytes.length} bytes > cap ${CAP}`);
-    assert.ok(bytes.every((b) => b < 0x80), 'ASCII');
-    const text = bytes.toString('latin1');
-    const rows = text.split('\n').filter((l) => l.includes('|')).map((l) => l.split(/(?<!\\)\|/).map((c) => c.trim()));
-    assert.deepEqual(rows[0], ['', 'Your diff', 'Try this', 'Right result', 'Cards', 'Source', '']);
-    assert.deepEqual(rows[1], ['', '---', '---', '---', '---', '---', '']);
-    const entries = rows.slice(2);
-    assert.ok(entries.length > 0 && entries.length <= 10, `${entries.length} entries`);
-    for (const e of entries) {
-      const [id, finding, ...rest] = e[5]?.split(' F') ?? [];
-      const filled = e.map((c) => c !== '').join() === 'false,true,true,true,true,true,false';
-      assert.ok(filled && /^([2-9]|[1-9]\d+)$/.test(e[4]!) && CARD_ID_REGEX.test(id!) && /^[1-9]\d*$/.test(finding!) && rest.length === 0, e.join(' | '));
+    const text = read('references', 'missed-faults.md');
+    assert.ok(text.length <= CAP, `${text.length} bytes > cap ${CAP}`);
+    assert.match(text, /^[\n\x20-\x7e]*$/, 'printable ASCII and line feeds');
+    const [intro, table, ...more] = text.split('\n\n| Your diff | Try this | Right result | Cards | Source |\n|---|---|---|---|---|\n');
+    assert.ok(table !== undefined && more.length === 0 && !/[|<`~]/.test(intro!), 'one table, with no other table, comment or code block before it');
+    const [body, ...rules] = table.split('\n\n## Keep this list short\n');
+    const entries = body!.split('\n');
+    assert.ok(entries.length <= 10, `${entries.length} entries`);
+    for (const entry of entries) {
+      const [open, diff, step, result, cards, source, ...close] = entry.split(/(?<!\\)\|/);
+      const [id, finding, ...rest] = source?.trim().split(' F') ?? [];
+      assert.ok(open === '' && [diff, step, result].every((c) => c?.trim()) && close.length === 1 && close[0] === '', entry);
+      assert.ok(/^ ([2-9]|[1-9]\d+) $/.test(cards!) && CARD_ID_REGEX.test(id!) && /^[1-9]\d*$/.test(finding!) && rest.length === 0, entry);
     }
-    assert.deepEqual(text.split('\n## Keep this list short\n').slice(1), [`- Add an entry when a second card has the same gap and no automatic check can find it. Name both cards in the change.
-- Remove an entry when an automatic check replaces it, or when it found nothing in 30 cards.
-- Keep at most 10 entries. The entry with the fewest cards leaves first.
-`]);
+    assert.deepEqual(rules, ['- Add an entry when a second card has the same gap and no automatic check can find it. Name both cards in the change.\n- Remove an entry when an automatic check replaces it, or when it found nothing in 30 cards.\n- Keep at most 10 entries. The entry with the fewest cards leaves first.\n']);
   });
 }
