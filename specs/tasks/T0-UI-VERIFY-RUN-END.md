@@ -24,7 +24,7 @@ acceptance:
   - 3. The first sentence of `State events` names each page, and each pair of the table below keeps its rule (reviewer-verified against the diff). [R3] [R4]
   - 4. Typecheck and tree checks pass, and the changelog fragment has its form. [R4] [dod arm 1] [dod arm 2]
 depends_on: [T0-UI-VERIFY-STEADY-RUNS]
-budget: 30
+budget: 46
 tdd: true
 forbid:
   - a higher cap, or a change to SKILL.md, below src/ or docs/, or to another test file
@@ -68,7 +68,7 @@ The file had 11 bytes free, so eight sentences get shorter. Each keeps its rule:
 The first pair is the change of R3 and adds 2 bytes. The file then has 4800 of 4800 bytes and the SHA-256 `b18bef56d5656d4670acbcba360b8bc5c8e80a90b52e4371ead22fe299347456`, from main 9f624beb.
 
 ## Notes for the lane
-- Lines: about 11 for each copy, 2 for the test, 1 for the fragment. No device run.
+- Lines, added plus deleted: 21 for each copy, 3 for the test, 1 for the fragment. No device run.
 - A tested draft patch exists and the lane gets it with the card. The text above stands without it.
 - On 2027-01-02 two of the six tests of the file failed on the old text and all six passed on the new text. The five surface files of the DoD passed (153 tests). The typecheck and `tests/infra/init.test.ts` did not run on this patch.
 - No byte is free after this card. The next rule needs a second reference file or has to replace a rule.
