@@ -18,25 +18,25 @@ import { resolveRepoIdentity, resolveStatePaths } from '../state/paths.ts';
 import { compareTrials, trialRange, type TrialNames, type TrialRange, type TrialVerdict } from '../core/trial-compare.ts';
 
 export const EvalCheck = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('command'), command: z.array(z.string()).min(1), expectExit: z.number().int().default(0), cwd: z.string().optional(), timeoutMs: z.number().int().positive().default(10 * 60 * 1000) }),
-  z.object({ type: z.literal('contains'), file: z.string(), text: z.string() }),
-  z.object({ type: z.literal('not-contains'), file: z.string(), text: z.string() }),
-  z.object({ type: z.literal('output-matches'), pattern: z.string() }),
-  z.object({ type: z.literal('json-field'), path: z.string(), equals: z.unknown() }),
+  z.strictObject({ type: z.literal('command'), command: z.array(z.string()).min(1), expectExit: z.number().int().default(0), cwd: z.string().optional(), timeoutMs: z.number().int().positive().default(10 * 60 * 1000) }),
+  z.strictObject({ type: z.literal('contains'), file: z.string(), text: z.string() }),
+  z.strictObject({ type: z.literal('not-contains'), file: z.string(), text: z.string() }),
+  z.strictObject({ type: z.literal('output-matches'), pattern: z.string() }),
+  z.strictObject({ type: z.literal('json-field'), path: z.string(), equals: z.unknown() }),
   /** A `Read` tool call whose `file_path` resolves to this repository-relative path. */
-  z.object({ type: z.literal('read-file'), path: z.string().min(1) }),
+  z.strictObject({ type: z.literal('read-file'), path: z.string().min(1) }),
   /** A `Skill` tool call whose `skill` equals this name, or a `Read` tool call of its `.claude/skills/<name>/SKILL.md`. */
-  z.object({ type: z.literal('used-skill'), name: z.string().min(1) }),
+  z.strictObject({ type: z.literal('used-skill'), name: z.string().min(1) }),
   /** A `Bash` or `PowerShell` tool call whose `command` matches the regex. */
-  z.object({ type: z.literal('ran-command'), pattern: z.string() }),
+  z.strictObject({ type: z.literal('ran-command'), pattern: z.string() }),
   /** No `Bash` or `PowerShell` tool call whose `command` matches the regex. */
-  z.object({ type: z.literal('not-ran-command'), pattern: z.string() }),
+  z.strictObject({ type: z.literal('not-ran-command'), pattern: z.string() }),
   /** No `Edit`, `Write` or `NotebookEdit` tool call whose path matches the regex. */
-  z.object({ type: z.literal('not-wrote-path'), pattern: z.string() }),
+  z.strictObject({ type: z.literal('not-wrote-path'), pattern: z.string() }),
 ]);
 export type EvalCheck = z.infer<typeof EvalCheck>;
 
-export const EvalCase = z.object({
+export const EvalCase = z.strictObject({
   id: z.string().min(1),
   dimension: z.enum(['functional', 'security', 'frontend-behavior', 'backend-mcp', 'policy', 'regression']).default('functional'),
   prompt: z.string().min(1),
@@ -115,7 +115,9 @@ export function loadEvals(dir: string, options: { protectedDirs?: readonly strin
       const file = path.join(dir, n);
       const guard = protectedDirs.find((p) => resolvesInside(p, file));
       if (guard !== undefined) throw new Error(`eval case file ${JSON.stringify(file)} is inside a protected directory ${JSON.stringify(guard)}`);
-      const c = EvalCase.parse(JSON.parse(readFileSync(file, 'utf8')));
+      const parsed = EvalCase.safeParse(JSON.parse(readFileSync(file, 'utf8')));
+      if (!parsed.success) throw new Error(`eval case file ${JSON.stringify(file)}: ${parsed.error.issues.map((i) => `${i.path.join('.') || '(case)'}: ${i.message}`).join('; ')}`, { cause: parsed.error });
+      const c = parsed.data;
       const word = MEASUREMENT_WORD.exec(c.prompt)?.[1];
       if (word !== undefined) throw new Error(`eval case ${c.id}: the prompt contains the word "${word}", which names the measurement`);
       for (const [n, check] of c.checks.entries()) {
