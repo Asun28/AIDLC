@@ -22,27 +22,27 @@ dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
   - R1. WHEN the loop's DoD run ends with an exit code other than `dod_exit`, the record `loopDod` shall hold its failing lines in the optional field `failures`, read from the whole stdout, then stderr.
-  - R2. The field `failures` shall hold each line that a `dod-failed` ship can name (`isFailingLine`), except a TAP parent that only its subtests failed. It leaves out numbers, a duration at the end and the message of a pytest or TypeScript line, and ends at 160 characters.
-  - R3. IF no failing line is found, the output has a pytest `ERROR` line, there are over 50 different lines, or the run timed out or ended without an exit code, THEN the record shall hold no `failures`.
+  - R2. The field `failures` shall hold each failing line of three forms, which are TAP `not ok`, `✖` of the spec reporter of Node (held as the same TAP line), and the file of `file(line,column)` with `error TS<n>`. A TAP parent is left out only when its block begins exactly as Node prints it for failed subtests. Numbers and the time are left out, and a line ends at 160 characters.
+  - R3. IF no failing line is found, the output has a failure of another form, there are over 50 different lines, or the run timed out or ended without an exit code, THEN the record shall hold no `failures`. Another form is a TAP failure without a name, or a line that begins with `ERROR` (a log line too), `FAIL`, `FAILED`, `FAILURE` or `--- FAIL:`, ends with ` FAILED`, or holds `error TS<n>:` in another place. A passed test and a TAP comment are no such line.
   - R4. Two failures in a row with equal normalised causes shall be two causes only when both records hold `failures` and share no line. Every other pair stays the same cause, one with an older record among them.
   - R5. The number of attempts, the escalation, the effect of `--progress`, the stored cause and the failing line of a ship shall stay as they are.
   - R6. The guide shall state the rule of R4 and when a worker passes `--progress`, in at most two sentences.
 acceptance:
-  - 1. tests/infra/dod-failures.test.ts :: two red DoD runs are two causes only when both name failing lines and share none, in either order - one row per case of the table below, each record stored and read through the schema between two attempts [R2] [R3] [R4] [dod arm 2]
+  - 1. tests/infra/dod-failures.test.ts :: two red DoD runs are two causes only when both name failing lines and share none, in either order - one row per case of the table below, each record stored and read through the schema between two attempts; and :: a failure of a form that is not read hides every name, and the same text in a passed test or a TAP comment does not [R2] [R3] [R4] [dod arm 2]
   - 2. tests/infra/dod-failures.test.ts :: a run without names is the same cause, and a third failure without progress stops the card - a record without the field, no output, a crash text and Gradle; the failures a, a and a, b, b stop as the same cause, and a, b, a stops as exhausted [R3] [R4] [R5] [dod arm 2]
   - 3. tests/scenarios/dod-record.test.ts :: red DoD runs with other failing lines are two causes, and two timeouts are one - through `CardRunner`, with one name on stdout and one on stderr [R1] [R3] [R4] [dod arm 2]
   - 4. No existing assertion, expected value or row of a test file changes; tests/surface/public-surface.txt gains one name (reviewer-verified against the diff). tests/core/effort.test.ts, tests/infra/ship.test.ts and the cases of T1-DOD-GATE pass as they are. [R5] [dod arm 2]
   - 5. The guide and the changelog fragment state the rule (reviewer-verified against the diff). [R6] [dod arm 2]
   - 6. Typecheck and tree checks pass. [R1] [dod arm 1]
 depends_on: []
-budget: 120
+budget: 140
 tdd: true
 forbid:
   - A change of the number of attempts, of R3, of its budget or of its severity rule
   - A change in src/core/orch.ts, src/state/**, src/audit/** or .claude/skills/tdd/**
 non_goals:
   - A cause that names the failing line. The JSON of `aidlc card attempt` and the stored run show `failures`.
-  - Single tests of Gradle, Go subtests and jest. Gradle has no failing line here, and a jest line names the file. Such pairs stay the same cause.
+  - Tests of pytest, unittest, jest, vitest, Go and Gradle, and a compiler error without a place or in the pretty form. Such pairs stay the same cause.
   - Suites of the spec reporter, the default from Node 23. It prints a failed suite as a line like a test, so two tests of one suite stay the same cause there.
   - Causes that a worker records with `--outcome fail`, ship failures, and a card that has already stopped. `aidlc card status` prints no `failures`.
   - The limit of 3 s in tests/infra/web-devtools-stop.test.ts.
@@ -76,8 +76,11 @@ Decided by D55 on 2027-01-02, under the owner's delegation of 2027-01-01T19:25Z.
 | A timeout, then a timeout | same | The output is not complete |
 | Type errors in the same file | same | Line, code and message change while the file stays broken |
 | Type errors in two files | two | Two names |
-| pytest, the same test with another message | same | The message holds values of the run |
-| pytest, two tests | two | Two names |
+| pytest, the same test with another message | same | pytest is not read |
+| pytest, two tests | same | pytest is not read; no stored run holds it |
+| A name, and a failure of another form in the same output | same | It can be the same failure |
+| A TAP parent with another block than Node prints | same | Its line stays |
+| The same test in TAP and in the spec reporter | same | One form of the name |
 | pytest with an `ERROR` line | same | A file that did not load can hide the same failure |
 | Gradle | same | No shape is known |
 | 50 different lines, or 51 | two, same | Over the limit the list is not stored |
@@ -100,4 +103,4 @@ An alternating worker (a, b, a) stops after the third failure as `exhausted`, be
 
 ## Size
 
-The draft has 104 changed lines without this file: source 34, tests 67, guide and changelog 3. At most 120. Over 120, stop and report.
+The draft has 104 changed lines without this file: source 34, tests 67, guide and changelog 3. At most 120. Over 120, stop and report. Decision D71 of 2027-01-02 replaces the reader, 136 lines, at most 140.
