@@ -1,0 +1,1 @@
+- T0-R3-RUN-PHASES: `r3Phases` in `bench/outcome/r3-phases.ts` gives each formal review of one card run one of eight phases, such as a first decision, a repair or a second pass, and says whether a merge-blocking block has a decision number from 3 or 4; no command or report calls it yet.
