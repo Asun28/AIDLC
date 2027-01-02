@@ -1,0 +1,1 @@
+- T0-TDD-LIST-BEFORE-RED: step 4 of "The loop" in the skill `tdd` asks the implementer to read `references/missed-faults.md` before RED and to go through it before the first review. The list has a new entry for a test that changed after its first failing run. One entry for a hand-written reader of text replaces the entry on quotes and the entry on commands (issue 1834).

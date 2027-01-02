@@ -7,8 +7,8 @@ import { CARD_ID_REGEX } from '../../src/core/types.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 /** SHA-256 of each whole file: a change in any form fails until the card that makes it puts the new digest here. The failed assertion prints it. */
-const SKILL_SHA256 = 'b9087d317583327cab2e23e7b10501a5602dbe75a9fafd2e2bcc1d952cf8a4fe';
-const LIST_SHA256 = '1fad8736f289b1c9101ad64825eaf982115a40b7516e723c22800a1e82cb0f4f';
+const SKILL_SHA256 = '28e7ad5e53a49be35c5d328d64f5061aea5beb36121820d7a9e48326e8238d43';
+const LIST_SHA256 = '5a854328a01e6c97b8d2fe94d544b35d0f12ad0a291c3d05d3144c63ae230e16';
 /** The end of SKILL.md from "The loop" on, compared whole: a heading or a line between the steps would change what step 4 says. */
 const LOOP = `1. RED: the test fails for the right reason (the assertion, not a typo
    or a missing import). Receipt: \`--red-receipt "<sha>:<test>"\` on the
@@ -18,9 +18,9 @@ const LOOP = `1. RED: the test fails for the right reason (the assertion, not a 
    speculative for a later test. A cached result is no run: force one.
 3. One slice per cycle. Refactoring is review work (R2/R3 findings), not
    part of the cycle.
-4. Before the first review, go through \`references/missed-faults.md\`. For
-   each entry that fits your diff, put the command and its result, or why
-   it does not apply, in \`--evidence\` of the \`aidlc card attempt\`.
+4. Read \`references/missed-faults.md\` before RED, and go through it before
+   the first review. For each entry that fits your diff, put command and
+   result, or why it does not apply, in the attempt's \`--evidence\`.
 A wrong test is corrected with evidence and re-run RED, never weakened,
 skipped or deleted to go green.
 
