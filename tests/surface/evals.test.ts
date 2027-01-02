@@ -866,6 +866,26 @@ test('T0-EVAL-PATTERN-PREFLIGHT acceptance 1: loadEvals refuses a pattern that d
   assert.deepEqual((await runEval(loadEvals(path.join(cwd, 'multi'))[0]!, provider, { cwd, runner })).checks.map((x) => x.ok), [true, true]);
 });
 
+test('T0-EVAL-UNKNOWN-KEY: loadEvals refuses a key that the case or one of its ten check types does not know, naming the file, the place and the key, and loads every known key [R1] [R2] [R3]', () => {
+  const dir = tempDir('aidlc-evals-');
+  const file = path.join(dir, 'k.json');
+  const checks: Record<string, unknown>[] = [
+    { type: 'command', command: ['node', '-e', 'ok'], expectExit: 1, cwd: '.', timeoutMs: 1 }, { type: 'contains', file: 'a', text: 'x' }, { type: 'not-contains', file: 'a', text: 'x' },
+    { type: 'output-matches', pattern: 'x' }, { type: 'json-field', path: 'a', equals: 1 }, { type: 'read-file', path: 'a' }, { type: 'used-skill', name: 'tdd' },
+    { type: 'ran-command', pattern: 'x' }, { type: 'not-ran-command', pattern: 'x' }, { type: 'not-wrote-path', pattern: 'x' },
+  ];
+  const known = { id: 'k', dimension: 'policy', prompt: 'do it', allowedTools: [], role: 'reviewer', effort: 'low', checks, origin: 'x' };
+  const load = (change: Record<string, unknown>) => {
+    writeFileSync(file, JSON.stringify({ ...known, ...change }));
+    return loadEvals(dir);
+  };
+  const refuses = (change: Record<string, unknown>, problems: string) => assert.throws(() => load(change), { message: `eval case file ${JSON.stringify(file)}: ${problems}` });
+  assert.deepEqual(load({}), [known]);
+  refuses({ allowedTool: [] }, '(case): Unrecognized key: "allowedTool"');
+  for (const [n, check] of checks.entries()) refuses({ checks: checks.with(n, { ...check, extra: 1 }) }, `checks.${n}: Unrecognized key: "extra"`);
+  refuses({ prompt: undefined, promt: 'do it' }, 'prompt: Invalid input: expected string, received undefined; (case): Unrecognized key: "promt"');
+});
+
 test('T0-EVAL-PATTERN-PREFLIGHT acceptance 2: after a valid a.json, a b.json with the pattern [ stops the run before any provider call; evals run exits 1 naming it and runs no check, also with --skip-model or --trials [R1] [R3]', async () => {
   const { cwd, evalsDir } = setup();
   const marker = path.join(tempDir('aidlc-evals-marker-'), 'ran.txt');
