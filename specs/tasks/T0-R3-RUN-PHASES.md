@@ -1,7 +1,7 @@
 ---
 id: T0-R3-RUN-PHASES
 title: "Say for each formal review of a card run why it ran (issue 1821)"
-status: todo
+status: merged
 branch: T0-R3-RUN-PHASES
 worktree: D:\wt\AIDLC\T0-R3-RUN-PHASES
 allow_paths:

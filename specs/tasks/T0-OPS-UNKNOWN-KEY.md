@@ -1,7 +1,7 @@
 ---
 id: T0-OPS-UNKNOWN-KEY
 title: "Refuse a key that aidlc.ops.json does not know"
-status: todo
+status: merged
 branch: T0-OPS-UNKNOWN-KEY
 worktree: D:\wt\AIDLC\T0-OPS-UNKNOWN-KEY
 allow_paths:

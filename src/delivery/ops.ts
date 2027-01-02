@@ -47,7 +47,7 @@ const cwdField = z
   .regex(/^(?![A-Za-z]:(?![\\/]))/, 'must not be drive-relative (a drive letter and a colon need a slash or a backslash after them)')
   .refine((cwd) => !cwd.includes('\u0000'), 'must not contain a NUL character');
 
-export const OperationBinding = z.object({
+export const OperationBinding = z.strictObject({
   role: OperationRole,
   /** argv array, never a shell string. */
   command: z.array(z.string()).min(1),
@@ -75,16 +75,17 @@ export const OperationBinding = z.object({
 });
 export type OperationBinding = z.infer<typeof OperationBinding>;
 
-export const DeliveryOpsConfig = z.object({
+/** Every object refuses an unknown key: dropped, a misspelled `failurePattern` or `production` would read as not set. */
+export const DeliveryOpsConfig = z.strictObject({
   schemaVersion: z.literal(1),
-  environments: z.record(z.string(), z.object({ description: z.string().optional(), database: z.string().optional(), production: z.boolean().default(false) })).default({}),
+  environments: z.record(z.string(), z.strictObject({ description: z.string().optional(), database: z.string().optional(), production: z.boolean().default(false) })).default({}),
   operations: z.array(OperationBinding).default([]),
   health: z
     .array(
-      z.object({
+      z.strictObject({
         name: z.string(),
         source: z.string(),
-        threshold: z.object({ op: z.enum(['<', '<=', '>', '>=', '==']), value: z.number() }),
+        threshold: z.strictObject({ op: z.enum(['<', '<=', '>', '>=', '==']), value: z.number() }),
         minSamples: z.number().int().positive().default(1),
         maxStalenessMs: z.number().int().positive().default(5 * 60 * 1000),
         windowMs: z.number().int().positive().default(10 * 60 * 1000),

@@ -41,6 +41,10 @@ Procedure:
    bound of 540000 ms or less, run it with the shell tool's timeout at its
    10-minute maximum (600000 ms). With a larger bound, run it in the
    background and await its end.
+   After a loop DoD that failed, name the test that failed. Give `--progress`
+   with your next attempt only once that test passes, and name the test in
+   `--evidence`. Two failed loop DoDs in a row with a wrong exit code and no
+   `--progress` stop the card, also when different tests failed.
 4. Never edit test files during a fix task; never weaken, skip or delete a
    test to go green. A wrong test is reported with evidence, not rewritten.
    A fix task is one whose marker is set (`AIDLC_FIX_TASK` or

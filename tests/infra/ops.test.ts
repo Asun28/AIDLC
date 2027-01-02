@@ -37,6 +37,27 @@ describe('delivery/ops (LC3 provider bindings, three-valued configuration)', () 
     assert.equal(loadDeliveryOps(bad, path.join(bad, 'nope.json')).status, 'not-configured');
   });
 
+  it('a key the configuration does not know makes the file unreadable in each of its objects, and the error names it', (t) => {
+    // A dropped `failurePatern` let exit 0 alone count as success.
+    const keyDir = tmpDir();
+    t.after(() => cleanup(keyDir));
+    const load = (text: string) => {
+      writeFileSync(path.join(keyDir, OPS_CONFIG_FILE), text, 'utf8');
+      return loadDeliveryOps(keyDir);
+    };
+    const valid = '{"schemaVersion":1,"environments":{"eu-live":{"production":true}},"operations":[{"role":"deploy","command":["deploy-tool"]}],"health":[{"name":"errors","source":"probe","threshold":{"op":"<","value":1}}]}';
+    assert.equal(load(valid).status, 'configured');
+    for (const [object, key] of [['{"schemaVersion"', 'operation'], ['{"production"', 'productoin'], ['{"role"', 'failurePatern'], ['{"name"', 'minSample'], ['{"op"', 'valeu'], ['{"role"', '__proto__']] as const) {
+      const loaded = load(valid.replace(object, `{"${key}":"x",${object.slice(1)}`));
+      assert.ok(loaded.status === 'unreadable' && loaded.error.includes(`\\"${key}\\"`), `${key}: ${JSON.stringify(loaded)}`);
+      const roles = resolveRoles(loaded, 'package');
+      assert.ok(!roles.ok && roles.problem?.startsWith('ops config unreadable: '), key);
+    }
+    const named = load(valid.replace('"eu-live"', '"__proto__":{"production":true},"productoin"'));
+    assert.ok(named.status === 'configured', JSON.stringify(named));
+    assert.deepEqual(named.config.environments, { productoin: { production: true } }, 'an environment name is free, and the name __proto__ is dropped as before');
+  });
+
   it('resolveRoles reports each required role as configured or NOT CONFIGURED; a missing role fails the target', (t) => {
     const roleDir = tmpDir();
     t.after(() => cleanup(roleDir));

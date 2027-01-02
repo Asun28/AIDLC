@@ -1659,20 +1659,22 @@ function reviewCommands({ program, g, fileArg }: Cli): void {
   const orch = program
     .command('orch')
     .description('one JSON directive of the orchestrator: the CPU sample, the lanes, the items to start and the holds; writes no file')
-    .option('--brief', 'print holdCount, the number of holds, in place of the holds')
+    .option('--brief', 'print holdCount and unattendedCount in place of the holds and the unattended goals')
     .option('--lane-cap <n>', 'lower the lane target of this call to n, an integer from 1 to 16; never raises it')
     .action(async (o: { brief?: true; laneCap?: string }) => {
       if (o.laneCap !== undefined && !/^([1-9]|1[0-6])$/.test(o.laneCap)) fail(`--lane-cap must be an integer from 1 to 16, not ${JSON.stringify(o.laneCap)}`);
       const c = ctx(g());
       // Loaded here, not at start: cli.start has one module of headroom (card T1-ORCH-CLI).
-      const [{ laneTarget, liveClaims, selectOrch }, { sampleCpuBusy }, { orchLedgerFile, readOrchLedger }] = await Promise.all([import('../core/orch.ts'), import('../probes/cpu.ts'), import('../state/orch-ledger.ts')]);
+      const [{ laneTarget, liveClaims, selectOrch, unattendedGoal }, { sampleCpuBusy }, { orchLedgerFile, readOrchLedger }] = await Promise.all([import('../core/orch.ts'), import('../probes/cpu.ts'), import('../state/orch-ledger.ts')]);
       const cpuBusy = await sampleCpuBusy();
       const ledger = readOrchLedger(orchLedgerFile(c.paths.root));
       const target = Math.min(laneTarget(cpuBusy, c.config.orch.minLanes, c.config.orch.maxLanes), Number(o.laneCap ?? Infinity)); // a cap lowers the target, never raises it (issue 1141)
-      const { lanes, items, reasons } = selectOrch(orchInput(c, liveClaims, ledger, target));
+      const input = orchInput(c, liveClaims, ledger, target);
+      const { lanes, items, reasons } = selectOrch(input);
+      const unattended = input.goals.flatMap((x) => unattendedGoal(readWatch(x.id, { ...recordReads(c, x.id), registry: () => new Set<string>() }), input.claims, nowIso()) ?? []);
       const kind = lanes.free === 0 ? 'wait' : items.length === 0 ? 'idle' : 'dispatch';
-      const d = OrchDirective.parse({ kind, cpuBusy, lanes, items, holds: ledger.holds, reasons });
-      out({ json: true }, o.brief ? (({ holds, ...rest }) => ({ ...rest, holdCount: holds.length }))(d) : d);
+      const d = OrchDirective.parse({ kind, cpuBusy, lanes, items, holds: ledger.holds, reasons, unattended });
+      out({ json: true }, o.brief ? (({ holds, unattended: listed = [], ...rest }) => ({ ...rest, holdCount: holds.length, unattendedCount: listed.length }))(d) : d);
     });
   // `by.held` is the session to compare with, '' when none exists: it holds no claim. `by.session` is the session to record. Reading it makes the default session when none exists, so a record reads it in a getter, which only an admitted change reaches.
   /** One ledger section of `change` by the session of the -C directory, its check given the input of the ledger it reads; prints the value, or the failed name after the section (spec R17, R21). */

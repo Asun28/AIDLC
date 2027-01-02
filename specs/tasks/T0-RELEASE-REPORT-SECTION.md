@@ -35,7 +35,7 @@ acceptance:
   - 7. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff - the fragment states the change in one line. [R3] [dod arm 2]
   - 8. Reviewer-verified against the diff - in tests/scenarios/release-lease.test.ts only the setup of `the admission and the cleanup of one attempt never interleave across two environments` changes, so that the stored attempt is the RECOVER copy when its recovery is saved. No assertion on leases, commands or records changes. [R3]
 depends_on: [T0-RELEASE-REPORT-OWNER, T0-DEPLOY-ACTIVE-GOAL]
-budget: 130
+budget: 150
 tdd: true
 forbid:
   - a provider command in a test
@@ -48,7 +48,7 @@ non_goals:
 # T0-RELEASE-REPORT-SECTION
 
 ## Deliverable
-`aidlc release next` cannot undo a write that came after its read, for example a report during a long deploy command. It waits, and the next call goes on from the stored attempt.
+`aidlc release next` refuses a save when its comparison finds that the stored attempt changed after its read, for example by a report during a long deploy command. It waits, and the next call goes on from the stored attempt. A write without the attempt lock that lands between the comparison and the save can still be lost, and the guide says so.
 
 ## Decisions
 The owner set three points for issue 1778 on 2027-01-01 (comment on the issue), after T0-DEPLOY-ACTIVE-GOAL. This card and T0-RELEASE-REPORT-SAVE deliver them together. R3 and acceptance 2 and 8 come from decisions D16 and D22.
@@ -56,5 +56,5 @@ The owner set three points for issue 1778 on 2027-01-01 (comment on the issue), 
 - Split by decision D59 on 2027-01-02, before the first review: the whole draft had 219 lines, and about 230 with the guides. The numbers of the requirements and the acceptance items stay, so 1 and 4, R1 and R5 are in the other card.
 - This part comes first. The runner can hold its copy for as long as a provider command runs. A report decides and saves inside the goal lock, in a much shorter time.
 - `save` stays for `reportStep` and `setCandidate` only. T0-RELEASE-REPORT-SAVE removes it.
-- Size: the draft has 120 lines. Before the first review at most 130. Over 130, stop and report.
+- Size: the draft had 120 lines. Decision D74 set the budget to 150 on 2027-01-02, after the fourth R3 block, under the owner's delegation.
 - PR text: `Related to #1778`.

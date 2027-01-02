@@ -1,0 +1,1 @@
+- T0-PROGRESS-AFTER-RED: step 3 of `implementer.md` says when a worker gives `--progress` after a failed loop DoD: only once the test that failed passes. Two failed loop DoDs in a row with a wrong exit code and no `--progress` stop the card, also when different tests failed.
