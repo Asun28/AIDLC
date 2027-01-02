@@ -35,14 +35,23 @@ PR text: `Closes #1837`.
 ## Attempt evidence
 | item | proof | result |
 |---|---|---|
-| 1 | `node --test tests/surface/source-comment-references.test.ts`, test `acceptance 1`; also with HEAD on the merge base and with the refs `""` and `--fork-point` | RED with the script of main: exit 0 and no output where `src/b.ts:1: T0-NEW` is expected. GREEN with the change. Also green with `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_WORK_TREE` and `GIT_DIFF_OPTS` set in the parent |
+| 1 | `node --test tests/surface/source-comment-references.test.ts`, test `acceptance 1`; also with HEAD on the merge base and with the refs `""`, `absent` and `--fork-point`, and with a report of 2 MiB | RED with the script of main: exit 0 and no output where `src/b.ts:1: T0-NEW` is expected. GREEN with the change. Also green with `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_WORK_TREE` and `GIT_DIFF_OPTS` set in the parent |
 | 2 | the same file, test `acceptance 2`, in this linked worktree and in a clone without `origin/main` | passes in both; the clone prints `no origin/main here: the pull request step makes this check` through the reporter of `check:tree` |
 | 3 | `node --test tests/surface/card-id-comment-ci.test.ts`, unchanged | pass 3, fail 0 |
 | 4 | trial commits on a detached HEAD: `// T0-SEEDED` in src/core/effort.ts, then a change of src/core/router.ts | `npm run check:tree` exit 1, `src/core/effort.ts:247: T0-SEEDED`; count test passes (918 of 925); the script without an argument exits 0 |
-| 5 | eight wrong versions, each alone, against both test files | each fails a test, see the guard sweep |
+| 5 | nine wrong versions, each alone, against both test files | each fails a test, see the guard sweep |
 
 Guard sweep, the wrong version and the test that fails:
-- the ref not used; `!ref` in place of `ref === undefined`; the tip of the ref in place of the merge base; no `--end-of-options` before the ref; no check of an absent `origin/main`; no check of an absent `.git`; a helper that always gives null: `T0-CARD-ID-COMMENT-BRANCH acceptance 1`.
+- the ref not used; `!ref` in place of `ref === undefined`; the tip of the ref in place of the merge base; no `--end-of-options` before the ref; no check of an absent `origin/main`; no check of an absent `.git`; a helper that always gives null; the default output limit of `spawnSync` (1 MiB): `T0-CARD-ID-COMMENT-BRANCH acceptance 1`.
 - the merge base also without an argument: the three tests of `tests/surface/card-id-comment-ci.test.ts`.
+- `r.error?.message` in the test helper: `equivalent:` a child error leaves the status null, so the test fails with and without it. It only names the cause.
+
+Repair of R3 decision 1:
+| finding | why the own checks missed it | proof |
+|---|---|---|
+| F1, the row `absent` was removed after RED | `not-run`: the diff of the test file from the RED commit to the candidate was not read for a lost assertion | the row is back; of the assertions of the RED commit none is missing |
+| F2, a report above 1 MiB is cut | `blind-input`: each fixture gave a report of one short line | `acceptance 1` with a 2 MiB id fails without `maxBuffer` and passes with it |
+
+The same gap elsewhere in the diff: none. The script has one other output limit, `maxBuffer: 1 << 30` for git, and it reports a git error with exit 2.
 
 By hand in throwaway repositories: a branch behind three commits of main that add ids, a detached HEAD, a linked worktree and an unreachable remote give only the reference of the branch; `-x`, an absent ref and a shallow clone without a merge base give exit 2.

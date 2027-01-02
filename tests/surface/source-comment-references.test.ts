@@ -63,14 +63,13 @@ test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 2, the walk: a linked direct
 
 /** The exit status and the output of the script of the pull request step with `ref` in `root`. */
 function referencesSince(root: string, ref: string): { status: number | null; out: string } {
-  const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '..', '..', 'scripts', 'card-id-comment-ci.ts'), ref], { cwd: root, encoding: 'utf8' });
-  return { status: r.status, out: r.stdout + r.stderr };
+  const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '..', '..', 'scripts', 'card-id-comment-ci.ts'), ref], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 30 });
+  return { status: r.status, out: r.error?.message ?? r.stdout + r.stderr };
 }
 
 /** What the script finds in the commits of `root` after its merge base with `origin/main`; null where `root` is no checkout or has no such ref, as in the checkout of a pull request, where the step itself runs. */
 function branchReferences(root: string): ReturnType<typeof referencesSince> | null {
-  if (!existsSync(path.join(root, '.git')) || git(root, ['branch', '-r', '--list', 'origin/main']) === '') return null;
-  return referencesSince(root, 'refs/remotes/origin/main');
+  return existsSync(path.join(root, '.git')) && git(root, ['branch', '-r', '--list', 'origin/main']) !== '' ? referencesSince(root, 'refs/remotes/origin/main') : null;
 }
 
 test('T0-CARD-ID-COMMENT-BRANCH acceptance 1: a reference that an earlier commit of the branch adds is found, one of main is not, and an absent origin/main gives no result [R1] [R4]', () => {
@@ -90,12 +89,14 @@ test('T0-CARD-ID-COMMENT-BRANCH acceptance 1: a reference that an earlier commit
   commit('src/a.ts', '// another text\n');
   main('HEAD');
   git(root, ['checkout', '-q', '-']);
-  assert.deepEqual(branchReferences(root), { status: 1, out: 'src/b.ts:1: T0-NEW\n' }, 'the merge base, not the tip of main, is the other side');
+  commit('src/b.ts', `// T0-NEW${'N'.repeat(2 << 20)}\n`); // its report is above the default output limit of spawnSync
+  const long = branchReferences(root)!;
+  assert.deepEqual([long.status, long.out === `src/b.ts:1: T0-NEW${'N'.repeat(2 << 20)}\n`], [1, true], 'the merge base, not the tip of main, is the other side');
   commit('src/b.ts', '// a reason\n');
   assert.deepEqual(branchReferences(root), { status: 0, out: '' });
   main('HEAD');
   assert.deepEqual(branchReferences(root), { status: 0, out: '' }, 'HEAD is the merge base');
-  for (const ref of ['', '--fork-point']) assert.equal(referencesSince(root, ref).status, 2, `the ref "${ref}"`);
+  for (const ref of ['', 'absent', '--fork-point']) assert.equal(referencesSince(root, ref).status, 2, `the ref "${ref}"`);
   main(git(root, ['commit-tree', '-m', 'no common history', 'HEAD^{tree}']));
   const { status, out } = branchReferences(root)!;
   assert.equal(status, 2, out);
