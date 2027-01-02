@@ -128,6 +128,7 @@ Values are defaults. A shorter admission limit, set with `aidlc goal new --limit
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): modules, state machines, the directive contract, persisted state, the audit chain and ship paths.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): setup, running goals, sessions, hooks, review, audit and STOP reasons.
 - [docs/DELIVERY-OPS.md](docs/DELIVERY-OPS.md): binding release, migration and recovery to your own tools.
+- [docs/TESTING-STRATEGY.md](docs/TESTING-STRATEGY.md): which check proves which change, and what to do with its result.
 - [REVIEW.md](REVIEW.md): the review policy R3 applies.
 - [docs/REQUIREMENTS-TRACEABILITY.md](docs/REQUIREMENTS-TRACEABILITY.md): plan requirements mapped to code and tests.
 - [docs/plans/PLAN-aidlc-loop.md](docs/plans/PLAN-aidlc-loop.md): the plan this implementation follows.

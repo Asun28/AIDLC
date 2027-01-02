@@ -15,6 +15,7 @@ Produce `plans/<slug>.md` content with:
 - Order of work (numbered, bounded steps; freeze/interface work first).
 - Risks (shared resources, rate limits, data contracts, frozen paths).
 - Proof (the tests, screenshots or measurements that prove each outcome).
+  `docs/TESTING-STRATEGY.md` helps to choose each check.
 - Each card's `dod_command` runs only that card's tests and fast static
   checks (typecheck), never the full suite: CI runs the full suite on
   every candidate.
