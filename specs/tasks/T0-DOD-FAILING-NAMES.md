@@ -34,8 +34,7 @@ acceptance:
   - 4. No existing assertion, expected value or row of a test file changes; tests/surface/public-surface.txt gains one name (reviewer-verified against the diff). tests/core/effort.test.ts, tests/infra/ship.test.ts and the cases of T1-DOD-GATE pass as they are. [R5] [dod arm 2]
   - 5. The guide and the changelog fragment state the rule (reviewer-verified against the diff). [R6] [dod arm 2]
   - 6. Typecheck and tree checks pass. [R1] [dod arm 1]
-depends_on:
-  - T0-RELEASE-REPORT-SECTION
+depends_on: []
 budget: 120
 tdd: true
 forbid:
