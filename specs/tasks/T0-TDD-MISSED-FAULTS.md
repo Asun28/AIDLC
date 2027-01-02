@@ -14,14 +14,14 @@ requirements:
   - R5. `aidlc init` shall install the file, and the path list in `docs/OPERATIONS.md` shall name it in one added line.
   - R6. `tdd/SKILL.md` shall stay within 3500 bytes and keep each of its rules, and each file shall equal its copy under `templates/claude/`.
 acceptance:
-  - 1. tests/surface/tdd-reference.test.ts :: `T0-TDD-MISSED-FAULTS acceptance 1` - step 4 of "The loop", whole, in both trees. RED with the tests alone. [R4] [dod arm 2]
-  - 2. tests/surface/tdd-reference.test.ts :: `T0-TDD-MISSED-FAULTS acceptance 2` - ASCII, cap, number and form of the entries, and the two rules, in both trees. RED with the tests alone. [R1] [R2] [R3] [dod arm 2]
+  - 1. tests/surface/tdd-reference.test.ts :: `T0-TDD-MISSED-FAULTS acceptance 1` - step 4 of "The loop", whole, in both trees. `tdd/SKILL.md` has, byte for byte, the SHA-256 that the test holds, so a change of any byte in any form fails. The checks of the section and of the text before it stay. RED with the tests alone. [R4] [R6] [dod arm 2]
+  - 2. tests/surface/tdd-reference.test.ts :: `T0-TDD-MISSED-FAULTS acceptance 2` - ASCII, cap, number and form of the entries, and the two rules, in both trees. Each of the first three cells begins with a letter or a digit, or with a code span that does. The reference file has, byte for byte, the SHA-256 that the test holds, so a change of any byte in any form fails. RED with the tests alone. [R1] [R2] [R3] [dod arm 2]
   - 3. tests/surface/readme.test.ts :: `T1-INIT-SURFACE acceptance 2` passes with no line of it changed. It compares the paths that `init` writes with the list in `docs/OPERATIONS.md`. [R5] [dod arm 2]
   - 4. tests/surface/mirror.test.ts (in the typecheck), templates.test.ts and guard-sweep.test.ts pass, with no line changed. [R6] [dod arm 1] [dod arm 2]
   - 5. The five shortened places of `tdd/SKILL.md` lose no rule, as the table below says, and the diff of `docs/OPERATIONS.md` is one added line (reviewer-verified against the diff). [R5] [R6]
   - 6. Each entry holds for any language, and a name of this repository stands only in the column Source (reviewer-verified against the diff). [R1]
 depends_on: [T0-DEPLOY-ACTIVE-GOAL]
-budget: 140
+budget: 150
 tdd: true
 sweep: "On ad4aba6d `git grep -ln 'skills/tdd/SKILL.md' -- docs README.md tests` gives docs/OPERATIONS.md, init.test.ts, evals.test.ts, guard-sweep.test.ts, hooks.test.ts and templates.test.ts: two hits in the document, of which only the path list needs the new file. readme.test.ts compares that list with what init writes. guard-sweep.test.ts pins the section Guards and its neighbours, which stay. templates.test.ts has the cap of SKILL.md."
 forbid: [a change of an existing test, "a change of card-loop.md, of REVIEW.md or of a review prompt", a second changed line in docs/]
@@ -32,6 +32,10 @@ non_goals: ["A refusal or a warning of the loop when the record is missing. The 
 PR text: `Part of #1834`.
 
 The entries come from a count over the R3 findings of 28 cards. A gap with fewer than two cards has no entry.
+
+To change `tdd/SKILL.md` or the list later, a card names both copies and `tests/surface/tdd-reference.test.ts` in `allow_paths`. It changes both copies, reads the whole file again, and replaces one SHA-256 in the test. The checks of the form still run on the new text, before the comparison of the SHA-256. They do not judge the meaning of a text, so the review of that card does.
+
+Amended on 2027-01-02 after four R3 blocks (decision D57, under the owner's delegation of 2027-01-01T19:25Z): acceptance 1 and 2 add the SHA-256 of each whole file, and the budget is 150. No check is removed.
 
 | Shortened in `tdd/SKILL.md` | Where the rule still stands |
 |---|---|
