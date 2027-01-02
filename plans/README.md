@@ -11,7 +11,8 @@ codebase) and approved by an engineer before any implementation.
   then a human signs off before they are written to `specs/tasks/`.
 - `aidlc plan check <file>` runs Definition-of-Ready gates: files named,
   ordered steps, no open TBD/TODO markers, proof stated, existing files
-  resolve, task split present. `needs-clarification` lists the questions.
+  resolve, task split present with a card id as each card and each
+  `depends_on` entry (`-` for none). `needs-clarification` lists the questions.
 - If implementation departs from the plan, update the plan in the same
   commit. Never delete a section; write "none this version".
 
