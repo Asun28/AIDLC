@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { findCardIdComments } from '../../scripts/card-id-comments.ts';
 import { git, tmpDir } from '../infra/helpers.ts';
@@ -61,19 +61,21 @@ test('T0-SOURCE-COMMENT-REFERENCE-BUDGET acceptance 2, the walk: a linked direct
   }
 });
 
-/** The exit status and the output of the script of the pull request step with `ref` in `root`. */
+/** The exit status and the output of the script of the pull request step with `ref` in `root`, without the Git settings of the system and the user. */
 function referencesSince(root: string, ref: string): { status: number | null; out: string } {
-  const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '..', '..', 'scripts', 'card-id-comment-ci.ts'), ref], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 30 });
+  const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '..', '..', 'scripts', 'card-id-comment-ci.ts'), ref], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 30, env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
   return { status: r.status, out: r.error?.message ?? r.stdout + r.stderr };
 }
 
 /** What the script finds in the commits of `root` after its merge base with `origin/main`; null where `root` is no checkout or has no such ref, as in the checkout of a pull request, where the step itself runs. */
 function branchReferences(root: string): ReturnType<typeof referencesSince> | null {
-  return existsSync(path.join(root, '.git')) && git(root, ['branch', '-r', '--list', 'origin/main']) !== '' ? referencesSince(root, 'refs/remotes/origin/main') : null;
+  return readdirSync(root).includes('.git') && git(root, ['branch', '-r', '--list', 'origin/main']) !== '' ? referencesSince(root, 'refs/remotes/origin/main') : null;
 }
 
-test('T0-CARD-ID-COMMENT-BRANCH acceptance 1: a reference that an earlier commit of the branch adds is found, one of main is not, and an absent origin/main gives no result [R1] [R4]', () => {
-  const root = tmpDir();
+test('T0-CARD-ID-COMMENT-BRANCH acceptance 1: a reference that an earlier commit of the branch adds is found, one of main is not, and an absent origin/main gives no result [R1] [R4]', (t) => {
+  const root = tmpDir(), home = process.env.HOME;
+  t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
+  writeFileSync(path.join(process.env.HOME = root, '.gitconfig'), '[diff]\n\torderFile = absent\n'); // a user setting that stops each git diff
   const commit = (file: string, text: string) => { writeFileSync(path.join(root, file), text); git(root, ['add', '-A']); git(root, ['commit', '-qm', 'c']); };
   const main = (rev: string) => git(root, ['update-ref', 'refs/remotes/origin/main', rev]);
   assert.equal(branchReferences(root), null);
@@ -89,9 +91,9 @@ test('T0-CARD-ID-COMMENT-BRANCH acceptance 1: a reference that an earlier commit
   commit('src/a.ts', '// another text\n');
   main('HEAD');
   git(root, ['checkout', '-q', '-']);
-  commit('src/b.ts', `// T0-NEW${'N'.repeat(2 << 20)}\n`); // its report is above the default output limit of spawnSync
-  const long = branchReferences(root)!;
-  assert.deepEqual([long.status, long.out === `src/b.ts:1: T0-NEW${'N'.repeat(2 << 20)}\n`], [1, true], 'the merge base, not the tip of main, is the other side');
+  assert.deepEqual(branchReferences(root), { status: 1, out: 'src/b.ts:1: T0-NEW\n' }, 'the merge base, not the tip of main, is the other side');
+  commit('src/b.ts', `// T0-${'N'.repeat(2 << 20)}\n`);
+  assert.ok(branchReferences(root)!.out === `src/b.ts:1: T0-${'N'.repeat(2 << 20)}\n`, 'a report above the default output limit of spawnSync is whole');
   commit('src/b.ts', '// a reason\n');
   assert.deepEqual(branchReferences(root), { status: 0, out: '' });
   main('HEAD');
