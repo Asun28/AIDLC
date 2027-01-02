@@ -7,6 +7,8 @@
  * dependencies and parallel windows, acceptance, risks, after-merge). Definition-of-Ready
  * gates (borrowed from ai-sdlc DoR) decide `admit` vs `needs-clarification`.
  */
+import { quotedText } from '../core/quoted-text.ts';
+import { CARD_ID_REGEX } from '../core/types.ts';
 import { splitFrontMatter } from './frontmatter.ts';
 import { sectionMap } from './intent.ts';
 
@@ -103,7 +105,15 @@ export function evaluatePlanReadiness(text: string, options: { fileExists?: (p: 
   if (!options.light) {
     const table = sections.get('7. task split (dependencies and parallel windows)') ?? '';
     const rows = table.split('\n').filter((l) => /^\|\s*T\d+-/.test(l) && !SHIPPED_DEFAULTS.has(l.trim().replace(/\s*\|\s*/g, '|')));
-    gates.push({ gateId: 7, name: 'task split present', verdict: rows.length ? 'pass' : 'fail', severity: 'block', finding: rows.length ? undefined : 'T1/T2 plan has no card rows in the task split table', clarificationQuestion: rows.length ? undefined : 'How is the work split into cards?' });
+    // `aidlc cards project` writes the id and the dependencies of these rows into cards, and a card with another text there does not load.
+    const wrong = parsePlanCards(text).flatMap(({ id, dependsOn }) => [
+      ...(CARD_ID_REGEX.test(id) ? [] : [`card ${quotedText(id, Infinity)}`]),
+      ...dependsOn.filter((d) => !CARD_ID_REGEX.test(d)).map((d) => `depends_on ${quotedText(d, Infinity)} of ${quotedText(id, Infinity)}`),
+    ]);
+    const [finding, clarificationQuestion] = !rows.length ? ['T1/T2 plan has no card rows in the task split table', 'How is the work split into cards?']
+      : wrong.length ? [`not a card id in the task split table: ${wrong.slice(0, 5).join(', ')}${wrong.length > 5 ? ` and ${wrong.length - 5} more` : ''}`, 'Which cards does the task split name? Write each card and each dependency as a card id of the form T<number>-<NAME> in capitals, such as T1-STATUS-API, with commas between several dependencies and "-" for no dependency.']
+      : [];
+    gates.push({ gateId: 7, name: 'task split present', verdict: finding ? 'fail' : 'pass', severity: 'block', finding, clarificationQuestion });
   }
 
   const overall = gates.some((g) => g.verdict === 'fail' && g.severity === 'block') ? 'needs-clarification' : 'admit';
