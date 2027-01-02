@@ -1,7 +1,7 @@
 ---
 id: T0-GH-ACCOUNT-LIMIT
 title: "`GhProbe.account` names the request limit that stopped its lookup (issue 1692)"
-status: todo
+status: merged
 branch: T0-GH-ACCOUNT-LIMIT
 worktree: D:\wt\AIDLC\T0-GH-ACCOUNT-LIMIT
 allow_paths:

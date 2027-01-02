@@ -1,0 +1,1 @@
+- T0-UI-VERIFY-STATE-ROWS: the reference `references/rows-and-runs.md` of the `ui-verify` skill has seven state events. A card that adds a page, or changes what a page keeps, shows or loads, has one own row for each event or a reason why it does not apply.

@@ -74,6 +74,7 @@ function admitted(t: TestContext, grants: readonly Partial<AuthorizationRecord>[
   writeCard(fx, { id: 'T1-HELLO', title: 'print hello' });
   const goal = goalForCards(fx, ['T1-HELLO'], { target: 'production' });
   const attempt = ReleaseAttempt.parse({ id: 'rel-1', goalId: goal.id, generation: 0, target: 'production', environment: 'qa', state: 'STAGE', candidateDigest: 'c1', configDigest: 'k1', startedAt: T0, deadline: addMs(T0, HOUR_MS), updatedAt: T0, ...overrides });
+  fx.store.saveRelease(attempt);
   const authorizations = grants.map((g) => AuthorizationRecord.parse({ id: 'p1', kind: 'production', grantedBy: 'rm', grantedAt: T0, candidateDigest: 'c1', configDigest: 'k1', environment: 'qa', operations: ['deploy'], ...g }));
   const opsLoad = publishingOps();
   if (opsLoad.status === 'configured') opsLoad.config.operations[0]!.cwd = cwd;

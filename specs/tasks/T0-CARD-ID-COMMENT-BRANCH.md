@@ -1,0 +1,33 @@
+---
+id: T0-CARD-ID-COMMENT-BRANCH
+title: "`npm run typecheck`, and so each DoD, fails on a card, requirement or acceptance id that a commit of the branch adds to a `src/**/*.ts` comment (issue 1837)"
+status: merged
+branch: T0-CARD-ID-COMMENT-BRANCH
+worktree: D:\wt\AIDLC\T0-CARD-ID-COMMENT-BRANCH
+allow_paths: [scripts/card-id-comment-ci.ts, tests/surface/source-comment-references.test.ts, changelog.d/T0-CARD-ID-COMMENT-BRANCH.md, specs/tasks/T0-CARD-ID-COMMENT-BRANCH.md]
+dod_command: npm run typecheck && node --test tests/surface/card-id-comment-ci.test.ts tests/surface/source-comment-references.test.ts tests/surface/ci-shard.test.ts tests/surface/changelog-fragments.test.ts
+dod_exit: 0
+review_gate: codex {verdict:pass}
+requirements:
+  - R1. WHEN `scripts/card-id-comment-ci.ts` gets a ref as its argument, the script shall compare HEAD with the merge base of HEAD and that ref, with the output and the exit codes it has now; a missing merge base is a git error, exit 2.
+  - R2. WHEN the script gets no argument, it shall compare HEAD with its first parent, as the pull request step of CI does now.
+  - R3. WHEN `npm run check:tree` runs in a checkout that has `origin/main`, it shall fail on each reference that the commits after the merge base with `origin/main` add to a `src/**/*.ts` comment, and name file, line and id.
+  - R4. WHERE the directory is no checkout or has no `origin/main`, the test of R3 shall pass and print that the pull request step makes this check.
+acceptance:
+  - 1. tests/surface/source-comment-references.test.ts :: `T0-CARD-ID-COMMENT-BRANCH acceptance 1` - the first of two commits adds the id, main then edits another reference, a repair removes the id, a main without common history gives exit 2, and the two cases of R4. RED with the tests alone. [R1] [R4] [dod arm 2]
+  - 2. tests/surface/source-comment-references.test.ts :: `T0-CARD-ID-COMMENT-BRANCH acceptance 2` - this checkout. It is in `check:tree`, so the typecheck runs it. Green with the tests alone, because main adds no reference. [R3] [R4] [dod arm 1]
+  - 3. tests/surface/card-id-comment-ci.test.ts, unchanged, runs the script without an argument and passes. [R2] [dod arm 2]
+  - 4. Attempt evidence - on a trial branch, one commit adds `// T0-SEEDED` to a file under src/ and a second commit changes another file. `npm run check:tree` exits 1 and names file, line and id. The count test of the same file passes, and the script without an argument exits 0. [R3]
+  - 5. Attempt evidence - wrong versions, each alone, and the test that fails - the ref not used, the tip of the ref in place of the merge base, a merge base also without an argument, no check of an absent `origin/main`, no check of an absent `.git`, a test helper that always gives null. [R1] [R2] [R4]
+depends_on: []
+budget: 60
+tdd: true
+sweep: "On 15eabff7 `git grep -n card-id-comment-ci -- docs README.md .github package.json` finds docs/OPERATIONS.md (the pull request step), docs/LESSONS.md and .github/workflows/ci.yml. Each describes or runs the script without an argument, so each stays true."
+forbid: [a change of an existing test, of BASELINE or of the pull request step]
+non_goals: ["A text that is not committed. The check reads HEAD, as the pull request step does; the DoD of `aidlc card attempt` runs on a clean commit.", "A list of the tests that read a changed document."]
+---
+
+# T0-CARD-ID-COMMENT-BRANCH
+PR text: `Closes #1837`.
+- **The count test stays.** Its `BASELINE` is 925 and main has 917 such lines, so up to eight new ids pass it. A line that changes and keeps its id never changes the count, and the pull request step refuses it.
+- **The step in CI stays.** It alone covers a checkout without `origin/main`.

@@ -15,6 +15,12 @@ are the acceptance items and the public interfaces they exercise.
 When the card changes browser-facing code (HTML, CSS, client script), read `.claude/skills/web-guidance/SKILL.md` before writing it.
 Before GREEN, read `.claude/skills/smallest-change/SKILL.md`: the least new code that meets every acceptance item.
 
+A message that waits holds one tool call, and a wait takes at most 4
+minutes: shell calls of one message run one after another, and your prompt
+cache ends 5 minutes after your last message. Repeat a longer wait in the
+next message. The hook refuses a shell call that starts more than 2 minutes
+after its message: send it again.
+
 Procedure:
 1. RED: write or extend the failing test that proves the behavior (bugs: a
    reproducing test first). Confirm it fails for the right reason. Non-TDD
@@ -37,6 +43,25 @@ Procedure:
    background and await its end.
 4. Never edit test files during a fix task; never weaken, skip or delete a
    test to go green. A wrong test is reported with evidence, not rewritten.
+   A fix task is one whose marker is set (`AIDLC_FIX_TASK` or
+   `aidlc card fix-task`). Any other repair adds the missing test. It may
+   correct a test that this card wrote, but never makes a test weaker.
+   After a review block, a red CI run or a red device check, answer for each
+   finding you accept: why did my own checks miss it? Before the next review:
+   a. Name one cause. `not-run`: a check that finds it, or evidence the card
+      asks for, was left out. `no-test`: no test covers the behavior.
+      `blind-input`: a test covers it, but not with this input.
+      `blind-test`: a test passes with the fault, or expects it.
+      `environment`: only another system, setting or load shows it.
+      `contract`: the card is silent or contradicts itself.
+      `reader-only`: no test can show it.
+   b. Prove it. The new or changed test fails on the blocked candidate and
+      passes on the repair. For `not-run`, name the command or the evidence
+      and show what it gives on the blocked candidate. For `contract`, quote
+      the card. For `reader-only`, write the steps that show the fault.
+   c. Search the rest of your diff for the same gap, and repair what you find.
+   Put one line per finding in `--evidence` of the next `aidlc card attempt`:
+   `F2 blind-input: <test or proof>; same gap: <what you found, or none>`.
 5. Never touch frozen paths, secrets, CI config or scripts outside the card.
 6. Commit only what the card owns; no `--no-verify`, no history rewrite.
 7. Do not feed a script to an interpreter on standard input; write it to a

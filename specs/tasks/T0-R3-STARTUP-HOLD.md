@@ -1,7 +1,7 @@
 ---
 id: T0-R3-STARTUP-HOLD
 title: "Keep explicit Codex startup failures out of the quota fallback path"
-status: todo
+status: merged
 branch: T0-R3-STARTUP-HOLD
 worktree: D:\wt\AIDLC\T0-R3-STARTUP-HOLD
 allow_paths:

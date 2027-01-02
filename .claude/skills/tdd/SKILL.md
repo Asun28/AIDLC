@@ -8,8 +8,7 @@ description: >-
 ---
 # tdd: tests worth keeping
 
-Delta to `card-loop.md` BUILD (RED first, the RED receipt, the diff
-budget). This file says what a test must be.
+Adds to `card-loop.md` BUILD: what a test must be.
 
 ## A good test
 - Observes behaviour through a public interface; a refactor that keeps
@@ -41,13 +40,11 @@ loosened form no input can detect is recorded as `equivalent:` with why.
 ## Anti-patterns (a fake RED)
 - Implementation-coupled: mocks internal collaborators, calls private
   functions, asserts call counts or order, verifies through a side
-  channel (querying the store instead of the interface). Tell: it breaks
-  on a refactor without a behaviour change.
+  channel (querying the store instead of the interface).
 - Tautological: the assertion recomputes the expected value the way the
-  code does, so it can never disagree with the code.
-- Horizontal slicing: all tests first, then all code. Bulk tests assert
-  an imagined shape. Work in vertical slices: one test, one
-  implementation, repeat; each test answers what the last cycle taught.
+  code does.
+- Horizontal slicing: all tests first, then all code. Work in
+  vertical slices: one test, one implementation, repeat.
 
 ## Mocks
 Only at system boundaries: external APIs, network, clock, randomness,
@@ -63,9 +60,12 @@ each external operation its own function so a mock returns one shape
    `aidlc card attempt <id> --outcome success` that ends the attempt (scaffold
    ship path: `aidlc card red <id>`).
 2. GREEN: the least code inside `allow_paths` that passes; nothing
-   speculative for a later test.
+   speculative for a later test. A cached result is no run: force one.
 3. One slice per cycle. Refactoring is review work (R2/R3 findings), not
    part of the cycle.
+4. Read `references/missed-faults.md` before RED, and go through it before
+   the first review. For each entry that fits your diff, put command and
+   result, or why it does not apply, in the attempt's `--evidence`.
 A wrong test is corrected with evidence and re-run RED, never weakened,
 skipped or deleted to go green.
 

@@ -1,7 +1,7 @@
 ---
 id: T0-DEPLOY-ACTIVE-GOAL
 title: "Check the active goal generation before a new deployment"
-status: todo
+status: merged
 branch: T0-DEPLOY-ACTIVE-GOAL
 worktree: D:\wt\AIDLC\T0-DEPLOY-ACTIVE-GOAL
 allow_paths:

@@ -1,0 +1,1 @@
+- T0-UI-VERIFY-RUN-ORDER: the `ui-verify` skill has the reference `references/rows-and-runs.md`: the order of the interface runs of a card, one repeat of a failed run without a change, one cause for each failed run, and one line of JSON for each run.

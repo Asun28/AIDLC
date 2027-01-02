@@ -24,9 +24,8 @@ placeholder left:
 - Flows: per main flow, how a user reaches it and its end state.
 - Cleanup: stop only what this run started. Match host processes by pid
   and start time, with children and tool-started servers, restarted ones
-  too (adb). Stop a device recorder on the device. Wait until each ends.
-  A Windows job object can hold the host processes. Remove no app or
-  data that existed before.
+  too (adb). Wait until each ends. Remove no app or data that existed
+  before.
 Run it end to end before committing it.
 
 ## Evidence per acceptance item
@@ -43,6 +42,8 @@ Run it end to end before committing it.
    suggestions or notifications (a windowless emulator). Look at
    each capture before keeping it.
 5. A flow not run is a row too: `Unverified` with the reason.
+6. Before the first run read `references/rows-and-runs.md`: order,
+   repeats, causes.
 
 ## Keep it
 Captures stay outside the worktree. After `aidlc card attempt` records

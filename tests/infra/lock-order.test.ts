@@ -12,6 +12,9 @@ import { ProjectConfig } from '../../src/config.ts';
 import { loadCardRegistry } from '../../src/artifacts/card.ts';
 import { GoalController } from '../../src/loop/controller.ts';
 import { actor, cleanup, ensureStatePaths, tmpDir } from './helpers.ts';
+import { goalForCards, makeFixture, opsConfigured, opsRunner, writeCard, T0 } from '../scenarios/_harness.ts';
+import { ReleaseRunner } from '../../src/loop/release-runner.ts';
+import { ReleaseAttempt, HOUR_MS, addMs } from '../../src/core/types.ts';
 
 /** A lock as the base name of its file and its rank, `-` for none. */
 const label = (h: store.HeldLock): string => `${path.basename(h.file)} ${h.rank ?? '-'}`;
@@ -76,4 +79,18 @@ test('T0-JOURNAL-SEAL-SNAPSHOT acceptance 3: the journal stays innermost on both
   });
   const sealing = [['manifest.json -', []], ['g.jsonl.append journal', ['manifest.json -']]];
   assert.deepEqual(seen.map(([lock, held]) => [label(lock), held]), [['g.jsonl.append journal', []], ...sealing, ...sealing]);
+});
+
+test('release admission observes the actual three lock files', (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  writeCard(fx, { id: 'T1-HELLO', title: 'print hello' });
+  const goal = goalForCards(fx, ['T1-HELLO'], { target: 'staging' });
+  const attempt = fx.store.saveRelease(ReleaseAttempt.parse({ id: 'rel-1', goalId: goal.id, generation: 0, target: 'staging', environment: 'staging', state: 'STAGE', candidateDigest: 'c1', startedAt: T0, deadline: addMs(T0, HOUR_MS), updatedAt: T0 }));
+  const locks = [fx.store.goalFile(goal.id), ...['release-attempt:rel-1', 'env:staging'].map((key) => fx.leases.file(key))];
+  let during: boolean[] = [];
+  const runner: typeof opsRunner = (...call) => (during = locks.map((file) => existsSync(`${file}.lock`)), opsRunner(...call));
+  const seen = observed(() => void new ReleaseRunner({ paths: fx.paths, repo: fx.repo, store: fx.store, ops: fx.ops, leases: fx.leases, runner, opsLoad: opsConfigured(), now: fx.now, signals: () => [] }).next(goal, attempt));
+  assert.deepEqual(seen.filter(([, held]) => held.length === 2).map(([lock, held]) => [...held, label(lock)]), [locks.map((file, i) => `${path.basename(file)} ${i ? '-' : 'goal record'}`)]);
+  assert.deepEqual([during, fx.store.getGoal(goal.id)], [[false, false, false], goal], 'the command runs after the sections, and none of them writes the goal');
 });

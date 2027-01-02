@@ -1,7 +1,7 @@
 ---
 id: T0-TEST-GIT-ENV-ALL
 title: "Each test file that loads tests/infra/helpers.ts runs without the `GIT_` names of its parent process"
-status: todo
+status: merged
 branch: T0-TEST-GIT-ENV-ALL
 worktree: D:\wt\AIDLC\T0-TEST-GIT-ENV-ALL
 allow_paths:

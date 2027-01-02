@@ -1,7 +1,7 @@
 ---
 id: T0-HOOK-LATE-CALL
 title: "The PreToolUse hook refuses a shell call of a subagent that starts more than 2 minutes after its message, so a wait no longer ends the prompt cache"
-status: todo
+status: merged
 branch: T0-HOOK-LATE-CALL
 worktree: D:\wt\AIDLC\T0-HOOK-LATE-CALL
 allow_paths:
@@ -58,7 +58,7 @@ Decision D44 of 2027-01-01, under the owner's delegation of 2027-01-01T19:25Z. T
 
 - **A hook and not only a text.** The lane brief had the line "One waiting command per message" from the start. All 66 implementers of the window read it, and 285 of their 1,152 waiting messages still held several waits. 153 of these lost the cache.
 - **The measurement.** 2026-12-31T11:00Z to 2027-01-01T20:00Z on this PC, both repositories: 182 losses after a pause of 5 to 60 minutes, 37.2 M tokens. 155 of them (31.9 M) followed a message with several tool calls, 0 followed a message with one, and 27 followed a turn end.
-- **The limit of 120 seconds.** The same transcripts, replayed with the rule: all 155 losses avoided, 436 extra model calls, net 27 M weighted tokens of 263 M. With 150 seconds 10 losses stay, with 100 seconds the net is 26 M.
+- **The limit of 120 seconds.** The same transcripts, replayed with the rule: all 155 losses avoided, 436 extra model calls. With a cache read counted as 0.05 of a fresh input token, the net saving is about 16 percent of the weighted tokens. With 150 seconds 10 losses stay, with 100 seconds the net is a little smaller.
 - **The refused call is not lost.** The model reads that the call did not run and sends it again, after it has read the results of the earlier calls.
 - **It runs every call that it cannot judge.** It protects tokens and no data. A guard that cannot decide still blocks, as before.
 - **Calls that only read are not affected.** Claude Code runs these in parallel and starts the hook of each at once, so none is late (live run: 0.2 seconds after the first). A wait loop over a file does not count as such a call, and ran in sequence in the 155 losses.

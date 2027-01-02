@@ -1,63 +1,60 @@
 ---
 id: T0-RELEASE-REPORT-SECTION
-title: "A release report and the release runner write an attempt in one section, and no attempt is opened under a used id (issue 1778)"
+title: "aidlc release next saves an attempt only over the copy it was decided on (issue 1778, first part)"
 status: todo
 branch: T0-RELEASE-REPORT-SECTION
 worktree: D:\wt\AIDLC\T0-RELEASE-REPORT-SECTION
 allow_paths:
-  - src/loop/controller.ts
   - src/loop/release-runner.ts
   - src/state/goal-store.ts
-  - src/cli/main.ts
   - tests/scenarios/release.test.ts
-  - tests/scenarios/release-terminal-replay.test.ts
   - tests/scenarios/release-lease.test.ts
   - tests/infra/lock-order.test.ts
   - docs/OPERATIONS.md
+  - docs/DELIVERY-OPS.md
+  - templates/docs/DELIVERY-OPS.md
   - changelog.d/T0-RELEASE-REPORT-SECTION.md
   - specs/tasks/T0-RELEASE-REPORT-SECTION.md
 resources:
   - release-admission
   - journal-lock-tests
-sweep: "On the branch of T0-RELEASE-REPORT-OWNER: src/loop/controller.ts opens an attempt in one place (L570) and saves a report in one place (`release-result`, L911); `GoalStore.saveRelease` is the one write; `attemptSection` of src/loop/release-runner.ts (L202) is the section. Search again on the base, because T0-DEPLOY-ACTIVE-GOAL changes the runner."
-dod_command: npm run typecheck && node --test tests/scenarios/release.test.ts tests/scenarios/release-terminal-replay.test.ts tests/scenarios/release-report-step.test.ts tests/scenarios/release-reissue.test.ts tests/scenarios/release-lease.test.ts tests/infra/lock-order.test.ts tests/surface/changelog-fragments.test.ts
+sweep: "On main af5e07b1: src/loop/release-runner.ts saves an attempt in 16 places through `save`. 14 of them belong to `aidlc release next`, and the other two are `reportStep` and `setCandidate`. `GoalStore.saveRelease` is the one write. The guides speak of concurrent saves in docs/OPERATIONS.md (Remaining risk) and in the two copies of DELIVERY-OPS.md."
+dod_command: npm run typecheck && node --test tests/scenarios/release.test.ts tests/scenarios/release-terminal-replay.test.ts tests/scenarios/release-report-step.test.ts tests/scenarios/release-reissue.test.ts tests/scenarios/release-lease.test.ts tests/infra/lock-order.test.ts tests/surface/doc-claims.test.ts tests/surface/changelog-fragments.test.ts
 dod_exit: 0
 review_gate: codex {verdict:pass}
 requirements:
-  - R1. IF a record exists under the id of the release attempt that `aidlc next` is about to open, THEN `aidlc next` shall refuse, name the id and write nothing.
-  - R2. A `release-result` report shall read, check and save its attempt in one section of `release-attempt:<id>`, and each save of an attempt by `aidlc release next` and `aidlc release report` shall be in a section of the same key.
-  - R3. WHEN the stored attempt is missing or differs from the one that a report or a save was decided on, the command shall refuse and leave the attempt and the goal as they are. This holds for each save of `aidlc release next`, a settlement, a stop and the recovery step included. The refused save shall append no journal event. A command that already ran keeps its ledger record and its events, and the next `aidlc release next` settles it on the stored attempt.
+  - R2. Each save of an attempt by `aidlc release next` shall compare the stored attempt and write it in one section of `release-attempt:<id>`.
+  - R3. WHEN the stored attempt is missing or differs from the one that a save of `aidlc release next` was decided on, the command shall refuse and leave the attempt and the goal as they are. This holds for each save, a settlement, a stop and the recovery step included. The refused save shall append no journal event. A command that already ran keeps its ledger record and its events, and the next `aidlc release next` settles it on the stored attempt.
   - R4. The sections shall keep the order goal, attempt, environment, and no provider command shall run inside one.
-  - R5. WHEN the report after `aidlc release next` is refused, the command shall first print the directive of the runner, then the refusal, and exit 1.
-  - R6. `docs/OPERATIONS.md` shall state R1, R3 and R5.
+  - R6. `docs/OPERATIONS.md` shall state R3 and name the commands that still save an attempt without this comparison.
 acceptance:
-  - 1. tests/scenarios/release.test.ts :: a record of another goal under the next id stays byte-identical, and a valid new attempt opens as before [R1] [dod arm 2]
-  - 2. tests/scenarios/release.test.ts :: a runner write between the read and the save of a report, and a report between the read and the save of the runner, with one row each for a transition, a settled deploy, a settled recovery, a stop, a stop for an expired environment lease while the ledger is empty, a step status taken from the ledger, and the save after a command - the later writer refuses, the earlier write stays, and the next call settles without a second command [R2] [R3] [dod arm 2]
-  - 3. tests/infra/lock-order.test.ts :: the three sections are taken in the order of R4 [R4] [dod arm 2]
-  - 4. tests/scenarios/release-terminal-replay.test.ts :: an attempt of an earlier goal generation prints the directive, then the refusal, and exits 1 [R5] [dod arm 2]
-  - 5. Reviewer-verified against the diff - the guide states R1, R3 and R5, and no sentence on the concurrent writes of an attempt is false. [R6]
-  - 6. Typecheck and tree checks pass. [R1] [dod arm 1]
-  - 7. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff - the fragment states the change in one line. [R1] [dod arm 2]
+  - 2. tests/scenarios/release.test.ts :: a report between the read and the save of the runner, with one row each for a transition, a settled deploy, a settled recovery, a stop, a stop for an expired environment lease while the ledger is empty, a step status taken from the ledger, and the save after a command - the later writer refuses, the earlier write stays, and the next call settles without a second command. One more row holds a health result, whose refused save appends no event. A refused save gives the environment lease back only when the stored attempt has ended [R2] [R3] [dod arm 2]
+  - 3. tests/infra/lock-order.test.ts :: the three sections are taken in the order of R4, and the save of the runner takes the attempt section alone, after the command [R4] [dod arm 2]
+  - 5. Reviewer-verified against the diff - the guide states R3 and the commands of R6, and no sentence on the concurrent writes of an attempt is false, those of both copies of DELIVERY-OPS.md included. [R6]
+  - 6. Typecheck and tree checks pass. [R2] [dod arm 1]
+  - 7. tests/surface/changelog-fragments.test.ts, and reviewer-verified against the diff - the fragment states the change in one line. [R3] [dod arm 2]
   - 8. Reviewer-verified against the diff - in tests/scenarios/release-lease.test.ts only the setup of `the admission and the cleanup of one attempt never interleave across two environments` changes, so that the stored attempt is the RECOVER copy when its recovery is saved. No assertion on leases, commands or records changes. [R3]
 depends_on: [T0-RELEASE-REPORT-OWNER, T0-DEPLOY-ACTIVE-GOAL]
-budget: 120
+budget: 130
 tdd: true
 forbid:
   - a provider command in a test
   - a change of the record formats or a rewrite of stored records
 non_goals:
+  - The saves of `aidlc report`, `aidlc next`, `aidlc release report` and `aidlc release candidate`, the id of a new attempt, and the order of directive and refusal. T0-RELEASE-REPORT-SAVE has them.
   - The id check of the other report kinds, `goal extend`, `review rule`, `card continue`, `card adopt-merge` and `goal takeover` (the rest of issue 1778).
 ---
 
 # T0-RELEASE-REPORT-SECTION
 
 ## Deliverable
-Two commands that write the same release attempt cannot undo each other. An attempt never replaces a record that is already there. The next steps of a finished attempt are printed even when its report is refused.
+`aidlc release next` cannot undo a write that came after its read, for example a report during a long deploy command. It waits, and the next call goes on from the stored attempt.
 
 ## Decisions
-The owner set the scope on 2027-01-01: three points, one card, after T0-DEPLOY-ACTIVE-GOAL (comment on issue 1778). The rest is decision D14, under the owner's delegation of 2027-01-01T08:57Z. R3 and acceptance 2 and 8 are decision D16 of the same day.
+The owner set three points for issue 1778 on 2027-01-01 (comment on the issue), after T0-DEPLOY-ACTIVE-GOAL. This card and T0-RELEASE-REPORT-SAVE deliver them together. R3 and acceptance 2 and 8 come from decisions D16 and D22.
 
-- R1 refuses and does not take the next free number. A foreign record under this id is a damaged state that a person has to look at.
-- T0-DEPLOY-ACTIVE-GOAL brings the order goal, attempt, environment. Read its merged code first and use its section. If it already covers a save of R2, leave that save as it is.
-- The draft is counted before the first review. Over 120 lines, R1 and R5 with acceptance 1 and 4 become the next card, T0-RELEASE-ATTEMPT-ID, and this card keeps R2 to R4.
-- PR text: `Related to #1778`. The issue stays open for the commands under non_goals.
+- Split by decision D59 on 2027-01-02, before the first review: the whole draft had 219 lines, and about 230 with the guides. The numbers of the requirements and the acceptance items stay, so 1 and 4, R1 and R5 are in the other card.
+- This part comes first. The runner can hold its copy for as long as a provider command runs. A report decides and saves inside the goal lock, in a much shorter time.
+- `save` stays for `reportStep` and `setCandidate` only. T0-RELEASE-REPORT-SAVE removes it.
+- Size: the draft has 120 lines. Before the first review at most 130. Over 130, stop and report.
+- PR text: `Related to #1778`.

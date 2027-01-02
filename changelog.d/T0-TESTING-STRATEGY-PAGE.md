@@ -1,0 +1,1 @@
+- T0-TESTING-STRATEGY-PAGE: `aidlc init` installs `docs/TESTING-STRATEGY.md`, a page that helps to choose a check, to sort a failure and to decide on a repeat; the planner agent names it.

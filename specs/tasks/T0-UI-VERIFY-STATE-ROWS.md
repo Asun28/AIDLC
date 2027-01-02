@@ -1,7 +1,7 @@
 ---
 id: T0-UI-VERIFY-STATE-ROWS
 title: "The ui-verify skill asks each new or changed page for a row on seven state events, or for the reason why one does not apply (issue 1818)"
-status: todo
+status: merged
 branch: T0-UI-VERIFY-STATE-ROWS
 worktree: D:\wt\AIDLC\T0-UI-VERIFY-STATE-ROWS
 allow_paths:
