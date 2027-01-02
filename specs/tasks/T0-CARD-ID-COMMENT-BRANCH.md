@@ -45,6 +45,7 @@ Guard sweep, the wrong version and the test that fails:
 - the ref not used; `!ref` in place of `ref === undefined`; the tip of the ref in place of the merge base; no `--end-of-options` before the ref; no check of an absent `origin/main`; no check of an absent `.git`; a helper that always gives null; the default output limit of `spawnSync` (1 MiB); the user settings of git reach the script; the first parent only where main diverged: `T0-CARD-ID-COMMENT-BRANCH acceptance 1`.
 - the merge base also without an argument: the three tests of `tests/surface/card-id-comment-ci.test.ts`.
 - `r.error?.message` in the test helper: `equivalent:` a child error leaves the status null, so the test fails with and without it. It only names the cause.
+- `GIT_CONFIG_NOSYSTEM` in the test helper: no test, shown by hand. With the same setting in a file that `GIT_CONFIG_SYSTEM` names, the script exits 0 with `GIT_CONFIG_NOSYSTEM=1` and 2 without it.
 
 Repair of R3 decision 1:
 | finding | why the own checks missed it | proof |
