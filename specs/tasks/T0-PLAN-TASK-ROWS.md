@@ -1,7 +1,7 @@
 ---
 id: T0-PLAN-TASK-ROWS
 title: "plan check refuses a task split entry that is no card id"
-status: todo
+status: merged
 branch: T0-PLAN-TASK-ROWS
 worktree: D:\wt\AIDLC\T0-PLAN-TASK-ROWS
 allow_paths:
