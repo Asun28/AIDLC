@@ -1,7 +1,7 @@
 ---
 id: T0-UI-VERIFY-RUN-END
 title: "The ui-verify skill asks at the end of a run whether the app crashed, hung or threw an error, so that a crash between two rows does not stay unseen"
-status: todo
+status: merged
 branch: T0-UI-VERIFY-RUN-END
 worktree: D:\wt\AIDLC\T0-UI-VERIFY-RUN-END
 allow_paths:
