@@ -505,19 +505,19 @@ test('stale and finished owners cannot admit deployment', () => {
 
 test('changed attempt requires reload before intent', () => {
   const changes = [undefined, { id: 'rel-other' }, { goalId: 'g-other' }, { generation: 1 }, { target: 'package' }, { state: 'CHECKPOINT' }, { environment: 'eu' }, { candidateDigest: 'c2' }, { sourceSha: 's2' }, { configDigest: 'k2' }, { deadline: addMs(T0, 24 * HOUR_MS) }, { ownerGeneration: 1 }, { steps: [{ name: 'stage-verify', status: 'succeeded' }] }];
-  for (const [state, environment] of [['STAGE', 'staging'], ['APPLY', 'production'], ['APPLY', ''], ['STAGE', undefined]] as const) for (const [settled, late] of [[false, 0], [true, 0], ['running', 0], ['synced', 0], ['intended', 0], ['expired', 0], ['running', 2], ['intended', 2], ['expired', 2], ['kept', 3], ['running', 3], ['intended', 4], [false, 5], [true, 5], [false, 6], [true, 6]] as const) for (const change of changes) if (environment || late < 6) inFixture((fx) => {
+  for (const [state, environment] of [['STAGE', 'staging'], ['APPLY', 'production'], ['APPLY', ''], ['STAGE', undefined]] as const) for (const [settled, late] of [[false, 0], [true, 0], ['running', 0], ['synced', 0], ['intended', 0], ['expired', 0], ['running', 2], ['intended', 2], ['expired', 2], ['kept', 3], ['synced', 3], ['running', 3], ['intended', 4], [false, 5], [true, 5], [false, 6], [true, 6]] as const) for (const change of changes) if (environment || late < 6) inFixture((fx) => {
     const { goalId, attempt } = attemptAt(fx, state, undefined, { environment });
     const { runner, runs } = countingRunner();
     const add = () => settled && record(fx, 1, { goalId, releaseAttempt: settled === true || settled === 'kept' || settled === 'synced' ? undefined : attempt.id, idempotencyKey: keyOf(attempt, state === 'STAGE' ? 'stage-deploy' : 'apply-deploy'), status: settled === 'intended' || settled === 'expired' ? 'intended' : settled === 'running' ? 'running' : 'succeeded' });
-    const id = (!late || settled === 'kept') && add();
+    const id = (!late || settled === 'kept' || settled === 'synced') && add();
     if (id && settled === 'running') fx.ops.markIssued(id, 'dep1', T0);
     const [file, list, goal] = [fx.store.releaseFile(attempt.id), fx.ops.list.bind(fx.ops), fx.goal(goalId)];
     let [records, read] = [list(), 0];
     if (settled === 'expired') fx.advance(48 * HOUR_MS);
-    const copy = id && settled === 'synced' ? { ...attempt, steps: [{ name: state === 'STAGE' ? 'stage-deploy' : 'apply-deploy', status: 'running' as const, operationId: id }] } : attempt;
+    const copy = fx.store.saveRelease(id && settled === 'synced' ? { ...attempt, steps: [{ name: state === 'STAGE' ? 'stage-deploy' : 'apply-deploy', status: 'running', operationId: id }] } : attempt);
     const text = JSON.stringify({ ...copy, ...change });
     const before = change && ReleaseAttempt.parse(JSON.parse(text));
-    const write = () => void (late && settled !== 'kept' && add() && (records = list()), change ? writeFileSync(file, text) : rmSync(file));
+    const write = () => void (late && !id && add() && (records = list()), change ? writeFileSync(file, text) : rmSync(file));
     // A late change and its operation land after that read of the ledger: 2 is the first comparison, 3 and 4 the reads before the second one, 5 that one, 6 the read under the locks.
     if (late) fx.ops.list = (filter) => [list(filter), ++read === late && write()][0] as OperationRecord[]; else write();
     const r = releaseRunner(fx, runner).next(goal, copy);

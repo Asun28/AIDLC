@@ -1144,6 +1144,6 @@ test('rejected deployment preserves outstanding work', (t) => {
     [before, records] = [fx.store.getRelease(attempt.id), fx.ops.list()];
     const r = releaseRunner(fx, { opsLoad: opsConfigured({ asyncDeploy: true }) }).next(goal, attempt);
     if (kind === 'stage') [before, records] = [JSON.parse(JSON.stringify({ ...r.attempt, steps: [{ name: 'stage-deploy', status: 'succeeded', operationId: records[0]!.id }] })), records.map((o) => ({ ...fx.ops.get(o.id)!, status: 'succeeded' }))];
-    assert.deepEqual([r.directive.kind, released(fx, STAGING), held(fx, PRODUCTION), fx.ops.list(), fx.store.getRelease(attempt.id), fx.goal(goal.id)], [kind, back, kept, records, before, goal], `${label}: ${r.directive.narration}`);
+    assert.deepEqual([r.directive.kind, 'on' in r.directive && r.directive.on, released(fx, STAGING), held(fx, PRODUCTION), fx.ops.list(), fx.store.getRelease(attempt.id), fx.goal(goal.id)], [kind, kind === 'wait' && `owner:${goal.id}`, back, kept, records, before, goal], `${label}: ${r.directive.narration}`);
   });
 });
