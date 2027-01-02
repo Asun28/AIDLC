@@ -111,7 +111,8 @@ test('a block-list item of allow_paths or resources that is one quoted string is
 
 test('cards validate prints, for a card that fails the schema, the message of each finding with the field it names', async () => {
   const repo = tmpDir('aidlc-card-schema-');
-  mkdirSync(path.join(repo, 'specs/tasks'), { recursive: true });
+  const dirs = ['specs/tasks', 'specs/archive/tasks'].map((dir) => path.join(repo, dir)); // an archived card gives no error
+  for (const dir of dirs) mkdirSync(dir, { recursive: true });
   // GIT_DIR names a folder that is no repository, so no git setting or parent repository decides what the command reads.
   const env = { ...process.env, GIT_DIR: repo, AIDLC_STATE_DIR: tmpDir('aidlc-card-schema-state-') };
   const status = 'status: Invalid option: expected one of "todo"|"in-progress"|"in-review"|"merged"';
@@ -122,7 +123,7 @@ test('cards validate prints, for a card that fails the schema, the message of ea
     [{ status: 'done' }, 'tier: 7\nno colon here', `front-matter line without a colon: "no colon here"; tier "7" is not S, 1 or 0; ${status} [CARD-FM-GARBAGE] [CARD-TIER-BADVALUE] [CARD-SCHEMA]`],
   ];
   for (const [fields, extra, text] of rows) {
-    writeFileSync(path.join(repo, 'specs/tasks/T1-FOO.md'), templateCard(fields, extra));
+    for (const dir of dirs) writeFileSync(path.join(dir, 'T1-FOO.md'), templateCard(fields, extra));
     const error = `T1-FOO.md: card schema violation; ${text}`;
     const json = await runCliInProcess(['cards', 'validate'], { cwd: repo, env });
     assert.deepEqual([json.status, JSON.parse(json.stdout).errors], [1, [error]]);
