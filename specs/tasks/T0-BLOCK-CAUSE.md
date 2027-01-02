@@ -1,7 +1,7 @@
 ---
 id: T0-BLOCK-CAUSE
 title: "After a block, the implementer says why its own checks missed each finding, proves it, and searches its diff for the same gap (issue 1834, part 1)"
-status: todo
+status: merged
 branch: T0-BLOCK-CAUSE
 worktree: D:\wt\AIDLC\T0-BLOCK-CAUSE
 allow_paths: [.claude/agents/implementer.md, templates/claude/agents/implementer.md, .claude/skills/aidlc-loop/card-loop.md, templates/claude/skills/aidlc-loop/card-loop.md, tests/surface/loop-evidence-docs.test.ts, changelog.d/T0-BLOCK-CAUSE.md, specs/tasks/T0-BLOCK-CAUSE.md]

@@ -1,0 +1,1 @@
+- T0-BLOCK-CAUSE: after a review block, a red CI run or a red device check, step 4 of `implementer.md` asks the implementer to name one of seven causes why its own checks missed each finding, to prove it, and to search its diff for the same gap before the next review; it says that a repair outside a marked fix task adds the missing test (issue 1834, part 1).

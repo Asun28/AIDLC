@@ -10,12 +10,12 @@ changes. PREPARE never reruns the planning funnel or a survey.
 after the 5 min grace => STOP/time listing unresolved ids.
 2. Terminal, stale generation or capability blocker => STOP.
 3. Merge verified + closure complete => DONE.
-4. Known operation running => WAIT (attach; never duplicate dispatch).
+4. Known operation running => WAIT (attach; no dispatch).
 5. Merge verified, closure incomplete => CLOSE.
 6. Deadline reached => STOP/time.
 7. Review or repair allowance exhausted => STOP/review or STOP/card.
 8. No validated context => PREPARE.
-9. Fresh substantive block with allowance left => REVIEW-FIX.
+9. Fresh substantive block, allowance left => REVIEW-FIX.
 10. Acceptance work incomplete => BUILD.
 11. CI wait on the candidate's PR => WAIT: repeat `card next` until CI
 settles; item 6 ends it.
@@ -31,9 +31,9 @@ ownership; a mismatch => STOP/ownership.
 Dirty/untracked inputs need the digest, not only a SHA.
 - Base: explicit refresh, `git rev-list --left-right --count <base>...HEAD`.
 - PR: `gh pr list --state all --head --base` then `gh pr view` with head/
-base/merge fields; keep the retained number. Retargeted, closed-unmerged
+base/merge fields; keep its number. Retargeted, closed-unmerged
 or multiple PRs never mean a new start.
-- DoD: run the parsed command in the worktree; retain exit + output receipt.
+- DoD: run the parsed command in the worktree; keep exit + output.
 - Review: `.review/<id>.json`, `sha`=HEAD; enum case-sensitive; keep raw
 output.
 - CI: `gh run view <id> --json status,conclusion,headSha,jobs`.
@@ -61,6 +61,7 @@ Attempts (MA2): `aidlc card attempt <id> --outcome success|fail|not-counted
 and lost, next hypothesis. Escalate once, only after the third baseline
 failure with evidenced progress and a diagnosed harder problem; a fourth
 failure ends the episode; no fifth from another session or card.
+After a block: implementer.md step 4.
 
 ## SHIP
 Verify skills: when a card changes a file that a
