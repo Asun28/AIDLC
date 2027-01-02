@@ -8,8 +8,7 @@ description: >-
 ---
 # tdd: tests worth keeping
 
-Delta to `card-loop.md` BUILD (RED first, the RED receipt, the diff
-budget). This file says what a test must be.
+Adds to `card-loop.md` BUILD: what a test must be.
 
 ## A good test
 - Observes behaviour through a public interface; a refactor that keeps
@@ -41,13 +40,11 @@ loosened form no input can detect is recorded as `equivalent:` with why.
 ## Anti-patterns (a fake RED)
 - Implementation-coupled: mocks internal collaborators, calls private
   functions, asserts call counts or order, verifies through a side
-  channel (querying the store instead of the interface). Tell: it breaks
-  on a refactor without a behaviour change.
+  channel (querying the store instead of the interface).
 - Tautological: the assertion recomputes the expected value the way the
-  code does, so it can never disagree with the code.
-- Horizontal slicing: all tests first, then all code. Bulk tests assert
-  an imagined shape. Work in vertical slices: one test, one
-  implementation, repeat; each test answers what the last cycle taught.
+  code does.
+- Horizontal slicing: all tests first, then all code. Work in
+  vertical slices: one test, one implementation, repeat.
 
 ## Mocks
 Only at system boundaries: external APIs, network, clock, randomness,
@@ -66,6 +63,9 @@ each external operation its own function so a mock returns one shape
    speculative for a later test.
 3. One slice per cycle. Refactoring is review work (R2/R3 findings), not
    part of the cycle.
+4. Before the first review, go through `references/missed-faults.md`. For
+   each entry that fits your diff, put the command and its result, or why
+   it does not apply, in `--evidence` of the `aidlc card attempt`.
 A wrong test is corrected with evidence and re-run RED, never weakened,
 skipped or deleted to go green.
 
