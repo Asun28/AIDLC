@@ -1,7 +1,7 @@
 ---
 id: T0-TDD-MISSED-FAULTS
 title: "Before the first review the implementer goes through a short list of gaps that reviews found on two or more cards, and records the result (issue 1834, part 3 and a piece of part 4)"
-status: todo
+status: merged
 branch: T0-TDD-MISSED-FAULTS
 worktree: D:\wt\AIDLC\T0-TDD-MISSED-FAULTS
 allow_paths: [.claude/skills/tdd/SKILL.md, templates/claude/skills/tdd/SKILL.md, .claude/skills/tdd/references/missed-faults.md, templates/claude/skills/tdd/references/missed-faults.md, tests/surface/tdd-reference.test.ts, docs/OPERATIONS.md, changelog.d/T0-TDD-MISSED-FAULTS.md, specs/tasks/T0-TDD-MISSED-FAULTS.md]
