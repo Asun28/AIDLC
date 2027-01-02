@@ -145,6 +145,26 @@ test('fileExists resolver flags missing existing files but not (new) ones', () =
   assert.equal(skipped.gates.find((g) => g.gateId === 6)?.verdict, 'skip');
 });
 
+test('readiness fails a task split row whose card or dependency is no card id, and names it', () => {
+  const split = (...rows: string[]) => {
+    const r = verdicts(renderPlan({ ...full, cards: [] }).replace('| (none yet) | | | | | |', rows.join('\n')));
+    const g = r.gates.find((gate) => gate.gateId === 7)!;
+    return [r.overall, g.verdict, g.severity, g.finding, r.questions];
+  };
+  const admitted = ['admit', 'pass', 'block', undefined, []];
+  const refused = (list: string) => ['needs-clarification', 'fail', 'block', `not a card id in the task split table: ${list}`, ['Which cards does the task split name? Write each card and each dependency as a card id of the form T<number>-<NAME> in capitals, such as T1-STATUS-API, with commas between several dependencies and "-" for no dependency.']];
+  for (const deps of ['-', '', 'T0-A', 'T0-A, T12-B-2']) assert.deepEqual(split(`| T1-X | MUST | x | ${deps} | W1 | - |`), admitted, deps);
+  assert.deepEqual(split('| T1-X | T1-W | W2 | 420 | 202 added | 1344 |'), refused('depends_on "420" of "T1-X"'));
+  for (const deps of ['T1-W (merged)', 'none', 'T1-W T1-V', 'EXECUTOR']) assert.deepEqual(split(`| T1-X | MUST | x | T0-A, ${deps} | W1 | - |`), refused(`depends_on "${deps}" of "T1-X"`), deps);
+  assert.deepEqual(split('| T1-X | MUST | x | - | - | - |', '| T1-low | MUST | y | T1-X | - | - |'), refused('card "T1-low"'));
+  const five = 'card "T1-low", depends_on "a" of "T1-low", depends_on "b" of "T1-low", depends_on "c" of "T1-X", depends_on "d" of "T1-X"';
+  assert.deepEqual(split('| T1-low | MUST | x | a, b | - | - |', '| T1-X | MUST | y | c, d | - | - |'), refused(five));
+  assert.deepEqual(split('| T1-low | MUST | x | a, b | - | - |', '| T1-X | MUST | y | c, d, e, f | - | - |'), refused(`${five} and 2 more`));
+  const shipped = '| T1-EXAMPLE-IMPL | MUST | <one-line output> | T1-EXAMPLE-CONTRACT | W1 | - |';
+  assert.deepEqual(split(shipped), ['needs-clarification', 'fail', 'block', 'T1/T2 plan has no card rows in the task split table', ['How is the work split into cards?']]);
+  assert.deepEqual(split(shipped, '| T1-X | MUST | x | - | - | - |', ' | T1-low | MUST | not read | a | - | - |'), admitted);
+});
+
 test('parsePlanCards reads the task split table', () => {
   const rows = parsePlanCards(renderPlan(full));
   assert.equal(rows.length, 2);
