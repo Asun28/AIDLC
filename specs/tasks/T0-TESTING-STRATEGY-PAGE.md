@@ -1,7 +1,7 @@
 ---
 id: T0-TESTING-STRATEGY-PAGE
 title: "aidlc init installs docs/TESTING-STRATEGY.md, a page that says which check proves which change and what to do with its result"
-status: todo
+status: merged
 branch: T0-TESTING-STRATEGY-PAGE
 worktree: D:\wt\AIDLC\T0-TESTING-STRATEGY-PAGE
 allow_paths:
