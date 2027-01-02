@@ -1,0 +1,1 @@
+- T0-UI-VERIFY-RUN-END: The `ui-verify` skill asks at the end of each run whether the app crashed, hung or threw an uncaught error, and says that each affected page has its own state rows.

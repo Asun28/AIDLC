@@ -7,13 +7,14 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..', '..');
 const CAPS: Record<string, number> = { 'references/rows-and-runs.md': 4800 };
 /** SHA-256 of the whole reference: a change in any form fails until the card that makes it puts the new digest here. The failed assertion prints it. */
-const ROWS_SHA256 = 'c7e25d135c87b4ca88019994ae4bcbcdd075eeaff14ff62cef6723c019880008';
+const ROWS_SHA256 = 'b18bef56d5656d4670acbcba360b8bc5c8e80a90b52e4371ead22fe299347456';
 /** The section "Reads, actions and data", compared whole. */
 const READS = `- Wait: read until the expected state shows or a limit ends, not for a fixed time or until the page is still. A time in the requirement is the limit. Take all facts of a row from one read. Log each read's time.
 - Action: find the target in a new read just before the action: a keyboard that opens or closes moves it. Then wait for a difference from that read. Without one the row fails: do not act again.
 - Absence: assert something present in the same read. If the text can still come, read until the limit ends. Show once that the check finds the text.
 - Data put back: before you delete the saved copy, flush to storage, restart and compare. Read a changed setting back.
 - Fresh result: a report counts only if it started after the run did and ran at least one check.
+- End of run: ask the system or browser if the app crashed, hung or threw an uncaught error in it. If so, the run fails. No way to ask: say so.
 - New shared flow: show two green runs from its start state, and one red run on a planted fault that breaks a requirement. A model gives no verdict that a fixed check can give.
 - Repair: change how a flow gets there. Change what it expects only to match a requirement, and name it.
 - Failed run: keep the page, the picture, the log and the host load. Release the device, then diagnose.
