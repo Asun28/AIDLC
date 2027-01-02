@@ -27,6 +27,9 @@ function tempDir(prefix: string): string {
 after(() => {
   for (const dir of temps) cleanup(dir);
 });
+// Each git of this file, also one that the code under test starts, reads no setting of the user or the system, such as a hooks path.
+process.env.HOME = process.env.XDG_CONFIG_HOME = tempDir('aidlc-evals-home-');
+process.env.GIT_CONFIG_NOSYSTEM = '1';
 
 /** A git repository with `note.txt` committed: a model-backed case runs in a temporary checkout of its HEAD. */
 function setup() {
