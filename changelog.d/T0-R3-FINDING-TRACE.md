@@ -1,0 +1,1 @@
+- T0-R3-FINDING-TRACE: `r3FindingTrace` in `bench/outcome/r3-finding-trace.ts` says for each time that R3 raised a finding in one card run whether the reviewer wrote the severity or the default P1 applied, and counts first mentions and repeats apart; no report calls it yet.
