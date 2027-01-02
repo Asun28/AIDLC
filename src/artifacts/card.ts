@@ -12,6 +12,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { Card, CARD_ID_REGEX, ProjectTier } from '../core/types.ts';
 import { overlappingEntries } from '../core/path-match.ts';
+import { escapeMarks } from '../core/quoted-text.ts';
 import { blockList, flowItems, hasKey, referenceCuts, scalar, scalarRange, splitFrontMatter, stripComment } from './frontmatter.ts';
 import { lineKinds } from './run-records.ts';
 
@@ -311,9 +312,9 @@ export function loadCardRegistry(dir: string, archiveDir?: string, options: Card
       const file = path.join(d, name);
       const result = parseCardText(readFileSync(file, 'utf8'), file, options);
       if ('error' in result) {
-        // The command prints only the sentinels of an error entry, so its text names each quoted item.
-        const quoted = result.findings.filter((f) => f.sentinel === '[CARD-LIST-QUOTED]').map((f) => f.message);
-        if (!archived) errors.push({ file, error: [result.error, ...quoted].join('; '), findings: result.findings });
+        // The command prints only the sentinels of an error entry, so its text holds each message, with the control and format characters of the card file escaped; that of a missing front matter repeats the error.
+        const messages = result.findings.filter((f) => f.sentinel !== '[CARD-FM-MISSING]').map((f) => f.message);
+        if (!archived) errors.push({ file, error: escapeMarks([result.error, ...messages].join('; ')), findings: result.findings });
         continue;
       }
       if (archived) result.findings = [];
