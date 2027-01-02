@@ -1,7 +1,7 @@
 ---
 id: T0-PROBE-TEST-PID
 title: "the toolchain probe test takes the pid of each child from its spawn"
-status: todo
+status: merged
 branch: T0-PROBE-TEST-PID
 worktree: D:\wt\AIDLC\T0-PROBE-TEST-PID
 allow_paths:
