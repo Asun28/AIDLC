@@ -63,9 +63,9 @@ each external operation its own function so a mock returns one shape
    speculative for a later test. A cached result is no run: force one.
 3. One slice per cycle. Refactoring is review work (R2/R3 findings), not
    part of the cycle.
-4. Before the first review, go through `references/missed-faults.md`. For
-   each entry that fits your diff, put the command and its result, or why
-   it does not apply, in `--evidence` of the `aidlc card attempt`.
+4. Read `references/missed-faults.md` before RED, and go through it before
+   the first review. For each entry that fits your diff, put command and
+   result, or why it does not apply, in the attempt's `--evidence`.
 A wrong test is corrected with evidence and re-run RED, never weakened,
 skipped or deleted to go green.
 
