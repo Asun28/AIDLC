@@ -2,16 +2,15 @@
  * aidlc doctor toolchain lines (card T0-DOCTOR-PROBE-TIMEOUT, issue 371): a version probe that does not exit is ended at
  * the bound and reported as unknown, not as MISSING.
  */
-import { after, describe, test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { run, type ExecOptions, type ExecReceipt, type Runner } from '../../src/probes/exec.ts';
 import { TOOLCHAIN_PROBE_TIMEOUT_MS, toolchainReport } from '../../src/probes/toolchain.ts';
-import { cleanup, tmpDir } from './helpers.ts';
 
-/** A child that records its pid in the file named by its first argument, then never exits. */
-const HANG = "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);";
+/** A child that never exits. */
+const HANG = 'setInterval(() => {}, 1000);';
 
 const alive = (pid: number): boolean => {
   try {
@@ -27,17 +26,14 @@ function receipt(command: string, args: string[], over: Partial<ExecReceipt>): E
 }
 
 describe('toolchainReport (card T0-DOCTOR-PROBE-TIMEOUT)', () => {
-  const dir = tmpDir();
-  after(() => cleanup(dir));
-
-  test('acceptance 1: a tool that never exits is ended at the bound and reported as unknown, not MISSING', { timeout: 20_000 }, async () => {
-    const pidFiles: string[] = [];
-    const hanging: Runner = (command, _args, options) => {
-      const file = path.join(dir, `${command}.pid`);
-      pidFiles.push(file);
-      // A runner given no bound (the rule of main) still ends the child at 10 s, so that rule fails the assertions, not the run.
-      return run(process.execPath, ['-e', HANG, file], { ...options, timeoutMs: options?.timeoutMs ?? 10_000 });
-    };
+  test('acceptance 1: a tool that never exits is ended at the bound and reported as unknown, not MISSING', { timeout: 20_000 }, async (t) => {
+    const hanging: Runner = (_command, _args, options) =>
+      // A runner given no bound (absent or 0) still ends the child at 16 s, so that rule fails the assertions, not the run.
+      run(process.execPath, ['-e', HANG], { ...options, timeoutMs: options?.timeoutMs || 16_000 });
+    // Each pid comes from the spawn: on a busy machine a child can be ended before it runs its first line.
+    const spawned = t.mock.method(childProcess, 'spawn');
+    t.after(() => (spawned.mock.restore(), syncBuiltinESMExports()));
+    syncBuiltinESMExports();
     const started = Date.now();
     const report = await toolchainReport(hanging, 500);
     assert.ok(Date.now() - started < 15_000, 'the report resolves within 15 s');
@@ -46,10 +42,10 @@ describe('toolchainReport (card T0-DOCTOR-PROBE-TIMEOUT)', () => {
       gh: 'unknown: gh --version did not exit within 500 ms',
       pwsh: 'unknown: pwsh -v did not exit within 500 ms',
     });
-    assert.equal(pidFiles.length, 3);
-    for (const file of pidFiles) {
-      const pid = Number(readFileSync(file, 'utf8'));
-      assert.ok(Number.isInteger(pid) && pid > 0, `${file} holds a pid`);
+    const pids = spawned.mock.calls.map((call) => Number(call.result?.pid));
+    assert.equal(pids.length, 3);
+    for (const pid of pids) {
+      assert.ok(Number.isInteger(pid) && pid > 0, `the spawn gave the pid ${pid}`);
       assert.equal(alive(pid), false, `pid ${pid} is no longer running`);
     }
   });
